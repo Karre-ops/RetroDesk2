@@ -37,11 +37,14 @@ int rd32_grenze(DWORD lin, DWORD n)               /* [lin, lin+n) fuer nahe Zeig
     return 1;
 }
 static void dpmi_frei(DWORD h) { R32 r; r.eax = 0x0502; r.esi = h >> 16; r.edi = h & 0xFFFF; rd32_int31(&r); }
+static DWORD frei_info[12];
 void *rd32_alloc(DWORD n)
 {
     R32 r; WORD i, k, nw = 0; DWORD weg[4], lin;
     for (i = 0; i < NBLK && blk[i].lin; i++) ;
-    if (i == NBLK || !n) return 0;
+    if (i == NBLK || !n || n > 0xFFFFF000UL) return 0;
+    frei_info[5] = 0xFFFFFFFFUL; r.eax = 0x0500; r.edi = (DWORD)frei_info; rd32_int31(&r);   /* freie Seiten: CWSDPMI -s- */
+    if (!r.cf && frei_info[5] != 0xFFFFFFFFUL && (n + 4095) / 4096 + 64 > frei_info[5]) return 0;   /* legt sonst an, Beruehren haengt */
     for (;;) {
         r.eax = 0x0501; r.ebx = n >> 16; r.ecx = n & 0xFFFF; rd32_int31(&r);
         if (r.cf) { lin = 0; break; }

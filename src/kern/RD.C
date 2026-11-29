@@ -163,8 +163,6 @@ int main(void)
         for (i = 0; i <= 0x20; i++) if ((q = v[i]) != 0 && q[3] == 'P' && q[4] == 'K' && q[5] == 'T' && q[8] == 'R') break;
         if (i > 0x20) mem_tsr(ProfileGetInt(k_ini, "Netz", "Platz", 0));
     }
-    kr.ax = 0x1687; rd_int(0x2F, &kr);            /* DPMI-Host da (RD2/32, PLAN_32BIT 4a): DOS-Speicher fuer seine Seitentabellen lassen */
-    if (!kr.ax) mem_tsr(ProfileGetInt(k_ini, "RD32", "DosPlatz", 1280));
     if (!k_maus) {                                /* Maustreiber da? Vektor 33h gesetzt und kein IRET */
         BYTE __far * __far *v = (BYTE __far * __far *)MK_FP(0, 0x33 * 4);
         if (*v && **v != 0xCF) { kr.ax = 0; kr.bx = 0; rd_int(0x33, &kr); if (kr.ax == 0xFFFF) k_maus = kr.bx == 0xFFFF ? 2 : kr.bx; }
@@ -173,6 +171,9 @@ int main(void)
     if (k_maus) k_maus |= (ProfileGetInt(k_ini, k_ms, "Tempo", 3) | (ProfileGetInt(k_ini, k_ms, "Tasten", 0) ? 0x80 : 0)) << 8;   /* Hochbyte fuer RDGDI: Tempo 1..5, Bit 7 Tasten tauschen */
     if (k_umb_paras) k_hex("UMB", (DWORD)k_umb_paras << 4, 3);
     mod_xinit();
+    if (k_xmsent) { rd_xms(0x0800, 0, 0); i = k_xdx; } else { kr.ax = 0x8800; rd_int(0x15, &kr); i = kr.ax; }   /* freies XMS bzw. Erweiterungsspeicher in KB */
+    kr.ax = 0x1687; rd_int(0x2F, &kr);            /* DPMI-Host da (RD2/32, PLAN_32BIT 4a): DOS-Speicher fuer seine Seitentabellen lassen */
+    if (!kr.ax) mem_tsr(ProfileGetInt(k_ini, "RD32", "DosPlatz", 1280 + ((WORD)i >> 4)));   /* hoechstens 4095: bis 64 MB */   /* je 4 MB XMS eine Seitentabelle mehr (29.11.2026: sonst haengt der Host ab 16 MB) */
     if ((ausm = ModLoad("RDAUSL.MOD")) != 0) {   /* Auslagern (XMS, RD2.SWP); RD2.INI Auslagern=0 prueft das Modul */
         mem_sw = (DWORD (__far __pascal *)(WORD, WORD, WORD))k_modraw(ausm, 2);
         if (!mem_sw || !mem_sw(3, FP_SEG((void __far *)&mem_swi), (WORD)&mem_swi)) { mem_sw = 0; ModFree(ausm); ausm = 0; }

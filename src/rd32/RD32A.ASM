@@ -58,6 +58,7 @@ g_js      dw 0
 g_stk     db 384 dup(0)
 public _g_stktop
 _g_stktop label byte
+g_info    db 48 dup(0) ; DPMI 0500h: freier Speicher (knapper Speicher, 29.11.2026)
 _DATA ends
 
 TB_RMSP  equ 0
@@ -410,6 +411,28 @@ svc_pm:
     mov  ax, 0FFFFh
     jmp  s_err
 s_alloc:                              ; g_a Groesse -> g_b linear, g_c Handle, g_d Selektoren (Code, Daten)
+    push es                           ; erst pruefen, ob genug echter Speicher frei ist: CWSDPMI -s- legt sonst an
+    push ds                           ; und das Programm haengt beim ersten Beruehren der Seiten (29.11.2026)
+    pop  es
+    xor  edi, edi
+    mov  di, offset g_info
+    mov  dword ptr g_info+14h, 0FFFFFFFFh
+    mov  ax, 0500h
+    int  31h
+    pop  es
+    jc   s_genug
+    mov  eax, dword ptr g_info+14h    ; freie Seiten
+    cmp  eax, 0FFFFFFFFh
+    je   s_genug
+    mov  edx, g_a
+    add  edx, 4095
+    shr  edx, 12
+    add  edx, 64                      ; 256 KB Rest fuer Host und Seitentabellen
+    cmp  edx, eax
+    jbe  s_genug
+    mov  ax, 8013h
+    jmp  s_err
+s_genug:
     mov  bx, word ptr g_a+2
     mov  cx, word ptr g_a
     mov  ax, 0501h

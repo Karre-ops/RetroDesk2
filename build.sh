@@ -168,6 +168,7 @@ app32 apps/test32/WUERFEL.C WUERFEL.EXE "Wuerfel"
 app32 apps/test32/SCHUTZ32.C SCHUTZ32.EXE "Schutz32"
 app32 apps/test32/GESAMT32.C GESAMT32.EXE "Gesamt32"
 app32 apps/test32/TESTC32.C TESTC32.EXE "TestC32"
+app32 apps/test32/GROSS32.C GROSS32.EXE "Gross32"   # Test speicher32.sh: 4 MB BSS, malloc bis NULL
 app32 apps/test32/TAKT32.C TAKT32.EXE "Takt32"
 mod32() {   # $1 Quelle  $2 .M32  $3 Exporte (Komma): 32-Bit-Modul, RD32M0 zuerst, ohne RD32PRG (das stellt das ladende Programm)
   local b=obj/$2; wcc386 -bt=dos -mf -zl -s -os -fpc -zq -w4 -3r -i=sdk/rd32c -i=sdk -fo=$b.o32 $1

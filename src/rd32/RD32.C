@@ -164,7 +164,8 @@ static short RDEXPORT run32(HINST inst, LPCSTR cmd, WORD show)
     for (n = 0; n < TBSIZE; n++) tb[n] = 0;
     g_lim = (h.isize & 3) == 1 ? gesamt - 1 : 0xFFFFFFFFUL;   /* Speicherschutz (PLAN_API 3b): Kopf +12 = 1, Datengrenze = Bildende */
     g.a = gesamt; svc_call(1); g_lim = 0xFFFFFFFFUL;
-    if (g.err) { DbgHex("RD32: kein Speicher (DPMI)", g.err); FileClose(f); MemFree(htb); return -1; }
+    if (g.err) { DbgHex("RD32: kein Speicher (DPMI)", g.err); FileClose(f); MemFree(htb);
+        MsgBox(0, "Zu wenig Speicher f\x81r dieses 32-Bit-Programm.", "RD2/32", MB_OK | MB_ERROR); return -1; }
     lin = g.b; hdl = g.c; sels = g.d;
     DbgHex("RD32: Bild bei", lin); DbgHex("RD32: Bytes", gesamt);
     for (pos = 0; pos < len; pos += n) {          /* Bild in Stuecken ueber den Taskblock nach oben kopieren */

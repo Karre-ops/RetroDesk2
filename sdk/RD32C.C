@@ -71,7 +71,7 @@ int toupper(int c) { return islower(c) ? c - 32 : c; }
 int tolower(int c) { return isupper(c) ? c + 32 : c; }
 
 /* ---- Speicher: Bereiche aus rd32_alloc, Bloecke mit Kopf (Groesse in DWORD, immer gerade, | 1 = belegt), Freies beim Suchen zusammenlegen -- */
-#define BEREICHE 12
+#define BEREICHE 24
 static struct { DWORD *a; DWORD n; } ber[BEREICHE];   /* n in DWORD, letzter Kopf 0 = Ende */
 static DWORD nber, naechst = 65536UL;
 static void *suche(DWORD w)                      /* w = Woerter (DWORD) mit Kopf */
@@ -96,8 +96,8 @@ void *malloc(size_t n)
     w = ((n + 3) / 4 + 2) & ~1UL;
     if ((r = suche(w)) != 0) return r;
     if (nber == BEREICHE) return 0;
-    g = naechst; while (g < (w + 2) * 4 && g < 0x40000000UL) g *= 2;
-    if (g < (w + 2) * 4) g = (w + 2) * 4;
+    g = naechst;                                  /* grosse Bloecke: eigener Bereich in passender Groesse (64-KB-Schritte), kein Verschnitt */
+    if (g < (w + 2) * 4) g = ((w + 2) * 4 + 65535UL) & ~65535UL;
     if (!(ber[nber].a = rd32_alloc(g))) { g = (w + 2) * 4; if (!(ber[nber].a = rd32_alloc(g))) return 0; }
     ber[nber].n = g / 4; ber[nber].a[0] = g / 4 - 2; ber[nber].a[g / 4 - 2] = 0; nber++;
     if (naechst < 1048576UL) naechst *= 2;
