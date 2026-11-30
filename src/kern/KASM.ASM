@@ -10,6 +10,7 @@ _k_sndtick  dd 0                     ; RDSND: Klang-Takt (72,8 Hz, im Interrupt)
 public _rd_takt, _k_ntakt, _k_tasten, _rd_ticks, _rd_preempt, _rd_killreq, _k_crit, _k_critdrv, _rd_gateptr, _k_xmsent, _k_xdx
 _k_xmsent   dd 0                     ; Einsprung des XMS-Treibers (HIMEM), 0 = keiner
 _k_xdx      dw 0                     ; DX nach dem letzten XMS-Aufruf
+k_e0        db 0                      ; letztes Tastaturbyte war E0 (tast)
 _k_tasten   db 16 dup(0)              ; KeyState(KS_SCAN + Scancode): Bit je Taste, gesetzt = gedrueckt (PLAN_API 3)
 _rd_takt    dd 0                     ; Systemtakt 145,6 Hz seit Start (TaktCount)
 _k_ntakt    dw 0                     ; angemeldete Takt-Rueckrufe (TaktSet)
@@ -441,8 +442,22 @@ tast proc near
     push cx
     mov  bx, DGROUP
     mov  ds, bx
-    cmp  al, 0E0h
-    jae  ta_x
+    cmp  al, 0E0h                     ; E0-Vorsatz merken: E0 2A/36 (auch AA/B6) sind falsche Umschalt-Codes
+    jne  ta_1                         ; der grauen Tasten (CR KASM-E0-Umschalt, RDGB, 30.11.2026)
+    mov  k_e0, 1
+    jmp  short ta_x
+ta_1:
+    jae  ta_x                         ; E1, FA, FE ...: verwerfen wie bisher
+    cmp  k_e0, 0
+    je   ta_2
+    mov  k_e0, 0
+    mov  bl, al
+    and  bl, 7Fh
+    cmp  bl, 2Ah
+    je   ta_x
+    cmp  bl, 36h
+    je   ta_x
+ta_2:
     mov  bl, al
     and  bx, 7Fh
     mov  cl, bl
