@@ -23,5 +23,6 @@ for z in "SCHUTZ32: BIOS ueber BiosPtr lesbar" "SCHUTZ32: 4 MB aus rd32_alloc be
 pruef "Schreibzugriff unter das Bild kam nicht durch" "! echo \"\$L\" | grep -q 'L FEHLER (kein Absturz)'"
 pruef "Bochs meldet die Grenzverletzung" "grep -q 'beyond limit' obj/bochs_s.log"
 pruef "RD2 zweimal sauber beendet, Speicher zurueck" "[ \$(echo \"\$L\" | grep -c 'RD2: Speicher vollstaendig zurueck') -ge 2 ]"
+pruef "Absturz in RD2FEHL.LOG (Zeit, Programm, Ausnahme 0D, EIP)" "mtype -i obj/bs.img ::/RD2/RD2FEHL.LOG 2>/dev/null | grep -q 'SCHUTZ32.EXE: Ausnahme 0D (Schutzverletzung) bei EIP [0-9A-F]\{8\}'"
 [ $F = 0 ] && echo "schutz32: alle ok" || { echo "$L" | grep -a "SCHUTZ32\|RD32\|RD2: Sp" | sed 's/^/       /'; echo "schutz32: FEHLER"; }
 exit $F

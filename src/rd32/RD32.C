@@ -137,9 +137,9 @@ static WORD dpmi(void)
 #define D(o) (*(DWORD FAR *)(tb + (o)))
 static DWORD fp(void (__far *f)(void)) { return ((DWORD)FP_SEG(f) << 16) | FP_OFF(f); }
 
+static char pfad[80];                             /* laufendes 32-Bit-Programm (auch fuer RD2FEHL.LOG) */
 static short RDEXPORT run32(HINST inst, LPCSTR cmd, WORD show)
 {
-    static char pfad[80];
     static struct { char sig[4]; WORD api, flags, stack, kb; char name[16]; WORD ver, nexp, nres, oexp, ores; } rb;
     static struct { char sig[4]; DWORD start, cb, isize, msize, ssize, tlin, base, pre, brende; } h;
     static RESDIR d;
@@ -217,10 +217,46 @@ static void __far __pascal __loadds taskende(WORD t)   /* Kern (reap): Task ist 
     for (k = 0; k < 8; k++) if (g.tab[2 * k] == t) frei(k);
 }
 /* Ausnahme im 32-Bit-Code (RD32A ex_kill/rm_kill): Realmodus auf dem Stapel des Tasks. Speicher frei, Meldung, Task beenden. */
+static char *hx(char *d, DWORD v, WORD n) { while (n--) *d++ = "0123456789ABCDEF"[(WORD)(v >> (n * 4)) & 15]; return d; }
+static char *dz(char *d, WORD v) { *d++ = (char)('0' + v / 10 % 10); *d++ = (char)('0' + v % 10); return d; }
+static void fehllog(WORD nr)                      /* Absturz in RD2FEHL.LOG im RD2-Ordner anhaengen (Karsten, 30.11.2026) */
+{
+    static char z[200], n[80]; static const char *art[5] = { "Division durch 0", "Ungueltiger Befehl", "Stapelfehler", "Schutzverletzung", "Seitenfehler" };
+    SYSINFO si; char *d = z; const char FAR *q; WORD jj = 0, mm = 0, tt = 0, hh = 0, mi = 0, sk = 0, len; short f;
+    _asm {
+        mov  ah, 2Ah
+        int  21h
+        mov  jj, cx
+        mov  mm, dx
+        mov  ah, 2Ch
+        int  21h
+        mov  hh, cx
+        mov  sk, dx
+    }
+    tt = mm & 0xFF; mm >>= 8; mi = hh & 0xFF; hh >>= 8; sk >>= 8;
+    d = dz(d, tt); *d++ = '.'; d = dz(d, mm); *d++ = '.'; d = dz(d, jj / 100); d = dz(d, jj); *d++ = ' ';
+    d = dz(d, hh); *d++ = ':'; d = dz(d, mi); *d++ = ':'; d = dz(d, sk); *d++ = ' ';
+    for (q = pfad; *q && d < z + 110; ) *d++ = *q++;
+    for (q = ": Ausnahme "; *q; ) *d++ = *q++;
+    d = hx(d, nr, 2); *d++ = ' '; *d++ = '(';
+    for (q = art[g_exnr < 5 ? g_exnr : 0]; *q; ) *d++ = *q++;
+    for (q = ") bei EIP "; *q; ) *d++ = *q++;
+    d = hx(d, g_exeip, 8); *d++ = '\r'; *d++ = '\n'; len = (WORD)(d - z);
+    KernInfo(&si);
+    for (d = n, q = si.home; *q && d < n + 64; ) *d++ = *q++;
+    if (d > n && d[-1] != '\\') *d++ = '\\';
+    for (q = "RD2FEHL.LOG"; (*d++ = *q++) != 0; ) ;
+    if ((f = FileOpen(n, FO_WRITE | FO_DENYNONE)) < 0) f = FileCreate(n, 0);
+    if (f < 0) return;
+    FileSeek(f, 0L, 2);
+    FileWrite(f, z, len);
+    FileClose(f);
+}
 void __far rd32_ausnahme(void)
 {
     static const BYTE nr[5] = { 0, 6, 12, 13, 14 }; WORD k;
     DbgHex("RD32: Ausnahme", nr[g_exnr < 5 ? g_exnr : 0]); DbgHex("RD32: bei", g_exeip);
+    fehllog(nr[g_exnr < 5 ? g_exnr : 0]);
     for (k = 0; k < 8 && !(g.tab[2 * k] && g.tab[2 * k + 1] == g_extb); k++) ;
     if (k < 8) frei(k);
     MsgBox(0, "Das 32-Bit-Programm hat einen Fehler verursacht\nund wurde beendet.", "RD2/32", MB_OK | MB_ERROR);

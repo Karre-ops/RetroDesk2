@@ -133,7 +133,7 @@ DISKFRAG.EXE     4096    0   T  Test: Diskettenabfrage im Grafikbetrieb (Audit K
 DOPPFMT.EXE      4096    0   T  Test: RDFORMAT doppelt starten (Audit M4)
 
 SWAPTEST.EXE     4096    0   T  SDK-Beispiel: kontrollierter Speicherfehler, Statistik, Inhaltspruefung; V zeigt Last im Taskmanager
-RD32.MOD         7168    7   Z  RD2/32-Programme (PLAN_32BIT 4a, ab 386; 21.11.: 5 KB fuer Abmelden beim Host): DPMI-Anmeldung, 32-Bit-Bild laden, Bruecke API/Rueckrufe (20.11.2026)
+RD32.MOD         8448    8.25 Z  RD2/32-Programme (PLAN_32BIT 4a, ab 386; 21.11.: 5 KB fuer Abmelden beim Host): DPMI-Anmeldung, 32-Bit-Bild laden, Bruecke API/Rueckrufe (20.11.2026); 30.11.2026 +1280: Fehlerprotokoll RD2FEHL.LOG
 VOLL32.EXE       9216    0   Z  Beispiel RD2/32: Fenster, 1 MB Feld, Vollbild 13h (test/rd32.sh)
 RD32C0.OBJ       2048    0   Z  SDK RD2/32: Startcode (Kopf, Umschaltung)
 RD32C0V.OBJ      2048    0   Z  SDK RD2/32: Startcode mit Vollzugriff (4 GB, ohne Speicherschutz)
