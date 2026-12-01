@@ -72,6 +72,8 @@ static int schirm_(void);
 static void leistemenue(HDC d);
 static void sbmal(WORD i, WORD bar, HDC d);
 static void menulauf(WORD i, int bar, int maus);
+static void altmenu(WORD i, char c);
+static const char altz[];
 static void sbklick(WORD i, WORD bar, short x, short y);
 static void aufdecken(const RECT *scr);
 static BYTE pnach;
@@ -783,6 +785,7 @@ DWORD RDEXPORT u_DefWindowProc(HWND h, WORD m, WORD p1, DWORD p2)
                 if (j != dsk && !w_[j].dis && !(w_[j].stil & WS_POPUP) && (w_[j].vis || (w_[j].flags & F_MIN))) k = j;
             if (k && k != act) u_ShowWindow(hw(k), SW_RESTORE);
         }
+        else if (p1 >= 0x110 && p1 <= 0x132 && (HIWORD(p2) & KS_ALT) && altz[p1 - 0x110]) altmenu(top(i) == act || !dsk ? top(i) : dsk, altz[p1 - 0x110]);   /* Alt+Buchstabe: Menuetitel (01.12.2026) */
         else if ((p1 == ' ' || p1 == 0x139) && (HIWORD(p2) & KS_ALT) && dsk) PostMessage(hw(dsk), M_SYSMENU, 0, 0);   /* Alt+Leertaste: Menue "RD" */
         return 0;
     }
@@ -1131,12 +1134,23 @@ static WORD klapp(WORD i, BYTE FAR *q, short x, short y, int bar, int *weiter, i
     return id;
 }
 static BYTE FAR *ntes(BYTE FAR *p, int k) { while (p && k--) p = mnext(p); return p; }
+static const char altz[] = "QWERTZUIOP\0\0\0\0ASDFGHJKL\0\0\0\0\0YXCVBNM";   /* Scancode 10h-32h -> Buchstabe (deutsche Belegung) */
+static void altmenu(WORD i, char c)               /* Alt+Buchstabe: Titel mit &c in der Leiste von i oeffnen */
+{
+    HMENU hm = w_[i].menu; BYTE FAR *p, FAR *q = 0; int k;
+    if (!i || !hm || !bn || !(p = mlock(hm))) return;
+    for (k = 0; k < bn && (q = ntes(p, k)) != 0 && mkey((LPCSTR)(q + 4)) != c; k++) ;
+    munlock(hm);
+    if (k < bn && q) menulauf(i, k, 0);
+}
+static BYTE moffen;                               /* Menue offen: kein zweites darueber (01.12.2026, Menues lagen uebereinander) */
 static void menulauf(WORD i, int bar, int maus)   /* Menueleiste des Fensters i, Titel bar */
 {
     HMENU hm = w_[i].menu; BYTE FAR *p, FAR *q; HDC d; RECT r; int w; WORD id = 0;
-    if (!hm || !bn) return;
+    if (!hm || !bn || moffen) return;
+    moffen = 1;
     while (bar >= 0 && bar < bn) {
-        if (!(p = mlock(hm))) return;
+        if (!(p = mlock(hm))) { moffen = 0; return; }
         sendi(i, M_MENUOPEN, (WORD)bar, hm);
         q = ntes(p, bar);
         r.l = bx[bar]; r.r = bx[bar + 1]; r.t = 0; r.b = mh - 1;
@@ -1148,6 +1162,7 @@ static void menulauf(WORD i, int bar, int maus)   /* Menueleiste des Fensters i,
         munlock(hm);
         bar = w; maus = 0;
     }
+    moffen = 0;
     if (id) PostMessage(hw(i), M_COMMAND, id, 0);
     else if (bar == -2 && dsk) PostMessage(hw(dsk), M_SYSMENU, 0, 0);   /* weiter nach links auf "RD" */
 }
