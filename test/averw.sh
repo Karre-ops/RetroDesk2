@@ -4,7 +4,7 @@
 #    (Ordner DATEN\ mit Unterordner, EXTRA.TXT nicht), INSTALL.INI dabei, RD2AVERW.INI, Symbol in APPS2SYM.DAT.
 # 2. Zweites Paket ZWEI mit [Einstellungen] Basis=C:\APPS -> C:\APPS\ZWEI; Liste hat 2 Eintraege.
 # 3. Kaputte Pakete: ohne INSTALL.INI, Startprogramm fehlt -> abgelehnt, nichts installiert.
-# 4. Shell: Menue RD2-Anwendungen (Alt+N, Eingabe) startet TESTAPP (LEER.EXE meldet sich auf COM1); Symbol aus APPS2SYM.DAT.
+# 4. Shell: Menue RD2-Programme (Alt+R, Eingabe) startet TESTAPP (LEER.EXE meldet sich auf COM1); Symbol aus APPS2SYM.DAT.
 # 5. /M TESTAPP C:\SPIELE\TESTAPP: Dateien auf C:, alter Ordner weg, Ordner/Programm in der INI neu.
 # 6. /D TESTAPP: Ordner weg, Symbol weg, Liste 1=ZWEI, Abschnitt [TESTAPP] weg; ZWEI erneut installieren = ersetzen.
 cd "$(dirname "$0")/.."
@@ -75,15 +75,15 @@ lauf 'A:\RD2\RD2AVERW.EXE T A:\OHNEPRG.RDP'
 pruef "Startprogramm fehlt: abgelehnt, kein Ordner" "echo \"\$L\" | grep -q 'RD2AVERW: Meldung Das Startprogramm FEHLT.EXE' && ! mdir $C ::/APPS/KAPUTT >/dev/null 2>&1 && ! mdir -i $IMG ::/RD2/RD2AVERW.$$$ >/dev/null 2>&1"
 pruef "kein RD2AVTMP.INI liegen geblieben" "! mdir -i $IMG ::/RD2/RD2AVTMP.INI >/dev/null 2>&1"
 
-# ---- 4. Shell: Menue RD2-Anwendungen ----
+# ---- 4. Shell: Menue RD2-Programme ----
 start 'SHELL.EXE'
 if waitn "SHELL: bereit"; then
-  sleep 2; $Q "sendkey alt-n" >/dev/null 2>&1; sleep 1.5; $Q "sendkey ret" >/dev/null 2>&1
+  sleep 2; $Q "sendkey alt-r" >/dev/null 2>&1; sleep 1.5; $Q "sendkey ret" >/dev/null 2>&1
   waitn "LEER: Kern-API" 60
   sleep 1; $Q "sendkey alt-spc" >/dev/null 2>&1; sleep 1; $Q "sendkey b" >/dev/null 2>&1; sleep 1; $Q "sendkey ret" >/dev/null 2>&1
 fi
 ende 40; kill $QP 2>/dev/null
-pruef "Shell: Menue RD2-Anwendungen startet TESTAPP" "echo \"\$L\" | grep -q 'SHELL: Anwendung' && echo \"\$L\" | grep -q 'LEER: Kern-API'"
+pruef "Shell: Menue RD2-Programme startet TESTAPP" "echo \"\$L\" | grep -q 'SHELL: Anwendung' && echo \"\$L\" | grep -q 'LEER: Kern-API'"
 
 # ---- 5. verschieben ----
 lauf 'A:\RD2\RD2AVERW.EXE T /M TESTAPP C:\SPIELE\TESTAPP'

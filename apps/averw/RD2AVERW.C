@@ -14,14 +14,14 @@
  * Ergebnis: Dateien in <Ziel> (Vorgabe <RD2>\RD2APPS\<Kurzname>), Eintrag in <RD2>\RD2AVERW.INI
  *   ([Anwendungen] 1=KURZNAME ..., [KURZNAME] Name, Version, Hersteller, Ordner, Programm, Symbol, Paket, Dateien),
  *   Symbol in <RD2>\APPS2SYM.DAT (wie FARBSYM.DAT: char name[8], WORD nr, WORD laenge, RDB1; der Kern zeichnet
- *   es fuer das Startprogramm). Die Shell liest das Menue RD2-Anwendungen neu (Nachricht "RD2_PROGRAMME").
+ *   es fuer das Startprogramm). Die Shell liest das Menue RD2-Programme neu (Nachricht "RD2_PROGRAMME").
  */
 /* SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2.H"
 #include "ZK.H"
 
 #define MAXE   160                                /* Eintraege im Paket */
-#define MAXA   12                                 /* Anwendungen (Menue RD2-Anwendungen der Shell) */
+#define MAXA   12                                 /* Anwendungen (Menue RD2-Programme der Shell) */
 #define SYMMAX 8192                               /* Symboldatei im Paket hoechstens */
 #define ID_LISTE 40
 #define ID_INFO  41
@@ -67,7 +67,7 @@ static short frage(HWND o, WORD id, LPCSTR a, LPCSTR b, LPCSTR c, WORD flags)
     return MsgBox(o, t, StrGet(hi, 1), flags);
 }
 static void hpfad(char *d, LPCSTR n) { scpy(d, home, 80); scat(d, n, 80); }   /* <RD2>\n */
-static void melden(void)                          /* Shell liest das Menue RD2-Anwendungen neu */
+static void melden(void)                          /* Shell liest das Menue RD2-Programme neu */
 {
     TASKINFO ti; HTASK k; WORD m = MsgRegister("RD2_PROGRAMME");
     for (k = TaskFirst(&ti); k; k = TaskNext(k, &ti)) PostTask(k, m, 0, 0);

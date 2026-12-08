@@ -179,7 +179,7 @@ Reihenfolge beim Start eines Fensters: `M_CREATE`, `M_SIZE`, `M_SHOW`, `M_ACTIVA
 
 `RD2AVERW.EXE` installiert RD2-Anwendungen aus RDP-Paketen (ZIP mit `INSTALL.INI`, Endung `.RDP`), standardmäßig nach
 `<RD2>\RD2APPS\<Kurzname>`, und deinstalliert oder verschiebt sie. Aufruf über das RD-Menü und per Doppelklick auf
-eine `.RDP`-Datei. Die Shell zeigt die installierten Anwendungen im Menü **RD2-Anwendungen** (aus `RD2AVERW.INI`,
+eine `.RDP`-Datei. Die Shell zeigt die installierten Anwendungen im Menü **RD2-Programme** (aus `RD2AVERW.INI`,
 bis 12). Symbole stehen in `APPS2SYM.DAT` (Format wie `FARBSYM.DAT`, gilt auf jedem Schirm). Einzelheiten:
 [SOFTWAREVERWALTUNG.md](SOFTWAREVERWALTUNG.md).
 

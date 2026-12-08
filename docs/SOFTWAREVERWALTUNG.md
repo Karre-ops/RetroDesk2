@@ -7,7 +7,7 @@ Anwendungen an, verschiebt sie in einen anderen Ordner und deinstalliert sie wie
 |---|---|
 | Programm | `RD2AVERW.EXE` im RD2-Verzeichnis (`apps/averw/`, Netzdiskette) |
 | Aufruf | RD-Menü „Softwareverwaltung…“, Doppelklick auf eine `.RDP`-Datei im Dateimanager |
-| Start der Anwendungen | Menü **RD2-Anwendungen** der Shell (bis 12 Einträge) |
+| Start der Anwendungen | Menü **RD2-Programme** der Shell, unter den angehefteten Programmen (bis 12 installierte) |
 | Verwaltungsdaten | `RD2AVERW.INI` im RD2-Verzeichnis |
 | Symbole | `APPS2SYM.DAT` im RD2-Verzeichnis (getrennt von `FARBSYM.DAT`, das nur für Systemprogramme ist) |
 | Pakete bauen | `python3 tools/mkrdp.py AUS.RDP ORDNER` |
@@ -30,7 +30,7 @@ Höchstens 160 Einträge je Paket.
 
 ```ini
 [Paket]
-Name=Burgenkampf          ; Softwarename (Anzeige, Menü RD2-Anwendungen), bis 31 Zeichen
+Name=Burgenkampf          ; Softwarename (Anzeige, Menü RD2-Programme), bis 31 Zeichen
 Kurzname=BURGEN           ; 1 bis 8 Zeichen A-Z 0-9 _ - ; Schlüssel in RD2AVERW.INI und Vorgabe-Ordnername
 Version=1.2
 Hersteller=Karsten        ; Herkunft/Hersteller
@@ -78,7 +78,8 @@ python3 tools/mkrdp.py out/BURGEN.RDP pfad/zum/ordner
    Nicht erlaubt sind die Wurzel eines Laufwerks, das RD2-Verzeichnis selbst und Ordner, in denen RD2 liegt.
 4. Dateien laut `[Dateien]` entpacken (mit CRC-Prüfung). Bei einem Fehler wird der Ordner wieder gelöscht.
 5. Symbol nach `APPS2SYM.DAT`, Eintrag in `RD2AVERW.INI`, die Shell nimmt die Anwendung ins Menü
-   **RD2-Anwendungen** auf (Menütext = Name, Klick startet das Startprogramm).
+   **RD2-Programme** auf (Menütext = Name, Klick startet das Startprogramm). Installierte Programme stehen dort unter den
+   angehefteten (PROGRAMM.LST) und zählen beim Kennbuchstaben weiter.
 
 Ist dieselbe Anwendung (gleicher Kurzname) schon installiert, fragt die Softwareverwaltung, ob sie ersetzt werden soll.
 Die alte Fassung wird dann vorher deinstalliert. Es sind höchstens 12 Anwendungen möglich (so viele Plätze hat das Menü).
@@ -97,7 +98,7 @@ Ordner der gewählten Anwendung.
 
 - **Installieren…**: RDP-Paket auswählen und installieren (wie oben).
 - **Deinstallieren**: nach Rückfrage wird der Ordner der Anwendung komplett gelöscht, das Symbol aus
-  `APPS2SYM.DAT` entfernt und der Eintrag aus dem Menü RD2-Anwendungen genommen.
+  `APPS2SYM.DAT` entfernt und der Eintrag aus dem Menü RD2-Programme genommen.
 - **Verschieben…**: neuer Ordner (darf noch nicht existieren). Die Dateien werden kopiert, danach der alte Ordner
   gelöscht, `Ordner=` und `Programm=` in `RD2AVERW.INI` angepasst. Schlägt das Kopieren fehl, bleibt alles, wie es war.
 
@@ -116,7 +117,7 @@ RD2AVERW T ...                Testmodus: keine Rückfragen, Vorgabeziel, Meldung
 Liegt im RD2-Verzeichnis und wird nur von der Softwareverwaltung geschrieben. Die Shell liest sie für das Menü.
 
 ```ini
-[Anwendungen]             ; Reihenfolge im Menü RD2-Anwendungen, lückenlos 1..n
+[Anwendungen]             ; Reihenfolge im Menü RD2-Programme, lückenlos 1..n
 1=BURGEN
 2=GRUSS
 

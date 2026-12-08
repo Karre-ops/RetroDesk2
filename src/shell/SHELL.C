@@ -39,7 +39,7 @@
 #define CM_PRG    401                             /* 401..412: angeheftete RD2-Programme, 421..432: DOS-Programme */
 #define CM_DPRG   421
 #define CM_DLEER  433
-#define CM_APP    441                             /* 441..452: Anwendungen der Softwareverwaltung (RD2AVERW.INI), 453 = "(keine)" */
+#define CM_APP    441                             /* 441..452: Menue RD2-Programme, von der Softwareverwaltung installiert (RD2AVERW.INI) */
 #define MAXA      12
 static WORD szeit; static BYTE slauf;                /* RD2.INI [Schoner] Zeit= Sekunden (0 = aus), laeuft schon */
 #define CM_PLEER  413
@@ -670,7 +670,7 @@ static BYTE rd2prg(LPCSTR p)                      /* RD2-Programm: .EXE mit Kenn
     return r;
 }
 static WORD mprg;
-/* Menue RD2-Anwendungen: von der Softwareverwaltung (RD2AVERW.EXE) installierte Anwendungen, RD2AVERW.INI im
+/* Menue RD2-Programme, unter den angehefteten: von der Softwareverwaltung (RD2AVERW.EXE) installierte Anwendungen, RD2AVERW.INI im
    RD2-Verzeichnis: [Anwendungen] 1=KURZNAME ..., je Anwendung [KURZNAME] Name=, Programm= (08.12.2026) */
 static const char avini[] = "RD2AVERW.INI";
 static BYTE napp;
@@ -679,12 +679,12 @@ static void appladen(void)                        /* Platzhalter im Menue: 23 Ze
 {
     char k[9], t[28]; WORD n;
     for (napp = 0; napp < MAXA && appkurz(napp, k); napp++) {
-        t[0] = '&'; t[1] = (char)(napp < 9 ? '1' + napp : 'A' + napp - 9); t[2] = ' ';
+        WORD z = npm + napp;                      /* Kennbuchstabe weiterzaehlen hinter den angehefteten */
+        t[0] = '&'; t[1] = (char)(z < 9 ? '1' + z : 'A' + z - 9); t[2] = ' ';
         ProfileGetStr(avini, k, "Name", k, t + 3, sizeof t - 3);
         MenuText(mbar, CM_APP + napp, t);
     }
     for (n = napp; n < MAXA; n++) MenuText(mbar, CM_APP + n, 0);
-    MenuText(mbar, CM_APP + MAXA, napp ? 0 : StrGet(inst, 51));
 }
 static void prgladen(void)                        /* PROGRAMM.LST lesen, Menue Programme fuellen */
 {
