@@ -17,7 +17,7 @@
 #define IC_DOK    5
 #define CM_INFO   1
 #define CM_ENDE   2
-#define CM_ZUB    3                             /* 3..10: Zubehoer Uhr, Notizblock, Rechner, Optionen, Netzwerk, FTP, IRC, DOS-Fenster */
+#define CM_ZUB    3                             /* 3..17: Zubehoer Uhr, Notizblock, Rechner, Optionen, Netzwerk, FTP, IRC, DOS-Fenster, ..., Softwareverwaltung */
 #define CM_OEFFNEN 101
 #define CM_ZU     102
 #define CM_HOCH   103
@@ -39,6 +39,8 @@
 #define CM_PRG    401                             /* 401..412: angeheftete RD2-Programme, 421..432: DOS-Programme */
 #define CM_DPRG   421
 #define CM_DLEER  433
+#define CM_APP    441                             /* 441..452: Anwendungen der Softwareverwaltung (RD2AVERW.INI), 453 = "(keine)" */
+#define MAXA      12
 static WORD szeit; static BYTE slauf;                /* RD2.INI [Schoner] Zeit= Sekunden (0 = aus), laeuft schon */
 #define CM_PLEER  413
 #define MAXP      12
@@ -251,7 +253,7 @@ static void starten(LPCSTR p)
     {   static const char tx[] = "TXT\0INI\0DOC\0NFO\0DIZ\0LOG\0";   /* Textdateien: RDEDIT (Programmdiskette), sonst Notizblock */
         char n[80]; WORD i;
         for (i = 0; i < sizeof tx - 1; i += 4) if (endung(p, tx + i) && ((werkzeug(n, "RDEDIT.EXE") && TaskExec(n, p, SW_SHOW)) || (werkzeug(n, "NOTIZ.EXE") && TaskExec(n, p, SW_SHOW)))) return; }
-    {   static const char zu[] = "ZIPRDZIP.EXE\0BMPRDBILD.EXE\0PCXRDBILD.EXE\0GIFRDBILD.EXE\0JPGRDBILD.EXE\0INFRDSETUP.EXE\0";   /* Dateizuordnung: Endung, Programm */
+    {   static const char zu[] = "RDPRD2AVERW.EXE\0ZIPRDZIP.EXE\0BMPRDBILD.EXE\0PCXRDBILD.EXE\0GIFRDBILD.EXE\0JPGRDBILD.EXE\0INFRDSETUP.EXE\0";   /* Dateizuordnung: Endung, Programm (RDP: Paket der Softwareverwaltung) */
         char n[80]; WORD i;
         for (i = 0; i < sizeof zu - 1; i += slen(zu + i) + 1) if (endung(p, zu + i) && werkzeug(n, zu + i + 3) && TaskExec(n, p, SW_SHOW)) return; }
     if (endung(p, "EXE") && bedarf(p)) return;
@@ -668,6 +670,22 @@ static BYTE rd2prg(LPCSTR p)                      /* RD2-Programm: .EXE mit Kenn
     return r;
 }
 static WORD mprg;
+/* Menue RD2-Anwendungen: von der Softwareverwaltung (RD2AVERW.EXE) installierte Anwendungen, RD2AVERW.INI im
+   RD2-Verzeichnis: [Anwendungen] 1=KURZNAME ..., je Anwendung [KURZNAME] Name=, Programm= (08.12.2026) */
+static const char avini[] = "RD2AVERW.INI";
+static BYTE napp;
+static WORD appkurz(WORD n, char *k) { char z[4]; zahl(z, n + 1); return ProfileGetStr(avini, "Anwendungen", z, "", k, 9) && k[0]; }
+static void appladen(void)                        /* Platzhalter im Menue: 23 Zeichen ("&1 " + Name)  */
+{
+    char k[9], t[28]; WORD n;
+    for (napp = 0; napp < MAXA && appkurz(napp, k); napp++) {
+        t[0] = '&'; t[1] = (char)(napp < 9 ? '1' + napp : 'A' + napp - 9); t[2] = ' ';
+        ProfileGetStr(avini, k, "Name", k, t + 3, sizeof t - 3);
+        MenuText(mbar, CM_APP + napp, t);
+    }
+    for (n = napp; n < MAXA; n++) MenuText(mbar, CM_APP + n, 0);
+    MenuText(mbar, CM_APP + MAXA, napp ? 0 : StrGet(inst, 51));
+}
 static void prgladen(void)                        /* PROGRAMM.LST lesen, Menue Programme fuellen */
 {
     char p[80], t[24], sec[9]; HMEM h; char FAR *b; short f; WORD n = 0, i, k; BYTE ds = 0;
@@ -707,6 +725,7 @@ static void prgladen(void)                        /* PROGRAMM.LST lesen, Menue P
     for (k = npm; k < MAXP; k++) MenuText(mbar, CM_PRG + k, 0);
     for (k = ndm; k < MAXP; k++) MenuText(mbar, CM_DPRG + k, 0);
     MenuText(mbar, CM_PLEER, 0); MenuText(mbar, CM_DLEER, 0);   /* kein Platzhalter */
+    appladen();
     if (lsel >= nlw + nps) lsel = nlw + nps - 1;
     if (desk) InvalidateRect(desk, 0, FALSE);
 }
@@ -1076,13 +1095,14 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
         else if (p1 == CM_PSTART && lsel >= nlw) starten(prg[psy[lsel - nlw]]);
         else if (p1 == CM_PWEG && lsel >= nlw) pdesk(prgn[psy[lsel - nlw]], 0);
         else if (p1 == CM_FDISK) einrichten();
-        else if (p1 >= CM_ZUB && p1 < CM_ZUB + 14) { static const char *zn[] = { "UHR.EXE", "NOTIZ.EXE", "RECHNER.EXE", "OPTIONEN.EXE", "RDNET.EXE", "RDFTP.EXE", "RDIRC.EXE", "RDSHELL.EXE", "PAPIERK.EXE", "TASKMAN.EXE", "MAUS.EXE", "SCHONER.EXE", "INSTALL.EXE", "RDEDIT.EXE" }; char p[80];
+        else if (p1 >= CM_ZUB && p1 < CM_ZUB + 15) { static const char *zn[] = { "UHR.EXE", "NOTIZ.EXE", "RECHNER.EXE", "OPTIONEN.EXE", "RDNET.EXE", "RDFTP.EXE", "RDIRC.EXE", "RDSHELL.EXE", "PAPIERK.EXE", "TASKMAN.EXE", "MAUS.EXE", "SCHONER.EXE", "INSTALL.EXE", "RDEDIT.EXE", "RD2AVERW.EXE" }; char p[80];
             if (werkzeug(p, zn[p1 - CM_ZUB])) starten(p); }
         else if (p1 == CM_SYMB || p1 == CM_LISTE) ansicht(p1 == CM_LISTE);
         else if (p1 >= CM_SORT && p1 < CM_SORT + 4) sortwahl((BYTE)(p1 - CM_SORT));
         else if (p1 == CM_VERST) { verst ^= 1; MenuCheck(mbar, CM_VERST, verst); dbgh("versteckte", verst); alle_neu(); }
         else if (p1 >= CM_PRG && p1 < CM_PRG + npm) starten(prg[pm[p1 - CM_PRG]]);
         else if (p1 >= CM_DPRG && p1 < CM_DPRG + ndm) starten(prg[dm[p1 - CM_DPRG]]);
+        else if (p1 >= CM_APP && p1 < CM_APP + napp) { char k[9], p[80]; if (appkurz(p1 - CM_APP, k) && ProfileGetStr(avini, k, "Programm", "", p, sizeof p)) { dbg("Anwendung"); starten(p); } }
         return 0;
     case M_TIMER:
         if (!slauf) uhr();                        /* Uhr in der Menueleiste ruht, solange der Schoner laeuft */
@@ -1136,6 +1156,7 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
     { SYSINFO si; char p[80], u[80]; int n; KernInfo(&si);   /* Menuepunkt nur von Diskette; RD2SETUP "I" startet die Installation auch aus einem Festplattenordner */
       MenuEnable(msys, CM_ZUB + 12, (si.home[0] | 0x20) < 'c' && werkzeug(u, "INSTALL.EXE"));
       MenuEnable(msys, CM_ZUB + 13, werkzeug(u, "RDEDIT.EXE"));     /* Editor liegt auf der Programmdiskette */
+      MenuEnable(msys, CM_ZUB + 14, werkzeug(u, "RD2AVERW.EXE"));   /* Softwareverwaltung (RDP-Pakete, 08.12.2026) */
       if (fweiter) ;                              /* Formatieren laeuft weiter, INSTALL kommt danach von RDFORMAT */
       else if (instneu && werkzeug(u, "INSTALL.EXE")) TaskExec(u, "", SW_SHOW);
       else if (werkzeug(p, "RD2.INI") && (n = ProfileGetInt(p, "System", "Installieren", 0)) >= 1 && n <= 2 && werkzeug(u, "INSTALL.EXE"))

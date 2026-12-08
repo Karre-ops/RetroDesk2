@@ -14,6 +14,7 @@ MENU 1
     ITEM "&DOS-Fenster"       10
     ITEM "&MÅll"              11
     ITEM "&Taskmanager"       12
+    ITEM "&Softwareverwaltung..." 17
     ITEM "Instal&lation auf Festplatte..." 15
     TRENNER
     ITEM "&Beenden..."         2
@@ -81,6 +82,21 @@ MENU 2
     ITEM "-----------" 411
     ITEM "-----------" 412
     ITEM "-" 413 GRAU
+  ENDE
+  POPUP "RD2-A&nwendungen"
+    ITEM "-----------------------" 441
+    ITEM "-----------------------" 442
+    ITEM "-----------------------" 443
+    ITEM "-----------------------" 444
+    ITEM "-----------------------" 445
+    ITEM "-----------------------" 446
+    ITEM "-----------------------" 447
+    ITEM "-----------------------" 448
+    ITEM "-----------------------" 449
+    ITEM "-----------------------" 450
+    ITEM "-----------------------" 451
+    ITEM "-----------------------" 452
+    ITEM "(keine installiert)" 453 GRAU
   ENDE
 ENDE
 MENU 3
@@ -188,6 +204,7 @@ TEXTE
   48 "ein Netz (Paketreiber)"
   49 "3D (3D-Karte oder 386)"
   50 "%s wollte resident bleiben.\nRD2 hat es danach wieder entfernt.\n\nKÅnftig allein starten (RD2 beendet sich\nund startet danach neu)?"
+  51 "(keine installiert)"
 ENDE
 SPRACHE EN
 MENU 1
@@ -205,6 +222,7 @@ MENU 1
     ITEM "&DOS window"        10
     ITEM "Tras&h"             11
     ITEM "&Task manager"      12
+    ITEM "&Software manager..." 17
     ITEM "Insta&ll to hard disk..." 15
     TRENNER
     ITEM "E&xit..."            2
@@ -272,6 +290,21 @@ MENU 2
     ITEM "-----------" 411
     ITEM "-----------" 412
     ITEM "-" 413 GRAU
+  ENDE
+  POPUP "RD2-A&pplications"
+    ITEM "-----------------------" 441
+    ITEM "-----------------------" 442
+    ITEM "-----------------------" 443
+    ITEM "-----------------------" 444
+    ITEM "-----------------------" 445
+    ITEM "-----------------------" 446
+    ITEM "-----------------------" 447
+    ITEM "-----------------------" 448
+    ITEM "-----------------------" 449
+    ITEM "-----------------------" 450
+    ITEM "-----------------------" 451
+    ITEM "-----------------------" 452
+    ITEM "(none installed)" 453 GRAU
   ENDE
 ENDE
 MENU 3
@@ -379,6 +412,7 @@ TEXTE
   48 "a network (packet driver)"
   49 "3D (3D card or 386)"
   50 "%s wanted to stay resident.\nRD2 removed it afterwards.\n\nRun it alone from now on (RD2 exits\nand restarts afterwards)?"
+  51 "(none installed)"
 ENDE
 SPRACHE ALLE
 SYMBOL 1 "FLOPPY.ICO"

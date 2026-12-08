@@ -1,0 +1,107 @@
+; Ressourcen fuer RD2AVERW.EXE (Softwareverwaltung, RDP-Pakete, 08.12.2026)
+SPRACHE DE
+TEXTE
+  1 "Softwareverwaltung"
+  2 "RDP-Paket installieren"
+  3 "RDP-Pakete|*.RDP|Alle|*.*|"
+  20 "%s lÑsst sich nicht îffnen."
+  21 "%s ist kein RDP-Paket (ZIP kaputt)."
+  22 "%s enthÑlt zu viele Dateien."
+  23 "%s ist kein RDP-Paket: INSTALL.INI fehlt."
+  24 "INSTALL.INI in %s ist unvollstÑndig:\nName, Kurzname (bis 8 Zeichen), Programm\nund [Dateien] sind nîtig."
+  25 "Das Startprogramm %s fehlt im Paket\noder steht nicht unter [Dateien]."
+  26 "Das Symbol %s fehlt im Paket\noder ist kein RDB-Bild."
+  31 "%s ist verschlÅsselt."
+  32 "%s ist mit einem unbekannten Verfahren gepackt."
+  34 "%s lÑsst sich nicht anlegen."
+  36 "%s: Schreiben fehlgeschlagen (Platte voll?)."
+  37 "%s ist beschÑdigt."
+  39 "Zu wenig Speicher."
+  40 "%s %s\nvon %s"
+  41 "%s ist schon installiert (Version %s).\nDurch Version %s ersetzen?"
+  42 "Es sind schon %s Anwendungen installiert.\nBitte erst eine deinstallieren."
+  43 "Der Ordner %s ist dafÅr nicht erlaubt."
+  44 "Den Ordner %s gibt es schon.\nTrotzdem dorthin installieren?"
+  45 "Der Ordner %s lÑsst sich nicht anlegen."
+  46 "APPS2SYM.DAT lÑsst sich nicht schreiben."
+  47 "%s ist installiert in\n%s\n\nStart Åber das MenÅ RD2-Anwendungen."
+  50 "%s ist nicht installiert."
+  51 "%s deinstallieren?\n\nDer Ordner %s\nwird komplett gelîscht."
+  52 "Der Ordner %s lie· sich nicht ganz lîschen."
+  53 "%s ist deinstalliert."
+  54 "%s verschieben\nvon %s nach:"
+  55 "Den Ordner %s gibt es schon."
+  56 "Kopieren nach %s fehlgeschlagen.\nDie Anwendung bleibt, wo sie war."
+  57 "%s liegt jetzt in\n%s"
+  60 "Keine Anwendungen installiert.\nInstallieren: RDP-Paket îffnen."
+  61 "Hersteller: %s, Version %s\nOrdner: %s"
+ENDE
+DIALOG 10 "Anwendung installieren" 0 0 260 96
+  STATIC   ""            42   8   6 244 30
+  STATIC   "Installieren &nach:" -1 8 40 244 10
+  EDIT                   20   8  52 244 12
+  BUTTON   "&Installieren" 1  60  74  80 14 STANDARD
+  BUTTON   "Abbruch"      2 150  74  70 14
+ENDE
+DIALOG 11 "Softwareverwaltung" 0 0 260 150
+  LIST                   40   8   8 244 82 WS_VSCROLL
+  STATIC   ""            41   8  94 244 24
+  BUTTON   "&Installieren..." 21   8 128  70 14
+  BUTTON   "&Deinstallieren"  22  82 128  70 14
+  BUTTON   "&Verschieben..."  23 156 128  56 14
+  BUTTON   "Schlie·en"    2 216 128  38 14 STANDARD
+ENDE
+SPRACHE EN
+TEXTE
+  1 "Software manager"
+  2 "Install RDP package"
+  3 "RDP packages|*.RDP|All|*.*|"
+  20 "Cannot open %s."
+  21 "%s is no RDP package (broken ZIP)."
+  22 "%s contains too many files."
+  23 "%s is no RDP package: INSTALL.INI is missing."
+  24 "INSTALL.INI in %s is incomplete:\nName, Kurzname (up to 8 characters), Programm\nand [Dateien] are required."
+  25 "The start program %s is missing in the package\nor not listed under [Dateien]."
+  26 "The icon %s is missing in the package\nor is no RDB image."
+  31 "%s is encrypted."
+  32 "%s uses an unknown compression method."
+  34 "Cannot create %s."
+  36 "%s: write failed (disk full?)."
+  37 "%s is damaged."
+  39 "Not enough memory."
+  40 "%s %s\nby %s"
+  41 "%s is already installed (version %s).\nReplace with version %s?"
+  42 "%s applications are already installed.\nPlease uninstall one first."
+  43 "The folder %s is not allowed for this."
+  44 "The folder %s already exists.\nInstall there anyway?"
+  45 "Cannot create folder %s."
+  46 "Cannot write APPS2SYM.DAT."
+  47 "%s has been installed in\n%s\n\nStart it from the RD2 applications menu."
+  50 "%s is not installed."
+  51 "Uninstall %s?\n\nThe folder %s\nwill be deleted completely."
+  52 "The folder %s could not be deleted completely."
+  53 "%s has been uninstalled."
+  54 "Move %s\nfrom %s to:"
+  55 "The folder %s already exists."
+  56 "Copying to %s failed.\nThe application stays where it was."
+  57 "%s is now in\n%s"
+  60 "No applications installed.\nTo install, open an RDP package."
+  61 "Vendor: %s, version %s\nFolder: %s"
+ENDE
+DIALOG 10 "Install application" 0 0 260 96
+  STATIC   ""            42   8   6 244 30
+  STATIC   "Install &to:" -1 8 40 244 10
+  EDIT                   20   8  52 244 12
+  BUTTON   "&Install"     1  60  74  80 14 STANDARD
+  BUTTON   "Cancel"       2 150  74  70 14
+ENDE
+DIALOG 11 "Software manager" 0 0 260 150
+  LIST                   40   8   8 244 82 WS_VSCROLL
+  STATIC   ""            41   8  94 244 24
+  BUTTON   "&Install..."  21   8 128  70 14
+  BUTTON   "&Uninstall"   22  82 128  70 14
+  BUTTON   "&Move..."     23 156 128  56 14
+  BUTTON   "Close"         2 216 128  38 14 STANDARD
+ENDE
+SPRACHE ALLE
+SYMBOL 1 "RD2AVERW.ICO"

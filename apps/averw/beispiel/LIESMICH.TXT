@@ -1,0 +1,2 @@
+Gruss - Beispielanwendung fuer RDP-Pakete.
+Installiert mit der Softwareverwaltung (RD-Menue).

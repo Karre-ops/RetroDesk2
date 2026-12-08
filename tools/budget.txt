@@ -51,7 +51,7 @@ SYS14.FNT        4096    0   S
 SYS16.FNT        4608    0   S
 DE.LNG           4096    2   S
 EN.LNG           4096    0   S
-SHELL.EXE       40960   31   S  Desktop, Dateimanager (Teile verwerfbar) (29.10.: 31 KB fuer Sortieren, Programme-Zuordnung, Editor im RD-Menue)
+SHELL.EXE       40960   31.5 S  Desktop, Dateimanager (Teile verwerfbar) (29.10.: 31 KB fuer Sortieren, Programme-Zuordnung, Editor im RD-Menue; 08.12.2026: 31,5 KB fuer Menue RD2-Anwendungen und RDP-Zuordnung der Softwareverwaltung)
 SHELLX.MOD       8192    7   S  Info, Laufwerksinfo, Eigenschaften (mit Startart, 22.11.), Suchen fuer SHELL (verwerfbar, 30.10.)
 UHR.EXE          9216 12   P  Zubehoer (4 KB Stapel: Nachladen laeuft darauf), Netzzeit per SNTP (Datumsrechnung mit long: +2,6 KB); 12.11.2026: eigenes Symbol
 NOTIZ.EXE       10240   10   P  Zubehoer
@@ -60,6 +60,8 @@ SCHONER.EXE      3072    8   P  Bildschirmschoner (Sterne, Uhr, Schwarz; RD2.INI
 DPRUEF.EXE       8192 10   P  Datentraeger pruefen (wie CHKDSK, FAT12/16, INT 25h/26h ueber RDDISK.MOD); 12.11.2026: eigenes Symbol
 DKOPIE.EXE       5120    8   P  Diskette kopieren (wie DISKCOPY, RDDISK.MOD/INT 13h), Zylinderpuffer beim Lauf
 RDSETUP.EXE      8192   12   N  Pakete mit SETUP.INF installieren/entfernen, 32-Bit-Teile nur ab 386 (PLAN_32BIT Schritt 1, 20.11.2026; Diskette 3, Diskette 2 ist voll)
+RD2AVERW.EXE    20480   28   N  Softwareverwaltung: RDP-Pakete (ZIP mit INSTALL.INI) installieren, deinstallieren, verschieben; RD2AVERW.INI, APPS2SYM.DAT (08.12.2026; Puffer 32+2+13 KB nur beim Installieren)
+GRUSS.RDP        8192    0   L  Beispielpaket fuer die Softwareverwaltung (HALLO als GRUSS, apps/averw/beispiel, 08.12.2026)
 TASKMAN.EXE      4096    8   P  Zubehoer Taskmanager: Ladeblock, RAM und Swap aktuell/Puffer/frei (1s), Beenden; weiter 3 Cluster
 PAPIERK.EXE      6144    8   P  Zubehoer Papierkorb (RD-Menue): X:\PAPIERK\PAPIERK.LST, wiederherstellen/loeschen/leeren, 8 KB Tabelle beim Lauf
 OPTIONEN.EXE    25600 16.5   P  (24.11.2026: 25 KB fuer Karte Drucker, Dialog 18 DE/EN) (31.10.: 21 KB Datei, RDKEYB-Zeile wird auch ohne Aenderung gerichtet) (31.10.: 16 KB fuer Belegungsliste *.KBD) (30.10.: 15 KB Speicher fuer 16 Grafikarten) Optionen (30.10.: 20 KB fuer CGA-Farbe und Schreibtischfarbe, 16 Farbnamen DE/EN): Karteikarten Grafik, Klang, Maus, Tastatur, Schoner, System (29.10.: +12 KB fuer alle Einstellungen, 12 Kartendialoge DE/EN, Grafik sofort mit Rueckfrage "Behalten?" 15 s, Maus- und Schonerdialog hierher; beim Lauf 24 KB Puffer fuer CONFIG.SYS/AUTOEXEC.BAT, nur solange offen); 12.11.2026: eigenes Symbol

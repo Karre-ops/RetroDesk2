@@ -42,7 +42,8 @@ bash test/voll.sh         # voller Testsatz, Ergebnis in obj/voll/ERGEBNIS.txt
 ```
 
 Dokumentation: [Spezifikation](docs/SPEC.md), [Funktionsliste](docs/FUNKTIONEN.md), [SDK](docs/SDK.TXT)
-([English](docs/SDK_EN.TXT)), [Hilfe-Format](docs/HILFE.md), offener Plan [DOS-Fenster per V86](docs/PLAN_V86.md).
+([English](docs/SDK_EN.TXT)), [Hilfe-Format](docs/HILFE.md), [Softwareverwaltung und RDP-Pakete](docs/SOFTWAREVERWALTUNG.md),
+offener Plan [DOS-Fenster per V86](docs/PLAN_V86.md).
 
 ## Lizenz
 

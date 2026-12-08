@@ -175,6 +175,14 @@ Reihenfolge beim Start eines Fensters: `M_CREATE`, `M_SIZE`, `M_SHOW`, `M_ACTIVA
 - Laufwerksmenü: „Formatieren...“ startet `RDFORMAT.EXE` für das Laufwerk (Diskette oder Festplatte).
 - Folgt: Listenansicht, `.APP`-Programmliste, Zustand in `RD2.STA`.
 
+### Softwareverwaltung (08.12.2026)
+
+`RD2AVERW.EXE` installiert RD2-Anwendungen aus RDP-Paketen (ZIP mit `INSTALL.INI`, Endung `.RDP`), standardmäßig nach
+`<RD2>\RD2APPS\<Kurzname>`, und deinstalliert oder verschiebt sie. Aufruf über das RD-Menü und per Doppelklick auf
+eine `.RDP`-Datei. Die Shell zeigt die installierten Anwendungen im Menü **RD2-Anwendungen** (aus `RD2AVERW.INI`,
+bis 12). Symbole stehen in `APPS2SYM.DAT` (Format wie `FARBSYM.DAT`, gilt auf jedem Schirm). Einzelheiten:
+[SOFTWAREVERWALTUNG.md](SOFTWAREVERWALTUNG.md).
+
 ### Formatieren und Partitionieren
 
 `RDFORMAT.EXE` (FreeDOS FORMAT 0.92a, `src/disk/fdformat`) und `RDFDISK.EXE` (Free FDISK 1.3, `src/disk/fdfdisk`,
