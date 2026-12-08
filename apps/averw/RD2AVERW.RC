@@ -46,9 +46,9 @@ ENDE
 DIALOG 11 "Softwareverwaltung" 0 0 260 150
   LIST                   40   8   8 244 82 WS_VSCROLL
   STATIC   ""            41   8  94 244 24
-  BUTTON   "&Installieren..." 21   8 128  70 14
+  BUTTON   "&Installieren"    21   8 128  70 14
   BUTTON   "&Deinstallieren"  22  82 128  70 14
-  BUTTON   "&Verschieben..."  23 156 128  56 14
+  BUTTON   "&Verschieben"     23 156 128  56 14
   BUTTON   "Schlieáen"    2 216 128  38 14 STANDARD
 ENDE
 SPRACHE EN
@@ -98,9 +98,9 @@ ENDE
 DIALOG 11 "Software manager" 0 0 260 150
   LIST                   40   8   8 244 82 WS_VSCROLL
   STATIC   ""            41   8  94 244 24
-  BUTTON   "&Install..."  21   8 128  70 14
+  BUTTON   "&Install"     21   8 128  70 14
   BUTTON   "&Uninstall"   22  82 128  70 14
-  BUTTON   "&Move..."     23 156 128  56 14
+  BUTTON   "&Move"        23 156 128  56 14
   BUTTON   "Close"         2 216 128  38 14 STANDARD
 ENDE
 SPRACHE ALLE
