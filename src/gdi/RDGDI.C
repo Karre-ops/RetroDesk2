@@ -205,8 +205,12 @@ static void ex(short l, short t, short r, short b)
 static void __far __loadds mhandler(WORD ev, WORD bt, WORD x, WORD y)
 {
     WORD i;
-    mx = (short)x; my = (short)y; mbt = bt;
+    mx = (short)x; my = (short)y; mbt = bt & 0xFF;
     if (ev & 1) moved = 1;
+    if ((ev & 0x80) && (BYTE)(mqs - mqk) < 16) {  /* Mausrad (WheelAPI, BH = Raststufen, + = zum Benutzer hin) */
+        volatile MEV *e = &mq[mqs & 15];
+        e->art = 4; e->taste = (BYTE)(bt >> 8); e->x = (short)x; e->y = (short)y; mqs++;
+    }
     for (i = 0; i < 3; i++) {                     /* Bits 1/2 links, 3/4 rechts, 5/6 Mitte */
         WORD a = (ev >> (1 + 2 * i)) & 3;
         WORD k;                                   /* a = 3: Druecken und Loslassen in einem Aufruf (kurzer Klick, */
@@ -228,7 +232,7 @@ static void mausan(void)                          /* Kern hat den Treiber schon 
     m33(4, 0, (WORD)mx, (WORD)my);
     mqk = mqs = 0; moved = 0; cvis = 1; con = 0;
     { WORD v = (WORD)(7 - ((si.maus >> 8) & 7)) * 2; if (v - 4 < 9) m33(0x0F, 0, v, v * 2); }   /* Tempo 1..5 -> 12..4 Mickeys je 8 Punkte (3 = Treiberstandard 8), nach jedem Zuruecksetzen */
-    m33h(0x0C, 0x7F, (void (__far *)(void))mhandler);
+    m33h(0x0C, 0xFF, (void (__far *)(void))mhandler);   /* Bit 7: Rad (CuteMouse, RDMAUS) */
     cli(); zhin(); sti();
 }
 static void mausaus(void)
@@ -238,7 +242,7 @@ static void mausaus(void)
     cli(); zweg(); cvis = 0; sti();
     maus = 0;
 }
-/* fuer den Kern: naechstes Ereignis. e[0] 1 bewegt / 2 gedrueckt / 3 losgelassen,
+/* fuer den Kern: naechstes Ereignis. e[0] 1 bewegt / 2 gedrueckt / 3 losgelassen / 4 Rad (e[1] Raststufen),
    e[1] Taste 1..3 (bei Bewegung: Tastenbits), e[2] x, e[3] y. 0 = keins */
 WORD RDEXPORT g_MausHole(WORD FAR *e)
 {
@@ -247,7 +251,8 @@ WORD RDEXPORT g_MausHole(WORD FAR *e)
     if (mqk != mqs) {
         volatile MEV *q = &mq[mqk & 15];
         e[0] = q->art; e[1] = q->taste; e[2] = (WORD)q->x; e[3] = (WORD)q->y; mqk++;
-        if (si.maus & 0x8000 && (e[1] & 3) % 3) e[1] ^= 3;   /* Linkshaender: Taste 1/2 tauschen */
+        if (q->art == 4) e[1] = (WORD)(short)(signed char)q->taste;   /* Rad: Raststufen mit Vorzeichen */
+        else if (si.maus & 0x8000 && (e[1] & 3) % 3) e[1] ^= 3;   /* Linkshaender: Taste 1/2 tauschen */
     } else if (moved) { moved = 0; e[0] = 1; e[1] = mbt; e[2] = (WORD)mx; e[3] = (WORD)my; }
     else r = 0;
     sti();

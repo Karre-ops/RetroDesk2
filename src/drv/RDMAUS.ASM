@@ -6,6 +6,11 @@
 ;         /Q2../Q7        IRQ der Busmaus vorgeben (sonst wird er gesucht, Rueckfall 5)
 ;         RDMAUS /S1../S4 serielle Microsoft- oder Logitech-Maus an COMn (1200 Baud 7N1)
 ;         RDMAUS /M1../M4 serielle Mouse-Systems-Maus an COMn (1200 Baud 8N1, 5 Bytes)
+;         /N              kein Mausrad (PS/2 bleibt ganz beim BIOS)
+; Mausrad (09.12.2026): PS/2-Radmaus (IntelliMouse, Kennung 3) direkt am Tastaturcontroller (IRQ 12, 4 Bytes),
+; serielle Microsoft-Radmaus (viertes Byte). Schnittstelle wie CuteMouse (WheelAPI): AX=0011h liefert
+; AX=574Dh, CX Bit 0 = Rad da; Funktion 3 liefert in BH die Raststufen seit der letzten Abfrage (+ = zum
+; Benutzer hin); Handler (Funktion 0Ch) mit Maskenbit 80h bekommt Radereignisse, BH = Raststufen.
 ; Auch als INSTALL= in CONFIG.SYS. Ist schon ein Maustreiber geladen, bleibt RDMAUS draussen.
 ; INT 33h 00-10 (10h: Zeiger in einem Bereich aus, bis Funktion 1), 13-17, 1A-1E, 21, 24. Zeiger im Textmodus und in den Grafikmodi 4, 5, 6 (CGA direkt), 13h
 ; (direkt) und 0Dh-12h (EGA/VGA ueber das BIOS; INT 10h wird mitgezaehlt, damit der Zeiger nie mitten in
@@ -66,6 +71,12 @@ zalt    dw 0                    ; gerettete Zelle
 zofs    dw 0
 zseg    dw 0
 imev    db 0
+rad     db 0                    ; Raststufen seit Funktion 3 (vorzeichenbehaftet)
+radneu  db 0                    ; fuer ereignis: Raststufen dieses Pakets
+radda   db 0                    ; 1 = Maus hat ein Rad
+p4      db 4 dup (0)            ; PS/2-Radmaus: Paket
+p4n     db 0
+alt74   dd 0
 pkt     db 5 dup (0)            ; serielles Paket
 pn      db 0
 mitte   db 0                    ; Logitech: mittlere Taste
@@ -528,7 +539,12 @@ e8: shr  ch, 1
     add  bx, 2
     cmp  bx, 6
     jb   e6
-    test dl, 1
+    mov  al, radneu             ; Rad: Zaehler fuer Funktion 3, Ereignisbit 80h
+    or   al, al
+    jz   e8r
+    add  rad, al
+    or   dl, 80h
+e8r: test dl, 1
     jz   e9
     call weg
     call malen
@@ -541,7 +557,7 @@ e9: and  dx, hmaske
     jz   e10
     mov  imev, 1
     mov  ax, dx
-    xor  bh, bh
+    mov  bh, radneu
     mov  bl, knopf
     mov  cx, posx
     mov  dx, posy
@@ -551,7 +567,8 @@ e9: and  dx, hmaske
     push cs
     pop  ds
     mov  imev, 0
-e10: ret
+e10: mov  radneu, 0
+    ret
 ereignis endp
 
 eintritt macro
@@ -605,6 +622,55 @@ p9: austritt
     ret
 ps2cb endp
 
+; PS/2-Radmaus: IRQ 12 selbst (das BIOS gibt nur 3 Bytes weiter). Byte 0: Y-Ueberl., X-Ueberl., Y-, X-Vorzeichen,
+; 1, Mitte, rechts, links; 1: X; 2: Y; 3: Rad (-8..7, + = zum Benutzer hin)
+ps2isr proc far
+    eintritt
+    in   al, 64h
+    test al, 1
+    jz   q8
+    mov  ah, al
+    in   al, 60h
+    test ah, 20h                ; Tastaturbyte (sollte hier nicht ankommen): liegen lassen geht nicht, verwerfen
+    jz   q8
+    mov  bl, p4n
+    xor  bh, bh
+    or   bl, bl
+    jnz  q1
+    test al, 8                  ; Kopfbyte hat Bit 3: sonst neu aufsetzen
+    jz   q8
+q1: mov  p4[bx], al
+    inc  bl
+    mov  p4n, bl
+    cmp  bl, 4
+    jb   q8
+    mov  p4n, 0
+    mov  dl, p4
+    test dl, 0C0h
+    jnz  q8
+    mov  al, p4+3
+    mov  radneu, al
+    mov  al, p4+1
+    xor  ah, ah
+    test dl, 10h
+    jz   q2
+    mov  ah, 0FFh
+q2: mov  bl, p4+2
+    xor  bh, bh
+    test dl, 20h
+    jz   q3
+    mov  bh, 0FFh
+q3: neg  bx
+    mov  cl, dl
+    and  cl, 7
+    call ereignis
+q8: mov  al, 20h
+    out  0A0h, al
+    out  20h, al
+    austritt
+    iret
+ps2isr endp
+
 ; ---------------------------------------------------------------------- seriell
 serisr proc far
     eintritt
@@ -634,12 +700,28 @@ serbyte proc near                 ; AL = empfangenes Byte
 sb1: mov  bl, pn
     or   bl, bl
     jnz  sb2
-    mov  cl, al                 ; Logitech: viertes Byte, Bit 5 = Mitte
-    and  cl, 20h
+    mov  cl, al                 ; viertes Byte: Logitech Bit 5 = Mitte; Microsoft-Radmaus Bit 4 = Mitte, Bit 0-3 = Rad
+    shl  al, 1
+    shl  al, 1
+    shl  al, 1
+    shl  al, 1
+    sar  al, 1
+    sar  al, 1
+    sar  al, 1
+    sar  al, 1
+    mov  radneu, al
+    or   al, al
+    jz   sb1m
+    mov  radda, 1
+sb1m: and  cl, 30h
     shr  cl, 1
     shr  cl, 1
     shr  cl, 1
-    mov  mitte, cl
+    shr  cl, 1
+    or   cl, cl
+    jz   sb1n
+    mov  cl, 4
+sb1n: mov  mitte, cl
     mov  tasten, 3
     xor  ax, ax
     xor  bx, bx
@@ -889,6 +971,7 @@ grund proc near                 ; Funktion 0/21h: Zustand zuruecksetzen
     mov  mickx, ax
     mov  micky, ax
     mov  hmaske, ax
+    mov  rad, al
     mov  word ptr handler, ax
     mov  word ptr handler+2, ax
     push cs
@@ -973,7 +1056,7 @@ int33 endp
 pfeil dw 3FFFh,1FFFh,0FFFh,07FFh,03FFh,01FFh,00FFh,007Fh,003Fh,001Fh,01FFh,10FFh,30FFh,0F87Fh,0F87Fh,0FC3Fh
       dw 0000h,4000h,6000h,7000h,7800h,7C00h,7E00h,7F00h,7F80h,7C00h,6C00h,4600h,0600h,0300h,0300h,0000h
 tab33 dw f00, f01, f02, f03, f04, f05, f06, f07, f08, f09, f0a, f0b, f0c, fnix, fnix, f0f
-      dw f10, fnix, fnix, fnix, f14, f15, f16, f17, fnix, fnix, f1a, f1b, fnix, f1d, f1e, fnix
+      dw f10, f11, fnix, fnix, f14, f15, f16, f17, fnix, fnix, f1a, f1b, fnix, f1d, f1e, fnix
       dw fnix, f21, fnix, fnix, f24
 
 r_ax equ word ptr [bp+16]
@@ -983,6 +1066,12 @@ r_dx equ word ptr [bp+10]
 r_es equ word ptr [bp+0]
 
 fnix: ret
+f11: mov  r_ax, 574Dh            ; WheelAPI (CuteMouse): CX Bit 0 = Rad
+    mov  al, radda
+    cbw
+    mov  r_cx, ax
+    mov  r_bx, 0
+    ret
 f00: cli
     call grund
     sti
@@ -1024,7 +1113,10 @@ f02: cli
     dec  zeig
     sti
     ret
-f03: xor  ah, ah
+f03: cli
+    mov  ah, rad
+    mov  rad, 0
+    sti
     mov  al, knopf
     mov  r_bx, ax
     mov  ax, posx
@@ -1370,11 +1462,29 @@ ps2an proc near                 ; CF = keine PS/2-Maus
     mov  ax, 0C207h
     int  15h
     jc   pa9
-    mov  ax, 0C200h             ; einschalten
+    cmp  byte ptr norad, 0
+    jne  pa1
+    call radprobe               ; vor dem Einschalten: Maus sendet noch nicht
+pa1: mov  ax, 0C200h             ; einschalten
     mov  bh, 1
     int  15h
     jc   pa9
-    mov  art, 4
+    cmp  radda, 0
+    je   pa2
+    cli                         ; IRQ 12 selbst nehmen (das BIOS hat ihn eben freigegeben)
+    push es
+    xor  ax, ax
+    mov  es, ax
+    mov  ax, es:[74h*4]
+    mov  word ptr alt74, ax
+    mov  ax, es:[74h*4+2]
+    mov  word ptr alt74+2, ax
+    mov  word ptr es:[74h*4], offset ps2isr
+    mov  word ptr es:[74h*4+2], cs
+    pop  es
+    mov  p4n, 0
+    sti
+pa2: mov  art, 4
     mov  irq, 0
     mov  tasten, 3
     clc
@@ -1384,6 +1494,97 @@ pa9: stc
 ps2an endp
 
 qirq    db 0                    ; vorgegebener IRQ (0 = suchen)
+norad   db 0                    ; /N: kein Rad
+; ---- PS/2-Rad suchen: Abtastrate 200, 100, 80 setzen, dann meldet eine IntelliMouse Kennung 3 (direkt am 8042)
+kbwr proc near                  ; warten bis der Eingabepuffer leer ist. CF = Zeitueberschreitung
+    push cx
+    xor  cx, cx
+kw1: in   al, 64h
+    test al, 2
+    jz   kw2
+    loop kw1
+    pop  cx
+    stc
+    ret
+kw2: pop  cx
+    clc
+    ret
+kbwr endp
+kbrd proc near                  ; AL = naechstes Byte der Maus. CF = keins
+    push cx
+    push dx
+    mov  dx, 8
+kr0: xor  cx, cx
+kr1: in   al, 64h
+    test al, 1
+    jnz  kr2
+    loop kr1
+    dec  dx
+    jnz  kr0
+    pop  dx
+    pop  cx
+    stc
+    ret
+kr2: mov  ah, al
+    in   al, 60h
+    test ah, 20h                ; Tastatur: verwerfen
+    jz   kr0
+    pop  dx
+    pop  cx
+    clc
+    ret
+kbrd endp
+auxcmd proc near                ; AH = Befehl an die Maus, AL = Antwort (FAh = ok). CF = Fehler
+    push ax
+    call kbwr
+    mov  al, 0D4h
+    out  64h, al
+    call kbwr
+    pop  ax
+    mov  al, ah
+    out  60h, al
+    call kbrd
+    ret
+auxcmd endp
+radsetz proc near               ; AH = Abtastrate
+    push ax
+    mov  ah, 0F3h
+    call auxcmd
+    pop  ax
+    jc   rs9
+    call auxcmd
+rs9: ret
+radsetz endp
+radprobe proc near
+    in   al, 0A1h               ; IRQ 12 waehrenddessen sperren (Antworten holen wir selbst)
+    push ax
+    or   al, 10h
+    out  0A1h, al
+    cli
+    mov  ah, 200
+    call radsetz
+    jc   rp8
+    mov  ah, 100
+    call radsetz
+    jc   rp8
+    mov  ah, 80
+    call radsetz
+    jc   rp8
+    mov  ah, 0F2h               ; Kennung lesen
+    call auxcmd
+    jc   rp8
+    call kbrd
+    jc   rp8
+    cmp  al, 3
+    jne  rp7
+    mov  radda, 1
+rp7: mov  ah, 100               ; Abtastrate wieder 100
+    call radsetz
+rp8: sti
+    pop  ax
+    out  0A1h, al
+    ret
+radprobe endp
 inp_da proc near                ; InPort an bport? Kennung: abwechselnd DEh und Version. CF = nein
     mov  dx, bport
     add  dx, 2
@@ -1566,6 +1767,8 @@ n2: lodsb
     and  al, 0DFh
     cmp  al, 'Q'
     je   nq
+    cmp  al, 'N'
+    je   nn
     mov  bl, al
     lodsb
     sub  al, '1'
@@ -1574,6 +1777,8 @@ n2: lodsb
     mov  bh, al
     jmp  n2
 n3: dec  si
+    jmp  n2
+nn: mov  norad, 1
     jmp  n2
 nq: lodsb
     sub  al, '0'
@@ -1677,6 +1882,12 @@ n9: mov  ax, 3510h              ; INT 10h mitzaehlen (Grafikzeiger ueber das BIO
     mov  dx, m_art[bx]
     mov  ah, 9
     int  21h
+    cmp  radda, 0
+    je   n9r
+    mov  dx, offset m_rad
+    mov  ah, 9
+    int  21h
+n9r:
     mov  es, cs:[2Ch]           ; Umgebung freigeben
     mov  ah, 49h
     int  21h
@@ -1730,6 +1941,7 @@ m_ok    db 'RDMAUS geladen: $'
 m_ser   db 'serielle Maus (Microsoft/Logitech)',13,10,'$'
 m_msys  db 'serielle Maus (Mouse Systems)',13,10,'$'
 m_ps2   db 'PS/2-Maus',13,10,'$'
+m_rad   db 'Mausrad erkannt',13,10,'$'
 m_x     db '?',13,10,'$'
 m_keine db 'RDMAUS: keine Maus gefunden.',13,10,'$'
 m_fremd db 'Maustreiber ist schon geladen, RDMAUS bleibt draussen.',13,10,'$'

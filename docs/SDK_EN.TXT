@@ -61,6 +61,12 @@ Pass everything you do not handle to DefWindowProc.
 Important messages: M_CREATE, M_PAINT (BeginPaint/EndPaint), M_KEY (p1 =
 key K_*), M_BUTTONDOWN, M_COMMAND (menu, button: p1 = id), M_TIMER,
 M_CLOSE, M_DESTROY (then PostQuit).
+Mouse wheel (09.12.2026): M_WHEEL, p1 = notches as short (+ = towards the
+user, i.e. down), p2 = mouse position in the window. It goes to the window
+under the pointer. DefWindowProc scrolls windows with WS_VSCROLL by 3 lines
+per notch (M_SCROLL SB_LINEDOWN/SB_LINEUP) and passes it to the parent
+otherwise; windows that already handle M_SCROLL need nothing extra.
+Drivers: RDMAUS (PS/2 wheel mouse, serial Microsoft wheel mouse) or CuteMouse.
 
 
 3. Rules

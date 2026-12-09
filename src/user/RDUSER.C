@@ -319,6 +319,7 @@ static void leiste(void)
     TextOut(d, 8, 1, "RD", 2);
     leistemenue(d);
     DCFree(d);
+    if (dsk) PostMessage(hw(dsk), M_TRAY, 1, 0);  /* Shell malt Uhr und Lautsprecher gleich wieder (09.12.2026) */
 }
 static void rahmen(WORD i)
 {
@@ -758,6 +759,7 @@ static void maxi(WORD i)                          /* Viereck, Doppelklick auf de
     w_[i].flags &= ~F_MAX;
     if ((m = merk(i, 0)) != 0) { RECT a; a = m->nr; m->w = 0; u_MoveWindow(hw(i), a.l, a.t, a.r - a.l, a.b - a.t, TRUE); }
 }
+static short *sbw(WORD i, WORD bar, int neu);
 DWORD RDEXPORT u_DefWindowProc(HWND h, WORD m, WORD p1, DWORD p2)
 {
     WORD i = idx(h); PAINT ps;
@@ -775,6 +777,10 @@ DWORD RDEXPORT u_DefWindowProc(HWND h, WORD m, WORD p1, DWORD p2)
         return 0;
     case M_CLOSE: u_DestroyWindow(h); return 0;
     case M_PAINT: u_BeginPaint(h, &ps); u_EndPaint(h, &ps); return 0;
+    case M_WHEEL:                                 /* Mausrad: 3 Zeilen je Raststufe, ohne Rollbalken an das Elternfenster */
+        if (w_[i].stil & WS_VSCROLL) { short n = (short)p1 * 3; WORD c = SB_LINEDOWN; if (n < 0) { n = -n; c = SB_LINEUP; } while (n--) sendi(i, M_SCROLL, c, MAKELONG(sbw(i, SB_VERT, 0)[0], SB_VERT)); }
+        else if (w_[i].parent) sendi(w_[i].parent, M_WHEEL, p1, p2);
+        return 0;
     case M_KEY:
         if (p1 == 0x100 + 0x3E && (HIWORD(p2) & KS_ALT)) PostMessage(hw(top(i)), M_CLOSE, 0, 0);   /* Alt+F4 */
         else if (p1 == K_F10 && top(i) == act) menulauf(act, 0, 0);
@@ -1366,6 +1372,7 @@ DWORD RDEXPORT u_hook(WORD art, HWND h, WORD msg, WORD p1, DWORD p2)
         if (y < mh) {                             /* Menueleiste: gehoert dem aktiven Fenster */
             if (msg != M_BUTTONDOWN) return 0;
             if (x < 40 && dsk) { m->w = hw(dsk); m->msg = M_SYSMENU; m->p1 = 1; return w_[dsk].task; }   /* "RD" gehoert der Shell */
+            if (dsk && x >= bx[bn] && x >= sw / 2) { m->w = hw(dsk); m->msg = M_TRAY; m->p1 = 2; return w_[dsk].task; }   /* rechts hinter den Titeln: Uhr, Lautsprecher (09.12.2026) */
             if (!act) return 0;
             m->w = hw(act); m->msg = M_NCBUTTONDOWN; m->p1 = 1; return w_[act].task;
         }
@@ -1377,6 +1384,7 @@ DWORD RDEXPORT u_hook(WORD art, HWND h, WORD msg, WORD p1, DWORD p2)
             m->msg = M_NCBUTTONDOWN; m->p1 = HT_SIZE; m->w = hw(i); return w_[i].task;   /* Ecke: Groesse */
         }
         crect(i, &r);
+        if (msg == M_WHEEL) { m->w = hw(i); return w_[i].task; }   /* Rad: auch ueber Rahmen und Rollbalken an das Fenster */
         if (x < r.l || x >= r.r || y < r.t || y >= r.b) {
             if (msg != M_BUTTONDOWN && msg != M_DBLCLK) return 0;
             wrect(i, &r); b = rand_(i); t = titel(i);

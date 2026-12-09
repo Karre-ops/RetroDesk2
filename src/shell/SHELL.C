@@ -1014,7 +1014,20 @@ static void formatieren(void)                     /* Laufwerksmenue: Formatieren
 }
 static void lwinfo(void) { shx(2, 0, 0, (WORD)lw[lsel]); }
 static void info(void) { short wh[2]; wh[0] = W; wh[1] = H; shx(1, (LPSTR)wh, 0, 0); }   /* Prozessor, Takt, Speicher, DOS, Grafik, Sound */
-static void uhr(void)                             /* HH:MM rechts in der Menueleiste, jede Sekunde */
+/* ---- Lautstaerke (09.12.2026): Lautsprecher links neben der Uhr, Klick startet den Schieberegler LAUT.EXE.
+   RD2.INI [System] Lautstaerke= 0..100 (Prozent); RDSND liest sie beim Laden. LAUT meldet Aenderungen mit M_TRAY 1. */
+static short lx = -100; static BYTE lproz = 100;
+static void lsym(HDC d)                            /* Lautsprecher: Kasten, Trichter, 0-3 Balken je nach Lautstaerke, bei 0 ein Kreuz */
+{
+    RECT r; short y = (mh - 1) / 2, i, k = lproz ? (lproz + 32) / 33 : 0;
+    r.l = lx; r.r = lx + 18; r.t = 0; r.b = mh - 1;
+    SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &r); SetPen(d, C_BLACK);
+    r.l = lx + 2; r.r = lx + 5; r.t = y - 1; r.b = y + 2; SetBrush(d, C_BLACK, PAT_SOLID); FillRect(d, &r);
+    for (i = 0; i < 4; i++) Line(d, lx + 5 + i, y - 1 - i, lx + 5 + i, y + 1 + i);
+    if (!k) { Line(d, lx + 11, y - 2, lx + 15, y + 2); Line(d, lx + 11, y + 2, lx + 15, y - 2); }
+    for (i = 0; i < k; i++) Line(d, lx + 11 + 2 * i, y - i, lx + 11 + 2 * i, y + i + (i > 0));
+}
+static void uhr(BYTE alles)                       /* HH:MM rechts in der Menueleiste, jede Sekunde; alles: auch der Lautsprecher */
 {
     RDTIME t; char z[8]; HDC d; RECT r; short w;
     TimeGet(&t);
@@ -1023,7 +1036,15 @@ static void uhr(void)                             /* HH:MM rechts in der Menuele
     w = TextWidth(d, z, -1); r.r = W - 4; r.l = r.r - w - 8; r.t = 0; r.b = mh - 1;
     SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &r);
     SetBkMode(d, BK_TRANSPARENT); SetTextColor(d, C_BLACK); TextOut(d, r.l + 4, 1, z, -1);
+    if (alles || lx != r.l - 20) { lx = r.l - 20; lsym(d); }
     ReleaseDC(0, d);
+}
+static HTASK ltk;                                 /* LAUT.EXE (Schieberegler), solange es laeuft */
+static void lauf(void)                            /* Klick auf den Lautsprecher: Regler auf, laeuft er schon: zu */
+{
+    TASKINFO ti; HTASK k; char p[80], a[8];
+    for (k = TaskFirst(&ti); k; k = TaskNext(k, &ti)) if (k == ltk && ti.name[0] == 'L' && ti.name[1] == 'A') { PostTask(ltk, M_CLOSE, 0, 0); ltk = 0; return; }
+    zahl(a, (DWORD)(lx + 9)); if (werkzeug(p, "LAUT.EXE")) ltk = TaskExec(p, a, SW_SHOW);
 }
 /* Diskettenwechsel (SPEC 9): Wechselleitung ueber DriveInfo(DI_NURTYP), ohne Laufwerkszugriff.
    Gewechselt: alle Ordner des Laufwerks zur Wurzel und neu lesen. Meldet das Laufwerk gleich danach
@@ -1074,6 +1095,10 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
         else if (p1 == K_F1) HelpShow(w, "RD2.HLP", 2);
         else return DefWindowProc(w, msg, p1, p2);
         return 0;
+    case M_TRAY:                                  /* Leiste neu gezeichnet / rechts darin geklickt (RDUSER) */
+        if (p1 == 1) { char p[80]; short v = werkzeug(p, "RD2.INI") ? ProfileGetInt(p, "System", "Lautstaerke", 100) : 100; lproz = (BYTE)(v < 0 || v > 100 ? 100 : v); uhr(1); }   /* auch von LAUT.EXE */
+        else if (p1 == 2 && (short)LOWORD(p2) >= lx && (short)LOWORD(p2) < lx + 18) lauf();
+        return 0;
     case M_SYSMENU:
         i = (short)MenuPopup(w, msys, 0, 0, -1);
         if (i) PostMessage(w, M_COMMAND, i, 0);
@@ -1105,7 +1130,7 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
         else if (p1 >= CM_APP && p1 < CM_APP + napp) { char k[9], p[80]; if (appkurz(p1 - CM_APP, k) && ProfileGetStr(avini, k, "Programm", "", p, sizeof p)) { dbg("Anwendung"); starten(p); } }
         return 0;
     case M_TIMER:
-        if (!slauf) uhr();                        /* Uhr in der Menueleiste ruht, solange der Schoner laeuft */
+        if (!slauf) uhr(0);                       /* Uhr in der Menueleiste ruht, solange der Schoner laeuft */
         if (szeit && InputIdle() / 1000 >= (DWORD)szeit) { char u[80]; if (!slauf && werkzeug(u, "SCHONER.EXE")) TaskExec(u, "S", SW_SHOW); slauf = 1; } else slauf = 0;   /* Bildschirmschoner: einmal je Ruhephase */
         if ((tk ^= 1) == 0) {                     /* alle 2 s: Diskettenwechsel, Muell voll/leer */
             BYTE v = muellvoll();
@@ -1144,7 +1169,7 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
     desk = CreateWindow("RDDesk", "RD", WS_DESKTOP | WS_VISIBLE, 0, mh, W, H - mh, 0, 0, inst);
     if (!desk) return 1;
     MenuSet(desk, mbar);
-    TimerSet(desk, 1, 1000); uhr(); prgladen(); sta_lesen(); mvoll = muellvoll();
+    TimerSet(desk, 1, 1000); PostMessage(desk, M_TRAY, 1, 0); prgladen(); sta_lesen(); mvoll = muellvoll();
     { char p[80], u[80]; if (werkzeug(p, "RD2.INI")) szeit = (WORD)ProfileGetInt(p, "Schoner", "Zeit", 300);
       if (werkzeug(p, "RD2.INI") && ProfileGetInt(p, "Netz", "Zeit", 0) && werkzeug(u, "UHR.EXE")) TaskExec(u, "N", SW_HIDE); }   /* Netzzeit beim Start */
     { SYSINFO si; char u[80]; HMOD h; WORD (RDAPI *mf)(void); KernInfo(&si);   /* ab 386: Formatieren nach Typwechsel FAT16/FAT32 fortsetzen (PLAN_FS 4) */
