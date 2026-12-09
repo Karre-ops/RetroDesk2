@@ -36,6 +36,19 @@ Version=1.2
 Hersteller=Karsten        ; Herkunft/Hersteller
 Programm=BURGEN.EXE       ; Startprogramm, relativ zum Installationsordner (auch BIN\BURGEN.EXE)
 Symbol=BURGEN.RDB         ; Symbol im Paket (RDB1), freiwillig
+Platz=850 KB              ; Platzbedarf nach der Installation, KB oder MB (1,5 MB), freiwillig
+
+[Voraussetzungen]         ; freiwillig, jede Zeile einzeln
+CPU=386                   ; mindestens: 8088 8086 186 286 386 486 586 (Pentium)
+FPU=1                     ; Koprozessor (8087 ...)
+32Bit=1                   ; RD2/32-Programm: ab 386 und RD32.MOD im RD2-Verzeichnis
+Grafik=VGA                ; mindestens: CGA/HGC, EGA, VGA, SVGA, VESA (laufende Grafikart)
+Farben=256                ; mindestens 4, 16 oder 256 Farben im laufenden Modus
+RAM=400                   ; KB freier Speicher
+XMS=1024                  ; KB freies XMS
+Klang=1                   ; Klangkarte (mehr als der Lautsprecher)
+Netz=1                    ; Paketreiber eingetragen
+Maus=1
 
 [Dateien]                 ; was in den Installationsordner kopiert wird
 1=BURGEN.EXE              ; eine Datei
@@ -47,6 +60,7 @@ Statt einer Liste ist `1=*` erlaubt: dann wird alles im Paket kopiert. `INSTALL.
 Installationsordner kopiert. Dateien, die nicht unter `[Dateien]` stehen, bleiben im Paket (z. B. das Symbol, wenn es
 nur für die Softwareverwaltung gedacht ist).
 
+Fehlt `Platz=`, rechnet die Softwareverwaltung den Bedarf aus den Dateien im Paket aus (angezeigt als „geschätzt“).
 Pflicht sind `Name`, `Kurzname`, `Programm` und mindestens `[Dateien] 1=`. Das Startprogramm muss im Paket liegen und
 unter `[Dateien]` erfasst sein.
 
@@ -72,10 +86,15 @@ python3 tools/mkrdp.py out/BURGEN.RDP pfad/zum/ordner
 ## 2. Installieren
 
 1. Doppelklick auf die `.RDP`-Datei im Dateimanager (oder Softwareverwaltung > „Installieren…“).
-2. Die Softwareverwaltung liest die INSTALL.INI und zeigt Name, Version und Hersteller.
+2. Die Softwareverwaltung liest die INSTALL.INI. Fehlt etwas von den `[Voraussetzungen]`, warnt sie und nennt, was
+   fehlt („… braucht, was hier fehlt: RD2/32“). Installieren geht trotzdem, wenn man „Ja“ wählt.
+   Die Grafik wird gegen die laufende Grafikart geprüft (VGA in 16 Farben erfüllt `Grafik=VGA`, aber nicht `Farben=256`).
+   Der Installationsdialog zeigt Name, Version, Hersteller, **Platzbedarf und freien Platz** auf dem Ziellaufwerk
+   (wird beim Ändern des Laufwerks neu ermittelt), die Voraussetzungen und was davon nicht erfüllt ist.
 3. Abfrage **„Installieren nach“**. Vorgabe ist `<RD2-Verzeichnis>\RD2APPS\<Kurzname>`, also z. B.
    `C:\RD2\RD2APPS\BURGEN`. Der Ordner und `RD2APPS` werden angelegt. Gibt es den Ordner schon, fragt sie nach.
    Nicht erlaubt sind die Wurzel eines Laufwerks, das RD2-Verzeichnis selbst und Ordner, in denen RD2 liegt.
+   Reicht der freie Platz nicht, warnt sie ebenfalls (installieren geht nach Rückfrage trotzdem).
 4. Dateien laut `[Dateien]` entpacken (mit CRC-Prüfung). Bei einem Fehler wird der Ordner wieder gelöscht.
 5. Symbol nach `APPS2SYM.DAT`, Eintrag in `RD2AVERW.INI`, die Shell nimmt die Anwendung ins Menü
    **RD2-Programme** auf (Menütext = Name, Klick startet das Startprogramm). Installierte Programme stehen dort unter den
@@ -96,10 +115,10 @@ Basis=D:\APPS
 RD-Menü > „Softwareverwaltung…“ zeigt alle installierten Anwendungen mit Version, darunter Hersteller, Version und
 Ordner der gewählten Anwendung.
 
-- **Installieren…**: RDP-Paket auswählen und installieren (wie oben).
+- **Installieren**: RDP-Paket auswählen und installieren (wie oben).
 - **Deinstallieren**: nach Rückfrage wird der Ordner der Anwendung komplett gelöscht, das Symbol aus
   `APPS2SYM.DAT` entfernt und der Eintrag aus dem Menü RD2-Programme genommen.
-- **Verschieben…**: neuer Ordner (darf noch nicht existieren). Die Dateien werden kopiert, danach der alte Ordner
+- **Verschieben**: neuer Ordner (darf noch nicht existieren). Die Dateien werden kopiert, danach der alte Ordner
   gelöscht, `Ordner=` und `Programm=` in `RD2AVERW.INI` angepasst. Schlägt das Kopieren fehl, bleibt alles, wie es war.
 
 Befehlszeile (auch für Skripte):

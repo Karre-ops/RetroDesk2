@@ -9,7 +9,9 @@
  *
  * RDP = ZIP (gespeichert oder Deflate, Kern von RDZIP) mit INSTALL.INI:
  *   [Paket]   Name=Burgenkampf  Kurzname=BURGEN  Version=1.2  Hersteller=Karsten
- *             Programm=BURGEN.EXE  Symbol=BURGEN.RDB
+ *             Programm=BURGEN.EXE  Symbol=BURGEN.RDB  Platz=850 KB (oder 2 MB; fehlt es: aus dem Paket berechnet)
+ *   [Voraussetzungen] CPU=386  FPU=1  32Bit=1  Grafik=VGA  Farben=16  RAM=400  XMS=1024  Klang=1  Netz=1  Maus=1
+ *             (alles freiwillig; nicht Erfuelltes wird angezeigt und gewarnt, installieren geht trotzdem)
  *   [Dateien] 1=BURGEN.EXE  2=DATEN\  (Ordner mit allem darin)  oder  1=*  (alles im Paket)
  * Ergebnis: Dateien in <Ziel> (Vorgabe <RD2>\RD2APPS\<Kurzname>), Eintrag in <RD2>\RD2AVERW.INI
  *   ([Anwendungen] 1=KURZNAME ..., [KURZNAME] Name, Version, Hersteller, Ordner, Programm, Symbol, Paket, Dateien),
@@ -30,6 +32,7 @@
 #define ID_VERSCH 23
 #define ID_NAME  42
 #define ID_ZIEL  20
+#define ID_PLATZ 43
 
 typedef struct { char n[64]; BYTE meth; WORD flags; DWORD crc, cs, us, off; } ZE;
 static HINST hi; static BYTE test;
@@ -372,17 +375,126 @@ static WORD kopieren(void)                        /* pfad\* nach nach\* (beide e
 }
 static WORD baum_weg(LPCSTR o) { if (!loeschbar(o)) return 1; scpy(pfad, o, sizeof pfad); schraeg(pfad, sizeof pfad); return loeschen(); }
 
+/* ---------------- Platzbedarf und Voraussetzungen (09.12.2026) ---------------- */
+static DWORD platz; static BYTE geschaetzt;       /* KB */
+static char vtext[100], vfehlt[100]; static RDSYSDATA sd;
+static DWORD kbwert(LPCSTR s)                     /* "850", "850 KB", "1,5 MB", "2mb" -> KB */
+{
+    DWORD v = 0; WORD n = 0, z = 0;
+    while (*s == ' ') s++;
+    for (; *s >= '0' && *s <= '9'; s++, n++) v = v * 10 + (DWORD)(*s - '0');
+    if ((*s == ',' || *s == '.') && s[1] >= '0' && s[1] <= '9') { z = (WORD)(s[1] - '0'); s += 2; while (*s >= '0' && *s <= '9') s++; }
+    while (*s == ' ') s++;
+    if (!n) return 0;
+    return gr(*s) == 'M' ? v * 1024 + z * 1024UL / 10 : v + (z >= 5);
+}
+static void kbtext(char *d, DWORD kb)             /* 850 KB, 1,5 MB, 120 MB */
+{
+    char z[12]; DWORD m;
+    if (kb < 1024) { zahl(d, (WORD)kb); scat(d, " KB", 16); return; }
+    m = (kb * 10 + 512) / 1024;
+    if (m >= 650000UL) { m /= 1024; zahl(d, (WORD)(m / 10)); scat(d, " GB", 16); return; }
+    zahl(d, (WORD)(m / 10));
+    if (m < 1000) { z[0] = ','; z[1] = (char)('0' + m % 10); z[2] = 0; scat(d, z, 16); }
+    scat(d, " MB", 16);
+}
+static void vneu(char *d, LPCSTR a, LPCSTR b, LPCSTR c)   /* Eintrag an Liste d anhaengen (", ") */
+{
+    if (d[0]) scat(d, ", ", 100);
+    scat(d, a, 100); if (b) scat(d, b, 100); if (c) scat(d, c, 100);
+}
+static WORD gstufe(WORD g)                        /* Grafikklasse: 1 CGA/HGC, 2 EGA, 3 VGA, 4 SVGA, 5 VESA */
+{
+    if (g == GFX_EGA || g == GFX_EGA320 || g == GFX_EGAMONO || g == GFX_EGA4 || g == GFX_EGA200) return 2;
+    if (g == GFX_VGAMONO || g == GFX_VGA16 || g == GFX_VGA4 || g == GFX_MCGA) return 3;
+    if (g == GFX_SVGA16) return 4;
+    if (g == GFX_VESA || g == GFX_VESA800 || g == GFX_VESA1024) return 5;
+    return 1;
+}
+static WORD farben(WORD g)
+{
+    if (g == GFX_MCGA || g == GFX_VESA || g == GFX_VESA800 || g == GFX_VESA1024) return 256;
+    if (g == GFX_CGA4 || g == GFX_EGA4 || g == GFX_VGA4) return 4;
+    if (g == GFX_CGA || g == GFX_HGC || g == GFX_VGAMONO || g == GFX_EGAMONO) return 2;
+    return 16;
+}
+static void voraussetzungen(void)                 /* vtext: was verlangt wird, vfehlt: was hier fehlt */
+{
+    static const char vs[] = "Voraussetzungen", gn[] = "CGA\0HGC\0EGA\0VGA\0SVGA\0VESA\0";
+    static const char cn[] = "8088\0" "8086\0" "V20\0" "186\0" "286\0" "386\0" "486\0" "586\0";
+    char w[12], z[8]; WORD i, k, v; LPCSTR q;
+    vtext[0] = vfehlt[0] = 0;
+    sd.groesse = sizeof sd; SysInfo(&sd);
+    if (ProfileGetStr(tini, vs, "CPU", "", w, sizeof w) && w[0]) {
+        if (gleich(w, "PENTIUM")) scpy(w, "586", sizeof w);
+        for (q = cn, i = 0; *q && !gleich(q, w); q += slen(q) + 1) i++;
+        if (*q) { vneu(vtext, StrGet(hi, 71), w, 0); if (sd.cpu < i) vneu(vfehlt, StrGet(hi, 71), w, 0); }
+    }
+    if (ProfileGetInt(tini, vs, "FPU", 0)) { vneu(vtext, StrGet(hi, 72), 0, 0); if (!sd.fpu) vneu(vfehlt, StrGet(hi, 72), 0, 0); }
+    if (ProfileGetInt(tini, vs, "32Bit", 0)) {
+        FINDDATA fd; char p[80]; hpfad(p, "RD32.MOD");
+        vneu(vtext, StrGet(hi, 73), 0, 0);
+        if (sd.cpu < CPU_386 || FileFindFirst(p, 0, &fd)) vneu(vfehlt, StrGet(hi, 73), 0, 0);
+    }
+    if (ProfileGetStr(tini, vs, "Grafik", "", w, sizeof w) && w[0]) {
+        for (q = gn, i = 0; *q && !gleich(q, w); q += slen(q) + 1) i++;
+        if (*q) { k = i < 2 ? 1 : i; vneu(vtext, StrGet(hi, 74), q, 0); if (sd.grafik && gstufe(sd.grafik) < k) vneu(vfehlt, StrGet(hi, 74), q, 0); }
+    }
+    if ((v = (WORD)ProfileGetInt(tini, vs, "Farben", 0)) > 2) { zahl(z, v); vneu(vtext, z, StrGet(hi, 75), 0); if (sd.grafik && farben(sd.grafik) < v) vneu(vfehlt, z, StrGet(hi, 75), 0); }
+    if ((v = (WORD)ProfileGetInt(tini, vs, "RAM", 0)) != 0) { zahl(z, v); vneu(vtext, StrGet(hi, 76), z, " KB"); if (sd.kb_frei < v) vneu(vfehlt, StrGet(hi, 76), z, " KB"); }
+    if ((v = (WORD)ProfileGetInt(tini, vs, "XMS", 0)) != 0) { zahl(z, v); vneu(vtext, StrGet(hi, 77), z, " KB"); if (sd.kb_xms < v) vneu(vfehlt, StrGet(hi, 77), z, " KB"); }
+    if (ProfileGetInt(tini, vs, "Klang", 0)) { vneu(vtext, StrGet(hi, 78), 0, 0); if (!(sd.sound & ~SC_SPEAKER)) vneu(vfehlt, StrGet(hi, 78), 0, 0); }
+    if (ProfileGetInt(tini, vs, "Netz", 0)) { vneu(vtext, StrGet(hi, 79), 0, 0); if (!sd.netz) vneu(vfehlt, StrGet(hi, 79), 0, 0); }
+    if (ProfileGetInt(tini, vs, "Maus", 0)) { vneu(vtext, StrGet(hi, 80), 0, 0); if (!(sd.maus & 0xFF)) vneu(vfehlt, StrGet(hi, 80), 0, 0); }
+}
+static DWORD frei_kb(char lw)                     /* freier Platz auf Laufwerk lw in KB, 0xFFFFFFFF = unbekannt */
+{
+    DRIVEINFO di; lw = gr(lw);
+    if (lw < 'A' || lw > 'Z' || DriveInfo((WORD)(lw - 'A' + 1), &di)) return 0xFFFFFFFFUL;
+    return di.frei >> 10;
+}
+static char plw;                                  /* Laufwerk der Zeile Platzbedarf */
+static void platzzeile(HWND d, char lw)           /* Platzbedarf, frei, Voraussetzungen */
+{
+    char a[16], b[16], l[3]; DWORD f;
+    plw = gr(lw); kbtext(a, platz); if (geschaetzt) scat(a, StrGet(hi, 70), sizeof a);
+    f = frei_kb(lw);
+    if (f == 0xFFFFFFFFUL) fmt(t, StrGet(hi, 63), a, 0, 0, sizeof t);
+    else { kbtext(b, f); l[0] = plw; l[1] = ':'; l[2] = 0; fmt(t, StrGet(hi, 62), a, l, b, sizeof t); }
+    scat(t, "\n", sizeof t);
+    fmt(t + slen(t), StrGet(hi, 64), vtext[0] ? vtext : StrGet(hi, 65), 0, 0, (WORD)(sizeof t - slen(t)));
+    if (vtext[0]) { scat(t, "\n", sizeof t); fmt(t + slen(t), StrGet(hi, vfehlt[0] ? 67 : 66), vfehlt, 0, 0, (WORD)(sizeof t - slen(t))); }
+    DlgSetText(d, ID_PLATZ, t);
+}
+
 /* ---------------- Installieren ---------------- */
 static BOOL RDCALLBACK zproc(HWND d, WORD msg, WORD p1, DWORD p2)   /* Dialog "installieren nach" */
 {
-    (void)p2;
     if (msg == M_INITDIALOG) {
         fmt(t, StrGet(hi, 40), name, vers, herst, sizeof t); DlgSetText(d, ID_NAME, t);
+        platzzeile(d, ziel[0]);
         SendMessage(DlgItem(d, ID_ZIEL), C_SETLIMIT, 66, 0);
         DlgSetText(d, ID_ZIEL, ziel); SetFocus(DlgItem(d, ID_ZIEL)); return TRUE;
     }
     if (msg != M_COMMAND) return FALSE;
+    if (p1 == ID_ZIEL && HIWORD(p2) == N_CHANGE) {   /* anderes Laufwerk: freien Platz neu */
+        char z[4]; DlgGetText(d, ID_ZIEL, z, sizeof z);
+        if (z[1] == ':' && gr(z[0]) != plw && gr(z[0]) >= 'A' && gr(z[0]) <= 'Z') platzzeile(d, z[0]);
+        return TRUE;
+    }
     if (p1 == ID_OK) { DlgGetText(d, ID_ZIEL, ziel, 67); DialogEnd(d, 1); return TRUE; }
+    if (p1 == ID_CANCEL) { DialogEnd(d, 0); return TRUE; }
+    return FALSE;
+}
+static BOOL RDCALLBACK vproc(HWND d, WORD msg, WORD p1, DWORD p2)   /* Dialog "verschieben nach" (Text in t) */
+{
+    (void)p2;
+    if (msg == M_INITDIALOG) {
+        DlgSetText(d, ID_NAME, t); SendMessage(DlgItem(d, ID_ZIEL), C_SETLIMIT, 52, 0);
+        DlgSetText(d, ID_ZIEL, ziel); SetFocus(DlgItem(d, ID_ZIEL)); return TRUE;
+    }
+    if (msg != M_COMMAND) return FALSE;
+    if (p1 == ID_OK) { DlgGetText(d, ID_ZIEL, ziel, 53); DialogEnd(d, 1); return TRUE; }
     if (p1 == ID_CANCEL) { DialogEnd(d, 0); return TRUE; }
     return FALSE;
 }
@@ -405,6 +517,10 @@ static WORD lesen_ini(void)                       /* INSTALL.INI pruefen; 0 = ok
     if (!ProfileGetStr(tini, da, "1", "", w, sizeof w) || !w[0]) return 24;
     if (eintrag(prog) == 0xFFFF || !gehoert(prog)) return 25;   /* Startprogramm muss im Paket stehen und mitkommen */
     if (symb[0] && eintrag(symb) == 0xFFFF) return 26;
+    ProfileGetStr(tini, pk, "Platz", "", w, 20);  /* Platzbedarf; fehlt er: Summe der Dateien */
+    geschaetzt = !(platz = kbwert(w));
+    if (geschaetzt) { DWORD b = 0; for (i = 0; i < nz; i++) if (gehoert(ze[i].n)) b += (ze[i].us + 1023) & ~1023UL; platz = b >> 10; if (!platz) platz = 1; }
+    voraussetzungen();
     return 0;
 }
 static WORD deinst(HWND o, LPCSTR k, BYTE still);
@@ -418,6 +534,7 @@ static WORD installieren(HWND o)
     hpfad(tini, "RD2AVTMP.INI");
     if ((r = eine(ni, tini, 0, 0)) != 0 || (r = lesen_ini()) != 0) { FileClose(qf); FileDelete(tini); frage(o, r, r == 25 ? prog : r == 26 ? symb : arch, 0, 0, MB_OK | MB_ERROR); return 1; }
     pr("Anwendung ", kurz);
+    { char a[16]; kbtext(a, platz); pr(geschaetzt ? "Platz geschaetzt " : "Platz ", a); pr("Voraussetzungen ", vtext); }
     liste_lesen();
     if (finde(kurz) < nk) {                       /* schon da: ersetzen? */
         char v[16]; ProfileGetStr(ini, kurz, "Version", "", v, sizeof v);
@@ -425,6 +542,7 @@ static WORD installieren(HWND o)
         liste_lesen();
     }
     if (nk >= MAXA) { FileClose(qf); FileDelete(tini); zahl(z, MAXA); frage(o, 42, z, 0, 0, MB_OK | MB_WARN); return 1; }
+    if (vfehlt[0]) { pr("Voraussetzungen fehlen: ", vfehlt); if (frage(o, 68, name, vfehlt, 0, MB_YESNO | MB_WARN) != ID_YES) { FileClose(qf); FileDelete(tini); return 1; } }
     ProfileGetStr(ini, "Einstellungen", "Basis", "", ziel, 60);   /* Vorgabe: <RD2>\RD2APPS\<Kurzname> */
     if (!ziel[0]) hpfad(ziel, "RD2APPS");
     schraeg(ziel, sizeof ziel); scat(ziel, kurz, sizeof ziel);
@@ -434,6 +552,12 @@ static WORD installieren(HWND o)
         for (i = 0; ziel[i]; i++) ziel[i] = gr(ziel[i]);
         ohne_schraeg(ziel);
         if (!loeschbar(ziel) || slen(ziel) > 52) { frage(o, 43, ziel, 0, 0, MB_OK | MB_WARN); if (test) { FileClose(qf); FileDelete(tini); return 1; } continue; }
+        {   DWORD f = frei_kb(ziel[0]); char a[16], b[16], l[3];   /* Platz reicht? sonst warnen */
+            if (f != 0xFFFFFFFFUL && f < platz) {
+                kbtext(a, f); kbtext(b, platz); l[0] = ziel[0]; l[1] = ':'; l[2] = 0;
+                pr("zu wenig Platz", 0);
+                if (frage(o, 69, l, a, b, MB_YESNO | MB_WARN | MB_DEFNO) != ID_YES) { if (test) { FileClose(qf); FileDelete(tini); return 1; } continue; }
+            } }
         if (!FileFindFirst(ziel, FA_DIR, &fd)) { if (frage(o, 44, ziel, 0, 0, MB_YESNO | MB_WARN | MB_DEFNO) != ID_YES) continue; }
         if (ordner(ziel)) break;
         frage(o, 45, ziel, 0, 0, MB_OK | MB_ERROR); if (test) { FileClose(qf); FileDelete(tini); return 1; }
@@ -521,7 +645,7 @@ static WORD verschieben(HWND o, LPCSTR k, LPCSTR wohin)   /* wohin = 0: fragen *
     if (finde(k2) >= nk || !ProfileGetStr(ini, k2, "Ordner", "", alt, sizeof alt)) { frage(o, 50, k2, 0, 0, MB_OK | MB_ERROR); return 1; }
     ProfileGetStr(ini, k2, "Name", k2, n, sizeof n);
     scpy(ziel, wohin ? wohin : alt, 53);
-    if (!wohin) { fmt(t, StrGet(hi, 54), n, alt, 0, sizeof t); if (!InputBox(o, t, StrGet(hi, 1), ziel, 53)) return 1; }
+    if (!wohin) { fmt(t, StrGet(hi, 54), n, alt, 0, sizeof t); if (DialogRun(hi, 12, o, vproc, 0) != 1) return 1; }
     for (i = 0; ziel[i]; i++) ziel[i] = gr(ziel[i]);
     ohne_schraeg(ziel);
     if (gleich(ziel, alt)) return 1;

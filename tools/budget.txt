@@ -60,7 +60,7 @@ SCHONER.EXE      3072    8   P  Bildschirmschoner (Sterne, Uhr, Schwarz; RD2.INI
 DPRUEF.EXE       8192 10   P  Datentraeger pruefen (wie CHKDSK, FAT12/16, INT 25h/26h ueber RDDISK.MOD); 12.11.2026: eigenes Symbol
 DKOPIE.EXE       5120    8   P  Diskette kopieren (wie DISKCOPY, RDDISK.MOD/INT 13h), Zylinderpuffer beim Lauf
 RDSETUP.EXE      8192   12   N  Pakete mit SETUP.INF installieren/entfernen, 32-Bit-Teile nur ab 386 (PLAN_32BIT Schritt 1, 20.11.2026; Diskette 3, Diskette 2 ist voll)
-RD2AVERW.EXE    20480   28   N  Softwareverwaltung: RDP-Pakete (ZIP mit INSTALL.INI) installieren, deinstallieren, verschieben; RD2AVERW.INI, APPS2SYM.DAT (08.12.2026; Puffer 32+2+13 KB nur beim Installieren)
+RD2AVERW.EXE    25600   32   N  Softwareverwaltung: RDP-Pakete (ZIP mit INSTALL.INI) installieren, deinstallieren, verschieben; RD2AVERW.INI, APPS2SYM.DAT (08.12.2026; Puffer 32+2+13 KB nur beim Installieren); 09.12.2026: 25 KB fuer Platzbedarf und Voraussetzungen
 GRUSS.RDP        8192    0   L  Beispielpaket fuer die Softwareverwaltung (HALLO als GRUSS, apps/averw/beispiel, 08.12.2026)
 TASKMAN.EXE      4096    8   P  Zubehoer Taskmanager: Ladeblock, RAM und Swap aktuell/Puffer/frei (1s), Beenden; weiter 3 Cluster
 PAPIERK.EXE      6144    8   P  Zubehoer Papierkorb (RD-Menue): X:\PAPIERK\PAPIERK.LST, wiederherstellen/loeschen/leeren, 8 KB Tabelle beim Lauf

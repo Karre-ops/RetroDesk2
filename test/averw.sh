@@ -31,7 +31,7 @@ P=obj/averw_pak; rm -rf $P; mkdir -p $P/a/DATEN/SUB $P/b $P/c $P/d
 cp out/LEER.EXE $P/a/TESTAPP.EXE; printf 'Werte\r\n' > $P/a/DATEN/WERTE.DAT; printf 'Tief\r\n' > $P/a/DATEN/SUB/TIEF.DAT
 printf 'nicht mitkopieren\r\n' > $P/a/EXTRA.TXT; printf 'Lies mich\r\n' > $P/a/LIESMICH.TXT
 cp apps/averw/beispiel/GRUSS.TXT $P/a/TESTAPP.TXT; cp apps/averw/beispiel/GRUSS_C.TXT $P/a/TESTAPP_C.TXT
-printf '[Paket]\r\nName=Testanwendung\r\nKurzname=TESTAPP\r\nVersion=1.0\r\nHersteller=RD2-Test\r\nProgramm=TESTAPP.EXE\r\nSymbol=TESTAPP.RDB\r\n[Dateien]\r\n1=TESTAPP.EXE\r\n2=LIESMICH.TXT\r\n3=DATEN\\\r\n' > $P/a/INSTALL.INI
+printf '[Paket]\r\nName=Testanwendung\r\nKurzname=TESTAPP\r\nVersion=1.0\r\nHersteller=RD2-Test\r\nProgramm=TESTAPP.EXE\r\nSymbol=TESTAPP.RDB\r\nPlatz=40 KB\r\n[Voraussetzungen]\r\nCPU=386\r\nGrafik=VGA\r\nFarben=256\r\nKlang=1\r\n[Dateien]\r\n1=TESTAPP.EXE\r\n2=LIESMICH.TXT\r\n3=DATEN\\\r\n' > $P/a/INSTALL.INI
 python3 tools/mkrdp.py obj/TESTAPP.RDP $P/a >/dev/null || F=1
 cp out/LEER.EXE $P/b/ZWEI.EXE
 printf '[Paket]\r\nName=Zweite Anwendung\r\nKurzname=ZWEI\r\nVersion=2.0\r\nHersteller=RD2-Test\r\nProgramm=ZWEI.EXE\r\n[Dateien]\r\n1=*\r\n' > $P/b/INSTALL.INI
@@ -41,12 +41,18 @@ import zipfile, sys
 p = sys.argv[1]
 with zipfile.ZipFile("obj/OHNEINI.RDP", "w", zipfile.ZIP_DEFLATED) as z: z.writestr("X.EXE", b"MZ")
 with zipfile.ZipFile("obj/OHNEPRG.RDP", "w", zipfile.ZIP_DEFLATED) as z:
+    pass
+with zipfile.ZipFile("obj/GROSS.RDP", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("INSTALL.INI", "[Paket]\r\nName=Gross\r\nKurzname=GROSS\r\nProgramm=G.EXE\r\nPlatz=500 MB\r\n[Voraussetzungen]\r\nCPU=286\r\n[Dateien]\r\n1=*\r\n"); z.writestr("G.EXE", "x")
+with zipfile.ZipFile("obj/OHNEPRG.RDP", "a", zipfile.ZIP_DEFLATED) as z:
     z.writestr("INSTALL.INI", "[Paket]\r\nName=Kaputt\r\nKurzname=KAPUTT\r\nProgramm=FEHLT.EXE\r\n[Dateien]\r\n1=*\r\n"); z.writestr("DA.TXT", "x")
 PY
-for r in TESTAPP ZWEI OHNEINI OHNEPRG; do mcopy -o -i $IMG obj/$r.RDP ::/; done
+for r in TESTAPP ZWEI OHNEINI OHNEPRG GROSS; do mcopy -o -i $IMG obj/$r.RDP ::/; done
 
 # ---- 1. installieren (Vorgabeziel) ----
 lauf 'A:\RD2\RD2AVERW.EXE T A:\TESTAPP.RDP'
+pruef "Platzbedarf aus INSTALL.INI: 40 KB" "echo \"\$L\" | grep -q 'RD2AVERW: Platz 40 KB'"
+pruef "Voraussetzungen: Klangkarte fehlt (Lautsprecher), 386 erfuellt (Grafik ohne Schirm nicht pruefbar), trotzdem installiert" "echo \"\$L\" | grep -q 'RD2AVERW: Voraussetzungen fehlen: Klangkarte\$' && echo \"\$L\" | grep -q 'RD2AVERW: Voraussetzungen ab 386, Grafik VGA, 256 Farben, Klangkarte'"
 pruef "Protokoll: Paket gelesen, 5 Dateien installiert" "echo \"\$L\" | grep -q 'RD2AVERW: Anwendung TESTAPP' && echo \"\$L\" | grep -q 'RD2AVERW: installiert 0x00000005'"
 for f in TESTAPP.EXE LIESMICH.TXT INSTALL.INI DATEN/WERTE.DAT DATEN/SUB/TIEF.DAT; do pruef "installiert: RD2APPS/TESTAPP/$f" "mdir -i $IMG ::/RD2/RD2APPS/TESTAPP/$f >/dev/null 2>&1"; done
 pruef "nicht unter [Dateien]: EXTRA.TXT bleibt weg" "! mdir -i $IMG ::/RD2/RD2APPS/TESTAPP/EXTRA.TXT >/dev/null 2>&1"
@@ -68,7 +74,12 @@ pruef "ZWEI nach C:\\APPS\\ZWEI (Basis aus [Einstellungen])" "mdir $C ::/APPS/ZW
 ini > obj/averw_ini2.txt
 pruef "Liste: 1=TESTAPP, 2=ZWEI; ZWEI ohne Symbol" "grep -q '^1=TESTAPP' obj/averw_ini2.txt && grep -q '^2=ZWEI' obj/averw_ini2.txt && grep -q '^Symbol=\$' obj/averw_ini2.txt"
 
-# ---- 3. kaputte Pakete ----
+pruef "ZWEI ohne Platz=: geschaetzt, keine Voraussetzungen" "echo \"\$L\" | grep -q 'RD2AVERW: Platz geschaetzt [0-9]* KB' && ! echo \"\$L\" | grep -q 'Voraussetzungen fehlen'"
+# ---- 3. kaputte Pakete, zu wenig Platz ----
+lauf 'A:\RD2\RD2AVERW.EXE T A:\GROSS.RDP'
+pruef "500 MB auf C: (Basis C:\\APPS): Warnung zu wenig Platz (Testmodus: trotzdem), 286 erfuellt" "echo \"\$L\" | grep -q 'RD2AVERW: Platz 500 MB' && echo \"\$L\" | grep -q 'RD2AVERW: zu wenig Platz' && ! echo \"\$L\" | grep -q 'Voraussetzungen fehlen' && echo \"\$L\" | grep -q 'installiert 0x'"
+lauf 'A:\RD2\RD2AVERW.EXE T /D GROSS'
+pruef "GROSS wieder deinstalliert" "! mdir $C ::/APPS/GROSS >/dev/null 2>&1"
 lauf 'A:\RD2\RD2AVERW.EXE T A:\OHNEINI.RDP'
 pruef "ohne INSTALL.INI: abgelehnt" "echo \"\$L\" | grep -q 'RD2AVERW: Meldung .*INSTALL.INI fehlt' && ! echo \"\$L\" | grep -q 'installiert 0x'"
 lauf 'A:\RD2\RD2AVERW.EXE T A:\OHNEPRG.RDP'

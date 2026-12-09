@@ -38,6 +38,19 @@ def main():
             fehler(f"INSTALL.INI: [Paket] {k}= fehlt")
     if not re.fullmatch(r"[A-Za-z0-9_\-]{1,8}", wert("Paket", "Kurzname")):
         fehler("INSTALL.INI: Kurzname hat 1 bis 8 Zeichen (A-Z, 0-9, _ -)")
+    platz = wert("Paket", "Platz")
+    if platz and not re.fullmatch(r"\s*\d+([.,]\d+)?\s*([KkMm][Bb]?)?\s*", platz):
+        fehler(f"INSTALL.INI: Platz={platz}: Zahl mit KB oder MB, z. B. 850 KB oder 1,5 MB")
+    bek = {"cpu": r"8088|8086|V20|186|286|386|486|586|PENTIUM", "fpu": r"[01]", "32bit": r"[01]",
+           "grafik": r"CGA|HGC|EGA|VGA|SVGA|VESA", "farben": r"2|4|16|256", "ram": r"\d+", "xms": r"\d+",
+           "klang": r"[01]", "netz": r"[01]", "maus": r"[01]"}
+    for s_ in cp.sections():
+        if s_.lower() == "voraussetzungen":
+            for k, v in cp.items(s_):
+                if k not in bek:
+                    print(f"mkrdp: Warnung: [Voraussetzungen] {k}= unbekannt (bekannt: CPU FPU 32Bit Grafik Farben RAM XMS Klang Netz Maus)")
+                elif not re.fullmatch(bek[k], v.strip(), re.I):
+                    fehler(f"INSTALL.INI: [Voraussetzungen] {k}={v} passt nicht ({bek[k]})")
     dateien = []
     for i in range(1, 100):
         w = wert("Dateien", str(i))

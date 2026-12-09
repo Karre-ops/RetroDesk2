@@ -29,19 +29,46 @@ TEXTE
   51 "%s deinstallieren?\n\nDer Ordner %s\nwird komplett gelîscht."
   52 "Der Ordner %s lie· sich nicht ganz lîschen."
   53 "%s ist deinstalliert."
-  54 "%s verschieben\nvon %s nach:"
+  54 "%s\nliegt in %s"
   55 "Den Ordner %s gibt es schon."
   56 "Kopieren nach %s fehlgeschlagen.\nDie Anwendung bleibt, wo sie war."
   57 "%s liegt jetzt in\n%s"
   60 "Keine Anwendungen installiert.\nInstallieren: RDP-Paket îffnen."
   61 "Hersteller: %s, Version %s\nOrdner: %s"
+  62 "Platzbedarf: %s, frei auf %s %s"
+  63 "Platzbedarf: %s"
+  64 "Voraussetzungen: %s"
+  65 "keine besonderen"
+  66 "Alle erfÅllt."
+  67 "Nicht erfÅllt: %s"
+  68 "%s braucht, was hier fehlt:\n%s\n\nInstallieren geht trotzdem, das Programm\nlÑuft dann aber vielleicht nicht.\nTrotzdem installieren?"
+  69 "Auf %s sind nur %s frei,\nbenîtigt werden %s.\nTrotzdem installieren?"
+  70 " (geschÑtzt)"
+  71 "ab "
+  72 "Koprozessor"
+  73 "RD2/32"
+  74 "Grafik "
+  75 " Farben"
+  76 "RAM "
+  77 "XMS "
+  78 "Klangkarte"
+  79 "Netz"
+  80 "Maus"
 ENDE
-DIALOG 10 "Anwendung installieren" 0 0 260 96
-  STATIC   ""            42   8   6 244 30
-  STATIC   "Installieren &nach:" -1 8 40 244 10
-  EDIT                   20   8  52 244 12
-  BUTTON   "&Installieren" 1  60  74  80 14 STANDARD
-  BUTTON   "Abbruch"      2 150  74  70 14
+DIALOG 10 "Anwendung installieren" 0 0 280 130
+  STATIC   ""            42   8   6 264 20
+  STATIC   ""            43   8  30 264 40
+  STATIC   "Installieren &nach:" -1 8 74 264 10
+  EDIT                   20   8  86 264 12
+  BUTTON   "&Installieren" 1  70 108  80 14 STANDARD
+  BUTTON   "Abbruch"      2 160 108  70 14
+ENDE
+DIALOG 12 "Anwendung verschieben" 0 0 280 100
+  STATIC   ""            42   8   6 264 30
+  STATIC   "Verschieben &nach:" -1 8 42 264 10
+  EDIT                   20   8  54 264 12
+  BUTTON   "&Verschieben" 1  70  78  80 14 STANDARD
+  BUTTON   "Abbruch"      2 160  78  70 14
 ENDE
 DIALOG 11 "Softwareverwaltung" 0 0 260 150
   LIST                   40   8   8 244 82 WS_VSCROLL
@@ -81,19 +108,46 @@ TEXTE
   51 "Uninstall %s?\n\nThe folder %s\nwill be deleted completely."
   52 "The folder %s could not be deleted completely."
   53 "%s has been uninstalled."
-  54 "Move %s\nfrom %s to:"
+  54 "%s\nis in %s"
   55 "The folder %s already exists."
   56 "Copying to %s failed.\nThe application stays where it was."
   57 "%s is now in\n%s"
   60 "No applications installed.\nTo install, open an RDP package."
   61 "Vendor: %s, version %s\nFolder: %s"
+  62 "Space needed: %s, free on %s %s"
+  63 "Space needed: %s"
+  64 "Requirements: %s"
+  65 "none in particular"
+  66 "All met."
+  67 "Not met: %s"
+  68 "%s needs what is missing here:\n%s\n\nYou can still install it, but the program\nmay not run.\nInstall anyway?"
+  69 "On %s only %s is free,\n%s is needed.\nInstall anyway?"
+  70 " (estimated)"
+  71 "from "
+  72 "coprocessor"
+  73 "RD2/32"
+  74 "graphics "
+  75 " colours"
+  76 "RAM "
+  77 "XMS "
+  78 "sound card"
+  79 "network"
+  80 "mouse"
 ENDE
-DIALOG 10 "Install application" 0 0 260 96
-  STATIC   ""            42   8   6 244 30
-  STATIC   "Install &to:" -1 8 40 244 10
-  EDIT                   20   8  52 244 12
-  BUTTON   "&Install"     1  60  74  80 14 STANDARD
-  BUTTON   "Cancel"       2 150  74  70 14
+DIALOG 10 "Install application" 0 0 280 130
+  STATIC   ""            42   8   6 264 20
+  STATIC   ""            43   8  30 264 40
+  STATIC   "Install &to:" -1 8 74 264 10
+  EDIT                   20   8  86 264 12
+  BUTTON   "&Install"     1  70 108  80 14 STANDARD
+  BUTTON   "Cancel"       2 160 108  70 14
+ENDE
+DIALOG 12 "Move application" 0 0 280 100
+  STATIC   ""            42   8   6 264 30
+  STATIC   "Move &to:"   -1 8 42 264 10
+  EDIT                   20   8  54 264 12
+  BUTTON   "&Move"        1  70  78  80 14 STANDARD
+  BUTTON   "Cancel"       2 160  78  70 14
 ENDE
 DIALOG 11 "Software manager" 0 0 260 150
   LIST                   40   8   8 244 82 WS_VSCROLL
