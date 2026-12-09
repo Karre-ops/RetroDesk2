@@ -5,9 +5,10 @@
 #    suchen, lesen. Danach mit mtools: geschriebene Dateien auf Stick 1 gleich dem Original.
 # 2. Hubs: Stick hinter einem USB-Hub an UHCI, OHCI, xHCI und an EHCI mit UHCI-Begleitern (ICH9).
 #    FAT32-Stick: mit dem FAT32-Kern lesbar, mit dem FAT16-Kern "nicht bereit" (RDUSB.SYS lehnt ab).
-# 3. RD2-Oberflaeche: Stick anstecken, RD-Menue "USB-Sticks suchen" (Klick auf RD, K) startet RDUSB.EXE, Rueckfrage
+# 3. RD2-Oberflaeche: Stick anstecken, RD-Menue "USB-Speicher suchen" (Klick auf RD, H) startet RDUSB.EXE, Rueckfrage
 #    (USB-Tastatur) bestaetigen, 1 Stick gefunden, die Shell zeigt ein Laufwerk mehr; Laufwerksmenue
-#    "USB-Stick auswerfen" nimmt es wieder weg.
+#    "USB-Speicher auswerfen" nimmt es wieder weg. Menue erneut: zeigt, sucht nicht neu.
+# 2c. /L:G: Laufwerke wandern nach dem CONFIG.SYS auf G:, D: wird frei (fuer MSCDEX).
 # Aufruf: test/usb.sh [nur1|nur3]   (ca. 4 min)
 cd "$(dirname "$0")/.."
 F=0; T=obj/usb; mkdir -p $T
@@ -91,6 +92,16 @@ for c in ohci ehci xhci; do
   warte ENDE; S=$(schirm); kill $QP 2>/dev/null; wait $QP 2>/dev/null
   echo "$S" | grep -q 'USB-Sticks: 1' && echo "$S" | grep -q 'HALLO VOM STICK' && ok "$c: Stick mit abgeschaltetem A20 gelesen" || { fehler "$c mit A20 aus"; echo "$S" | tail -6; }
 done
+# ---- 2c. /L:G: Laufwerksbuchstaben verschieben (D: frei fuer das CD-Laufwerk, Micha 09.12.2026) ----
+printf '@echo off\ndir D:\\\nA:\\USBSCAN.COM\ntype G:\\HALLO.TXT\necho ENDE\n' > $T/ae5.txt
+dosdisk $T/dos5.img $T/ae5.txt
+printf 'LASTDRIVE=Z\r\nDEVICE=A:\\RDUSB.SYS /L:G\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS; mcopy -o -i $T/dos5.img $T/CONFIG.SYS ::/
+rm -f $SOCK
+timeout 120 qemu-system-i386 -m 32 -display none -drive file=$T/dos5.img,format=raw,if=floppy,snapshot=on -boot a \
+  -drive if=none,id=s,file=$T/stick1.img,format=raw,snapshot=on -device pci-ohci,id=u -device usb-storage,bus=u.0,drive=s -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 &
+QP=$!
+warte ENDE; S=$(schirm); kill $QP 2>/dev/null; wait $QP 2>/dev/null
+echo "$S" | grep -q 'ltiges Laufwerk D' && echo "$S" | grep -q 'HALLO VOM STICK' && ok "/L:G: Stick als G: gelesen, D: frei" || { fehler "/L:G"; echo "$S" | tail -6; }
 # ---- 2b. FAT32-Stick: mit dem FAT32-Kern lesbar, mit dem FAT16-Kern abgelehnt (DOS wuerde Unsinn lesen) ----
 rm -f $T/f32.img; truncate -s 100M $T/f32.img; mformat -i $T/f32.img -F -T 204800 -h 16 -s 32 -v F32 :: >/dev/null
 printf 'FAT32 GELESEN\r\n' > $T/f32.txt; mcopy -o -i $T/f32.img $T/f32.txt ::/F.TXT
@@ -132,14 +143,18 @@ print(sum(1 for v in ImageChops.difference(a.crop((0,60,70,200)),b.crop((0,60,70
 if waitn "SHELL: bereit" 1; then
   sleep 2; Q "mouse_move 300 300" sleep0.5 "screendump $T/rd2_0.ppm" >/dev/null
   Q "device_add usb-storage,bus=u.0,drive=s1,id=st1" >/dev/null; sleep 1
-  ecke; Q "mouse_move 10 6" sleep0.4 "mouse_button 1" sleep0.15 "mouse_button 0" sleep1 "sendkey k" sleep3 "screendump $T/rd2_1.ppm" "sendkey ret" >/dev/null   # RD-Menue (links oben)
-  if waitn "USB-Stick(s) gefunden" 1 150; then
+  ecke; Q "mouse_move 10 6" sleep0.4 "mouse_button 1" sleep0.15 "mouse_button 0" sleep1 "sendkey h" sleep3 "screendump $T/rd2_1.ppm" "sendkey ret" >/dev/null   # RD-Menue (links oben)
+  if waitn "USB-Speicher gefunden" 1 150; then
     L=$(tr -d '\r' < $SER | grep -a "gefunden" | tail -1)
-    echo "$L" | grep -q "^1 USB-Stick(s) gefunden. Controller: 1 UHCI" && ok "RD-Menue USB-Sticks suchen: $L" || fehler "Suche: $L"
+    echo "$L" | grep -q "^1 USB-Speicher gefunden. Controller: 1 UHCI" && ok "RD-Menue USB-Speicher suchen: $L" || fehler "Suche: $L"
     waitn "SHELL: USB neu" 1 50 && ok "Shell liest die Laufwerke neu" || fehler "Shell bekommt RD2_USB nicht"
     sleep 1; Q "screendump $T/rd2_2.ppm" "sendkey esc" sleep1.5 "screendump $T/rd2_3.ppm" >/dev/null
     n=$(diffpx $T/rd2_0.ppm $T/rd2_3.ppm)
     [ "$n" -gt 100 ] && ok "Schreibtisch: neues Laufwerkssymbol unter A: ($n Pixel)" || fehler "Schreibtisch: kein neues Laufwerk ($n Pixel)"
+    # Menue noch einmal: RDUSB.EXE zeigt den verbundenen Speicher und sucht nicht neu (Micha 09.12.2026)
+    ecke; Q "mouse_move 10 6" sleep0.4 "mouse_button 1" sleep0.15 "mouse_button 0" sleep1 "sendkey h" sleep3 >/dev/null
+    waitn "USB-Speicher verbunden" 1 60 && [ "$(tr -d '\r' < $SER | grep -ac 'USB-Speicher gefunden')" = 1 ] && ok "Menue erneut: verbunden, keine neue Suche" || fehler "Menue erneut sucht neu"
+    Q "sendkey esc" sleep1.5 >/dev/null
     # neues Laufwerk (Mitte der geaenderten Zeilen; RDMAUS: senkrecht 2 Mickeys je Punkt): Rechtsklick, "auswerfen" (a)
     y=$(python3 -c "
 from PIL import Image

@@ -1,21 +1,22 @@
-; Ressourcen fuer RDUSB.EXE (USB-Sticks suchen, 09.12.2026)
+; Ressourcen fuer RDUSB.EXE (USB-Speicher suchen, 09.12.2026)
 SPRACHE DE
 TEXTE
-  1 "USB-Sticks"
+  1 "USB-Speicher"
   2 "Der USB-Treiber ist nicht geladen. In CONFIG.SYS eintragen: DEVICE=C:\\RD2\\RDUSB.SYS und neu starten."
   4 "(leer)"
   5 "nicht lesbar"
   6 "RD2 Åbernimmt jetzt die USB-AnschlÅsse vom BIOS. Eine USB-Tastatur oder USB-Maus geht danach bis zum Neustart nicht mehr (PS/2 und seriell schon). Suchen?"
-  7 "Suche USB-Sticks ..."
-  8 " USB-Stick(s) gefunden. Controller:"
+  7 "Suche USB-Speicher ..."
+  8 " USB-Speicher gefunden. Controller:"
   9 " keine"
-  10 "Der USB-Stick in "
+  10 "Der USB-Speicher in "
   11 " kann jetzt abgezogen werden."
   12 "Bitte erst ein Laufwerk in der Liste wÑhlen."
   13 "FAT32, DOS kann es nicht"
   14 "FAT32 braucht ein DOS mit FAT32."
+  15 " USB-Speicher verbunden. Weitere: Suchen."
 ENDE
-DIALOG 10 "USB-Sticks" 0 0 240 128
+DIALOG 10 "USB-Speicher" 0 0 240 128
   LIST                  40   8   8 224 72 WS_VSCROLL
   STATIC   ""           41   8  84 224 18
   BUTTON   "&Suchen"     1   8 108  70 14 STANDARD
@@ -24,21 +25,22 @@ DIALOG 10 "USB-Sticks" 0 0 240 128
 ENDE
 SPRACHE EN
 TEXTE
-  1 "USB sticks"
+  1 "USB storage"
   2 "The USB driver is not loaded. Add DEVICE=C:\\RD2\\RDUSB.SYS to CONFIG.SYS and restart."
   4 "(empty)"
   5 "not readable"
   6 "RD2 now takes over the USB ports from the BIOS. A USB keyboard or USB mouse stops working until restart (PS/2 and serial keep working). Search?"
-  7 "Searching for USB sticks ..."
-  8 " USB stick(s) found. Controllers:"
+  7 "Searching for USB storage ..."
+  8 " USB storage device(s) found. Controllers:"
   9 " none"
-  10 "The USB stick in "
+  10 "The USB storage device in "
   11 " can be removed now."
   12 "Please select a drive in the list first."
   13 "FAT32, DOS cannot read it"
   14 "FAT32 needs a DOS with FAT32."
+  15 " USB storage device(s) connected. More: Search."
 ENDE
-DIALOG 10 "USB sticks" 0 0 240 128
+DIALOG 10 "USB storage" 0 0 240 128
   LIST                  40   8   8 224 72 WS_VSCROLL
   STATIC   ""           41   8  84 224 18
   BUTTON   "&Search"     1   8 108  70 14 STANDARD

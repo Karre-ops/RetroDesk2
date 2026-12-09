@@ -1,4 +1,6 @@
-# USB-Sticks in RD2 (RDUSB.SYS, RDUSB.EXE)
+# USB-Speicher in RD2 (RDUSB.SYS, RDUSB.EXE)
+
+USB-Speicher sind USB-Sticks und USB-Festplatten (Mass Storage, Bulk-Only).
 
 Stand 09.12.2026, Branch `features-v1`. Alles 16 Bit (Real Mode), Treiber ab 386.
 
@@ -13,20 +15,33 @@ Stand 09.12.2026, Branch `features-v1`. Alles 16 Bit (Real Mode), Treiber ab 386
 
    Schalter: `/U:n` Zahl der USB-Laufwerke (1–4, Vorgabe 2), `/D` Protokoll für die Fehlersuche (die ersten
    8 KB, `USBLOG > DATEI.TXT` gibt es aus; `/DS` zusätzlich auf COM1, das bremst stark),
-   `/K` Controller nie anfassen (nur zum Testen).
+   `/K` Controller nie anfassen (nur zum Testen),
+   `/L:x` USB-Laufwerke ab Buchstabe x (siehe unten).
+   
+   **Laufwerksbuchstaben (`/L:x`):** DOS vergibt die Buchstaben der Blocktreiber in der Reihenfolge der
+   `CONFIG.SYS`, die USB-Laufwerke liegen also direkt hinter den Festplatten, und das CD-Laufwerk (MSCDEX in der
+   `AUTOEXEC.BAT`) bekommt erst den nächsten freien Buchstaben. Mit z. B. `DEVICE=C:\RD2\RDUSB.SYS /L:G`
+   verschiebt der Treiber seine Laufwerke nach dem `CONFIG.SYS` auf G: und H:. Die alten Buchstaben werden frei,
+   und MSCDEX nimmt den ersten davon. Das passiert beim ersten Befehl der `AUTOEXEC.BAT`, deshalb muss vor MSCDEX
+   mindestens eine Zeile stehen (z. B. `@ECHO OFF`). `LASTDRIVE` muss groß genug sein (z. B. `LASTDRIVE=Z`), und
+   die Zielbuchstaben müssen frei sein, sonst bleiben die Laufwerke, wo sie sind (`/D`-Protokoll sagt warum).
 3. Beim Start meldet der Treiber die Laufwerksbuchstaben und die gefundenen Controller, z. B.
-   `RDUSB: USB-Sticks fuer RD2, Laufwerk D-E, Controller: 0 UHCI, 0 OHCI, 1 EHCI, 1 xHCI`.
+   `RDUSB: USB-Speicher fuer RD2, Laufwerk D-E, Controller: 0 UHCI, 0 OHCI, 1 EHCI, 1 xHCI`.
 
 ## Bedienung
 
-- **RD-Menü → „USB-Sticks suchen“** startet `RDUSB.EXE`. Es schreibt zuerst die DOS-Puffer, setzt dann alle
-  USB-Controller zurück und zählt alle Geräte neu auf. Gefundene Sticks erscheinen in der Liste und als
-  Laufwerk auf dem Schreibtisch. Leere USB-Laufwerke zeigt die Shell nicht.
+- **RD-Menü → „USB-Speicher suchen“** startet `RDUSB.EXE`. Beim ersten Mal sucht es sofort: es schreibt die
+  DOS-Puffer, setzt alle USB-Controller zurück und zählt alle Geräte neu auf. Gefundene Speicher erscheinen in der
+  Liste und als Laufwerk auf dem Schreibtisch. Leere USB-Laufwerke zeigt die Shell nicht.
+- Ist schon ein USB-Speicher verbunden, zeigt `RDUSB.EXE` nur die Liste und sucht erst auf „Suchen“. Auch dann
+  behält ein Speicher, der wieder gefunden wird (gleicher Name, gleiche Größe, gleicher Bootsektor), sein Laufwerk,
+  und DOS sieht keinen Wechsel.
+- **RD2 beenden** schreibt die DOS-Puffer und trennt alle USB-Speicher (nicht beim Neustart für ein DOS-Programm).
 - RD2 fragt die USB-Anschlüsse **nie von selbst** ab. Nach dem Einstecken, Abziehen oder Tauschen einfach
   erneut „Suchen“ drücken.
 - **Auswerfen:** Im Dialog den Stick wählen und „Auswerfen“ drücken, oder auf dem Schreibtisch rechts auf das
-  Laufwerk klicken und „USB-Stick auswerfen“ wählen. Danach kann der Stick abgezogen werden.
-- Befehlszeile: `RDUSB.EXE` (Dialog, sucht sofort), `RDUSB.EXE A D:` (D: auswerfen).
+  Laufwerk klicken und „USB-Speicher auswerfen“ wählen. Danach kann der Stick abgezogen werden.
+- Befehlszeile: `RDUSB.EXE` (Dialog, sucht sofort, wenn noch nichts verbunden ist), `RDUSB.EXE A D:` (D: auswerfen).
 
 ## Was unterstützt wird
 

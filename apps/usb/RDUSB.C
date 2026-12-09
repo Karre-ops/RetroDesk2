@@ -1,4 +1,4 @@
-/* RDUSB.C - USB-Sticks suchen und auswerfen (RDUSB.EXE, 09.12.2026). Gegenstueck zum Treiber RDUSB.SYS
+/* RDUSB.C - USB-Speicher (Sticks, Festplatten) suchen und auswerfen (RDUSB.EXE, 09.12.2026). Gegenstueck zum Treiber RDUSB.SYS
  * (CONFIG.SYS), Aufruf ueber INT 2Fh AH=D5h. Die Shell startet es aus dem RD-Menue "USB-Sticks suchen" (ohne
  * Befehlszeile: Dialog, sucht sofort) und aus dem Laufwerksmenue "USB-Stick auswerfen" (Befehlszeile "A X:").
  * RD2 fragt die USB-Ports nie von selbst ab: erst der Benutzer stoesst die Suche an (Wunsch Micha 09.12.2026).
@@ -22,7 +22,7 @@ extern void dospuffer(void);
 #pragma aux dospuffer = "mov ah,0Dh" "int 21h" modify [ax];
 
 static HINST hi; static HWND dlg; static BYTE erst, anz, gesucht, test;
-static BYTE info[32], f32; static UR r;
+static BYTE info[32], f32, belegt; static UR r;
 
 static void ruf(WORD ax, WORD bx, void *p) { r.ax = ax; r.bx = bx; r.cx = 0; r.dx = 0; r.di = (WORD)p; { void FAR *f = (void FAR *)p; r.es = FP_SEG(f); } u2f(&r); }
 static char *zahl(char *p, DWORD n) { char t[11]; short i = 0; do t[i++] = (char)('0' + n % 10); while (n /= 10); while (i) *p++ = t[--i]; *p = 0; return p; }
@@ -42,13 +42,14 @@ static void melden(void)                          /* Shell: Laufwerke neu lesen 
 static void liste(void)                           /* je Laufwerk: "D: 7,5 GB Hersteller Produkt" oder "E: (leer)" */
 {
     HWND l = DlgItem(dlg, ID_LISTE); BYTE i; char z[48], *p;
-    SendMessage(l, L_CLEAR, 0, 0); f32 = 0;
+    SendMessage(l, L_CLEAR, 0, 0); f32 = 0; belegt = 0;
     for (i = 0; i < anz; i++) {
         ruf(0xD502, i, info);
         p = z; *p++ = (char)('A' + erst + i); *p++ = ':'; *p++ = ' ';
         if (!info[2]) p = kopie(p, StrGet(hi, 4));
         else {
             DWORD mb = *(DWORD *)(info + 4) >> 11;
+            belegt++;
             if (info[0] == 2) { p = kopie(p, StrGet(hi, 13)); f32++; info[8] = 0; }   /* FAT32, das DOS kann es nicht */
             else if (!info[0]) p = kopie(p, StrGet(hi, 5));
             else if (mb >= 1000) { DWORD g = mb * 10 / 1024; p = zahl(p, g / 10); *p++ = ','; *p++ = (char)('0' + g % 10); p = kopie(p, " GB"); }
@@ -90,7 +91,12 @@ static void auswerfen(BYTE u)                     /* u = Einheit (0 = erstes USB
 static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
 {
     (void)p2;
-    if (msg == M_INITDIALOG) { dlg = d; liste(); PostMessage(d, M_COMMAND, ID_OK, 0); return FALSE; }
+    if (msg == M_INITDIALOG) {                    /* schon verbunden: nicht neu suchen, nur zeigen (Micha 09.12.2026) */
+        dlg = d; liste();
+        if (gesucht && belegt) { char z[80], *p = zahl(z, belegt); kopie(p, StrGet(hi, 15)); DlgSetText(d, ID_TEXT, z); DbgPrint(z); }
+        else PostMessage(d, M_COMMAND, ID_OK, 0);
+        return FALSE;
+    }
     if (msg == M_COMMAND && p1 == ID_OK) { suchen(); if (test) DialogEnd(d, ID_CANCEL); return TRUE; }
     if (msg == M_COMMAND && p1 == ID_AUS) {
         WORD s = (WORD)SendMessage(DlgItem(d, ID_LISTE), L_GETSEL, 0, 0);

@@ -6,7 +6,7 @@
 DGROUP group _TEXT, CONST, CONST2, _DATA, _BSS, ENDE
 _TEXT segment para public use16 'CODE'
 assume cs:DGROUP, ds:DGROUP
-public _kopf, _anzahl, _rhp, _gdtr, _gdt, _alt2f, _treiberseg
+public _kopf, _anzahl, _rhp, _gdtr, _gdt, _alt2f, _treiberseg, _lwneu
 extrn _dos_anfrage:near, _api2f:near
 
 _kopf   dd -1                   ; naechster Treiber
@@ -20,6 +20,9 @@ _treiberseg dw 0
 dosss   dw 0
 dossp   dw 0
 _alt2f  dd 0
+_lwneu  db 0                    ; /L:x: Laufwerke nach dem CONFIG.SYS verschieben (bei INT 2Fh AX=AE00h)
+belegt  db 0                    ; Treiber laeuft (eigener Stapel belegt)
+weiter  db 0                    ; danach an den alten INT-2Fh-Haken
 align 8
 _gdt    dq 0
         dw 0FFFFh, 0, 9200h, 008Fh     ; 08h Daten, Basis 0, Grenze 4 GB
@@ -40,6 +43,7 @@ intr proc far
     push fs
     push gs
     cli
+    inc  cs:belegt
     mov  ax, cs
     mov  cs:dosss, ss
     mov  cs:dossp, sp
@@ -58,6 +62,7 @@ intr proc far
     pop  es
     pop  ds
     popad
+    dec  cs:belegt
     popf
     ret
 intr endp
@@ -67,8 +72,17 @@ public int2f_
 int2f_ proc far
     cmp  ah, 0D5h
     je   i1
-    jmp  dword ptr cs:_alt2f
-i1: sti
+    cmp  ax, 0AE00h              ; COMMAND.COM vor einem Befehl: CONFIG.SYS ist durch
+    jne  iw
+    cmp  byte ptr cs:_lwneu, 0
+    je   iw
+    cmp  byte ptr cs:belegt, 0
+    jne  iw
+    mov  byte ptr cs:weiter, 1
+    jmp  short i1
+iw: jmp  dword ptr cs:_alt2f
+i1: inc  cs:belegt
+    sti
     push ds
     push es
     push fs
@@ -94,7 +108,12 @@ i1: sti
     pop  fs
     pop  es
     pop  ds
-    iret
+    dec  cs:belegt
+    cmp  byte ptr cs:weiter, 0
+    je   i2
+    mov  byte ptr cs:weiter, 0
+    jmp  dword ptr cs:_alt2f
+i2: iret
 int2f_ endp
 
 ; void unreal(void): FS mit Basis 0 und Grenze 4 GB (nur im Realmodus aufrufen)

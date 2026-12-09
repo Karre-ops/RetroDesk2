@@ -214,6 +214,12 @@ int main(void)
     if (!h) { rd_timer_off(); k_hex("Fehler beim Laden", k_lasterr, 3); mem_done(); return 2; }
     task_run_all();
     profile_flush();
+    if (!k_rseg) {                                /* RD2 endet: USB-Speicher trennen (RDUSB.SYS, Micha 09.12.2026); nicht beim RunDos-Neustart */
+        WORD i, n;
+        kr.ax = 0x0D00; rd_int(0x21, &kr);        /* DOS-Puffer schreiben */
+        kr.ax = 0xD500; kr.bx = 0; rd_int(0x2F, &kr);
+        if ((kr.ax & 0xFF) == 0xFF && kr.bx == 0x5552) for (n = kr.dx >> 8, i = 0; i < n; i++) { kr.ax = 0xD503; kr.bx = i; rd_int(0x2F, &kr); }
+    }
     clip_done();                                  /* Zwischenablage gehoert dem Kern */
     rd_timer_off();
     k_mausget = 0; k_gdipause = 0; k_wnd = 0;

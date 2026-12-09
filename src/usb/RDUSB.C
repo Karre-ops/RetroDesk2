@@ -63,7 +63,7 @@ static EINHEIT *cu; static DWORD clba; static WORD cn;   /* Lesepuffer bb: Laufw
 static BYTE f32ok;                                /* DOS kann FAT32: INIT nach DOS-Version >= 7.10, RDUSB.EXE setzt es mit D505h */
 static BYTE suchlauf, gesucht;                    /* letzte Suche: Zahl der Sticks; schon einmal gesucht (Controller gehoeren RDUSB) */
 extern BYTE kopf[], anzahl, bss_ende[], stapel_ende[];
-extern void FAR *rhp; extern WORD treiberseg; extern void (__interrupt FAR *alt2f)(void);
+extern BYTE lwneu; extern void FAR *rhp; extern WORD treiberseg; extern void (__interrupt FAR *alt2f)(void);
 extern BYTE gdt[]; extern struct { WORD l; DWORD b; } gdtr;
 extern void int2f(void);
 
@@ -901,9 +901,18 @@ static void bpb_fest(EINHEIT *u)
 }
 
 /* ======================================================================== Suche */
+static WORD kennung(EINHEIT *u)                   /* Stick wiedererkennen: Name, Groesse, Partition, BPB (mit Seriennummer) */
+{
+    WORD k = 0x5555, i; BYTE *p = (BYTE *)&u->sek;
+    for (i = 0; i < 8; i++) k = (WORD)((k << 3 | k >> 13) ^ p[i]);
+    for (i = 0; i < 80; i++) k = (WORD)((k << 3 | k >> 13) ^ u->bpb[i]);
+    for (i = 0; u->name[i]; i++) k = (WORD)((k << 3 | k >> 13) ^ (BYTE)u->name[i]);
+    return k ? k : 1;
+}
 static void suche(void)
 {
-    WORD i, k; HC *h;
+    WORD i, k, alt[MAXU]; HC *h;
+    for (i = 0; i < nein; i++) alt[i] = ein[i].d && ein[i].da ? kennung(&ein[i]) : 0;   /* vorher bereite Sticks behalten ihr Laufwerk (Micha 09.12.2026) */
     for (i = 0; i < nein; i++) { ein[i].d = 0; ein[i].da = 0; ein[i].neu = 1; ein[i].name[0] = 0; }
     for (i = 0; i < MAXDEV; i++) dev[i].frei = 1;
     suchlauf = 0; gesucht = 1; cu = 0; dbg("Suche, Controller/V86", ((DWORD)nhc << 8) | v86);
@@ -928,6 +937,13 @@ static void suche(void)
             mdelay(20);
             geraet(h, (BYTE)sp, (BYTE)k, 0, 0);
         }
+    }
+    for (i = 0; i < nein; i++) {                  /* derselbe Stick wieder da: gleiches Laufwerk, DOS sieht keinen Wechsel */
+        if (!alt[i]) continue;
+        for (k = 0; k < nein; k++) if (ein[k].d && ein[k].da && kennung(&ein[k]) == alt[i]) break;
+        if (k == nein) continue;
+        if (k != i) { EINHEIT t = ein[i]; ein[i] = ein[k]; ein[k] = t; }
+        ein[i].neu = 0; dbg("wiedererkannt, Einheit", i);
     }
     for (i = 0; i < nein; i++) if (ein[i].d) suchlauf++;
     dbg("Suche fertig, Sticks", suchlauf);
@@ -994,7 +1010,41 @@ void __cdecl dos_anfrage(void)
 }
 typedef struct { DWORD edi, esi, ebp, esp, ebx, edx, ecx, eax; WORD gs, fs, es, ds; } REGS;
 static void api(REGS FAR *g);
-void __cdecl api2f(REGS FAR *g) { a20ein(); api(g); a20zu(); }
+/* /L:x (Micha 09.12.2026): DOS vergibt Laufwerksbuchstaben fuer Blocktreiber in der Reihenfolge der CONFIG.SYS.
+ * Damit z. B. das CD-Laufwerk (MSCDEX, AUTOEXEC.BAT) direkt hinter den Festplatten liegt, verschiebt der Treiber
+ * seine Laufwerke nach dem CONFIG.SYS: beim ersten INT 2Fh AX=AE00h (COMMAND.COM vor einem Befehl) oder beim
+ * ersten Aufruf von RDUSB.EXE/USBSCAN. Dazu wandern die Eintraege in der Laufwerkstabelle (CDS, 88 Byte ab DOS 4)
+ * an die neuen Buchstaben, die DPBs bekommen die neue Laufwerksnummer; die alten Buchstaben werden frei. */
+static BYTE lwziel; static BYTE FAR *lol;
+static void lw_verschieben(void)
+{
+    BYTE FAR *cds, FAR *e, FAR *dpb; BYTE i, n, alt = erstlw;
+    if (!lwneu || !lol) return;
+    lwneu = 0;
+    cds = *(BYTE FAR * FAR *)(lol + 0x16);
+    if (!cds || (WORD)((DWORD)cds >> 16) == 0xFFFF || lwziel + nein > lol[0x21] || alt + nein > lol[0x21]) { dbg("Laufwerke nicht verschoben (LASTDRIVE?)", lol[0x21]); return; }
+    for (i = 0; i < nein; i++) {                  /* die alten Eintraege muessen unsere sein, die neuen frei */
+        e = cds + 88 * (alt + i); dpb = *(BYTE FAR * FAR *)(e + 0x45);
+        if (!(*(WORD FAR *)(e + 0x43) & 0x4000) || !dpb || *(void FAR * FAR *)(dpb + 0x13) != MK_FP(treiberseg, 0)) { dbg("Laufwerke nicht verschoben (CDS fremd)", alt + i); return; }
+        n = (BYTE)(lwziel + i);
+        if ((n < alt || n >= alt + nein) && (*(WORD FAR *)(cds + 88 * n + 0x43) & 0xC000)) { dbg("Laufwerke nicht verschoben (Ziel belegt)", n); return; }
+    }
+    for (i = nein; i--; ) {                       /* von hinten: Ziel und Quelle koennen sich ueberlappen */
+        BYTE FAR *q = cds + 88 * (alt + i), FAR *z = cds + 88 * (lwziel + i); WORD k;
+        for (k = 0; k < 88; k++) z[k] = q[k];
+        z[0] = (BYTE)('A' + lwziel + i);
+        dpb = *(BYTE FAR * FAR *)(z + 0x45); dpb[0] = (BYTE)(lwziel + i); dpb[0x18] = 0xFF;   /* neu: Laufwerksnummer, "neu lesen" */
+    }
+    for (i = 0; i < nein; i++) if (alt + i < lwziel || alt + i >= lwziel + nein) *(WORD FAR *)(cds + 88 * (alt + i) + 0x43) = 0;
+    erstlw = lwziel;
+    dbg("Laufwerke verschoben ab", erstlw);
+}
+void __cdecl api2f(REGS FAR *g)
+{
+    if ((BYTE)(g->eax >> 8) != 0xD5) { lw_verschieben(); return; }   /* AE00h: nur verschieben, dann weiter an den alten Haken */
+    lw_verschieben();
+    a20ein(); api(g); a20zu();
+}
 static void api(REGS FAR *g)
 {
     BYTE al = (BYTE)g->eax, bl = (BYTE)g->ebx; WORD i;
@@ -1027,6 +1077,8 @@ static void api(REGS FAR *g)
 /* ======================================================================== INIT (laeuft einmal, danach freigegeben bis auf pool) */
 void text(const char *t);
 #pragma aux text = "mov ah,9" "int 21h" parm [dx] modify [ax]
+BYTE FAR *lolholen(void);
+#pragma aux lolholen = "mov ah,52h" "int 21h" value [es bx] modify [ax]
 WORD dosver(void);
 #pragma aux dosver = "mov ax,3000h" "int 21h" value [ax] modify [bx cx]
 BYTE xmsda(void);
@@ -1122,9 +1174,11 @@ static void init(RH FAR *r)
             BYTE z = (BYTE)(c[1] & 0xDF);
             if (z == 'U' && c[2] == ':' && c[3] >= '1' && c[3] <= '4') nein = (BYTE)(c[3] - '0');
             if (z == 'K') keinhc = 1;
+            if (z == 'L' && c[2] == ':' && (c[3] | 0x20) >= 'c' && (c[3] | 0x20) <= 'z') lwziel = (BYTE)((c[3] | 0x20) - 'a');
             if (z == 'D') { dbgan = 1; if ((c[2] & 0xDF) == 'S') dbgser = 1; }
         }
     erstlw = *((BYTE FAR *)r + 22);
+    if (lwziel > erstlw) { lol = lolholen(); lwneu = 1; }
     { WORD v = dosver(); f32ok = (BYTE)((v & 0xFF) > 7 || ((v & 0xFF) == 7 && (v >> 8) >= 10)); }   /* FAT32 ab DOS 7.10 */
     v86 = (BYTE)(smsw() & 1);
     gdtr.b = physbasis + (WORD)gdt;
@@ -1144,7 +1198,7 @@ static void init(RH FAR *r)
     *(void FAR * FAR *)((BYTE FAR *)r + 18) = MK_FP(treiberseg, (WORD)bpbtab);
     { void (__interrupt FAR * FAR *v)(void) = (void (__interrupt FAR * FAR *)(void))MK_FP(0, 0x2F * 4);
       cli(); alt2f = *v; *v = (void (__interrupt FAR *)(void))MK_FP(treiberseg, (WORD)int2f); sti(); }
-    text("RDUSB: USB-Sticks fuer RD2, Laufwerk $");
+    text("RDUSB: USB-Speicher fuer RD2, Laufwerk $");
     { char t[4]; t[0] = (char)('A' + erstlw); t[1] = nein > 1 ? '-' : '$'; t[2] = (char)('A' + erstlw + nein - 1); t[3] = '$'; text(t); }
     { static char m[] = ", Controller: 0 UHCI, 0 OHCI, 0 EHCI, 0 xHCI\r\n$"; WORD n[5] = { 0 };
       for (i = 0; i < nhc; i++) n[hc[i].typ]++;
