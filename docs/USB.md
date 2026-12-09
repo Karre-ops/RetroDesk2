@@ -47,8 +47,12 @@ Stand 09.12.2026, Branch `features-v1`. Alles 16 Bit (Real Mode), Treiber ab 386
 - **Stick beim Start eingesteckt:** Manche BIOS binden einen Stick beim Start selbst als Festplatte ein (C: oder
   D:). Dieses Laufwerk geht nach der ersten Suche verloren. Sticks daher erst nach dem Start einstecken oder im
   BIOS „USB Legacy Storage“ abschalten.
-- **FAT32** braucht einen DOS-Kern mit FAT32 (z. B. den FreeDOS-Kern von RD2). Sektoren größer als 512 Byte,
-  exFAT und NTFS werden nicht unterstützt.
+- **FAT32** braucht einen DOS-Kern mit FAT32 (z. B. den FAT32-Kern von RD2, `F32\KERNEL.SYS`). Sticks über
+  2 GB haben fast immer FAT32. Kann das DOS kein FAT32 (MS-DOS 5, FreeDOS-FAT16-Kern), meldet der Treiber den
+  Stick als „nicht bereit“ und RDUSB.EXE zeigt „FAT32, DOS kann es nicht“. Ein FAT16-DOS würde sonst Unsinn lesen,
+  sich aufhängen oder beim Schreiben den Stick beschädigen. RDUSB.EXE prüft das DOS vor jeder Suche (INT 21h
+  AX=7302h); ohne RDUSB.EXE entscheidet die DOS-Version (ab 7.10). Abhilfe: FAT32-Kern benutzen oder den Stick
+  mit FAT16 formatieren (bis 2 GB Partition). Sektoren größer als 512 Byte, exFAT und NTFS werden nicht unterstützt.
 - **USB-3-Hubs** (SuperSpeed-Hubs) werden nicht unterstützt; ein Stick daran läuft meist über den USB-2-Teil des
   Hubs.
 - **Speicher:** Der Treiber belegt resident etwa 38 KB (UHCI/OHCI/EHCI) bis 45 KB (mit xHCI) konventionellen
@@ -65,8 +69,9 @@ Stand 09.12.2026, Branch `features-v1`. Alles 16 Bit (Real Mode), Treiber ab 386
 |---|---|---|
 | D500h | Installationsprüfung | AL = FFh, BX = 5552h ('UR'), CH = Version 1, CL Bit 0 = schon gesucht, DL = erstes Laufwerk (0 = A:), DH = Zahl der Laufwerke |
 | D501h | Suchen (alle Controller zurücksetzen, neu aufzählen) | AL = Zahl der gefundenen Sticks |
-| D502h | Info zu Laufwerk BL (0 = erstes) nach ES:DI, 32 Byte | AL = 0 ok; Byte 0 lesbar, 1 Laufwerk, 2 Controllertyp (0 = kein Stick, 1 UHCI, 2 OHCI, 3 EHCI, 4 xHCI), 3 Port, 4–7 Sektoren, 8–31 Hersteller und Produkt |
+| D502h | Info zu Laufwerk BL (0 = erstes) nach ES:DI, 32 Byte | AL = 0 ok; Byte 0: 1 lesbar, 0 nicht lesbar, 2 FAT32 und das DOS kann es nicht; 1 Laufwerk, 2 Controllertyp (0 = kein Stick, 1 UHCI, 2 OHCI, 3 EHCI, 4 xHCI), 3 Port, 4–7 Sektoren, 8–31 Hersteller und Produkt |
 | D503h | Laufwerk BL auswerfen | – |
+| D505h | BL = 1: DOS kann FAT32, BL = 0: FAT32-Sticks ablehnen (gilt ab der nächsten Suche) | – |
 | D504h | Controllerliste nach ES:DI, je 4 Byte (Typ, Bus, Gerät/Funktion, Ports) | CX = Zahl |
 
 Vor D501h und D503h sollte das Programm die DOS-Puffer schreiben (INT 21h AH=0Dh). RDUSB.EXE schickt nach jeder

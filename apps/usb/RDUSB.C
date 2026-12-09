@@ -16,11 +16,13 @@ typedef struct { WORD ax, bx, cx, dx, di, es; } UR;
 extern void u2f(UR *r);
 #pragma aux u2f = "push bp" "push si" "mov ax,[si]" "mov bx,[si+2]" "mov cx,[si+4]" "mov dx,[si+6]" "mov di,[si+8]" "mov es,[si+10]" \
                   "int 2Fh" "pop si" "mov [si],ax" "mov [si+2],bx" "mov [si+4],cx" "mov [si+6],dx" "pop bp" parm [si] modify [ax bx cx dx di es];
+extern DWORD extdpb(WORD dl, void *buf);       /* INT 21h AX=7302h: CF -> DX = FFFFh */
+#pragma aux extdpb = "push ds" "pop es" "mov ax,7302h" "mov cx,40h" "mov word ptr [di],40h" "int 21h" "sbb dx,dx" parm [dx] [di] value [dx ax] modify [bx cx es];
 extern void dospuffer(void);
 #pragma aux dospuffer = "mov ah,0Dh" "int 21h" modify [ax];
 
 static HINST hi; static HWND dlg; static BYTE erst, anz, gesucht, test;
-static BYTE info[32]; static UR r;
+static BYTE info[32], f32; static UR r;
 
 static void ruf(WORD ax, WORD bx, void *p) { r.ax = ax; r.bx = bx; r.cx = 0; r.dx = 0; r.di = (WORD)p; { void FAR *f = (void FAR *)p; r.es = FP_SEG(f); } u2f(&r); }
 static char *zahl(char *p, DWORD n) { char t[11]; short i = 0; do t[i++] = (char)('0' + n % 10); while (n /= 10); while (i) *p++ = t[--i]; *p = 0; return p; }
@@ -40,14 +42,15 @@ static void melden(void)                          /* Shell: Laufwerke neu lesen 
 static void liste(void)                           /* je Laufwerk: "D: 7,5 GB Hersteller Produkt" oder "E: (leer)" */
 {
     HWND l = DlgItem(dlg, ID_LISTE); BYTE i; char z[48], *p;
-    SendMessage(l, L_CLEAR, 0, 0);
+    SendMessage(l, L_CLEAR, 0, 0); f32 = 0;
     for (i = 0; i < anz; i++) {
         ruf(0xD502, i, info);
         p = z; *p++ = (char)('A' + erst + i); *p++ = ':'; *p++ = ' ';
         if (!info[2]) p = kopie(p, StrGet(hi, 4));
         else {
             DWORD mb = *(DWORD *)(info + 4) >> 11;
-            if (!info[0]) p = kopie(p, StrGet(hi, 5));
+            if (info[0] == 2) { p = kopie(p, StrGet(hi, 13)); f32++; info[8] = 0; }   /* FAT32, das DOS kann es nicht */
+            else if (!info[0]) p = kopie(p, StrGet(hi, 5));
             else if (mb >= 1000) { DWORD g = mb * 10 / 1024; p = zahl(p, g / 10); *p++ = ','; *p++ = (char)('0' + g % 10); p = kopie(p, " GB"); }
             else { p = zahl(p, mb); p = kopie(p, " MB"); }
             *p++ = ' '; info[31] = 0; p = kopie(p, (char *)info + 8);
@@ -57,9 +60,11 @@ static void liste(void)                           /* je Laufwerk: "D: 7,5 GB Her
 }
 static void suchen(void)
 {
-    BYTE n, k[32]; WORD i, c[5] = { 0 }; char z[80], *p;
+    BYTE n, k[32]; WORD i, c[5] = { 0 }; char z[128], *p;
     if (!gesucht && !test && MsgBox(dlg, StrGet(hi, 6), StrGet(hi, 1), MB_OKCANCEL | MB_INFO) != ID_OK) return;
     DlgSetText(dlg, ID_TEXT, StrGet(hi, 7)); CursorBusy(TRUE);
+    { SYSINFO si; BYTE b[64]; DWORD v; KernInfo(&si); v = extdpb((WORD)((si.home[0] | 0x20) - 'a' + 1), b);   /* DOS mit FAT32? */
+      ruf(0xD505, (WORD)(!(v >> 16) && (WORD)v != 0x7300), 0); }
     dospuffer();
     ruf(0xD501, 0, 0); n = (BYTE)r.ax; gesucht = 1;
     ruf(0xD504, 0, k); for (i = 0; i < r.cx && i < 8; i++) if (k[i * 4] <= 4) c[k[i * 4]]++;
@@ -68,9 +73,10 @@ static void suchen(void)
     { static const char *t[5] = { "", " UHCI", " OHCI", " EHCI", " xHCI" }; BYTE e = 1;
       for (i = 1; i <= 4; i++) if (c[i]) { if (!e) *p++ = ','; e = 0; *p++ = ' '; p = zahl(p, c[i]); p = kopie(p, t[i]); }
       if (e) p = kopie(p, StrGet(hi, 9)); }
+    liste(); if (f32) { p = kopie(p, " "); kopie(p, StrGet(hi, 14)); }
     DlgSetText(dlg, ID_TEXT, z);
     DbgPrint(z);
-    liste(); melden();
+    melden();
 }
 static void auswerfen(BYTE u)                     /* u = Einheit (0 = erstes USB-Laufwerk) */
 {

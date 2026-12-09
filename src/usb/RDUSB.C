@@ -46,7 +46,7 @@ typedef struct EINHEIT {                          /* Laufwerk */
     DWORD sek, off;                               /* Sektoren gesamt, Partitionsanfang */
     BYTE bpb[80];                                 /* BPB ab Offset 0Bh des Bootsektors */
     char name[25];                                /* Hersteller Produkt (INQUIRY) */
-    BYTE hctyp, port;
+    BYTE hctyp, port, grund;                      /* grund: 2 = FAT32, das DOS kann es nicht (09.12.2026) */
 } EINHEIT;
 
 static HC hc[MAXHC]; static BYTE nhc;
@@ -59,6 +59,7 @@ static BYTE *pool, *pend;                         /* Speicher fuer Controller-St
 static BYTE *uframes;                             /* UHCI: gemeinsame Rahmenliste (es laeuft immer nur ein UHCI) */
 static BYTE *uqh, *utd; static HC *ulauf;         /* UHCI: Warteschlangenkopf, TD-Vorrat (70 x 32) */
 static DWORD xms; static WORD xmskb;              /* XMS fuer xHCI: Ausgabekontexte und Scratchpads (physisch) */
+static BYTE f32ok;                                /* DOS kann FAT32: INIT nach DOS-Version >= 7.10, RDUSB.EXE setzt es mit D505h */
 static BYTE suchlauf, gesucht;                    /* letzte Suche: Zahl der Sticks; schon einmal gesucht (Controller gehoeren RDUSB) */
 extern BYTE kopf[], anzahl, bss_ende[], stapel_ende[];
 extern void FAR *rhp; extern WORD treiberseg; extern void (__interrupt FAR *alt2f)(void);
@@ -804,7 +805,7 @@ static BYTE ist_boot(BYTE *s) { return (s[0] == 0xEB || s[0] == 0xE9) && w16(s +
 static void bpb_fest(EINHEIT *u)
 {
     WORD i;
-    u->da = 0; u->off = 0;
+    u->da = 0; u->off = 0; u->grund = 0;
     if (msc_lesen(u, 0, 1, 0) < 0 || bb[510] != 0x55 || bb[511] != 0xAA) return;
     if (!ist_boot(bb)) {
         for (i = 0; i < 4; i++) {
@@ -814,6 +815,8 @@ static void bpb_fest(EINHEIT *u)
         if (i == 4 || msc_lesen(u, u->off, 1, 0) < 0 || !ist_boot(bb)) return;
     }
     for (i = 0; i < 80; i++) u->bpb[i] = bb[11 + i];
+    if (w16(u->bpb) != 512 || !u->bpb[2] || (u->bpb[2] & (u->bpb[2] - 1)) || !w16(u->bpb + 3) || !u->bpb[5] || u->bpb[5] > 2) return;   /* BPB unbrauchbar */
+    if (!w16(u->bpb + 11) && !f32ok) { u->grund = 2; return; }   /* FAT32 (Sektoren je FAT 0): ein FAT16-DOS haengt sich daran auf (Micha 09.12.2026) */
     u->da = 1;
 }
 
@@ -900,12 +903,13 @@ void __cdecl api2f(REGS FAR *g)
     case 2:                                       /* Laufwerk bl: 32 Byte nach ES:DI */
         if (bl < nein) {
             EINHEIT *u = &ein[bl]; BYTE FAR *z = (BYTE FAR *)MK_FP(g->es, (WORD)g->edi);
-            z[0] = u->d && u->da; z[1] = (BYTE)(erstlw + bl); z[2] = u->d ? u->hctyp : 0; z[3] = u->port;
+            z[0] = (BYTE)(!u->d ? 0 : u->da ? 1 : u->grund); z[1] = (BYTE)(erstlw + bl); z[2] = u->d ? u->hctyp : 0; z[3] = u->port;
             *(DWORD FAR *)(z + 4) = u->d ? u->sek : 0; for (i = 0; i < 24; i++) z[8 + i] = u->name[i];
             g->eax &= ~0xFFUL;
         } else g->eax |= 0xFF;
         break;
     case 3: if (bl < nein) { ein[bl].d = 0; ein[bl].da = 0; ein[bl].neu = 1; } break;   /* Auswerfen */
+    case 5: f32ok = bl; break;                    /* BL = 1: DOS kann FAT32 (RDUSB.EXE prueft INT 21h AX=7302h) */
     case 4:                                       /* Controller: CX = Zahl, ES:DI je 4 Byte Typ, Bus, Geraet/Funktion, Ports */
         for (i = 0; i < nhc; i++) { BYTE FAR *z = (BYTE FAR *)MK_FP(g->es, (WORD)g->edi + 4 * i); z[0] = hc[i].typ; z[1] = hc[i].bus; z[2] = hc[i].df; z[3] = hc[i].nports; }
         g->ecx = nhc; break;
@@ -915,6 +919,8 @@ void __cdecl api2f(REGS FAR *g)
 /* ======================================================================== INIT (laeuft einmal, danach freigegeben bis auf pool) */
 void text(const char *t);
 #pragma aux text = "mov ah,9" "int 21h" parm [dx] modify [ax]
+WORD dosver(void);
+#pragma aux dosver = "mov ax,3000h" "int 21h" value [ax] modify [bx cx]
 BYTE xmsda(void);
 #pragma aux xmsda = "mov ax,4300h" "int 2Fh" value [al] modify [ax]
 void FAR *xmsein(void);
@@ -1011,6 +1017,7 @@ static void init(RH FAR *r)
             if (z == 'D') dbgan = 1;
         }
     erstlw = *((BYTE FAR *)r + 22);
+    { WORD v = dosver(); f32ok = (BYTE)((v & 0xFF) > 7 || ((v & 0xFF) == 7 && (v >> 8) >= 10)); }   /* FAT32 ab DOS 7.10 */
     v86 = (BYTE)(smsw() & 1);
     gdtr.b = physbasis + (WORD)gdt;
     if (!v86) unreal();

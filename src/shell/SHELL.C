@@ -68,13 +68,13 @@ static char lw[26], lt[26]; static short nlw, lsel;   /* Laufwerke: Buchstabe, T
 static BYTE ue, un; static WORD musb;            /* RDUSB.SYS: erstes Laufwerk (0 = A:), Anzahl; Nachricht "RD2_USB" von RDUSB.EXE */
 extern DWORD u2f(WORD ax, WORD bx, void __far *p);   /* INT 2Fh AH=D5h; liefert DX:AX */
 #pragma aux u2f = "int 2Fh" parm [ax] [bx] [es di] value [dx ax] modify [cx];
-static void lwlesen(void)                         /* Laufwerke, nur Typ; USB-Laufwerke nur mit Stick (RDUSB.SYS Info Byte 2) */
+static void lwlesen(void)                         /* Laufwerke, nur Typ; USB-Laufwerke nur mit lesbarem Stick (RDUSB.SYS Info Byte 0) */
 {
     DRIVEINFO di; short k; BYTE b[32];
     nlw = 0;
     for (k = 1; k <= 26; k++)
         if (!DriveInfo(k | DI_NURTYP, &di) && di.typ != DT_NONE && !(di.flags & DI_PHANTOM)) {
-            if (k - 1 >= ue && k - 1 < ue + un) { b[2] = 0; u2f(0xD502, k - 1 - ue, b); if (!b[2]) continue; di.typ = DT_USB; }
+            if (k - 1 >= ue && k - 1 < ue + un) { b[0] = 0; u2f(0xD502, k - 1 - ue, b); if (b[0] != 1) continue; di.typ = DT_USB; }
             lw[nlw] = (char)('A' + k - 1); lt[nlw++] = (char)di.typ;
         }
     lsel = 0;

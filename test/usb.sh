@@ -4,6 +4,7 @@
 #    suchen (1), Datei lesen, Dateien und Ordner schreiben; Stick 1 abziehen, Stick 2 (ohne Partitionen) anstecken,
 #    suchen, lesen. Danach mit mtools: geschriebene Dateien auf Stick 1 gleich dem Original.
 # 2. Hubs: Stick hinter einem USB-Hub an UHCI, OHCI, xHCI und an EHCI mit UHCI-Begleitern (ICH9).
+#    FAT32-Stick: mit dem FAT32-Kern lesbar, mit dem FAT16-Kern "nicht bereit" (RDUSB.SYS lehnt ab).
 # 3. RD2-Oberflaeche: Stick anstecken, RD-Menue "USB-Sticks suchen" (Klick auf RD, K) startet RDUSB.EXE, Rueckfrage
 #    (USB-Tastatur) bestaetigen, 1 Stick gefunden, die Shell zeigt ein Laufwerk mehr; Laufwerksmenue
 #    "USB-Stick auswerfen" nimmt es wieder weg.
@@ -77,6 +78,24 @@ for c in uhcihub ohcihub xhcihub ich9hub; do
   QP=$!
   warte ENDE; S=$(schirm); kill $QP 2>/dev/null; wait $QP 2>/dev/null
   echo "$S" | grep -q 'USB-Sticks: 1' && echo "$S" | grep -q 'HALLO VOM STICK' && ok "$c: Stick hinter dem Hub gelesen" || { fehler "$c"; echo "$S" | tail -6; }
+done
+# ---- 2b. FAT32-Stick: mit dem FAT32-Kern lesbar, mit dem FAT16-Kern abgelehnt (DOS wuerde Unsinn lesen) ----
+rm -f $T/f32.img; truncate -s 100M $T/f32.img; mformat -i $T/f32.img -F -T 204800 -h 16 -s 32 -v F32 :: >/dev/null
+printf 'FAT32 GELESEN\r\n' > $T/f32.txt; mcopy -o -i $T/f32.img $T/f32.txt ::/F.TXT
+printf '@echo off\nA:\\USBSCAN.COM\ntype C:\\F.TXT\necho ENDE\n' > $T/ae4.txt
+dosdisk $T/dos4.img $T/ae4.txt
+sed 's/C:/D:/' $T/ae4.txt > $T/ae4k.txt; dosdisk $T/dos4k.img $T/ae4k.txt; mcopy -o -i $T/dos4k.img src/disk/fdkern/F32/KERNEL.SYS ::/   # FAT32-Kern: das BIOS bindet den Stick selbst als C: ein
+for k in 32 16; do
+  [ $k = 32 ] && D=$T/dos4k.img || D=$T/dos4.img; rm -f $SOCK
+  timeout 120 qemu-system-i386 -m 32 -display none -drive file=$D,format=raw,if=floppy,snapshot=on -boot a \
+    -drive if=none,id=s,file=$T/f32.img,format=raw,snapshot=on -device pci-ohci,id=u -device usb-storage,bus=u.0,drive=s -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 &
+  QP=$!
+  if [ $k = 32 ]; then warte ENDE; S=$(schirm)
+    echo "$S" | grep -q 'FAT32 GELESEN' && ok "FAT32-Stick mit FAT32-Kern gelesen" || { fehler "FAT32 mit FAT32-Kern"; echo "$S" | tail -6; }
+  else warte 'nicht bereit'; S=$(schirm)
+    echo "$S" | grep -q 'USB-Sticks: 1' && echo "$S" | grep -q 'nicht bereit' && ok "FAT32-Stick mit FAT16-Kern: erkannt, aber nicht bereit (kein Unsinn)" || { fehler "FAT32 mit FAT16-Kern"; echo "$S" | tail -6; }
+  fi
+  kill $QP 2>/dev/null; wait $QP 2>/dev/null
 done
 fi
 

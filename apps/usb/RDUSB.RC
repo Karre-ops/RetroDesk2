@@ -12,6 +12,8 @@ TEXTE
   10 "Der USB-Stick in "
   11 " kann jetzt abgezogen werden."
   12 "Bitte erst ein Laufwerk in der Liste w„hlen."
+  13 "FAT32, DOS kann es nicht"
+  14 "FAT32 braucht ein DOS mit FAT32."
 ENDE
 DIALOG 10 "USB-Sticks" 0 0 240 128
   LIST                  40   8   8 224 72 WS_VSCROLL
@@ -33,6 +35,8 @@ TEXTE
   10 "The USB stick in "
   11 " can be removed now."
   12 "Please select a drive in the list first."
+  13 "FAT32, DOS cannot read it"
+  14 "FAT32 needs a DOS with FAT32."
 ENDE
 DIALOG 10 "USB sticks" 0 0 240 128
   LIST                  40   8   8 224 72 WS_VSCROLL
