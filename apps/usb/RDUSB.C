@@ -63,8 +63,8 @@ static void suchen(void)
     BYTE n, k[32]; WORD i, c[5] = { 0 }; char z[128], *p;
     if (!gesucht && !test && MsgBox(dlg, StrGet(hi, 6), StrGet(hi, 1), MB_OKCANCEL | MB_INFO) != ID_OK) return;
     DlgSetText(dlg, ID_TEXT, StrGet(hi, 7)); CursorBusy(TRUE);
-    { SYSINFO si; BYTE b[64]; DWORD v; KernInfo(&si); v = extdpb((WORD)((si.home[0] | 0x20) - 'a' + 1), b);   /* DOS mit FAT32? */
-      ruf(0xD505, (WORD)(!(v >> 16) && (WORD)v != 0x7300), 0); }
+    { SYSINFO si; static BYTE b[64]; DWORD v;   /* static: DOS schreibt nach DS:DI, Stapel liegt in SS (-zu) */ KernInfo(&si); v = extdpb((WORD)((si.home[0] | 0x20) - 'a' + 1), b);   /* DOS mit FAT32? */
+      if (!(v >> 16) && (WORD)v != 0x7300) ruf(0xD505, 1, 0); }   /* nur freischalten, nie sperren: der Test kann unter RD2 scheitern, dann gilt die DOS-Version im Treiber (Micha 09.12.2026) */
     dospuffer();
     ruf(0xD501, 0, 0); n = (BYTE)r.ax; gesucht = 1;
     ruf(0xD504, 0, k); for (i = 0; i < r.cx && i < 8; i++) if (k[i * 4] <= 4) c[k[i * 4]]++;

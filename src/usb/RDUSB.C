@@ -950,7 +950,7 @@ void __cdecl api2f(REGS FAR *g)
         } else g->eax |= 0xFF;
         break;
     case 3: if (bl < nein) { ein[bl].d = 0; ein[bl].da = 0; ein[bl].neu = 1; cu = 0; } break;   /* Auswerfen */
-    case 5: f32ok = bl; break;
+    case 5: if (bl) f32ok = 1; break;   /* nur freischalten: ein falsches "nein" liess FAT32-Sticks "nicht bereit" (Micha 09.12.2026) */
     case 6:                                       /* Protokoll (nur mit /D): bis CX Bytes nach ES:DI; CX = Laenge */
         { BYTE FAR *z = (BYTE FAR *)MK_FP(g->es, (WORD)g->edi); WORD n = 0, m = (WORD)g->ecx;
           if (logb) for (; n < logp && n < m; n++) z[n] = logb[n];
