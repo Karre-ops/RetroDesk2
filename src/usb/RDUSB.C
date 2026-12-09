@@ -59,6 +59,7 @@ static BYTE *pool, *pend;                         /* Speicher fuer Controller-St
 static BYTE *uframes;                             /* UHCI: gemeinsame Rahmenliste (es laeuft immer nur ein UHCI) */
 static BYTE *uqh, *utd; static HC *ulauf;         /* UHCI: Warteschlangenkopf, TD-Vorrat (70 x 32) */
 static DWORD xms; static WORD xmskb;              /* XMS fuer xHCI: Ausgabekontexte und Scratchpads (physisch) */
+static EINHEIT *cu; static DWORD clba; static WORD cn;   /* Lesepuffer bb: Laufwerk, erster Sektor, Zahl (DOS liest die FAT Sektor fuer Sektor) */
 static BYTE f32ok;                                /* DOS kann FAT32: INIT nach DOS-Version >= 7.10, RDUSB.EXE setzt es mit D505h */
 static BYTE suchlauf, gesucht;                    /* letzte Suche: Zahl der Sticks; schon einmal gesucht (Controller gehoeren RDUSB) */
 extern BYTE kopf[], anzahl, bss_ende[], stapel_ende[];
@@ -69,11 +70,12 @@ extern void int2f(void);
 #define PHYS(p) (physbasis + (WORD)(BYTE *)(p))
 #define W32(p, o) (*(volatile DWORD *)((BYTE *)(p) + (o)))
 
-/* ---- Fehlersuche: /D schreibt Meldungen auf COM1 (3F8h, ohne Einstellung) und die ersten 8 KB in einen Puffer, den
+/* ---- Fehlersuche: /D schreibt die ersten 8 KB Meldungen in einen Puffer (/DS zusaetzlich auf COM1 3F8h), den
  * USBLOG.COM (INT 2Fh AX=D506h) ausgibt; jede Zeile beginnt mit dem BIOS-Takt (18,2 je Sekunde, hex) ---- */
 static BYTE dbgan; static BYTE *logb; static WORD logp;
 #define LOGN 8192                                 /* die ersten 8 KB (Suche, erste Zugriffe), danach nur noch COM1 */
-static void dz(char c) { WORD i; for (i = 0; i < 2000 && !(inb(0x3FD) & 0x20); i++) ; outb(0x3F8, c); if (logb && logp < LOGN) logb[logp++] = c; }
+static BYTE dbgser;                               /* /DS: auch auf COM1 (bremst: jedes Zeichen wartet auf den UART) */
+static void dz(char c) { WORD i; if (dbgser) { for (i = 0; i < 2000 && !(inb(0x3FD) & 0x20); i++) ; outb(0x3F8, c); } if (logb && logp < LOGN) logb[logp++] = c; }
 static WORD takt(void) { return *(WORD volatile FAR *)MK_FP(0x40, 0x6C); }
 static void hex(DWORD v, BYTE n) { while (n--) { BYTE z = (BYTE)(v >> (4 * n)) & 15; dz((char)(z < 10 ? '0' + z : 'A' + z - 10)); } }
 static void dbg(const char *t, DWORD v)
@@ -300,7 +302,8 @@ static int olauf(DEV *d, BYTE *ed, BYTE ep, WORD mp, WORD n, BYTE *tog, BYTE lis
         if ((hp & ~0xFUL) == PHYS(tail) || (hp & 1)) break;
         udelay(ms < 20 ? 100 : 1000);
     }
-    W32(ed, 0) |= 0x4000UL; udelay(1000);
+    W32(ed, 0) |= 0x4000UL;                       /* ueberspringen, dann einen Rahmenwechsel (SOF) abwarten statt fest 1 ms */
+    { WORD fn = (WORD)RD(h, 0x3C); for (i = 0; i < 25 && (WORD)RD(h, 0x3C) == fn; i++) udelay(50); }
     hp = W32(ed, 8);
     if (ms >= 300 || (hp & 1)) dbg("OHCI Lauf ms/Halt/CC", ((DWORD)ms << 16) | ((hp & 1) << 8) | (W32(utd, 0) >> 28) | ((W32(utd + 32 * (n - 1), 0) >> 28) << 4));
     if (tog) *tog = (BYTE)((hp >> 1) & 1);
@@ -781,6 +784,7 @@ static int scsi(DEV *d, BYTE lun, const BYTE *cdb, BYTE cl, BYTE in, WORD len)
 static int msc_lesen(EINHEIT *u, DWORD lba, WORD n, BYTE schreib)   /* n Sektoren (<= 8) ueber bb */
 {
     BYTE c[10]; int r, k;
+    cu = 0;                                       /* bb wird ueberschrieben */
     c[0] = schreib ? 0x2A : 0x28; c[1] = 0;
     c[2] = (BYTE)(lba >> 24); c[3] = (BYTE)(lba >> 16); c[4] = (BYTE)(lba >> 8); c[5] = (BYTE)lba;
     c[6] = 0; c[7] = (BYTE)(n >> 8); c[8] = (BYTE)n; c[9] = 0;
@@ -849,7 +853,7 @@ static void suche(void)
     WORD i, k; HC *h;
     for (i = 0; i < nein; i++) { ein[i].d = 0; ein[i].da = 0; ein[i].neu = 1; ein[i].name[0] = 0; }
     for (i = 0; i < MAXDEV; i++) dev[i].frei = 1;
-    suchlauf = 0; gesucht = 1; dbg("Suche, Controller/V86", ((DWORD)nhc << 8) | v86);
+    suchlauf = 0; gesucht = 1; cu = 0; dbg("Suche, Controller/V86", ((DWORD)nhc << 8) | v86);
     if (dbgan) { WORD t = takt(); mdelay(500); dbg("500 ms Wartezeit = Takte (soll 9)", (WORD)(takt() - t)); }   /* Port 61h richtig? */
     if (keinhc) return;
     for (i = 0; i < nhc; i++) {                   /* Reihenfolge: xHCI, EHCI (gibt LS/FS an die Begleiter), OHCI/UHCI */
@@ -886,12 +890,19 @@ static int io(EINHEIT *u, RH FAR *r, BYTE schreib)
     r->n = 0;
     if (!u->d || !u->da) return 0x8002;
     while (n) {
+        if (!schreib && cu == u && s >= clba && s < clba + cn) {   /* aus dem Lesepuffer */
+            k = (WORD)(clba + cn - s); if (k > n) k = n;
+            fcopy(a, (BYTE FAR *)(bb + (WORD)(s - clba) * 512), k * 512);
+            a += k * 512; s += k; n -= k; f += k; r->n = f;
+            continue;
+        }
         k = n > 8 ? 8 : n;
         if (s + k > u->sek - u->off) return 0x8008;
+        if (!schreib) { DWORD rest = u->sek - u->off - s; k = rest < 8 ? (WORD)rest : 8; }   /* immer 4 KB voraus lesen */
         if (schreib) fcopy((BYTE FAR *)bb, a, k * 512);
         if (dbgan) dbg(schreib ? "Schreiben LBA" : "Lesen LBA", s + u->off);
         if (msc_lesen(u, s + u->off, k, schreib) < 0) { dbg("E/A Fehler, Laufwerk aus", k); u->da = 0; return schreib ? 0x800A : 0x800B; }
-        if (!schreib) fcopy(a, (BYTE FAR *)bb, k * 512);
+        if (!schreib) { cu = u; clba = s; cn = k; continue; }
         a += k * 512; s += k; n -= k; f += k; r->n = f;
     }
     return 0;
@@ -936,7 +947,7 @@ void __cdecl api2f(REGS FAR *g)
             g->eax &= ~0xFFUL;
         } else g->eax |= 0xFF;
         break;
-    case 3: if (bl < nein) { ein[bl].d = 0; ein[bl].da = 0; ein[bl].neu = 1; } break;   /* Auswerfen */
+    case 3: if (bl < nein) { ein[bl].d = 0; ein[bl].da = 0; ein[bl].neu = 1; cu = 0; } break;   /* Auswerfen */
     case 5: f32ok = bl; break;
     case 6:                                       /* Protokoll (nur mit /D): bis CX Bytes nach ES:DI; CX = Laenge */
         { BYTE FAR *z = (BYTE FAR *)MK_FP(g->es, (WORD)g->edi); WORD n = 0, m = (WORD)g->ecx;
@@ -1047,7 +1058,7 @@ static void init(RH FAR *r)
             BYTE z = (BYTE)(c[1] & 0xDF);
             if (z == 'U' && c[2] == ':' && c[3] >= '1' && c[3] <= '4') nein = (BYTE)(c[3] - '0');
             if (z == 'K') keinhc = 1;
-            if (z == 'D') dbgan = 1;
+            if (z == 'D') { dbgan = 1; if ((c[2] & 0xDF) == 'S') dbgser = 1; }
         }
     erstlw = *((BYTE FAR *)r + 22);
     { WORD v = dosver(); f32ok = (BYTE)((v & 0xFF) > 7 || ((v & 0xFF) == 7 && (v >> 8) >= 10)); }   /* FAT32 ab DOS 7.10 */

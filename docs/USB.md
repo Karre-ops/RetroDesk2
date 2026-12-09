@@ -11,7 +11,8 @@ Stand 09.12.2026, Branch `features-v1`. Alles 16 Bit (Real Mode), Treiber ab 386
    DEVICE=C:\RD2\RDUSB.SYS
    ```
 
-   Schalter: `/U:n` Zahl der USB-Laufwerke (1–4, Vorgabe 2), `/D` Protokoll auf COM1 (Fehlersuche),
+   Schalter: `/U:n` Zahl der USB-Laufwerke (1–4, Vorgabe 2), `/D` Protokoll für die Fehlersuche (die ersten
+   8 KB, `USBLOG > DATEI.TXT` gibt es aus; `/DS` zusätzlich auf COM1, das bremst stark),
    `/K` Controller nie anfassen (nur zum Testen).
 3. Beim Start meldet der Treiber die Laufwerksbuchstaben und die gefundenen Controller, z. B.
    `RDUSB: USB-Sticks fuer RD2, Laufwerk D-E, Controller: 0 UHCI, 0 OHCI, 1 EHCI, 1 xHCI`.
@@ -38,6 +39,12 @@ Stand 09.12.2026, Branch `features-v1`. Alles 16 Bit (Real Mode), Treiber ab 386
 | Geräte | USB Mass Storage, Bulk-Only, SCSI-Befehlssatz (Sticks, Kartenleser, USB-Festplatten mit 512-Byte-Sektoren) |
 | Datenträger | mit Partitionstabelle (erste FAT-Partition) oder ohne (Superfloppy), FAT12 und FAT16 |
 | Übernahme vom BIOS | BIOS-Handoff bei EHCI/xHCI, Legacy-Abschaltung bei UHCI, Ownership-Change bei OHCI |
+
+## Geschwindigkeit
+
+DOS liest die FAT Sektor für Sektor. Der Treiber liest deshalb immer 4 KB (8 Sektoren) voraus und bedient die
+folgenden Anfragen aus diesem Puffer. Schreiben geht direkt auf den Stick. An UHCI/OHCI (USB 1.1) sind Sticks
+trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (`/D`) kostet ebenfalls Zeit.
 
 ## Grenzen und Hinweise
 
