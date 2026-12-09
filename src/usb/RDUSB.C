@@ -99,15 +99,53 @@ static void mov87(DWORD q, DWORD z, WORD worte)  /* INT 15h AH=87h (EMM386, V86)
     g[0x1A] = (BYTE)z; g[0x1B] = (BYTE)(z >> 8); g[0x1C] = (BYTE)(z >> 16); g[0x1D] = 0x93; g[0x1F] = (BYTE)(z >> 24);
     int1587(g, worte);
 }
+/* ---- A20: Register oberhalb 1 MB (Bit 20 der Adresse) gehen mit gesperrtem A20 ins Leere (FFFFFFFF). Unter RD2
+ * ist A20 beim Aufruf oft aus (Micha 09.12.2026: OHCI las nur FFFFFFFF, USBSCAN unter DOS ging). Der Treiber
+ * schaltet A20 fuer die Dauer eines Aufrufs selbst ein (XMS lokal, sonst Port 92h, sonst Tastaturcontroller) und
+ * stellt den alten Zustand danach wieder her. Unter V86 (INT 15h AH=87h) kuemmert sich das BIOS darum. */
+static void udelay(WORD us);
+BYTE a20xda(void);
+#pragma aux a20xda = "mov ax,4300h" "int 2Fh" value [al] modify [ax]
+void FAR *a20xein(void);
+#pragma aux a20xein = "mov ax,4310h" "int 2Fh" value [es bx] modify [ax]
+WORD a20xruf(WORD ax, void FAR *e);
+#pragma aux a20xruf = "push bp" "push es" "push bx" "mov bp,sp" "call dword ptr ss:[bp]" "add sp,4" "pop bp" parm [ax] [es bx] value [ax] modify [bx cx dx si di]
+static void FAR *a20x; static BYTE a20n, a20p92, a20gefragt, a20log;
+static BYTE a20an(void)                           /* 0000:04F0 und FFFF:0500 dieselbe Stelle? Dann ist A20 aus */
+{
+    BYTE volatile FAR *lo = (BYTE volatile FAR *)MK_FP(0, 0x4F0);
+    BYTE volatile FAR *hi = (BYTE volatile FAR *)MK_FP(0xFFFF, 0x500);
+    BYTE a = *lo, e;
+    if (*hi != a) return 1;
+    *lo = (BYTE)~a; e = (BYTE)(*hi != *lo); *lo = a;
+    return e;
+}
+static void kbcwarte(void) { WORD i; for (i = 0; i < 20000 && (inb(0x64) & 2); i++) ; }
+static void a20ein(void)
+{
+    WORD i;
+    if (v86 || a20an()) return;
+    if (!a20gefragt) { a20gefragt = 1; if (a20xda() == 0x80) a20x = a20xein(); }
+    if (a20x && a20xruf(0x0500, a20x) == 1) a20n++;                       /* XMS: lokal einschalten (zaehlt) */
+    for (i = 0; i < 100 && !a20an(); i++) udelay(10);
+    if (!a20an()) { BYTE b = inb(0x92); if (b != 0xFF) { outb(0x92, (BYTE)((b | 2) & ~1)); a20p92 = 1; for (i = 0; i < 100 && !a20an(); i++) udelay(10); } }
+    if (!a20an()) { kbcwarte(); outb(0x64, 0xD1); kbcwarte(); outb(0x60, 0xDF); kbcwarte(); for (i = 0; i < 100 && !a20an(); i++) udelay(100); }
+    if (a20log < 8) { a20log++; dbg("A20 war aus, jetzt XMS/92h/an", ((DWORD)a20n << 16) | ((WORD)a20p92 << 8) | a20an()); }
+}
+static void a20zu(void)                           /* alten Zustand wiederherstellen (der Tastaturcontroller-Weg bleibt an) */
+{
+    if (a20p92) { outb(0x92, (BYTE)(inb(0x92) & ~3)); a20p92 = 0; }
+    while (a20n) { a20xruf(0x0600, a20x); a20n--; }
+}
 static DWORD rd(DWORD a)
 {
     DWORD v;
-    if (!v86) return fsrd(a);
+    if (!v86) { v = fsrd(a); if (v == 0xFFFFFFFFUL) { if (!a20an()) a20ein(); else unreal(); v = fsrd(a); } return v; }   /* A20 oder die FS-Grenze kann zwischendurch wegfallen */
     mov87(a, PHYS(&v), 2); return v;
 }
 static void wr(DWORD a, DWORD v)
 {
-    if (!v86) { fswr(a, v); return; }
+    if (!v86) { if (!a20an()) a20ein(); fswr(a, v); return; }
     mov87(PHYS(&v), a, 2);
 }
 #define RD(h, o)    rd((h)->op + (o))
@@ -908,7 +946,7 @@ static int io(EINHEIT *u, RH FAR *r, BYTE schreib)
     return 0;
 }
 static void init(RH FAR *r);
-void __cdecl dos_anfrage(void)
+static void anfrage(void)
 {
     RH FAR *r = (RH FAR *)rhp; EINHEIT *u = r->unit < nein ? &ein[r->unit] : 0; WORD st = 0;
     if (!v86 && r->cmd) unreal();                 /* FS-Grenze auffrischen (ein DPMI-Host kann sie zuruecksetzen) */
@@ -932,8 +970,17 @@ void __cdecl dos_anfrage(void)
     if (dbgan && (st || (r->cmd != 4 && r->cmd != 8 && r->cmd != 9))) dbg("DOS Befehl/Einheit/Status", ((DWORD)r->cmd << 24) | ((DWORD)r->unit << 16) | st);
     r->st = st | 0x100;
 }
+void __cdecl dos_anfrage(void)
+{
+    BYTE c = ((RH FAR *)rhp)->cmd;
+    if (c) a20ein();
+    anfrage();
+    if (c) a20zu();
+}
 typedef struct { DWORD edi, esi, ebp, esp, ebx, edx, ecx, eax; WORD gs, fs, es, ds; } REGS;
-void __cdecl api2f(REGS FAR *g)
+static void api(REGS FAR *g);
+void __cdecl api2f(REGS FAR *g) { a20ein(); api(g); a20zu(); }
+static void api(REGS FAR *g)
 {
     BYTE al = (BYTE)g->eax, bl = (BYTE)g->ebx; WORD i;
     if (!v86) unreal();

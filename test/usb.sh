@@ -33,7 +33,7 @@ qende() { for i in $(seq 40); do kill -0 $QP 2>/dev/null || break; sleep 0.5; do
 dosdisk() {   # $1 Bild, $2 AUTOEXEC
   NUR="RD2.EXE" bash tools/mkdisk.sh $1 $2 >/dev/null 2>&1
   printf 'DEVICE=A:\\RDUSB.SYS\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS
-  mcopy -o -i $1 $T/CONFIG.SYS out/RDUSB.SYS obj/USBSCAN.COM obj/WARTE.COM ::/
+  mcopy -o -i $1 $T/CONFIG.SYS out/RDUSB.SYS obj/USBSCAN.COM obj/WARTE.COM obj/A20AUS.COM ::/
 }
 
 # ---- 1. Hot-Plug, Lesen, Schreiben je Controller ----
@@ -78,6 +78,18 @@ for c in uhcihub ohcihub xhcihub ich9hub; do
   QP=$!
   warte ENDE; S=$(schirm); kill $QP 2>/dev/null; wait $QP 2>/dev/null
   echo "$S" | grep -q 'USB-Sticks: 1' && echo "$S" | grep -q 'HALLO VOM STICK' && ok "$c: Stick hinter dem Hub gelesen" || { fehler "$c"; echo "$S" | tail -6; }
+done
+# ---- 2a. A20 aus (unter RD2 auf Michas Rechner: OHCI las nur FFFFFFFF): der Treiber schaltet A20 selbst ein ----
+printf '@echo off\nA:\\A20AUS.COM\nA:\\USBSCAN.COM\ntype D:\\HALLO.TXT\necho ENDE\n' > $T/ae3.txt
+dosdisk $T/dos3.img $T/ae3.txt
+for c in ohci ehci xhci; do
+  case $c in ohci) H=pci-ohci;; ehci) H=usb-ehci;; xhci) H=qemu-xhci;; esac
+  rm -f $SOCK
+  timeout 120 qemu-system-i386 -m 32 -display none -drive file=$T/dos3.img,format=raw,if=floppy,snapshot=on -boot a \
+    -drive if=none,id=s,file=$T/stick1.img,format=raw,snapshot=on -device $H,id=u -device usb-storage,bus=u.0,drive=s -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 &
+  QP=$!
+  warte ENDE; S=$(schirm); kill $QP 2>/dev/null; wait $QP 2>/dev/null
+  echo "$S" | grep -q 'USB-Sticks: 1' && echo "$S" | grep -q 'HALLO VOM STICK' && ok "$c: Stick mit abgeschaltetem A20 gelesen" || { fehler "$c mit A20 aus"; echo "$S" | tail -6; }
 done
 # ---- 2b. FAT32-Stick: mit dem FAT32-Kern lesbar, mit dem FAT16-Kern abgelehnt (DOS wuerde Unsinn lesen) ----
 rm -f $T/f32.img; truncate -s 100M $T/f32.img; mformat -i $T/f32.img -F -T 204800 -h 16 -s 32 -v F32 :: >/dev/null

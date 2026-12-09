@@ -70,6 +70,9 @@ trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (
 - Registerbereiche oberhalb 4 GB (64-Bit-BARs) erreicht der Treiber nicht. Das kommt bei manchen neueren
   Mainboards vor; dann im BIOS „Above 4G Decoding“ abschalten.
 
+- **A20:** Die Register von OHCI, EHCI und xHCI liegen oberhalb 1 MB. Ist das A20-Gatter gesperrt (unter RD2 häufig), liest der Treiber dort nur FFFFFFFF. RDUSB.SYS schaltet A20 deshalb für jeden Aufruf selbst ein (XMS lokal, sonst Port 92h, sonst Tastaturcontroller) und stellt den alten Zustand danach wieder her. Im Protokoll (/D) steht dann „A20 war aus“.
+- Der Treiber wird mit `-zfp -zgp` übersetzt: der Compiler darf FS nicht benutzen, weil FS im Unreal-Modus die 4-GB-Grenze trägt.
+
 ## Programmierschnittstelle (INT 2Fh, AH = D5h)
 
 | AX | Aufgabe | Rückgabe |
