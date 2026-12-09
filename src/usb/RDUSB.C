@@ -148,7 +148,8 @@ static void wr(DWORD a, DWORD v)
     if (!v86) { if (!a20an()) a20ein(); fswr(a, v); return; }
     mov87(PHYS(&v), a, 2);
 }
-#define RD(h, o)    rd((h)->op + (o))
+static DWORD rdh(struct HC *h, WORD o);
+#define RD(h, o)    rdh((h), (o))
 #define WR(h, o, v) wr((h)->op + (o), (DWORD)(v))
 
 /* ---- Zeit: Port 61h Bit 4 wechselt alle 15,085 us (AT-Auffrischung) ---- */
@@ -172,6 +173,20 @@ static void *dalloc(WORD n, WORD ausr)
 static DWORD pcird(BYTE b, BYTE df, BYTE r) { outl(0xCF8, 0x80000000UL | ((DWORD)b << 16) | ((DWORD)df << 8) | (r & 0xFC)); return inl(0xCFC); }
 static void pciwr(BYTE b, BYTE df, BYTE r, DWORD v) { outl(0xCF8, 0x80000000UL | ((DWORD)b << 16) | ((DWORD)df << 8) | (r & 0xFC)); outl(0xCFC, v); }
 static void pcicmd(HC *h) { DWORD c = pcird(h->bus, h->df, 4); pciwr(h->bus, h->df, 4, c | 6); }   /* Speicher/IO und Busmaster an */
+static BYTE pcilog;
+static DWORD rdh(HC *h, WORD o)                   /* FFFFFFFF: hat jemand (BIOS im SMM, Micha 09.12.2026) den Controller auf dem PCI-Bus abgeschaltet? */
+{
+    DWORD v = rd(h->op + o), c, b; BYTE p, i;
+    if (v != 0xFFFFFFFFUL || h->typ == T_UHCI) return v;
+    c = pcird(h->bus, h->df, 4); b = pcird(h->bus, h->df, 0x10) & ~0xFUL;
+    for (p = (BYTE)pcird(h->bus, h->df, 0x34), i = 0; p >= 0x40 && i < 16 && (BYTE)pcird(h->bus, h->df, p) != 1; i++) p = (BYTE)(pcird(h->bus, h->df, p) >> 8);
+    if (p < 0x40 || i >= 16) p = 0;
+    if (pcilog < 6) { pcilog++; dbg("PCI weg? Kennung", pcird(h->bus, h->df, 0)); dbg("PCI weg? Befehl", c); dbg("PCI weg? BAR0", b); if (p) dbg("PCI weg? PMCSR", pcird(h->bus, h->df, p + 4)); }
+    if (p && (pcird(h->bus, h->df, p + 4) & 3)) { pciwr(h->bus, h->df, p + 4, pcird(h->bus, h->df, p + 4) & ~3UL); mdelay(10); }   /* D3 -> D0 */
+    if (b != (h->mm & ~0xFUL)) pciwr(h->bus, h->df, 0x10, h->mm);
+    if ((c & 6) != 6) pcicmd(h);
+    return rd(h->op + o);
+}
 
 /* ======================================================================== UHCI */
 /* TD: Link, Status (Bit 23 aktiv, 22 Stall, 21-17 Fehler, 26 LS, 29 SPD, 10:0 Laenge-1), Token, Puffer */
