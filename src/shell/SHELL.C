@@ -986,7 +986,7 @@ static short muell(short i) { LPCSTR b = prg[i], q; for (q = b; *q; q++) if (*q 
 static BYTE muellvoll(void)
 {
     short i; FINDDATA f; char p[24];
-    for (i = 0; i < nlw; i++) if (lt[i] != DT_FLOPPY) { p[0] = lw[i]; scpy(p + 1, ":\\PAPIERK\\PAPIERK.LST", sizeof p - 1); if (!FileFindFirst(p, 0, &f) && f.groesse) return 1; }
+    for (i = 0; i < nlw; i++) if (lt[i] != DT_FLOPPY && lt[i] != DT_USB) {   /* USB-Stick nicht alle 2 s abfragen (09.12.2026) */ p[0] = lw[i]; scpy(p + 1, ":\\PAPIERK\\PAPIERK.LST", sizeof p - 1); if (!FileFindFirst(p, 0, &f) && f.groesse) return 1; }
     return 0;
 }
 static void lwmal(HDC d, short k)

@@ -929,6 +929,7 @@ void __cdecl dos_anfrage(void)
     case 13: case 14: case 15: break;             /* Oeffnen, Schliessen, Wechselmedium (busy = 0) */
     default: st = 0x8003;
     }
+    if (dbgan && (st || (r->cmd != 4 && r->cmd != 8 && r->cmd != 9))) dbg("DOS Befehl/Einheit/Status", ((DWORD)r->cmd << 24) | ((DWORD)r->unit << 16) | st);
     r->st = st | 0x100;
 }
 typedef struct { DWORD edi, esi, ebp, esp, ebx, edx, ecx, eax; WORD gs, fs, es, ds; } REGS;
@@ -936,6 +937,7 @@ void __cdecl api2f(REGS FAR *g)
 {
     BYTE al = (BYTE)g->eax, bl = (BYTE)g->ebx; WORD i;
     if (!v86) unreal();
+    if (al) dbg("API AL/BL", ((WORD)al << 8) | bl);
     switch (al) {
     case 0: g->eax = (g->eax & ~0xFFUL) | 0xFF; g->ebx = 0x5552; g->ecx = 0x0100 | gesucht; g->edx = erstlw | ((WORD)nein << 8); break;
     case 1: suche(); g->eax = suchlauf; break;
