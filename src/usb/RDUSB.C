@@ -69,16 +69,19 @@ extern void int2f(void);
 #define PHYS(p) (physbasis + (WORD)(BYTE *)(p))
 #define W32(p, o) (*(volatile DWORD *)((BYTE *)(p) + (o)))
 
-/* ---- Fehlersuche: /D schreibt Meldungen auf COM1 (3F8h, ohne Einstellung) ---- */
-static BYTE dbgan;
-static void dz(char c) { WORD i; for (i = 0; i < 2000 && !(inb(0x3FD) & 0x20); i++) ; outb(0x3F8, c); }
+/* ---- Fehlersuche: /D schreibt Meldungen auf COM1 (3F8h, ohne Einstellung) und die ersten 8 KB in einen Puffer, den
+ * USBLOG.COM (INT 2Fh AX=D506h) ausgibt; jede Zeile beginnt mit dem BIOS-Takt (18,2 je Sekunde, hex) ---- */
+static BYTE dbgan; static BYTE *logb; static WORD logp;
+#define LOGN 8192                                 /* die ersten 8 KB (Suche, erste Zugriffe), danach nur noch COM1 */
+static void dz(char c) { WORD i; for (i = 0; i < 2000 && !(inb(0x3FD) & 0x20); i++) ; outb(0x3F8, c); if (logb && logp < LOGN) logb[logp++] = c; }
+static WORD takt(void) { return *(WORD volatile FAR *)MK_FP(0x40, 0x6C); }
+static void hex(DWORD v, BYTE n) { while (n--) { BYTE z = (BYTE)(v >> (4 * n)) & 15; dz((char)(z < 10 ? '0' + z : 'A' + z - 10)); } }
 static void dbg(const char *t, DWORD v)
 {
-    BYTE k;
+
     if (!dbgan) return;
-    dz('U'); dz(':'); dz(' '); while (*t) dz(*t++); dz(' ');
-    for (k = 0; k < 8; k++) { BYTE n = (BYTE)(v >> (28 - 4 * k)) & 15; dz((char)(n < 10 ? '0' + n : 'A' + n - 10)); }
-    dz('\r'); dz('\n');
+    hex(takt(), 4); dz(' '); while (*t) dz(*t++); dz(' ');
+    hex(v, 8); dz('\r'); dz('\n');
 }
 
 /* ---- Speicherregister ---- */
@@ -235,8 +238,11 @@ static int oinit(HC *h)
 {
     DWORD fi; WORD i;
     h->op = h->mm;
+    dbg("OHCI Revision/Control", (RD(h, 0) << 16) | (RD(h, O_CTRL) & 0xFFFF));
+    if (RD(h, 0) & 0x100) dbg("OHCI HceControl (Emulation)", RD(h, 0x100));
     if (RD(h, O_CTRL) & 0x100) {                  /* SMM-Treiber (BIOS): Besitz anfordern */
         WR(h, O_CMD, 8); for (i = 0; i < 1000 && (RD(h, O_CTRL) & 0x100); i++) mdelay(1);
+        dbg("OHCI BIOS-Uebergabe ms (1000 = nicht abgegeben)", i);
     }
     fi = RD(h, 0x34) & 0x3FFF; if (fi < 11000 || fi > 13000) fi = 11999;
     WR(h, 0x14, 0xC000007FUL);                    /* Interrupts aus */
@@ -283,6 +289,11 @@ static int olauf(DEV *d, BYTE *ed, BYTE ep, WORD mp, WORD n, BYTE *tog, BYTE lis
     W32(ed, 0) = 0x4000UL | d->addr | ((DWORD)ep << 7) | (d->speed == S_LS ? 0x2000UL : 0) | ((DWORD)mp << 16);
     W32(ed, 4) = PHYS(tail); W32(ed, 8) = PHYS(utd) | (tog && *tog ? 2 : 0); W32(ed, 12) = 0;
     W32(ed, 0) &= ~0x4000UL;
+    {   DWORD c = RD(h, O_CTRL), hh = RD(h, liste == 2 ? 0x20 : 0x28);   /* hat jemand (BIOS im SMM) den Controller umgestellt? */
+        if (RD(h, 0x18) != PHYS(h->a) || (BYTE)c != 0xB3 || hh != PHYS(ed)) {
+            dbg("OHCI umgestellt! Control", c); dbg("OHCI umgestellt! HCCA", RD(h, 0x18)); dbg("OHCI umgestellt! Liste", hh);
+            WR(h, 0x18, PHYS(h->a)); WR(h, liste == 2 ? 0x20 : 0x28, PHYS(ed)); WR(h, O_CTRL, 0x80 | 0x30 | 3);
+        } }
     WR(h, O_CMD, liste);                          /* CLF 2 / BLF 4 */
     for (ms = 0; ms < 5000; ms++) {
         hp = W32(ed, 8);
@@ -291,6 +302,7 @@ static int olauf(DEV *d, BYTE *ed, BYTE ep, WORD mp, WORD n, BYTE *tog, BYTE lis
     }
     W32(ed, 0) |= 0x4000UL; udelay(1000);
     hp = W32(ed, 8);
+    if (ms >= 300 || (hp & 1)) dbg("OHCI Lauf ms/Halt/CC", ((DWORD)ms << 16) | ((hp & 1) << 8) | (W32(utd, 0) >> 28) | ((W32(utd + 32 * (n - 1), 0) >> 28) << 4));
     if (tog) *tog = (BYTE)((hp >> 1) & 1);
     W32(ed, 8) = 0; W32(ed, 4) = 0;               /* leer, Halt aufgehoben */
     for (i = 0; i < n; i++) {
@@ -604,13 +616,16 @@ static BYTE *kb;                                  /* Puffer fuer Deskriptoren (2
 static int ctrl(DEV *d, BYTE rt, BYTE rq, WORD wv, WORD wi, WORD len)   /* Daten in/aus kb */
 {
     BYTE *su = kb + 256;
+    int r;
     su[0] = rt; su[1] = rq; su[2] = (BYTE)wv; su[3] = (BYTE)(wv >> 8); su[4] = (BYTE)wi; su[5] = (BYTE)(wi >> 8); su[6] = (BYTE)len; su[7] = (BYTE)(len >> 8);
     switch (d->hc->typ) {
-    case T_UHCI: return uctrl(d, su, kb, len);
-    case T_OHCI: return octrl(d, su, kb, len);
-    case T_EHCI: return ectrl(d, su, kb, len);
-    default:     return xctrl(d, su, kb, len);
+    case T_UHCI: r = uctrl(d, su, kb, len); break;
+    case T_OHCI: r = octrl(d, su, kb, len); break;
+    case T_EHCI: r = ectrl(d, su, kb, len); break;
+    default:     r = xctrl(d, su, kb, len);
     }
+    if (r < 0) dbg("ctrl Fehler Anfrage/Wert/r", ((DWORD)rq << 24) | ((DWORD)wv << 8) | (BYTE)r);
+    return r;
 }
 static int bulk(DEV *d, BYTE in, BYTE *buf, WORD len)
 {
@@ -621,10 +636,12 @@ static int bulk(DEV *d, BYTE in, BYTE *buf, WORD len)
         return n;
     }
     switch (d->hc->typ) {
-    case T_OHCI: return obulk(d, in, buf, len);
-    case T_EHCI: return ebulk(d, in, buf, len);
-    default:     return xbulk(d, in, buf, len);
+    case T_OHCI: r = obulk(d, in, buf, len); break;
+    case T_EHCI: r = ebulk(d, in, buf, len); break;
+    default:     r = xbulk(d, in, buf, len);
     }
+    if (r < 0 || (WORD)r != len) dbg("bulk in/Laenge/r", ((DWORD)in << 28) | ((DWORD)len << 12) | (r & 0xFFF));
+    return r;
 }
 static int halt_weg(DEV *d, BYTE in)              /* CLEAR_FEATURE(ENDPOINT_HALT), Toggle auf 0 */
 {
@@ -730,6 +747,7 @@ static DWORD tag;
 static BYTE *cbw;                                 /* 32 Byte CBW, danach 16 Byte CSW */
 static int reset_rec(DEV *d)                      /* Bulk-Only Mass Storage Reset, beide Halts weg */
 {
+    dbg("Reset Recovery", d->addr);
     ctrl(d, 0x21, 0xFF, 0, 0, 0);
     halt_weg(d, 1); halt_weg(d, 0);
     if (d->hc->typ == T_XHCI) { xhalt(d, 1, xdci(d->epin, 1)); xhalt(d, 2, xdci(d->epout, 0)); }
@@ -743,6 +761,7 @@ static int scsi(DEV *d, BYTE lun, const BYTE *cdb, BYTE cl, BYTE in, WORD len)
     W32(cbw, 0) = 0x43425355UL; W32(cbw, 4) = ++tag; W32(cbw, 8) = len; cbw[12] = in ? 0x80 : 0; cbw[13] = lun; cbw[14] = cl;
     for (i = 0; i < cl; i++) cbw[15 + i] = cdb[i];
     r = bulk(d, 0, cbw, 31);
+    if (r != 31) dbg("SCSI CBW Befehl/r", ((DWORD)cdb[0] << 16) | (WORD)r);
     if (r == E_STALL) { halt_weg(d, 0); if (d->hc->typ == T_XHCI) xhalt(d, 2, xdci(d->epout, 0)); return reset_rec(d); }
     if (r != 31) return reset_rec(d);
     if (len) {
@@ -755,7 +774,8 @@ static int scsi(DEV *d, BYTE lun, const BYTE *cdb, BYTE cl, BYTE in, WORD len)
         if (r != E_STALL) break;
         halt_weg(d, 1); if (d->hc->typ == T_XHCI) xhalt(d, 1, xdci(d->epin, 1));
     }
-    if (r != 13 || W32(csw, 0) != 0x53425355UL || W32(csw, 4) != tag || csw[12] > 1) return reset_rec(d);
+    if (r != 13 || W32(csw, 0) != 0x53425355UL || W32(csw, 4) != tag || csw[12] > 1) { dbg("SCSI CSW Befehl/r/Status", ((DWORD)cdb[0] << 24) | ((DWORD)(r & 0xFF) << 8) | csw[12]); return reset_rec(d); }
+    if (csw[12]) dbg("SCSI CHECK Befehl", cdb[0]);
     return csw[12];
 }
 static int msc_lesen(EINHEIT *u, DWORD lba, WORD n, BYTE schreib)   /* n Sektoren (<= 8) ueber bb */
@@ -787,6 +807,7 @@ static int msc_an(DEV *d)
     u->name[k] = 0;
     for (i = 0; i < 30; i++) {                    /* bis zu 3 s auf "bereit" warten */
         r = scsi(d, 0, tur, 6, 0, 0);
+        dbg("TEST UNIT READY", (WORD)r);
         if (r == 0) break;
         if (r == 1) scsi(d, 0, rs, 6, 1, 18);
         mdelay(100);
@@ -796,6 +817,7 @@ static int msc_an(DEV *d)
     if (i == 3) return E_FEHL;
     if (((DWORD)bb[4] << 24 | (DWORD)bb[5] << 16 | (WORD)bb[6] << 8 | bb[7]) != 512) return E_FEHL;   /* nur 512-Byte-Sektoren */
     u->sek = ((DWORD)bb[0] << 24 | (DWORD)bb[1] << 16 | (WORD)bb[2] << 8 | bb[3]) + 1;
+    dbg("Sektoren", u->sek);
     u->d = d; u->lun = 0; u->hctyp = d->hc->typ; u->port = d->port;
     bpb_fest(u);
     return 0;
@@ -818,6 +840,7 @@ static void bpb_fest(EINHEIT *u)
     if (w16(u->bpb) != 512 || !u->bpb[2] || (u->bpb[2] & (u->bpb[2] - 1)) || !w16(u->bpb + 3) || !u->bpb[5] || u->bpb[5] > 2) return;   /* BPB unbrauchbar */
     if (!w16(u->bpb + 11) && !f32ok) { u->grund = 2; return; }   /* FAT32 (Sektoren je FAT 0): ein FAT16-DOS haengt sich daran auf (Micha 09.12.2026) */
     u->da = 1;
+    dbg("bereit, Partition ab", u->off);
 }
 
 /* ======================================================================== Suche */
@@ -826,7 +849,8 @@ static void suche(void)
     WORD i, k; HC *h;
     for (i = 0; i < nein; i++) { ein[i].d = 0; ein[i].da = 0; ein[i].neu = 1; ein[i].name[0] = 0; }
     for (i = 0; i < MAXDEV; i++) dev[i].frei = 1;
-    suchlauf = 0; gesucht = 1;
+    suchlauf = 0; gesucht = 1; dbg("Suche, Controller/V86", ((DWORD)nhc << 8) | v86);
+    if (dbgan) { WORD t = takt(); mdelay(500); dbg("500 ms Wartezeit = Takte (soll 9)", (WORD)(takt() - t)); }   /* Port 61h richtig? */
     if (keinhc) return;
     for (i = 0; i < nhc; i++) {                   /* Reihenfolge: xHCI, EHCI (gibt LS/FS an die Begleiter), OHCI/UHCI */
         h = &hc[i]; h->naddr = 0;
@@ -839,14 +863,17 @@ static void suche(void)
         for (k = 0; k < h->nports; k++) {
             int sp;
             if (!pconn(h, (BYTE)k)) continue;
+            dbg("Geraet an Controller/Port", ((DWORD)i << 8) | k);
             mdelay(100);                          /* Einschwingen nach dem Einstecken */
             sp = preset(h, (BYTE)k);
+            dbg("Port-Reset Tempo", (WORD)sp);
             if (sp < 0) continue;
             mdelay(20);
             geraet(h, (BYTE)sp, (BYTE)k, 0, 0);
         }
     }
     for (i = 0; i < nein; i++) if (ein[i].d) suchlauf++;
+    dbg("Suche fertig, Sticks", suchlauf);
 }
 
 /* ======================================================================== DOS */
@@ -862,7 +889,8 @@ static int io(EINHEIT *u, RH FAR *r, BYTE schreib)
         k = n > 8 ? 8 : n;
         if (s + k > u->sek - u->off) return 0x8008;
         if (schreib) fcopy((BYTE FAR *)bb, a, k * 512);
-        if (msc_lesen(u, s + u->off, k, schreib) < 0) { u->da = 0; return schreib ? 0x800A : 0x800B; }
+        if (dbgan) dbg(schreib ? "Schreiben LBA" : "Lesen LBA", s + u->off);
+        if (msc_lesen(u, s + u->off, k, schreib) < 0) { dbg("E/A Fehler, Laufwerk aus", k); u->da = 0; return schreib ? 0x800A : 0x800B; }
         if (!schreib) fcopy(a, (BYTE FAR *)bb, k * 512);
         a += k * 512; s += k; n -= k; f += k; r->n = f;
     }
@@ -909,7 +937,12 @@ void __cdecl api2f(REGS FAR *g)
         } else g->eax |= 0xFF;
         break;
     case 3: if (bl < nein) { ein[bl].d = 0; ein[bl].da = 0; ein[bl].neu = 1; } break;   /* Auswerfen */
-    case 5: f32ok = bl; break;                    /* BL = 1: DOS kann FAT32 (RDUSB.EXE prueft INT 21h AX=7302h) */
+    case 5: f32ok = bl; break;
+    case 6:                                       /* Protokoll (nur mit /D): bis CX Bytes nach ES:DI; CX = Laenge */
+        { BYTE FAR *z = (BYTE FAR *)MK_FP(g->es, (WORD)g->edi); WORD n = 0, m = (WORD)g->ecx;
+          if (logb) for (; n < logp && n < m; n++) z[n] = logb[n];
+          g->ecx = n; }
+        break;                    /* BL = 1: DOS kann FAT32 (RDUSB.EXE prueft INT 21h AX=7302h) */
     case 4:                                       /* Controller: CX = Zahl, ES:DI je 4 Byte Typ, Bus, Geraet/Funktion, Ports */
         for (i = 0; i < nhc; i++) { BYTE FAR *z = (BYTE FAR *)MK_FP(g->es, (WORD)g->edi + 4 * i); z[0] = hc[i].typ; z[1] = hc[i].bus; z[2] = hc[i].df; z[3] = hc[i].nports; }
         g->ecx = nhc; break;
@@ -1025,7 +1058,9 @@ static void init(RH FAR *r)
     utd = dalloc(70 * 32 + 64, 64); kb = dalloc(512, 256); cbw = dalloc(64, 64);
     if (!keinhc) pci_suche();
     bb = dalloc(BB, 4096);
-    vorab(); dbg("Speicherende", (WORD)pool);
+    vorab();
+    if (dbgan) logb = dalloc(LOGN, 1);
+    dbg("Speicherende", (WORD)pool);
     for (i = 0; i < MAXDEV; i++) dev[i].frei = 1;
     for (i = 0; i < nein; i++) { bpbtab[i] = (WORD)bpb0; ein[i].neu = 1; }
     anzahl = nein;

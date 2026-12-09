@@ -27,7 +27,7 @@ python3 -c "import sys; d=open('$O/RDSWAP.BIN','rb').read(); assert not any(d[:4
 mkdir -p obj/usb && wasm -q -3p -fo=obj/usb/usbhdr.obj src/usb/USBHDR.ASM && wcc -3 -ms -s -os -zq -zl -zp1 -w4 -bt=dos -fo=obj/usb/rdusb.obj src/usb/RDUSB.C \
   && wlink option quiet format raw bin name $O/RDUSB.SYS file obj/usb/usbhdr.obj,obj/usb/rdusb.obj library $WATCOM/lib286/dos/clibs.lib option nodefaultlibs,offset=0,map=obj/usb/rdusb.map 2>&1 | grep -v "W1014\|W1023" || true; [ -f $O/RDUSB.SYS ] || { echo "RDUSB.SYS: Fehler"; exit 1; }   # USB-Sticks: DOS-Blocktreiber ab 386 (09.12.2026)
 nasm -f bin -o obj/ZTEST.COM test/dos/ZTEST.ASM   # Testprogramm fuer test/rdmaus.sh
-nasm -f bin -o obj/USBSCAN.COM test/dos/USBSCAN.ASM && nasm -f bin -o obj/WARTE.COM test/dos/WARTE.ASM   # fuer test/usb.sh
+nasm -f bin -o obj/USBSCAN.COM test/dos/USBSCAN.ASM && nasm -f bin -o obj/WARTE.COM test/dos/WARTE.ASM && nasm -f bin -o obj/USBLOG.COM test/dos/USBLOG.ASM   # fuer test/usb.sh; USBSCAN/USBLOG auch zur Fehlersuche auf echter Hardware
 nasm -f bin -o obj/OBEN.COM test/dos/OBEN.ASM     # Testprogramm fuer test/rundos.sh: beschreibt den Speicher bis A000h
 nasm -f bin -o obj/DOSCHK.COM test/dos/DOSCHK.ASM   # Testprogramm fuer test/dosstart.sh: Dateiplaetze, Tastaturpuffer, freies XMS
 # Kern: Small, SS != DS (API-Aufrufe kommen mit dem Stack des Programms)
