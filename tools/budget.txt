@@ -51,7 +51,7 @@ SYS14.FNT        4096    0   S
 SYS16.FNT        4608    0   S
 DE.LNG           4096    2   S
 EN.LNG           4096    0   S
-SHELL.EXE        40960 32   S  (09.12.2026: 32 KB fuer den Lautsprecher in der Menueleiste) Desktop, Dateimanager (Teile verwerfbar) (29.10.: 31 KB fuer Sortieren, Programme-Zuordnung, Editor im RD-Menue; 08.12.2026: 31,5 KB fuer Menue RD2-Programme und RDP-Zuordnung der Softwareverwaltung)
+SHELL.EXE        40960 32.25 S  (09.12.2026: 32 KB fuer den Lautsprecher in der Menueleiste, 32,25 KB fuer USB-Laufwerke und Menue "USB-Sticks suchen") Desktop, Dateimanager (Teile verwerfbar) (29.10.: 31 KB fuer Sortieren, Programme-Zuordnung, Editor im RD-Menue; 08.12.2026: 31,5 KB fuer Menue RD2-Programme und RDP-Zuordnung der Softwareverwaltung)
 SHELLX.MOD       8192    7   S  Info, Laufwerksinfo, Eigenschaften (mit Startart, 22.11.), Suchen fuer SHELL (verwerfbar, 30.10.)
 LAUT.EXE         4096    7   P  Lautstaerkeregler: die Shell startet ihn per Klick auf den Lautsprecher in der Menueleiste (09.12.2026)
 UHR.EXE          9216 12   P  Zubehoer (4 KB Stapel: Nachladen laeuft darauf), Netzzeit per SNTP (Datumsrechnung mit long: +2,6 KB); 12.11.2026: eigenes Symbol
@@ -60,6 +60,8 @@ RECHNER.EXE      8192   10   P  Zubehoer, kleiner Rechner (4 KB Stapel wie UHR, 
 SCHONER.EXE      3072    8   P  Bildschirmschoner (Sterne, Uhr, Schwarz; RD2.INI [Schoner] Zeit= Sekunden, Art=; Einstellungen seit 29.10. in OPTIONEN)
 DPRUEF.EXE       8192 10   P  Datentraeger pruefen (wie CHKDSK, FAT12/16, INT 25h/26h ueber RDDISK.MOD); 12.11.2026: eigenes Symbol
 DKOPIE.EXE       5120    8   P  Diskette kopieren (wie DISKCOPY, RDDISK.MOD/INT 13h), Zylinderpuffer beim Lauf
+RDUSB.EXE        5120    8   N  USB-Sticks suchen/auswerfen (RD-Menue, Laufwerksmenue), INT 2Fh AH=D5h zu RDUSB.SYS (09.12.2026)
+RDUSB.SYS       20480    0   N  USB-Treiber ab 386 (CONFIG.SYS DEVICE=): UHCI, OHCI, EHCI, xHCI, USB-2-Hubs, Mass Storage; resident ca. 38 KB (UHCI/EHCI) bis 45 KB (xHCI) mit Controller-Strukturen und 4-KB-Puffer (09.12.2026)
 RDSETUP.EXE      8192   12   N  Pakete mit SETUP.INF installieren/entfernen, 32-Bit-Teile nur ab 386 (PLAN_32BIT Schritt 1, 20.11.2026; Diskette 3, Diskette 2 ist voll)
 RD2AVERW.EXE    25600   32   N  Softwareverwaltung: RDP-Pakete (ZIP mit INSTALL.INI) installieren, deinstallieren, verschieben; RD2AVERW.INI, APPS2SYM.DAT (08.12.2026; Puffer 32+2+13 KB nur beim Installieren); 09.12.2026: 25 KB fuer Platzbedarf und Voraussetzungen
 GRUSS.RDP        8192    0   L  Beispielpaket fuer die Softwareverwaltung (HALLO als GRUSS, apps/averw/beispiel, 08.12.2026)

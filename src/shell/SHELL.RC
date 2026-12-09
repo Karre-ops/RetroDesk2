@@ -15,6 +15,7 @@ MENU 1
     ITEM "&MÅll"              11
     ITEM "&Taskmanager"       12
     ITEM "&Softwareverwaltung..." 17
+    ITEM "USB-Stic&ks suchen"  18
     ITEM "Instal&lation auf Festplatte..." 15
     TRENNER
     ITEM "&Beenden..."         2
@@ -105,6 +106,7 @@ MENU 3
     ITEM "&Formatieren..."     302 GRAU
     ITEM "Diskette &kopieren..." 305 GRAU
     ITEM "&PrÅfen..."          306
+    ITEM "USB-Stick &auswerfen" 307 GRAU
     ITEM "Festplatte ein&richten..." 303 GRAU
   ENDE
 ENDE
@@ -219,6 +221,7 @@ MENU 1
     ITEM "Tras&h"             11
     ITEM "&Task manager"      12
     ITEM "&Software manager..." 17
+    ITEM "USB stic&ks"          18
     ITEM "Insta&ll to hard disk..." 15
     TRENNER
     ITEM "E&xit..."            2
@@ -309,6 +312,7 @@ MENU 3
     ITEM "&Format..."          302 GRAU
     ITEM "&Copy disk..."       305 GRAU
     ITEM "Chec&k disk..."      306
+    ITEM "E&ject USB stick"    307 GRAU
     ITEM "Set up &hard disk..." 303 GRAU
   ENDE
 ENDE

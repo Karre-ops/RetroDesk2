@@ -36,6 +36,8 @@
 #define CM_LSUCH  304                             /* Dateien suchen auf dem Laufwerk */
 #define CM_DKOP   305                             /* Diskette kopieren (DKOPIE.EXE) */
 #define CM_PRUEF  306                             /* Datentraeger pruefen (DPRUEF.EXE X:) */
+#define CM_UAUS   307                             /* USB-Stick auswerfen (RDUSB.EXE A X:, 09.12.2026) */
+#define DT_USB    DT_RAM                          /* Laufwerk von RDUSB.SYS mit Stick: Plattensymbol, kein Papierkorb, nicht formatieren */
 #define CM_PRG    401                             /* 401..412: angeheftete RD2-Programme, 421..432: DOS-Programme */
 #define CM_DPRG   421
 #define CM_DLEER  433
@@ -63,6 +65,20 @@ typedef struct { HWND w; char pfad[68]; HMEM h; short n, sel, oben, spalten, zei
 static HINST inst; static HWND desk; static HMENU msys, mbar;
 static short W, H, mh, th, ih, zh;                /* Schirm, Menueleiste, Textzeile, Symbol, Zellenhoehe */
 static char lw[26], lt[26]; static short nlw, lsel;   /* Laufwerke: Buchstabe, Typ */
+static BYTE ue, un; static WORD musb;            /* RDUSB.SYS: erstes Laufwerk (0 = A:), Anzahl; Nachricht "RD2_USB" von RDUSB.EXE */
+extern DWORD u2f(WORD ax, WORD bx, void __far *p);   /* INT 2Fh AH=D5h; liefert DX:AX */
+#pragma aux u2f = "int 2Fh" parm [ax] [bx] [es di] value [dx ax] modify [cx];
+static void lwlesen(void)                         /* Laufwerke, nur Typ; USB-Laufwerke nur mit Stick (RDUSB.SYS Info Byte 2) */
+{
+    DRIVEINFO di; short k; BYTE b[32];
+    nlw = 0;
+    for (k = 1; k <= 26; k++)
+        if (!DriveInfo(k | DI_NURTYP, &di) && di.typ != DT_NONE && !(di.flags & DI_PHANTOM)) {
+            if (k - 1 >= ue && k - 1 < ue + un) { b[2] = 0; u2f(0xD502, k - 1 - ue, b); if (!b[2]) continue; di.typ = DT_USB; }
+            lw[nlw] = (char)('A' + k - 1); lt[nlw++] = (char)di.typ;
+        }
+    lsel = 0;
+}
 static ORDNER od[MAXO];
 static char buf[200], qv[80], qn[80], qt[80];    /* Text; Quelle und Ziel beim Kopieren; qt Zwischendatei beim Ueberschreiben */
 static HWND letzt; static HMENU mlw, mps;
@@ -1078,7 +1094,7 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
             else if (msg == M_DBLCLK) ordner_auf(lw[i], 0, 0);
             else if ((p1 & 0xFF) == 2) {
                 char p[80]; WORD an = (lt[i] == DT_FLOPPY || lt[i] == DT_HARD) && rdformat(p);
-                MenuEnable(mlw, CM_FORMAT, an); MenuEnable(mlw, CM_DKOP, lt[i] == DT_FLOPPY);
+                MenuEnable(mlw, CM_FORMAT, an); MenuEnable(mlw, CM_DKOP, lt[i] == DT_FLOPPY); MenuEnable(mlw, CM_UAUS, lt[i] == DT_USB);
                 MenuEnable(mlw, CM_FDISK, werkzeug(p, "RDFDISK.EXE"));
                 y = (short)MenuPopup(w, mlw, 0, (short)LOWORD(p2), (short)HIWORD(p2));
                 if (y) PostMessage(w, M_COMMAND, y, 0);
@@ -1114,13 +1130,14 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
         else if (p1 == CM_OEFFNEN && lsel < nlw) ordner_auf(lw[lsel], 0, 0);
         else if (p1 == CM_LWINFO && lsel < nlw) lwinfo();
         else if (p1 == CM_DKOP) { char p[80]; if (werkzeug(p, "DKOPIE.EXE")) starten(p); }
-        else if (p1 == CM_PRUEF && lsel < nlw) { char p[80], c[4]; c[0] = lw[lsel]; c[1] = ':'; c[2] = 0; if (werkzeug(p, "DPRUEF.EXE")) TaskExec(p, c, SW_SHOW); }
+        else if ((p1 == CM_PRUEF || p1 == CM_UAUS) && lsel < nlw) { char p[80], c[5]; c[0] = 'A'; c[1] = ' '; c[2] = lw[lsel]; c[3] = ':'; c[4] = 0;
+            if (werkzeug(p, p1 == CM_UAUS ? "RDUSB.EXE" : "DPRUEF.EXE")) TaskExec(p, p1 == CM_UAUS ? c : c + 2, SW_SHOW); }
         else if (p1 == CM_LSUCH && lsel < nlw) { char a[4]; a[0] = lw[lsel]; a[1] = ':'; a[2] = '\\'; a[3] = 0; suchen(a); }
         else if (p1 == CM_FORMAT && lsel < nlw) formatieren();
         else if (p1 == CM_PSTART && lsel >= nlw) starten(prg[psy[lsel - nlw]]);
         else if (p1 == CM_PWEG && lsel >= nlw) pdesk(prgn[psy[lsel - nlw]], 0);
         else if (p1 == CM_FDISK) einrichten();
-        else if (p1 >= CM_ZUB && p1 < CM_ZUB + 15) { static const char *zn[] = { "UHR.EXE", "NOTIZ.EXE", "RECHNER.EXE", "OPTIONEN.EXE", "RDNET.EXE", "RDFTP.EXE", "RDIRC.EXE", "RDSHELL.EXE", "PAPIERK.EXE", "TASKMAN.EXE", "MAUS.EXE", "SCHONER.EXE", "INSTALL.EXE", "RDEDIT.EXE", "RD2AVERW.EXE" }; char p[80];
+        else if (p1 >= CM_ZUB && p1 < CM_ZUB + 16) { static const char *zn[] = { "UHR.EXE", "NOTIZ.EXE", "RECHNER.EXE", "OPTIONEN.EXE", "RDNET.EXE", "RDFTP.EXE", "RDIRC.EXE", "RDSHELL.EXE", "PAPIERK.EXE", "TASKMAN.EXE", "MAUS.EXE", "SCHONER.EXE", "INSTALL.EXE", "RDEDIT.EXE", "RD2AVERW.EXE", "RDUSB.EXE" }; char p[80];
             if (werkzeug(p, zn[p1 - CM_ZUB])) starten(p); }
         else if (p1 == CM_SYMB || p1 == CM_LISTE) ansicht(p1 == CM_LISTE);
         else if (p1 >= CM_SORT && p1 < CM_SORT + 4) sortwahl((BYTE)(p1 - CM_SORT));
@@ -1146,7 +1163,7 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
 static BYTE instneu;
 short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
 {
-    WNDCLASS wc; MSG m; HDC d; DRIVEINFO di; WORD k; BYTE fweiter = 0;
+    WNDCLASS wc; MSG m; HDC d; WORD k; BYTE fweiter = 0;
     (void)show;
     inst = i; if (cmd[0] == '/' && (cmd[1] | 0x20) == 'i') instneu = 1;   /* /I: Kern, RD2SETUP "I" von CD (keine RD2.INI) */
     { SYSINFO si; KernInfo(&si); scpy(heim, si.home, sizeof heim); k = slen(heim); if (k && heim[k - 1] == '\\') heim[--k] = 0; if (k <= 2) heim[0] = 0; }
@@ -1159,8 +1176,8 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
     }
     ReleaseDC(0, d);
     mh = th + 4; ih = H <= 200 ? 16 : 32; zh = ih + th + 6;
-    for (k = 1; k <= 26; k++)                     /* nur Typ, keine Diskette anfassen */
-        if (!DriveInfo(k | DI_NURTYP, &di) && di.typ != DT_NONE && !(di.flags & DI_PHANTOM)) { lw[nlw] = (char)('A' + k - 1); lt[nlw++] = (char)di.typ; }
+    { DWORD r = u2f(0xD500, 0, 0); if ((BYTE)r == 0xFF) { ue = (BYTE)(r >> 16); un = (BYTE)(r >> 24); } }   /* RDUSB.SYS geladen? */
+    lwlesen();                                    /* nur Typ, keine Diskette anfassen */
     msys = MenuLoad(inst, 1); mbar = MenuLoad(inst, 2); mlw = MenuLoad(inst, 3); mps = MenuLoad(inst, 4);
     wc.name = "RDDesk"; wc.proc = deskproc; wc.stil = CS_DBLCLKS; wc.daten = 0; wc.inst = inst; wc.symbol = 0; wc.hinter = RD_NOBG;   /* beide fuellen selbst (ps.neu) */
     RegisterClass(&wc);
@@ -1182,6 +1199,7 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
       MenuEnable(msys, CM_ZUB + 12, (si.home[0] | 0x20) < 'c' && werkzeug(u, "INSTALL.EXE"));
       MenuEnable(msys, CM_ZUB + 13, werkzeug(u, "RDEDIT.EXE"));     /* Editor liegt auf der Programmdiskette */
       MenuEnable(msys, CM_ZUB + 14, werkzeug(u, "RD2AVERW.EXE"));   /* Softwareverwaltung (RDP-Pakete, 08.12.2026) */
+      MenuEnable(msys, CM_ZUB + 15, un && werkzeug(u, "RDUSB.EXE"));   /* USB-Sticks suchen (09.12.2026) */
       if (fweiter) ;                              /* Formatieren laeuft weiter, INSTALL kommt danach von RDFORMAT */
       else if (instneu && werkzeug(u, "INSTALL.EXE")) TaskExec(u, "", SW_SHOW);
       else if (werkzeug(p, "RD2.INI") && (n = ProfileGetInt(p, "System", "Installieren", 0)) >= 1 && n <= 2 && werkzeug(u, "INSTALL.EXE"))
@@ -1190,9 +1208,11 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
     if (klang0) SndSystem("START");
     dbg("bereit");
     mprg = MsgRegister("RD2_PROGRAMME");          /* RDSETUP: PROGRAMM.LST geaendert */
+    if (un) musb = MsgRegister("RD2_USB");
     while (GetMessage(&m)) {
         WORD __near *z = (WORD __near *)&stkbot, f;      /* nie benutzter Stapel (Startcode loescht ihn): neuer Tiefstwert -> COM1 */
         if (m.msg == mprg && mprg) { dbg("Programme neu"); prgladen(); continue; }
+        if (m.msg == musb && musb) { dbg("USB neu"); lwlesen(); InvalidateRect(desk, 0, FALSE); continue; }   /* RDUSB.EXE: gesucht/ausgeworfen */
         DispatchMessage(&m);
         for (f = 0; !z[f]; f++) ;
         if (f < stkmin) { stkmin = f; dbgh("Stapel frei", (DWORD)f * 2); }

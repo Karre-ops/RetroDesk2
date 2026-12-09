@@ -1,0 +1,79 @@
+# USB-Sticks in RD2 (RDUSB.SYS, RDUSB.EXE)
+
+Stand 09.12.2026, Branch `features-v1`. Alles 16 Bit (Real Mode), Treiber ab 386.
+
+## Einrichten
+
+1. `RDUSB.SYS` und `RDUSB.EXE` in den RD2-Ordner kopieren (z. B. `C:\RD2`).
+2. In `CONFIG.SYS` eintragen und neu starten:
+
+   ```
+   DEVICE=C:\RD2\RDUSB.SYS
+   ```
+
+   Schalter: `/U:n` Zahl der USB-Laufwerke (1–4, Vorgabe 2), `/D` Protokoll auf COM1 (Fehlersuche),
+   `/K` Controller nie anfassen (nur zum Testen).
+3. Beim Start meldet der Treiber die Laufwerksbuchstaben und die gefundenen Controller, z. B.
+   `RDUSB: USB-Sticks fuer RD2, Laufwerk D-E, Controller: 0 UHCI, 0 OHCI, 1 EHCI, 1 xHCI`.
+
+## Bedienung
+
+- **RD-Menü → „USB-Sticks suchen“** startet `RDUSB.EXE`. Es schreibt zuerst die DOS-Puffer, setzt dann alle
+  USB-Controller zurück und zählt alle Geräte neu auf. Gefundene Sticks erscheinen in der Liste und als
+  Laufwerk auf dem Schreibtisch. Leere USB-Laufwerke zeigt die Shell nicht.
+- RD2 fragt die USB-Anschlüsse **nie von selbst** ab. Nach dem Einstecken, Abziehen oder Tauschen einfach
+  erneut „Suchen“ drücken.
+- **Auswerfen:** Im Dialog den Stick wählen und „Auswerfen“ drücken, oder auf dem Schreibtisch rechts auf das
+  Laufwerk klicken und „USB-Stick auswerfen“ wählen. Danach kann der Stick abgezogen werden.
+- Befehlszeile: `RDUSB.EXE` (Dialog, sucht sofort), `RDUSB.EXE A D:` (D: auswerfen).
+
+## Was unterstützt wird
+
+| Bereich | Unterstützt |
+|---|---|
+| Controller | UHCI (Intel, VIA), OHCI (SiS, ALi, AMD, NEC, OPTi …), EHCI (USB 2.0), xHCI (USB 3.x), alle per PCI gefunden, bis 8 Controller |
+| Geschwindigkeit | Low/Full Speed, High Speed, SuperSpeed (USB-3-Ports am xHCI) |
+| Hubs | USB-2-Hubs bis Tiefe 4, Full-Speed-Geräte hinter High-Speed-Hubs (Split-Transaktionen) |
+| EHCI mit Begleitcontrollern | langsame Geräte gibt EHCI an die UHCI/OHCI-Begleiter ab |
+| Geräte | USB Mass Storage, Bulk-Only, SCSI-Befehlssatz (Sticks, Kartenleser, USB-Festplatten mit 512-Byte-Sektoren) |
+| Datenträger | mit Partitionstabelle (erste FAT-Partition) oder ohne (Superfloppy), FAT12 und FAT16 |
+| Übernahme vom BIOS | BIOS-Handoff bei EHCI/xHCI, Legacy-Abschaltung bei UHCI, Ownership-Change bei OHCI |
+
+## Grenzen und Hinweise
+
+- **USB-Tastatur und USB-Maus:** Mit der ersten Suche übernimmt RD2 die USB-Controller vom BIOS. Eine
+  USB-Tastatur oder -Maus, die nur über die BIOS-Emulation lief, geht danach bis zum Neustart nicht mehr.
+  RDUSB.EXE fragt deshalb vor der ersten Suche nach. PS/2- und serielle Geräte sind nicht betroffen.
+- **Stick beim Start eingesteckt:** Manche BIOS binden einen Stick beim Start selbst als Festplatte ein (C: oder
+  D:). Dieses Laufwerk geht nach der ersten Suche verloren. Sticks daher erst nach dem Start einstecken oder im
+  BIOS „USB Legacy Storage“ abschalten.
+- **FAT32** braucht einen DOS-Kern mit FAT32 (z. B. den FreeDOS-Kern von RD2). Sektoren größer als 512 Byte,
+  exFAT und NTFS werden nicht unterstützt.
+- **USB-3-Hubs** (SuperSpeed-Hubs) werden nicht unterstützt; ein Stick daran läuft meist über den USB-2-Teil des
+  Hubs.
+- **Speicher:** Der Treiber belegt resident etwa 38 KB (UHCI/OHCI/EHCI) bis 45 KB (mit xHCI) konventionellen
+  Speicher (Code, Controller-Strukturen, 4-KB-Datenpuffer). xHCI braucht zusätzlich etwas XMS (HIMEM).
+  `DEVICEHIGH` geht nicht mit EMM386 (die Controller brauchen physische Adressen).
+- **EMM386:** Funktioniert, aber langsamer (Registerzugriffe oberhalb 1 MB über INT 15h AH=87h). Ohne EMM386
+  benutzt der Treiber den Unreal-Modus.
+- Registerbereiche oberhalb 4 GB (64-Bit-BARs) erreicht der Treiber nicht. Das kommt bei manchen neueren
+  Mainboards vor; dann im BIOS „Above 4G Decoding“ abschalten.
+
+## Programmierschnittstelle (INT 2Fh, AH = D5h)
+
+| AX | Aufgabe | Rückgabe |
+|---|---|---|
+| D500h | Installationsprüfung | AL = FFh, BX = 5552h ('UR'), CH = Version 1, CL Bit 0 = schon gesucht, DL = erstes Laufwerk (0 = A:), DH = Zahl der Laufwerke |
+| D501h | Suchen (alle Controller zurücksetzen, neu aufzählen) | AL = Zahl der gefundenen Sticks |
+| D502h | Info zu Laufwerk BL (0 = erstes) nach ES:DI, 32 Byte | AL = 0 ok; Byte 0 lesbar, 1 Laufwerk, 2 Controllertyp (0 = kein Stick, 1 UHCI, 2 OHCI, 3 EHCI, 4 xHCI), 3 Port, 4–7 Sektoren, 8–31 Hersteller und Produkt |
+| D503h | Laufwerk BL auswerfen | – |
+| D504h | Controllerliste nach ES:DI, je 4 Byte (Typ, Bus, Gerät/Funktion, Ports) | CX = Zahl |
+
+Vor D501h und D503h sollte das Programm die DOS-Puffer schreiben (INT 21h AH=0Dh). RDUSB.EXE schickt nach jeder
+Suche die Nachricht `RD2_USB` (MsgRegister) an alle Tasks; die Shell liest dann ihre Laufwerke neu.
+
+## Test
+
+`test/usb.sh`: Hot-Plug, Lesen und Schreiben an UHCI, OHCI, EHCI und xHCI, Stick ohne Partitionen, Hubs
+(auch EHCI mit UHCI-Begleitern) und die Bedienung in RD2 (Menü, Dialog, Auswerfen). Getestet in QEMU;
+auf echter Hardware noch nicht.

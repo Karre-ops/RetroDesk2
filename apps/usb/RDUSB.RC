@@ -1,0 +1,43 @@
+; Ressourcen fuer RDUSB.EXE (USB-Sticks suchen, 09.12.2026)
+SPRACHE DE
+TEXTE
+  1 "USB-Sticks"
+  2 "Der USB-Treiber ist nicht geladen. In CONFIG.SYS eintragen: DEVICE=C:\\RD2\\RDUSB.SYS und neu starten."
+  4 "(leer)"
+  5 "nicht lesbar"
+  6 "RD2 Åbernimmt jetzt die USB-AnschlÅsse vom BIOS. Eine USB-Tastatur oder USB-Maus geht danach bis zum Neustart nicht mehr (PS/2 und seriell schon). Suchen?"
+  7 "Suche USB-Sticks ..."
+  8 " USB-Stick(s) gefunden. Controller:"
+  9 " keine"
+  10 "Der USB-Stick in "
+  11 " kann jetzt abgezogen werden."
+  12 "Bitte erst ein Laufwerk in der Liste wÑhlen."
+ENDE
+DIALOG 10 "USB-Sticks" 0 0 240 128
+  LIST                  40   8   8 224 72 WS_VSCROLL
+  STATIC   ""           41   8  84 224 18
+  BUTTON   "&Suchen"     1   8 108  70 14 STANDARD
+  BUTTON   "&Auswerfen" 21  85 108  70 14
+  BUTTON   "Schlie·en"   2 162 108  70 14
+ENDE
+SPRACHE EN
+TEXTE
+  1 "USB sticks"
+  2 "The USB driver is not loaded. Add DEVICE=C:\\RD2\\RDUSB.SYS to CONFIG.SYS and restart."
+  4 "(empty)"
+  5 "not readable"
+  6 "RD2 now takes over the USB ports from the BIOS. A USB keyboard or USB mouse stops working until restart (PS/2 and serial keep working). Search?"
+  7 "Searching for USB sticks ..."
+  8 " USB stick(s) found. Controllers:"
+  9 " none"
+  10 "The USB stick in "
+  11 " can be removed now."
+  12 "Please select a drive in the list first."
+ENDE
+DIALOG 10 "USB sticks" 0 0 240 128
+  LIST                  40   8   8 224 72 WS_VSCROLL
+  STATIC   ""           41   8  84 224 18
+  BUTTON   "&Search"     1   8 108  70 14 STANDARD
+  BUTTON   "&Eject"     21  85 108  70 14
+  BUTTON   "Close"       2 162 108  70 14
+ENDE
