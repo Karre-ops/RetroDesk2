@@ -55,7 +55,6 @@ static EINHEIT ein[MAXU]; static BYTE nein = 2, erstlw, keinhc;
 static BYTE v86;                                  /* 1: Speicherregister ueber INT 15h AH=87h */
 static DWORD physbasis;                           /* physische Adresse von Offset 0 des Treibers */
 static BYTE *bb;                                  /* Zwischenpuffer BB Bytes */
-static BYTE *pool, *pend;                         /* Speicher fuer Controller-Strukturen (bis zum Ende von INIT) */
 static BYTE *uframes;                             /* UHCI: gemeinsame Rahmenliste (es laeuft immer nur ein UHCI) */
 static BYTE *uqh, *utd; static HC *ulauf;         /* UHCI: Warteschlangenkopf, TD-Vorrat (70 x 32) */
 static DWORD xms; static WORD xmskb;              /* XMS fuer xHCI: Ausgabekontexte und Scratchpads (physisch) */
@@ -161,12 +160,37 @@ static void udelay(WORD us)
 static void mdelay(WORD ms) { while (ms--) udelay(1000); }
 
 /* ---- Speicher fuer den Controller: physisch ausgerichtet, genullt ---- */
-static void *dalloc(WORD n, WORD ausr)
+/* Freie Bereiche: Code fuer Controller-Typen, die es nicht gibt, der INIT-Code (erst nach INIT) und der Platz
+ * hinter dem BSS; Luecken durch die Ausrichtung werden wieder frei (10.12.2026, Speicher sparen). Ein Block
+ * ueberquert nie eine 64-KB-Grenze (xHCI). Resident bleibt alles bis zum hoechsten belegten Byte. */
+#define RN 12
+static WORD ra[RN], re_[RN]; static BYTE rn; static BYTE *hoch;
+static void frei(WORD a, WORD e)                  /* Bereich freigeben; anliegende Bereiche verschmelzen */
 {
-    DWORD p = PHYS(pool); WORD weg = (WORD)((ausr - (p & (ausr - 1))) & (ausr - 1));
-    BYTE *r = pool + weg;
-    if ((WORD)(pend - r) < n) return 0;
-    pool = r + n; nfill(r, 0, n); return r;
+    BYTE i;
+    if (e <= a) return;
+    for (i = 0; i < rn; i++)
+        if (re_[i] == a) { a = ra[i]; break; }    /* links anliegend */
+        else if (ra[i] == e) { e = re_[i]; break; }
+    if (i < rn) { ra[i] = ra[--rn]; re_[i] = re_[rn]; frei(a, e); return; }
+    if (rn < RN) { ra[rn] = a; re_[rn] = e; rn++; }
+}
+static void *dalloc(WORD n, WORD ausr)            /* der Block, der am weitesten unten endet: der residente Teil bleibt klein */
+{
+    BYTE i, b = 0xFF; WORD br = 0xFFFF, r, a;
+    for (i = 0; i < rn; i++) {
+        DWORD p = PHYS((BYTE *)ra[i]); WORD w = (WORD)((ausr - (p & (ausr - 1))) & (ausr - 1));
+        if ((WORD)((p + w) & 0xFFFF) + (DWORD)n > 0x10000UL) w = (WORD)(0x10000UL - (p & 0xFFFF));   /* 64-KB-Grenze */
+        r = ra[i] + w;
+        if (r < ra[i] || r > re_[i] || re_[i] - r < n || r >= br) continue;
+        br = r; b = i;
+    }
+    if (b == 0xFF) return 0;
+    a = ra[b]; r = br; ra[b] = r + n;
+    if (ra[b] >= re_[b]) { ra[b] = ra[--rn]; re_[b] = re_[rn]; }
+    frei(a, r);
+    if ((BYTE *)(r + n) > hoch) hoch = (BYTE *)(r + n);
+    nfill((BYTE *)r, 0, n); return (BYTE *)r;
 }
 
 /* ---- PCI (Mechanismus 1) ---- */
@@ -188,6 +212,7 @@ static DWORD rdh(HC *h, WORD o)                   /* FFFFFFFF: hat jemand (BIOS 
     return rd(h->op + o);
 }
 
+#pragma code_seg("U_TEXT", "TYP")
 /* ======================================================================== UHCI */
 /* TD: Link, Status (Bit 23 aktiv, 22 Stall, 21-17 Fehler, 26 LS, 29 SPD, 10:0 Laenge-1), Token, Puffer */
 #define U_AKTIV 0x00800000UL
@@ -284,6 +309,13 @@ static int ubulk(DEV *d, BYTE in, BYTE *buf, WORD len)
     return r;
 }
 
+static void ubelegen(void)                        /* UHCI: Rahmenliste (4 KB ausgerichtet), Warteschlangenkopf */
+{
+    WORD i;
+    uframes = dalloc(4096, 4096); uqh = dalloc(16, 16);
+    if (uframes && uqh) { W32(uqh, 0) = 1; W32(uqh, 4) = 1; for (i = 0; i < 1024; i++) W32(uframes, 4 * i) = PHYS(uqh) | 2; }
+}
+#pragma code_seg("O_TEXT", "TYP")
 /* ======================================================================== OHCI */
 /* a = HCCA (256), b = ED Steuerung, c = ED Bulk; TDs aus utd (16 Byte je TD, hier 32 Abstand) */
 #define O_CTRL 0x04
@@ -385,6 +417,7 @@ static int obulk(DEV *d, BYTE in, BYTE *buf, WORD len)
     return olauf(d, d->hc->c, in ? d->epin : d->epout, in ? d->mpsin : d->mpsout, 1, in ? &d->tin : &d->tout, 4);
 }
 
+#pragma code_seg("E_TEXT", "TYP")
 /* ======================================================================== EHCI */
 /* a = QH (Kopf der asynchronen Liste, 96 Byte), qTDs aus utd (64 Byte je qTD wegen 64-Bit-Format) */
 #define E_PS(p) (0x44 + 4 * (p))
@@ -492,6 +525,7 @@ static int ebulk(DEV *d, BYTE in, BYTE *buf, WORD len)
     return r;
 }
 
+#pragma code_seg("X_TEXT", "TYP")
 /* ======================================================================== xHCI */
 /* a = DCBAA, b = Befehlsring (16 TRBs), c = Ereignisring (32 TRBs), erst; Ringe der Geraete 8 TRBs (letzter = Link) */
 static BYTE *xin;                                 /* Eingabekontext (gemeinsam, 33 x 64 Byte) */
@@ -667,6 +701,50 @@ static int xbulk(DEV *d, BYTE in, BYTE *buf, WORD len)
     return r == 6 ? E_STALL : r == E_ZEIT ? E_ZEIT : E_FEHL;
 }
 
+BYTE xmsda(void);
+#pragma aux xmsda = "mov ax,4300h" "int 2Fh" value [al] modify [ax]
+void FAR *xmsein(void);
+#pragma aux xmsein = "mov ax,4310h" "int 2Fh" value [es bx] modify [ax]
+DWORD xmsruf(WORD ax, WORD dx, void FAR *e);      /* AX=1 ok, DX Handle (09h) */
+#pragma aux xmsruf = "push bp" "push es" "push bx" "mov bp,sp" "call dword ptr ss:[bp]" "add sp,4" "pop bp" parm [ax] [dx] [es bx] value [dx ax] modify [bx cx si di]
+DWORD xmssperr(WORD dx, void FAR *e);             /* 0Ch: DX:BX physisch */
+#pragma aux xmssperr = "push bp" "push es" "push bx" "mov bp,sp" "mov ah,0Ch" "call dword ptr ss:[bp]" "add sp,4" "pop bp" "cmp ax,1" "je s1" "xor bx,bx" "xor dx,dx" "s1:" "mov ax,bx" parm [dx] [es bx] value [dx ax] modify [bx cx si di]
+static void xms_an(WORD kb)
+{
+    void FAR *e; DWORD r;
+    if (xmsda() != 0x80 || !(e = xmsein())) return;
+    r = xmsruf(0x0900, kb, e);
+    if ((WORD)r != 1) return;
+    xms = xmssperr((WORD)(r >> 16), e); if (xms) xmskb = kb;
+}
+static void xbelegen(void)                        /* xHCI: Ringe, Kontexte, Scratchpads (nur wenn es einen xHCI gibt) */
+{
+    WORD i; DWORD xo = 0;
+    for (i = 0; i < nhc; i++) {
+        HC *h = &hc[i]; DWORD p2;
+        if (h->typ != T_XHCI) continue;
+        p2 = rd(h->mm + 8);
+        h->nsp = (WORD)(((p2 >> 21) & 0x1F) << 5 | ((p2 >> 27) & 0x1F));
+        h->a = dalloc(8 * 9, 64); h->b = dalloc(16 * 16, 64); h->c = dalloc(16 * 32, 64); h->erst = dalloc(16, 64);
+        if (h->nsp) h->spl = dalloc(h->nsp * 8, 64);
+        xo += 4096UL * h->nsp;
+    }
+    xin = dalloc(33 * 64, 64);
+    for (i = 0; i < MAXDEV; i++) { dev[i].ring[0] = dalloc(128, 64); dev[i].ring[1] = dalloc(128, 64); dev[i].ring[2] = dalloc(128, 64); }
+    xms_an((WORD)((xo + 4096UL + 2048UL * MAXDEV) / 1024 + 4));
+    if (xms) {                                    /* XMS: Kontexte, dann Scratchpads (4 KB ausgerichtet); mit Nullen fuellen */
+        DWORD p = (xms + 4095) & ~4095UL, z; WORD k;
+        for (i = 0; i < MAXDEV; i++) dev[i].ctxp = p + 2048UL * i;
+        p += 2048UL * MAXDEV;
+        for (i = 0; i < nhc; i++) if (hc[i].typ == T_XHCI && hc[i].nsp) { hc[i].spp = p; p += 4096UL * hc[i].nsp; }
+        nfill(bb, 0, BB);
+        for (z = xms; z < xms + 1024UL * xmskb; z += BB) { if (v86) mov87(PHYS(bb), z, BB / 2); else for (k = 0; k < BB; k += 4) fswr(z + k, 0); }
+    } else {
+        for (i = 0; i < MAXDEV && i < 4; i++) { BYTE *c = dalloc(2048, 64); if (c) dev[i].ctxp = PHYS(c); }
+        for (i = 0; i < nhc; i++) if (hc[i].typ == T_XHCI && hc[i].nsp) hc[i].spl = 0;   /* ohne XMS keine Scratchpads: Controller bleibt aus */
+    }
+}
+#pragma code_seg()
 /* ======================================================================== gemeinsam: Uebertragungen */
 static BYTE *kb;                                  /* Puffer fuer Deskriptoren (256) und SETUP (8) */
 static int ctrl(DEV *d, BYTE rt, BYTE rq, WORD wv, WORD wi, WORD len)   /* Daten in/aus kb */
@@ -1001,12 +1079,46 @@ static void anfrage(void)
     if (dbgan && (st || (r->cmd != 4 && r->cmd != 8 && r->cmd != 9))) dbg("DOS Befehl/Einheit/Status", ((DWORD)r->cmd << 24) | ((DWORD)r->unit << 16) | st);
     r->st = st | 0x100;
 }
+void text(const char *t);
+#pragma aux text = "mov ah,9" "int 21h" parm [dx] modify [ax]
+extern BYTE u_anf[], u_end[], o_anf[], o_end[], e_anf[], e_end[], x_anf[], x_end[], i_anf[], i_end[];
+static void belegen(void)                         /* nach INIT: Speicher fuer die Controller, der INIT-Code ist jetzt frei */
+{
+    WORD i; BYTE t[5] = { 0 };
+    for (i = 0; i < nhc; i++) t[hc[i].typ] = 1;
+    frei((WORD)i_anf, (WORD)i_end);
+    if (!t[T_UHCI]) frei((WORD)u_anf, (WORD)u_end);
+    if (!t[T_OHCI]) frei((WORD)o_anf, (WORD)o_end);
+    if (!t[T_EHCI]) frei((WORD)e_anf, (WORD)e_end);
+    if (!t[T_XHCI]) frei((WORD)x_anf, (WORD)x_end);
+    hoch = bss_ende;                              /* resident: bis zum Ende des letzten vorhandenen Typs */
+    if (t[T_UHCI]) hoch = u_end;
+    if (t[T_OHCI]) hoch = o_end;
+    if (t[T_EHCI]) hoch = e_end;
+    if (t[T_XHCI]) hoch = x_end;
+    frei((WORD)i_end, 0xFFF0);                    /* dahinter (bild_ende ist nur auf 16 Byte gerundet) */
+    if (dbgan) logb = dalloc(LOGN, 1);            /* grosse Bloecke zuerst, kleine fuellen die Luecken */
+    bb = dalloc(BB, 16);
+    if (t[T_UHCI]) ubelegen();
+    if (t[T_XHCI]) xbelegen();
+    utd = dalloc(t[T_UHCI] ? 70 * 32 + 64 : 4 * 64, 64);   /* UHCI: ein TD je Paket; OHCI/EHCI: hoechstens 3 TDs + Ende */
+    kb = dalloc(256 + 16, 16); cbw = dalloc(64, 32);
+    for (i = 0; i < nhc; i++) {
+        HC *h = &hc[i];
+        if (h->typ == T_OHCI) { h->a = dalloc(256, 256); h->b = dalloc(16, 16); h->c = dalloc(16, 16); }
+        if (h->typ == T_EHCI) h->a = dalloc(96, 32);
+    }
+    dbg("Speicherende", (WORD)hoch);
+    { static char m[] = "RDUSB: resident    KB\r\n$"; WORD k = (WORD)(((WORD)hoch + 1023) >> 10);   /* aufgerundet */
+      m[16] = (char)(k >= 10 ? '0' + k / 10 : ' '); m[17] = (char)('0' + k % 10); text(m); }
+    *(void FAR * FAR *)((BYTE FAR *)rhp + 14) = MK_FP(treiberseg, (WORD)hoch);
+}
 void __cdecl dos_anfrage(void)
 {
     BYTE c = ((RH FAR *)rhp)->cmd;
     if (c) a20ein();
     anfrage();
-    if (c) a20zu();
+    if (c) a20zu(); else belegen();
 }
 typedef struct { DWORD edi, esi, ebp, esp, ebx, edx, ecx, eax; WORD gs, fs, es, ds; } REGS;
 static void api(REGS FAR *g);
@@ -1074,21 +1186,12 @@ static void api(REGS FAR *g)
     }
 }
 
-/* ======================================================================== INIT (laeuft einmal, danach freigegeben bis auf pool) */
-void text(const char *t);
-#pragma aux text = "mov ah,9" "int 21h" parm [dx] modify [ax]
+#pragma code_seg("I_TEXT", "TYP")
+/* ======================================================================== INIT (laeuft einmal, danach frei fuer den Speicher der Controller) */
 BYTE FAR *lolholen(void);
 #pragma aux lolholen = "mov ah,52h" "int 21h" value [es bx] modify [ax]
 WORD dosver(void);
 #pragma aux dosver = "mov ax,3000h" "int 21h" value [ax] modify [bx cx]
-BYTE xmsda(void);
-#pragma aux xmsda = "mov ax,4300h" "int 2Fh" value [al] modify [ax]
-void FAR *xmsein(void);
-#pragma aux xmsein = "mov ax,4310h" "int 2Fh" value [es bx] modify [ax]
-DWORD xmsruf(WORD ax, WORD dx, void FAR *e);      /* AX=1 ok, DX Handle (09h) */
-#pragma aux xmsruf = "push bp" "push es" "push bx" "mov bp,sp" "call dword ptr ss:[bp]" "add sp,4" "pop bp" parm [ax] [dx] [es bx] value [dx ax] modify [bx cx si di]
-DWORD xmssperr(WORD dx, void FAR *e);             /* 0Ch: DX:BX physisch */
-#pragma aux xmssperr = "push bp" "push es" "push bx" "mov bp,sp" "mov ah,0Ch" "call dword ptr ss:[bp]" "add sp,4" "pop bp" "cmp ax,1" "je s1" "xor bx,bx" "xor dx,dx" "s1:" "mov ax,bx" parm [dx] [es bx] value [dx ax] modify [bx cx si di]
 static void pci_suche(void)
 {
     WORD b, d, f, nb = 8; DWORD id, kl, bar; HC *h; BYTE t, df, mf;
@@ -1118,51 +1221,6 @@ static void pci_suche(void)
         }
     for (b = 0; b < nhc; b++) for (d = b + 1; d < nhc; d++) if (hc[d].typ > hc[b].typ) { HC x = hc[b]; hc[b] = hc[d]; hc[d] = x; }   /* xHCI, EHCI zuerst */
 }
-static void xms_an(WORD kb)
-{
-    void FAR *e; DWORD r;
-    if (xmsda() != 0x80 || !(e = xmsein())) return;
-    r = xmsruf(0x0900, kb, e);
-    if ((WORD)r != 1) return;
-    xms = xmssperr((WORD)(r >> 16), e); if (xms) xmskb = kb;
-}
-static void vorab(void)                           /* Speicher fuer alle gefundenen Controller festlegen */
-{
-    WORD i, nx = 0; BYTE uh = 0; DWORD xo = 0;
-    for (i = 0; i < nhc; i++) {
-        HC *h = &hc[i];
-        if (h->typ == T_UHCI) uh = 1;
-        if (h->typ == T_OHCI) { h->a = dalloc(256, 256); h->b = dalloc(16, 16); h->c = dalloc(16, 16); }
-        if (h->typ == T_EHCI) h->a = dalloc(96, 32);
-        if (h->typ == T_XHCI) {
-            DWORD p2 = rd(h->mm + 8);
-            h->nsp = (WORD)(((p2 >> 21) & 0x1F) << 5 | ((p2 >> 27) & 0x1F));
-            h->a = dalloc(8 * 9, 64); h->b = dalloc(16 * 16, 64); h->c = dalloc(16 * 32, 64); h->erst = dalloc(16, 64);
-            if (h->nsp) h->spl = dalloc(h->nsp * 8, 64);
-            nx++; xo += 4096UL * h->nsp;
-        }
-    }
-    if (nx) {
-        xin = dalloc(33 * 64, 64);
-        for (i = 0; i < MAXDEV; i++) { dev[i].ring[0] = dalloc(128, 64); dev[i].ring[1] = dalloc(128, 64); dev[i].ring[2] = dalloc(128, 64); }
-        xms_an((WORD)((xo + 4096UL + 2048UL * MAXDEV) / 1024 + 4));
-        if (xms) {                                /* XMS: Kontexte, dann Scratchpads (4 KB ausgerichtet); mit Nullen fuellen */
-            DWORD p = (xms + 4095) & ~4095UL, z; WORD k;
-            for (i = 0; i < MAXDEV; i++) dev[i].ctxp = p + 2048UL * i;
-            p += 2048UL * MAXDEV;
-            for (i = 0; i < nhc; i++) if (hc[i].typ == T_XHCI && hc[i].nsp) { hc[i].spp = p; p += 4096UL * hc[i].nsp; }
-            nfill(bb, 0, BB);
-            for (z = xms; z < xms + 1024UL * xmskb; z += BB) { if (v86) mov87(PHYS(bb), z, BB / 2); else for (k = 0; k < BB; k += 4) fswr(z + k, 0); }
-        } else {
-            for (i = 0; i < MAXDEV && i < 4; i++) { BYTE *c = dalloc(2048, 64); if (c) dev[i].ctxp = PHYS(c); }
-            for (i = 0; i < nhc; i++) if (hc[i].typ == T_XHCI && hc[i].nsp) hc[i].spl = 0;   /* ohne XMS keine Scratchpads: Controller bleibt aus */
-        }
-    }
-    if (uh) {
-        uframes = dalloc(4096, 4096); uqh = dalloc(16, 16);
-        if (uframes && uqh) { W32(uqh, 0) = 1; W32(uqh, 4) = 1; for (i = 0; i < 1024; i++) W32(uframes, 4 * i) = PHYS(uqh) | 2; }
-    }
-}
 static void init(RH FAR *r)
 {
     BYTE FAR *c = *(BYTE FAR * FAR *)((BYTE FAR *)r + 18); WORD i;
@@ -1183,18 +1241,11 @@ static void init(RH FAR *r)
     v86 = (BYTE)(smsw() & 1);
     gdtr.b = physbasis + (WORD)gdt;
     if (!v86) unreal();
-    pool = bss_ende; pend = (BYTE *)0xFFF0;
-    utd = dalloc(70 * 32 + 64, 64); kb = dalloc(512, 256); cbw = dalloc(64, 64);
     if (!keinhc) pci_suche();
-    bb = dalloc(BB, 4096);
-    vorab();
-    if (dbgan) logb = dalloc(LOGN, 1);
-    dbg("Speicherende", (WORD)pool);
     for (i = 0; i < MAXDEV; i++) dev[i].frei = 1;
     for (i = 0; i < nein; i++) { bpbtab[i] = (WORD)bpb0; ein[i].neu = 1; }
     anzahl = nein;
     *((BYTE FAR *)r + 13) = nein;
-    *(void FAR * FAR *)((BYTE FAR *)r + 14) = MK_FP(treiberseg, (WORD)pool);
     *(void FAR * FAR *)((BYTE FAR *)r + 18) = MK_FP(treiberseg, (WORD)bpbtab);
     { void (__interrupt FAR * FAR *v)(void) = (void (__interrupt FAR * FAR *)(void))MK_FP(0, 0x2F * 4);
       cli(); alt2f = *v; *v = (void (__interrupt FAR *)(void))MK_FP(treiberseg, (WORD)int2f); sti(); }

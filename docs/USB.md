@@ -77,8 +77,11 @@ trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (
   mit FAT16 formatieren (bis 2 GB Partition). Sektoren größer als 512 Byte, exFAT und NTFS werden nicht unterstützt.
 - **USB-3-Hubs** (SuperSpeed-Hubs) werden nicht unterstützt; ein Stick daran läuft meist über den USB-2-Teil des
   Hubs.
-- **Speicher:** Der Treiber belegt resident etwa 38 KB (UHCI/OHCI/EHCI) bis 45 KB (mit xHCI) konventionellen
-  Speicher (Code, Controller-Strukturen, 4-KB-Datenpuffer). xHCI braucht zusätzlich etwas XMS (HIMEM).
+- **Speicher:** Der Treiber meldet beim Start, wie viel er resident belegt („RDUSB: resident 21 KB“). Gemessen
+  in QEMU: nur OHCI 21 KB, nur EHCI 23 KB, nur UHCI 26 KB, EHCI mit UHCI-Begleitern 30 KB, xHCI ohne XMS 37 KB.
+  Der Code für Controller-Typen, die es im Rechner nicht gibt, und der INIT-Code werden nach dem Start frei und
+  nehmen die Puffer auf; liegen sie am Ende, gibt der Treiber den Platz an DOS zurück. `/D` kostet 8 KB mehr.
+  xHCI braucht zusätzlich etwas XMS (HIMEM), sonst 8 KB mehr.
   `DEVICEHIGH` geht nicht mit EMM386 (die Controller brauchen physische Adressen).
 - **EMM386:** Funktioniert, aber langsamer (Registerzugriffe oberhalb 1 MB über INT 15h AH=87h). Ohne EMM386
   benutzt der Treiber den Unreal-Modus.

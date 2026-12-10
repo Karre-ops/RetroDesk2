@@ -3,7 +3,7 @@
 ; Unreal-Modus (FS mit 4 GB Grenze) fuer die Register der Controller oberhalb 1 MB.
 ; Alles liegt in einem Segment (DGROUP enthaelt _TEXT): CS = DS = SS im Treiber.
 .386p
-DGROUP group _TEXT, CONST, CONST2, _DATA, _BSS, ENDE
+DGROUP group _TEXT, CONST, CONST2, _DATA, _BSS, BSSE, U_TEXT, U_END, O_TEXT, O_END, E_TEXT, E_END, X_TEXT, X_END, I_TEXT, I_END, ENDE
 _TEXT segment para public use16 'CODE'
 assume cs:DGROUP, ds:DGROUP
 public _kopf, _anzahl, _rhp, _gdtr, _gdt, _alt2f, _treiberseg, _lwneu
@@ -150,10 +150,55 @@ _DATA segment word public use16 'DATA'
 _DATA ends
 _BSS segment word public use16 'BSS'
 public _stapel, _stapel_ende, _bss_ende
-_stapel db 2048 dup (?)
+_stapel db 1024 dup (?)          ; gemessen hoechstens 420 Byte (QEMU, alle Controller, Hub); Rest fuer fremde IRQs (10.12.2026)
 _stapel_ende label byte
 _BSS ends
-ENDE segment para public use16 'ENDE'
+BSSE segment word public use16 'BSS'
 _bss_ende label byte
+BSSE ends
+; Code je Controller-Typ und INIT in eigenen Segmenten hinter dem BSS: fehlt der Typ (bzw. nach INIT), wird der Platz
+; frei; fehlen die letzten, endet der residente Teil davor (10.12.2026)
+U_TEXT segment byte public use16 'TYP'
+public _u_anf
+_u_anf label byte
+U_TEXT ends
+U_END segment byte public use16 'TYP'
+public _u_end
+_u_end label byte
+U_END ends
+O_TEXT segment byte public use16 'TYP'
+public _o_anf
+_o_anf label byte
+O_TEXT ends
+O_END segment byte public use16 'TYP'
+public _o_end
+_o_end label byte
+O_END ends
+E_TEXT segment byte public use16 'TYP'
+public _e_anf
+_e_anf label byte
+E_TEXT ends
+E_END segment byte public use16 'TYP'
+public _e_end
+_e_end label byte
+E_END ends
+X_TEXT segment byte public use16 'TYP'
+public _x_anf
+_x_anf label byte
+X_TEXT ends
+X_END segment byte public use16 'TYP'
+public _x_end
+_x_end label byte
+X_END ends
+I_TEXT segment byte public use16 'TYP'
+public _i_anf
+_i_anf label byte
+I_TEXT ends
+I_END segment byte public use16 'TYP'
+public _i_end
+_i_end label byte
+I_END ends
+ENDE segment para public use16 'ENDE'
+
 ENDE ends
 end
