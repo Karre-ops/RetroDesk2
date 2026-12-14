@@ -18,7 +18,7 @@ A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\OPTIONEN.EXE T A:\T2\
 A:\KEYTEST.COM
 A:\FDAPM.COM POWEROFF
 AE
-FMT=720 bash tools/mkdisk.sh $IMG obj/ae_optkbd.txt >/dev/null 2>&1
+FMT=720 bash tools/mkdisk.sh $IMG obj/ae_optkbd.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 for f in RDMAUS.COM RDFORMAT.EXE RDFDISK.EXE RDSYS.EXE RD2SETUP.EXE; do mdel -i $IMG ::/RD2/$f 2>/dev/null; done
 mkdir -p obj/optkbd; printf 'SHELL=A:\\RD2\\RD2.EXE /P A:\\RD2\\SHELL.EXE\r\nINSTALL=A:\\RD2\\RDKEYB.COM DE\r\n' > obj/optkbd/CONFIG.SYS
 mmd -i $IMG ::/T1; mcopy -i $IMG obj/optkbd/CONFIG.SYS ::/T1/; mmd -i $IMG ::/T2; mcopy -i $IMG obj/optkbd/CONFIG.SYS ::/T2/

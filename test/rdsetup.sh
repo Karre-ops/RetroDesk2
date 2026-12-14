@@ -20,7 +20,7 @@ lauf() {   # $1 = Befehlszeile fuer RD2, dann Tasten nach den Meldungen $2 und $
   for i in $(seq 60); do kill -0 $QP 2>/dev/null || break; sleep 0.5; done; kill $QP 2>/dev/null; wait $QP 2>/dev/null
 }
 printf '@echo off\r\n' > obj/ae_rdsetup.txt
-NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') RDSETUP.EXE LEER.EXE" FMT=720 bash tools/mkdisk.sh $IMG obj/ae_rdsetup.txt >/dev/null 2>&1
+NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') RDSETUP.EXE LEER.EXE" FMT=720 bash tools/mkdisk.sh $IMG obj/ae_rdsetup.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 printf '[System]\r\nGrafik=VGA\r\nSound=SPEAKER\r\nNetz=KEIN\r\n3D=KEINE\r\nMaus=KEINE\r\n' > obj/rdsetup_rd2.ini; mcopy -o -i $IMG obj/rdsetup_rd2.ini ::/RD2/RD2.INI
 bash tools/mkhd.sh $HD >/dev/null
 # Paket

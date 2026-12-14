@@ -7,7 +7,7 @@ IMG=obj/min512.img; SER=obj/min512_com1.txt; F=0
 pruef() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 nasm -f bin -o obj/KB512.COM test/m512/KB512.ASM || exit 1
 printf '@echo off\r\nA:\\KB512.COM\r\nA:\\RD2\\RD2.EXE /NOMAUS /CGA A:\\RD2\\PING.EXE\r\nA:\\RD2\\RD2.EXE /NOMAUS /CGA A:\\RD2\\STRESS.EXE\r\nA:\\RD2\\RD2.EXE /NOMAUS /CGA A:\\RD2\\MIXTEST.EXE 6\r\nA:\\RD2\\RD2.EXE /NOMAUS /CGA A:\\RD2\\SHELL.EXE\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_min512.txt
-FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') PING.EXE PONG.EXE RECHNE.EXE MEMTEST.EXE STRESS.EXE WURM.EXE MIXTEST.EXE SB.DRV RDMIX.MOD" bash tools/mkdisk.sh $IMG obj/ae_min512.txt >/dev/null 2>&1
+FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') PING.EXE PONG.EXE RECHNE.EXE MEMTEST.EXE STRESS.EXE WURM.EXE MIXTEST.EXE SB.DRV RDMIX.MOD" bash tools/mkdisk.sh $IMG obj/ae_min512.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 mcopy -o -i $IMG obj/KB512.COM ::/
 printf '[System]\r\nSound=SB\r\nSB=A220 I5 D1 H5\r\n' > obj/min512_ini.txt; mcopy -o -i $IMG obj/min512_ini.txt ::/RD2/RD2.INI
 rm -f $SER; touch $SER

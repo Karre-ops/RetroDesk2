@@ -13,7 +13,7 @@ A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\RDZIP.EXE T /N A:\QUELLE\ TEXT.TXT NULL.DAT
 A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\RDZIP.EXE T A:\NEU.ZIP
 A:\FDAPM.COM POWEROFF
 AE
-FMT=720 bash tools/mkdisk.sh $IMG obj/ae_rdzip.txt
+FMT=720 bash tools/mkdisk.sh $IMG obj/ae_rdzip.txt || exit 1
 D=obj/rdzip_d
 python3 -c "import shutil; shutil.rmtree('obj/rdzip_d', True)"
 mkdir -p $D/QUELLE/UNTER

@@ -25,7 +25,7 @@ printf 'x' > obj/io.tmp; mcopy $C obj/io.tmp ::/IO.SYS
 mmd $C ::/RD2NEU; mcopy -s $C obj/ihd/RD2/* ::/RD2NEU/
 [ "${INI:-0}" = 1 ] && { printf '[System]\r\nGrafik=VGA\r\n' > obj/ihd_ini.tmp; mcopy $C obj/ihd_ini.tmp ::/RD2NEU/RD2.INI; }
 printf '@echo off\r\nCALL C:\\RD2NEU\\RD2INST.BAT\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ihd_boot.txt
-NUR="FREIMEM.EXE" bash tools/mkdisk.sh obj/ihd_a.img obj/ihd_boot.txt >/dev/null 2>&1
+NUR="FREIMEM.EXE" bash tools/mkdisk.sh obj/ihd_a.img obj/ihd_boot.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 rm -f $S $SER; touch $SER
 timeout 140 qemu-system-i386 -m 1 -display none -no-reboot -drive file=obj/ihd_a.img,format=raw,if=floppy,index=0 \
   -drive file=$HD,format=raw,if=ide,index=0 -boot a -serial file:$SER -monitor unix:$S,server,nowait >/dev/null 2>&1 &

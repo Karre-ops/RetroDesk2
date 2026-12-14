@@ -11,7 +11,7 @@ A:\RD2\RD2.EXE /D A:\RD2\DOSTEST.EXE A:\RD2\FREIMEM.EXE A:\FREI.TXT N > A:\R1.TX
 echo ENDE %ERRORLEVEL% > A:\R2.TXT
 A:\FDAPM.COM POWEROFF
 AE
-bash tools/mkdisk.sh $IMG obj/ae_rdisk.txt
+bash tools/mkdisk.sh $IMG obj/ae_rdisk.txt || exit 1
 timeout 250 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a >/dev/null 2>&1
 mcopy -o -i $IMG ::/R1.TXT obj/rdisk_r1.txt 2>/dev/null; mcopy -o -i $IMG ::/FREI.TXT obj/rdisk_frei.txt 2>/dev/null; mcopy -o -i $IMG ::/R2.TXT obj/rdisk_r2.txt 2>/dev/null; mcopy -o -i $IMG ::/FREI.TX2 obj/rdisk_frei2.txt 2>/dev/null
 L=$(tr -d '\r' < obj/rdisk_r1.txt 2>/dev/null)

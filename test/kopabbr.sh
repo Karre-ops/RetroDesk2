@@ -5,7 +5,7 @@
 cd "$(dirname "$0")/.."
 IMG=obj/kopabbr.img; SER=obj/kopabbr_com1.txt; SOCK=/tmp/qmon_kopabbr.sock
 printf '@echo off\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_kopabbr.txt
-FMT=2880 bash tools/mkdisk.sh $IMG obj/ae_kopabbr.txt
+FMT=2880 bash tools/mkdisk.sh $IMG obj/ae_kopabbr.txt || exit 1
 head -c 1048576 /dev/urandom > obj/gross.dat; mcopy -o -i $IMG obj/gross.dat ::/GROSS.DAT || { echo "FEHLER GROSS.DAT passt nicht"; exit 0; }
 rm -f $SER $SOCK obj/kopabbr_menu.ppm; touch $SER
 timeout 140 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \

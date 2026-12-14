@@ -12,7 +12,7 @@ rem RDTCP.MOD A:\RD2\UHR.EXE A:\RD2\RDNET.EXE (fuer mkdisk)
 A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\SHELL.EXE
 A:\FDAPM.COM POWEROFF
 AE
-FMT=720 bash tools/mkdisk.sh $IMG obj/ae_nzl.txt >/dev/null   # 360 KB reichen nicht fuer Shell, Netz und Paketreiber
+FMT=720 bash tools/mkdisk.sh $IMG obj/ae_nzl.txt >/dev/null || exit 1   # 360 KB reichen nicht fuer Shell, Netz und Paketreiber
 mcopy -o -i $IMG test/qemu/pkt/NE2000.COM ::/
 rm -f obj/nzl_ini.txt; mcopy -o -i $IMG ::/RD2/RD2.INI obj/nzl_ini.txt 2>/dev/null
 python3 - <<'PY'

@@ -14,7 +14,7 @@ A:\RD2\RD2.EXE /NOMAUS /CGA A:\RD2\RDEDIT.EXE T A:\T\AUTOEXEC.BAT
 A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\RDEDIT.EXE T A:\BREIT.TXT
 A:\FDAPM.COM POWEROFF
 AE
-FMT=720 bash tools/mkdisk.sh $IMG obj/ae_edit.txt
+FMT=720 bash tools/mkdisk.sh $IMG obj/ae_edit.txt || exit 1
 python3 -c "
 open('/tmp/LANG.TXT','w',newline='').write(''.join('Zeile %d: RetroDesk 2 Editor\r\n' % i for i in range(1, 3001)))
 open('/tmp/AUTOEXEC.BAT','w',newline='').write('@echo off\r\nPATH A:\\\\\r\necho Hallo\r\n')

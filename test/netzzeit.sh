@@ -16,7 +16,7 @@ A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\UHR.EXE N
 A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\SHELL.EXE
 A:\FDAPM.COM POWEROFF
 AE
-FMT=720 bash tools/mkdisk.sh $IMG obj/ae_nz.txt >/dev/null   # 360 KB reichen nicht fuer Shell, Netz und Paketreiber
+FMT=720 bash tools/mkdisk.sh $IMG obj/ae_nz.txt >/dev/null || exit 1   # 360 KB reichen nicht fuer Shell, Netz und Paketreiber
 mcopy -o -i $IMG test/qemu/pkt/NE2000.COM ::/
 rm -f obj/nz_ini.txt; mcopy -o -i $IMG ::/RD2/RD2.INI obj/nz_ini.txt 2>/dev/null
 python3 - <<'PY'

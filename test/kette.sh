@@ -22,7 +22,7 @@ NUR0="$(awk '$4=="S" && $1!="RDSYS.EXE"{print $1}' tools/budget.txt | tr '\n' ' 
 
 # ---- 1. Partitionieren ----
 printf '@echo off\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\RDFDISK.EXE\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_k1.txt
-NUR="$NUR0 RDFDISK.EXE" bash tools/mkdisk.sh obj/kette_a1.img obj/ae_k1.txt >/dev/null 2>&1
+NUR="$NUR0 RDFDISK.EXE" bash tools/mkdisk.sh obj/kette_a1.img obj/ae_k1.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 S=obj/kette1_com1.txt; starten obj/kette_a1.img $S
 if waitn "RDFDISK: Liste bereit" $S; then
   sleep 3; Q "sendkey alt-a"; waitn "RDFDISK: Meldung 25" $S 100 && sleep 1.5 && Q "sendkey ret"   # ab 386: FAT32? Nein (PLAN_FS)
@@ -43,7 +43,7 @@ OFS=$((63*512)); NSEK=$(python3 -c "import struct;print(struct.unpack('<I',open(
 
 # ---- 2. Formatieren ----
 printf '@echo off\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\RDFORMAT.EXE C:\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_k2.txt
-NUR="$NUR0 RDFORMAT.EXE" bash tools/mkdisk.sh obj/kette_a2.img obj/ae_k2.txt >/dev/null 2>&1
+NUR="$NUR0 RDFORMAT.EXE" bash tools/mkdisk.sh obj/kette_a2.img obj/ae_k2.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 S=obj/kette2_com1.txt; starten obj/kette_a2.img $S
 if waitn "RDFORMAT: bereit" $S; then
   sleep 3; Q "screendump obj/kette2.ppm" sleep0.3
@@ -58,7 +58,7 @@ pruef "2 FAT16 sauber (fsck)" "fsck.fat -n obj/kette_part.img >/dev/null 2>&1"
 
 # ---- 3. Installieren ----
 printf '@echo off\r\nA:\\RD2\\RD2SETUP.EXE\r\nA:\\FDAPM.COM POWEROFF\r\n' | tr -d '\r' > obj/ae_k3.txt
-NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') RDSYS.EXE" SETUP=1 bash tools/mkdisk.sh obj/kette_a3.img obj/ae_k3.txt >/dev/null 2>&1   # RDSYS (Diskette 3) mit drauf
+NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') RDSYS.EXE" SETUP=1 bash tools/mkdisk.sh obj/kette_a3.img obj/ae_k3.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }   # RDSYS (Diskette 3) mit drauf
 S=obj/kette3_com1.txt; starten obj/kette_a3.img $S
 waitscr "Einrichtung" 120 && { Q "sendkey t" sleep2 "sendkey ret"; for i in 1 2 3; do waitscr "einlegen: Enter" 90 || break; Q "sendkey esc"; sleep 1.5; done; waitscr "startfaehig machen" 60 && Q "sendkey j"; waitscr "Festplatte ist startfaehig\|FEHLER: Festplatte" 60; sleep 1; python3 test/qemu/qmon.py text > obj/schirm_kette3.txt 2>/dev/null; Q "screendump obj/kette3.ppm" sleep0.3 "sendkey esc" sleep2 "sendkey n"; }
 wait $QP
