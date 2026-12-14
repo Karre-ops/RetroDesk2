@@ -30,31 +30,52 @@ Höchstens 160 Einträge je Paket.
 
 ```ini
 [Paket]
-Name=Burgenkampf          ; Softwarename (Anzeige, Menü RD2-Programme), bis 31 Zeichen
-Kurzname=BURGEN           ; 1 bis 8 Zeichen A-Z 0-9 _ - ; Schlüssel in RD2AVERW.INI und Vorgabe-Ordnername
+; Softwarename (Anzeige, Menü RD2-Programme), bis 31 Zeichen
+Name=Burgenkampf
+; 1 bis 8 Zeichen A-Z 0-9 _ - ; Schlüssel in RD2AVERW.INI und Vorgabe-Ordnername
+Kurzname=BURGEN
 Version=1.2
-Hersteller=Karsten        ; Herkunft/Hersteller
-Programm=BURGEN.EXE       ; Startprogramm, relativ zum Installationsordner (auch BIN\BURGEN.EXE)
-Symbol=BURGEN.RDB         ; Symbol im Paket (RDB1), freiwillig
-Platz=850 KB              ; Platzbedarf nach der Installation, KB oder MB (1,5 MB), freiwillig
+; Herkunft/Hersteller
+Hersteller=Karsten
+; Startprogramm, relativ zum Installationsordner (auch BIN\BURGEN.EXE)
+Programm=BURGEN.EXE
+; Symbol im Paket (RDB1), freiwillig
+Symbol=BURGEN.RDB
+; Platzbedarf nach der Installation, KB oder MB (1,5 MB), freiwillig
+Platz=850 KB
 
-[Voraussetzungen]         ; freiwillig, jede Zeile einzeln
-CPU=386                   ; mindestens: 8088 8086 186 286 386 486 586 (Pentium)
-FPU=1                     ; Koprozessor (8087 ...)
-32Bit=1                   ; RD2/32-Programm: ab 386 und RD32.MOD im RD2-Verzeichnis
-Grafik=VGA                ; mindestens: CGA/HGC, EGA, VGA, SVGA, VESA (laufende Grafikart)
-Farben=256                ; mindestens 4, 16 oder 256 Farben im laufenden Modus
-RAM=400                   ; KB freier Speicher
-XMS=1024                  ; KB freies XMS
-Klang=1                   ; Klangkarte (mehr als der Lautsprecher)
-Netz=1                    ; Paketreiber eingetragen
+; freiwillig, jede Zeile einzeln
+[Voraussetzungen]
+; mindestens: 8088 8086 186 286 386 486 586 (Pentium)
+CPU=386
+; Koprozessor (8087 ...)
+FPU=1
+; RD2/32-Programm: ab 386 und RD32.MOD im RD2-Verzeichnis
+32Bit=1
+; mindestens: CGA/HGC, EGA, VGA, SVGA, VESA (laufende Grafikart)
+Grafik=VGA
+; mindestens 4, 16 oder 256 Farben im laufenden Modus
+Farben=256
+; KB freier Speicher
+RAM=400
+; KB freies XMS
+XMS=1024
+; Klangkarte (mehr als der Lautsprecher)
+Klang=1
+; Paketreiber eingetragen
+Netz=1
 Maus=1
 
-[Dateien]                 ; was in den Installationsordner kopiert wird
-1=BURGEN.EXE              ; eine Datei
+; was in den Installationsordner kopiert wird
+[Dateien]
+; eine Datei
+1=BURGEN.EXE
 2=LIESMICH.TXT
-3=DATEN\                  ; ein Ordner mit allem darin (auch ohne \ am Ende, wenn es ein Ordner ist)
+; ein Ordner mit allem darin (auch ohne \ am Ende, wenn es ein Ordner ist)
+3=DATEN\
 ```
+
+Kommentare stehen in eigenen Zeilen und beginnen mit `;`. Hinter einem Wert würden sie als Teil des Werts gelesen.
 
 Statt einer Liste ist `1=*` erlaubt: dann wird alles im Paket kopiert. `INSTALL.INI` selbst wird immer mit in den
 Installationsordner kopiert. Dateien, die nicht unter `[Dateien]` stehen, bleiben im Paket (z. B. das Symbol, wenn es
@@ -92,16 +113,30 @@ python3 tools/mkrdp.py out/BURGEN.RDP pfad/zum/ordner
    Der Installationsdialog zeigt Name, Version, Hersteller, **Platzbedarf und freien Platz** auf dem Ziellaufwerk
    (wird beim Ändern des Laufwerks neu ermittelt), die Voraussetzungen und was davon nicht erfüllt ist.
 3. Abfrage **„Installieren nach“**. Vorgabe ist `<RD2-Verzeichnis>\RD2APPS\<Kurzname>`, also z. B.
-   `C:\RD2\RD2APPS\BURGEN`. Der Ordner und `RD2APPS` werden angelegt. Gibt es den Ordner schon, fragt sie nach.
-   Nicht erlaubt sind die Wurzel eines Laufwerks, das RD2-Verzeichnis selbst und Ordner, in denen RD2 liegt.
+   `C:\RD2\RD2APPS\BURGEN`. Der Ordner und `RD2APPS` werden angelegt. Der Ordner muss neu oder leer sein,
+   einen Ordner mit Inhalt lehnt sie ab und fragt erneut. Nicht erlaubt sind außerdem die Wurzel eines
+   Laufwerks, das RD2-Verzeichnis selbst und Ordner, in denen RD2 liegt.
    Reicht der freie Platz nicht, warnt sie ebenfalls (installieren geht nach Rückfrage trotzdem).
 4. Dateien laut `[Dateien]` entpacken (mit CRC-Prüfung). Bei einem Fehler wird der Ordner wieder gelöscht.
+   Weil er vorher neu oder leer war, trifft das nur Dateien aus dem Paket.
 5. Symbol nach `APPS2SYM.DAT`, Eintrag in `RD2AVERW.INI`, die Shell nimmt die Anwendung ins Menü
    **RD2-Programme** auf (Menütext = Name, Klick startet das Startprogramm). Installierte Programme stehen dort unter den
    angehefteten (PROGRAMM.LST) und zählen beim Kennbuchstaben weiter.
 
 Ist dieselbe Anwendung (gleicher Kurzname) schon installiert, fragt die Softwareverwaltung, ob sie ersetzt werden soll.
-Die alte Fassung wird dann vorher deinstalliert. Es sind höchstens 12 Anwendungen möglich (so viele Plätze hat das Menü).
+**Eigene Dateien im Ordner der alten Fassung werden dabei gelöscht**, die Rückfrage weist darauf hin. Ablauf:
+
+- Nach „Ja“ kommen erst alle weiteren Fragen. Wer dort abbricht, behält die alte Fassung unverändert.
+- Vor dem Entpacken wird der alte Ordner am selben Ort umbenannt, aus `BURGEN` (oder `BURGEN.V1`) wird `BURGEN.ALT`.
+  Heißt er selbst schon so, wird daraus `BURGEN.AL_`.
+- Erst wenn die neue Fassung entpackt und eingetragen ist, wird er gelöscht. Bei einem Fehler bekommt er seinen Namen
+  zurück. Während des Ersetzens ist also Platz für beide Fassungen nötig.
+- Ziel darf der Ordner der alten Fassung sein (Vorgabe), aber kein Unterordner davon.
+- Gibt es `BURGEN.ALT` schon, zum Beispiel nach einem Stromausfall beim Ersetzen, bricht die Softwareverwaltung mit einer
+  Meldung ab und ändert nichts. In dem Ordner kann die alte Fassung liegen: erst prüfen und sichern, dann umbenennen
+  oder löschen.
+
+Es sind höchstens 12 Anwendungen möglich (so viele Plätze hat das Menü).
 
 Der Basisordner lässt sich in `RD2AVERW.INI` ändern, z. B. auf eine andere Platte:
 
@@ -116,8 +151,8 @@ RD-Menü > „Softwareverwaltung…“ zeigt alle installierten Anwendungen mit 
 Ordner der gewählten Anwendung.
 
 - **Installieren**: RDP-Paket auswählen und installieren (wie oben).
-- **Deinstallieren**: nach Rückfrage wird der Ordner der Anwendung komplett gelöscht, das Symbol aus
-  `APPS2SYM.DAT` entfernt und der Eintrag aus dem Menü RD2-Programme genommen.
+- **Deinstallieren**: nach Rückfrage wird der Ordner der Anwendung komplett gelöscht, auch eigene Dateien darin,
+  das Symbol aus `APPS2SYM.DAT` entfernt und der Eintrag aus dem Menü RD2-Programme genommen.
 - **Verschieben**: neuer Ordner (darf noch nicht existieren). Die Dateien werden kopiert, danach der alte Ordner
   gelöscht, `Ordner=` und `Programm=` in `RD2AVERW.INI` angepasst. Schlägt das Kopieren fehl, bleibt alles, wie es war.
 
@@ -136,7 +171,8 @@ RD2AVERW T ...                Testmodus: keine Rückfragen, Vorgabeziel, Meldung
 Liegt im RD2-Verzeichnis und wird nur von der Softwareverwaltung geschrieben. Die Shell liest sie für das Menü.
 
 ```ini
-[Anwendungen]             ; Reihenfolge im Menü RD2-Programme, lückenlos 1..n
+; Reihenfolge im Menü RD2-Programme, lückenlos 1..n
+[Anwendungen]
 1=BURGEN
 2=GRUSS
 
@@ -147,11 +183,15 @@ Version=1.2
 Hersteller=Karsten
 Ordner=C:\RD2\RD2APPS\BURGEN
 Programm=C:\RD2\RD2APPS\BURGEN\BURGEN.EXE
-Symbol=BURGEN             ; Schlüssel in APPS2SYM.DAT (leer: kein Symbol)
-Paket=A:\BURGEN.RDP       ; woher installiert
-Dateien=12                ; Anzahl entpackter Dateien
+; Schlüssel in APPS2SYM.DAT (leer: kein Symbol)
+Symbol=BURGEN
+; woher installiert
+Paket=A:\BURGEN.RDP
+; Anzahl entpackter Dateien
+Dateien=12
 
-[Einstellungen]           ; freiwillig
+; freiwillig
+[Einstellungen]
 Basis=C:\RD2\RD2APPS
 ```
 

@@ -118,7 +118,7 @@ app apps/edit/RDEDIT.C RDEDIT.EXE "Editor"
 for z in INFLATE DEFLATE CRC; do wcc -0 -mm -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/zk_$z.obj apps/zip/$z.C || exit 1; done   # ZIP-Kern (auch test/zip_kern.c)
 APPOBJ=",obj/zk_INFLATE.obj,obj/zk_DEFLATE.obj,obj/zk_CRC.obj" app apps/zip/RDZIP.C RDZIP.EXE "ZIP"
 APPFLAGS="-i=apps/zip" APPOBJ=",obj/zk_INFLATE.obj,obj/zk_CRC.obj" app apps/averw/RD2AVERW.C RD2AVERW.EXE "Softwareverwaltung"   # RDP-Pakete (08.12.2026), Entpacken mit dem ZIP-Kern
-rm -rf obj/gruss && cp -r apps/averw/beispiel obj/gruss && cp $O/HALLO.EXE obj/gruss/GRUSS.EXE && python3 tools/mkrdp.py $O/GRUSS.RDP obj/gruss >/dev/null   # Beispielpaket (HALLO als GRUSS)
+rm -rf obj/gruss && cp -r apps/averw/beispiel obj/gruss && cp $O/HALLO.EXE obj/gruss/GRUSS.EXE && python3 tools/mkrdp.py $O/GRUSS.RDP obj/gruss >/dev/null || exit 1   # Beispielpaket (HALLO als GRUSS)
 # RDFORMAT: RD2-Oberflaeche + FreeDOS FORMAT 0.92a (GPL v2); FreeDOS-Dateien mit src/disk/fdshim.h (DOS ueber RDDISK.MOD)
 FDF="createfs floppy hdisk main savefs bcread prf userint driveio getopt init recordbc uformat msghlpr"
 for f in $FDF; do wcc -0 -mm -zp1 -os -s -zq -w0 -bt=dos -zl -fi=src/disk/fdshim.h -dRD2 -dNOCATS -i=src/disk/fdformat -fo=obj/fdf_$f.obj src/disk/fdformat/$f.c || exit 1; done

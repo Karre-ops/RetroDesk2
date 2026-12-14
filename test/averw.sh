@@ -28,7 +28,7 @@ ende() { for i in $(seq ${1:-120}); do kill -0 $QP 2>/dev/null || break; sleep 0
 lauf() { start "$1"; ende; }
 ini() { mtype -i $IMG ::/RD2/RD2AVERW.INI 2>/dev/null | tr -d '\r'; }
 printf '@echo off\r\n' > obj/ae_averw.txt
-NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') RD2AVERW.EXE LEER.EXE" FMT=720 bash tools/mkdisk.sh $IMG obj/ae_averw.txt >/dev/null 2>&1
+NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') RD2AVERW.EXE LEER.EXE" FMT=720 bash tools/mkdisk.sh $IMG obj/ae_averw.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 printf '[System]\r\nGrafik=VGA\r\nSound=SPEAKER\r\nNetz=KEIN\r\n3D=KEINE\r\nMaus=KEINE\r\n' > obj/averw_rd2.ini; mcopy -o -i $IMG obj/averw_rd2.ini ::/RD2/RD2.INI
 bash tools/mkhd.sh $HD >/dev/null
 # Pakete bauen
@@ -88,7 +88,7 @@ pruef "GROSS wieder deinstalliert" "! mdir $C ::/APPS/GROSS >/dev/null 2>&1"
 lauf 'A:\RD2\RD2AVERW.EXE T A:\OHNEINI.RDP'
 pruef "ohne INSTALL.INI: abgelehnt" "echo \"\$L\" | grep -q 'RD2AVERW: Meldung .*INSTALL.INI fehlt' && ! echo \"\$L\" | grep -q 'installiert 0x'"
 lauf 'A:\RD2\RD2AVERW.EXE T A:\OHNEPRG.RDP'
-pruef "Startprogramm fehlt: abgelehnt, kein Ordner" "echo \"\$L\" | grep -q 'RD2AVERW: Meldung Das Startprogramm FEHLT.EXE' && ! mdir $C ::/APPS/KAPUTT >/dev/null 2>&1 && ! mdir -i $IMG ::/RD2/RD2AVERW.$$$ >/dev/null 2>&1"
+pruef "Startprogramm fehlt: abgelehnt, kein Ordner" "echo \"\$L\" | grep -q 'RD2AVERW: Meldung Das Startprogramm FEHLT.EXE' && ! mdir $C ::/APPS/KAPUTT >/dev/null 2>&1"
 pruef "kein RD2AVTMP.INI liegen geblieben" "! mdir -i $IMG ::/RD2/RD2AVTMP.INI >/dev/null 2>&1"
 
 # ---- 4. Shell: Menue RD2-Programme ----

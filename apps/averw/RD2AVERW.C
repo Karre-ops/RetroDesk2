@@ -471,7 +471,7 @@ static DWORD frei_kb(char lw)                     /* freier Platz auf Laufwerk l
 static char plw;                                  /* Laufwerk der Zeile Platzbedarf */
 static void platzzeile(HWND d, char lw)           /* Platzbedarf, frei, Voraussetzungen */
 {
-    char a[16], b[16], l[3]; DWORD f;
+    char a[32], b[16], l[3]; DWORD f;             /* a: Zahl + " (geschaetzt)" */
     plw = gr(lw); kbtext(a, platz); if (geschaetzt) scat(a, StrGet(hi, 70), sizeof a);
     f = frei_kb(lw);
     if (f == 0xFFFFFFFFUL) fmt(t, StrGet(hi, 63), a, 0, 0, sizeof t);
