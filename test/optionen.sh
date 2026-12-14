@@ -11,7 +11,7 @@ A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\OPTIONEN.EXE T A:\T1\
 A:\RD2\RD2.EXE /NOMAUS /CGA A:\RD2\OPTIONEN.EXE T A:\T2\
 A:\FDAPM.COM POWEROFF
 AE
-FMT=720 bash tools/mkdisk.sh $IMG obj/ae_optionen.txt
+FMT=720 bash tools/mkdisk.sh $IMG obj/ae_optionen.txt || exit 1
 for f in RDMAUS.COM RDFORMAT.EXE RDFDISK.EXE RDSYS.EXE RD2SETUP.EXE; do mdel -i $IMG ::/RD2/$f 2>/dev/null; done   # Platz zum Speichern (Diskette sonst voll, Test braucht sie nicht)
 mkdir -p obj/opt/T1 obj/opt/T2
 printf 'FILES=20\r\nREM SHELL=A:\\T1\\COMMAND.COM /P\r\nSHELL=A:\\RD2\\RD2.EXE /P A:\\RD2\\SHELL.EXE\r\nINSTALL=A:\\RDMAUS.COM\r\nINSTALL=A:\\T1\\DOSKEY.COM\r\n' > obj/opt/T1/CONFIG.SYS

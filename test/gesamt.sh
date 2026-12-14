@@ -9,7 +9,7 @@ pruef() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 Q() { timeout 20 python3 test/qemu/qmon.py "$@" >/dev/null 2>&1; }
 waitn() { for i in $(seq ${3:-300}); do [ "$(tr -d '\r' < $SER | grep -ac "$1" || true)" -ge "${2:-1}" ] && return 0; sleep 0.3; done; echo "       (warte vergeblich auf '$1' x${2:-1})"; return 1; }
 printf '@echo off\r\nA:\\RDMAUS.COM\r\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\GESAMT.EXE\r\nA:\\RD2\\CWSDPMI.EXE -p\r\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\GESAMT32.EXE K\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_gesamt.txt
-FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') GESAMT.EXE GESAMT32.EXE RD32.MOD CWSDPMI.EXE SB.DRV RDMIX.MOD" bash tools/mkdisk.sh $IMG obj/ae_gesamt.txt >/dev/null 2>&1
+FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') GESAMT.EXE GESAMT32.EXE RD32.MOD CWSDPMI.EXE SB.DRV RDMIX.MOD" bash tools/mkdisk.sh $IMG obj/ae_gesamt.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 mcopy -o -i $IMG out/RDMAUS.COM ::/
 printf '[System]\r\nSound=SB\r\nSB=A220 I5 D1 H5\r\n' > obj/gesamt_ini.txt; mcopy -o -i $IMG obj/gesamt_ini.txt ::/RD2/RD2.INI
 rm -f $SER $SOCK; touch $SER

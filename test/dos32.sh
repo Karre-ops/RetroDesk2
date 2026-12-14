@@ -36,7 +36,7 @@ done
 # ---- QEMU (echtes BIOS): RDKEYB DE und RDMAUS (PS/2) aus dem geschuetzten Modus, ohne RD2 ----
 IMG=obj/dos32.img; SOCK=/tmp/qmon_d32.sock; export QMON=$SOCK
 printf '@echo off\r\nA:\\RD2\\RDKEYB.COM DE\r\nA:\\RD2\\RDMAUS.COM\r\nset D32KEY=1\r\nset PATH=A:\\RD2\r\nfor %%%%p in (4G 32A PMW CW) do A:\\RD2\\D32_%%%%p.EXE A:\\K%%%%p.TXT\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_d32.txt
-NUR="RDKEYB.COM RDMAUS.COM DE.KBD" FMT=1440 bash tools/mkdisk.sh $IMG obj/ae_d32.txt >/dev/null 2>&1
+NUR="RDKEYB.COM RDMAUS.COM DE.KBD" FMT=1440 bash tools/mkdisk.sh $IMG obj/ae_d32.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 mcopy -o -i $IMG /opt/ow/binw/dos4gw.exe ::/RD2/DOS4GW.EXE; mcopy -o -i $IMG /opt/ow/binw/dos32a.exe ::/RD2/DOS32A.EXE
 for p in 4G 32A PMW CW; do mcopy -o -i $IMG $T/D32_$p.EXE ::/RD2/; done
 rm -f $SOCK; timeout 200 qemu-system-i386 -m 8 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \

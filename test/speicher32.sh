@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.."
 IMG=obj/sp32.img; SER=obj/sp32_com1.txt; F=0; S=/tmp/qmon_sp32.sock; export QMON=$S
 printf '@echo off\r\nA:\\RD2\\CWSDPMI.EXE -p -s-\r\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\GROSS32.EXE\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_sp32.txt
-FMT=1440 bash tools/mkdisk.sh $IMG obj/ae_sp32.txt >/dev/null 2>&1
+FMT=1440 bash tools/mkdisk.sh $IMG obj/ae_sp32.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 mcopy -o -i $IMG out/GROSS32.EXE out/RD32.MOD out/CWSDPMI.EXE ::/RD2/
 for mb in ${MBS:-4 6 16}; do
   rm -f $SER; touch $SER

@@ -16,7 +16,7 @@ A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\RDFTP.EXE T A:\T1\
 A:\RD2\RD2.EXE /NOMAUS /CGA A:\RD2\RDFTP.EXE T A:\T1\
 A:\FDAPM.COM POWEROFF
 AE
-FMT=720 bash tools/mkdisk.sh $IMG obj/ae_rdftp.txt >/dev/null
+FMT=720 bash tools/mkdisk.sh $IMG obj/ae_rdftp.txt >/dev/null || exit 1
 mcopy -o -i $IMG test/qemu/pkt/NE2000.COM ::/
 rm -rf obj/ftproot obj/rdftp_t1 obj/rdftp_aus; mkdir -p obj/ftproot/pub obj/rdftp_t1 obj/rdftp_aus
 python3 - <<'PY'

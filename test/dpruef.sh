@@ -5,7 +5,7 @@
 cd "$(dirname "$0")/.."
 IMG=obj/dp.img; DSK=obj/dp_b.img; SER=obj/dp_com1.txt; S=/tmp/qmon_dp.sock; export QMON=$S; F=0
 printf '@echo off\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\DPRUEF.EXE T B:\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_dp.txt
-NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') DPRUEF.EXE RDDISK.MOD" bash tools/mkdisk.sh $IMG obj/ae_dp.txt >/dev/null 2>&1
+NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') DPRUEF.EXE RDDISK.MOD" bash tools/mkdisk.sh $IMG obj/ae_dp.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 rm -f $DSK; mformat -C -f 360 -v PRUEF -i $DSK ::; mmd -i $DSK ::/SPIELE; mmd -i $DSK ::/SPIELE/ALT
 mcopy -i $DSK out/RD2.EXE ::/SPIELE/; mcopy -i $DSK out/SHELL.EXE ::/SPIELE/ALT/; mcopy -i $DSK tools/budget.txt ::/
 md5a=$(mtype -i $DSK ::/SPIELE/RD2.EXE | md5sum)

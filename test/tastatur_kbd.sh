@@ -14,7 +14,7 @@ A:\KEYTEST.COM
 A:\RD2\RDKEYB.COM A:\NIX > A:\K3.TXT
 A:\FDAPM.COM POWEROFF
 AE
-NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ')" FMT=720 bash tools/mkdisk.sh $IMG obj/ae_tkbd.txt >/dev/null 2>&1
+NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ')" FMT=720 bash tools/mkdisk.sh $IMG obj/ae_tkbd.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 mcopy -o -i $IMG out/RDKEYB.COM out/PC10.KBD ::/RD2/; mcopy -o -i $IMG obj/keytest.com ::/KEYTEST.COM
 rm -f $SER $S
 timeout 140 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \

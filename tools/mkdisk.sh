@@ -1,11 +1,11 @@
 #!/bin/bash
 # mkdisk.sh IMAGE AUTOEXEC.BAT  - bootfaehige Systemdiskette fuer die automatischen Tests.
 # FMT=360 (Vorgabe, Verteilformat seit 24.10.2026) oder 720. NUR="A.EXE B.MOD" kopiert nur diese Dateien nach RD2.
-# FreeDOS-Kern und COMMAND.COM aus test/qemu/boot.img (DOS 5 darf nicht weitergegeben werden;
+# FreeDOS-Kern und COMMAND.COM aus boot.img, gesucht von tools/bootimg.sh (DOS 5 darf nicht weitergegeben werden;
 # am PC10-III wird dieselbe Verzeichnisstruktur auf eine DOS-5-Bootdiskette kopiert).
 set -e
 cd "$(dirname "$0")/.."
-IMG=$1; AE=$2; SRC=test/qemu/boot.img
+IMG=$1; AE=$2; SRC=$(bash tools/bootimg.sh) || exit 1
 rm -f $IMG
 mformat -C -f ${FMT:-360} -v RD2SYSTEM -i $IMG ::
 python3 - $SRC $IMG <<'PY'
