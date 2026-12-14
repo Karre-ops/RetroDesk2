@@ -143,7 +143,7 @@ static HMEM RDEXPORT k_ResLoad(HINST i, WORD typ, WORD nr)
 }
 static void RDEXPORT k_ResFree(HMEM r) { if (r) MemFree(r); }
 
-/* Datei im RD2-Verzeichnis oeffnen (DE.LNG, FARBSYM.DAT) */
+/* Datei im RD2-Verzeichnis oeffnen (DE.LNG, FARBSYM.DAT, APPS2SYM.DAT) */
 static short hopen(const char *name)
 {
     SYSINFO si; WORD n;                           /* auf dem Stapel: spart Modulspeicher */
@@ -314,25 +314,30 @@ static HBMP RDEXPORT x_BmpLoadFile(LPCSTR name)
    wenn der Schirm hoechstens 200 Zeilen hat. */
 static struct { HINST i; WORD id, cga; HBMP w, s; } ic[8]; static WORD icn;
 /* Farbiger Satz (FARBSYM.DAT im RD2-Verzeichnis): char name[8] (Programmdatei ohne Endung), WORD nr,
-   WORD laenge, RDB1. Gilt nur bei buntem Schirm; sonst und wenn nichts passt, das Symbol des Programms. */
-static WORD farbsym(HINST i, WORD id, WORD bpp, HBMP FAR *a, HBMP FAR *b)
+   WORD laenge, RDB1. Gilt nur bei buntem Schirm; sonst und wenn nichts passt, das Symbol des Programms.
+   APPS2SYM.DAT (gleiches Format, Softwareverwaltung RD2AVERW, 08.12.2026): Symbole installierter Anwendungen,
+   gilt auf jedem Schirm (S/W aus dem Farbbild, CGA-Fassung, wenn vorhanden). */
+static WORD farbsym(HINST i, WORD id, WORD bpp, WORD cga, HBMP FAR *a, HBMP FAR *b)
 {
-    struct { char n[8]; WORD nr, len; } e; char nm[8]; WORD k = 0; short f; long pos = 0; HMEM h; const char *q;
-    if (bpp < 4 || !ires(i, pfad, sizeof pfad)) return 0;
+    struct { char n[8]; WORD nr, len; } e; char nm[8]; WORD k = 0, d; short f; long pos; HMEM h; const char *q;
+    if (!ires(i, pfad, sizeof pfad)) return 0;
     for (q = pfad; *q; q++) if (*q == '\\' || *q == ':') k = (WORD)(q - pfad + 1);
     for (q = pfad + k, k = 0; k < 8; k++) nm[k] = *q && *q != '.' ? *q++ : 0;
-    if ((f = hopen("FARBSYM.DAT")) < 0) return 0;
-    while (FileRead(f, &e, sizeof e) == sizeof e) {
-        pos += sizeof e;
-        for (k = 0; k < 8 && e.n[k] == nm[k]; k++) ;
-        if (e.nr == id && k == 8) {
-            if ((h = rload(f, pos, e.len, 0, 0)) == 0) return 0;   /* schliesst f */
-            k = rdbmake((BYTE FAR *)MemLock(h), e.len, 0, a, b, bpp); MemUnlock(h); MemFree(h);
-            return k;
+    for (d = bpp < 4; d < 2; d++) {               /* d = 0: FARBSYM.DAT (nur bunt), 1: APPS2SYM.DAT */
+        if ((f = hopen(d ? "APPS2SYM.DAT" : "FARBSYM.DAT")) < 0) continue;
+        pos = 0;
+        while (FileRead(f, &e, sizeof e) == sizeof e) {
+            pos += sizeof e;
+            for (k = 0; k < 8 && e.n[k] == nm[k]; k++) ;
+            if (e.nr == id && k == 8) {
+                if ((h = rload(f, pos, e.len, 0, 0)) == 0) return 0;   /* schliesst f */
+                k = rdbmake((BYTE FAR *)MemLock(h), e.len, d ? cga : 0, a, b, bpp >= 4 ? bpp : 0); MemUnlock(h); MemFree(h);
+                return k;
+            }
+            pos += e.len; FileSeek(f, pos, 0);
         }
-        pos += e.len; FileSeek(f, pos, 0);
+        FileClose(f);
     }
-    FileClose(f);
     return 0;
 }
 static WORD xkey, neg[8], negn;                   /* xkey: Pruefsumme des Pfads (Ablage), neg: ohne Symbol */
@@ -346,7 +351,7 @@ static WORD RDEXPORT x_IconDraw(HDC dc, short x, short y, HINST i, WORD id)
         if (i == XFILE) for (k = 0; k < 8; k++) if (neg[k] == key) return 0;
         k = icn++ & 7;
         if (ic[k].w) { BmpFree(ic[k].w); if (ic[k].s) BmpFree(ic[k].s); ic[k].w = 0; ic[k].s = 0; }
-        if (!farbsym(i, id, bpp, &ic[k].w, &ic[k].s) && !fromres(i, RT_ICON, id, cga, &ic[k].w, &ic[k].s)) { ic[k].w = 0; if (i == XFILE) neg[negn++ & 7] = key; return 0; }
+        if (!farbsym(i, id, bpp, cga, &ic[k].w, &ic[k].s) && !fromres(i, RT_ICON, id, cga, &ic[k].w, &ic[k].s)) { ic[k].w = 0; if (i == XFILE) neg[negn++ & 7] = key; return 0; }
         ic[k].i = i; ic[k].id = key; ic[k].cga = cga;
     }
     bh = (WORD FAR *)MemLock(ic[k].w); bw = bh[0]; bhh = bh[1]; fb = bh[2]; MemUnlock(ic[k].w);   /* Kopf: w, h, bpp, bpr */
