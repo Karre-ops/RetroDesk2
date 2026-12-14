@@ -7,6 +7,8 @@
 # 4. Shell: Menue RD2-Programme (Alt+R, Eingabe) startet TESTAPP (LEER.EXE meldet sich auf COM1); Symbol aus APPS2SYM.DAT.
 # 5. /M TESTAPP C:\SPIELE\TESTAPP: Dateien auf C:, alter Ordner weg, Ordner/Programm in der INI neu.
 # 6. /D TESTAPP: Ordner weg, Symbol weg, Liste 1=ZWEI, Abschnitt [TESTAPP] weg; ZWEI erneut installieren = ersetzen.
+# 7. Kein Datenverlust: a) Ziel C:\APPS\KAPCRC mit PROBE.TXT ist schon da, Paket beschaedigt -> PROBE.TXT bleibt
+#    d) heiles Paket in nicht leeren Ordner -> abgelehnt, Dateien unveraendert  e) vorhandener leerer Ordner ist erlaubt.
 cd "$(dirname "$0")/.."
 IMG=obj/averw.img; HD=obj/averw_hd.img; SER=obj/averw_com1.txt; SOCK=/tmp/qmon_averw.sock; F=0
 Q="python3 test/qemu/qmon.py"; export QMON=$SOCK; C="-i $HD@@32256"
@@ -112,5 +114,38 @@ pruef "deinstalliert: APPS2SYM.DAT ohne TESTAPP" "! mtype -i $IMG ::/RD2/APPS2SY
 lauf 'A:\RD2\RD2AVERW.EXE T A:\ZWEI.RDP'
 ini > obj/averw_ini5.txt
 pruef "ZWEI erneut: ersetzt (Rueckfrage), weiter genau ein Eintrag" "echo \"\$L\" | grep -q 'ist schon installiert' && grep -q '^1=ZWEI' obj/averw_ini5.txt && ! grep -q '^2=' obj/averw_ini5.txt && [ \$(grep -c '^\[ZWEI\]' obj/averw_ini5.txt) = 1 ] && mdir $C ::/APPS/ZWEI/ZWEI.EXE >/dev/null 2>&1"
+
+# ---- 7. kein Datenverlust bei Fehler oder Abbruch ----
+python3 - <<'PY'
+import zipfile
+def paket(datei, kurz, prg, kaputt):              # ungepackt; kaputt: ein Byte der letzten Datei kippen (CRC stimmt nicht mehr)
+    daten = b"MZ" + b"NEUE FASSUNG " * 40
+    with zipfile.ZipFile(datei, "w", zipfile.ZIP_STORED) as z:
+        z.writestr("INSTALL.INI", f"[Paket]\r\nName={kurz} neu\r\nKurzname={kurz}\r\nVersion=3.0\r\nHersteller=RD2-Test\r\nProgramm={prg}\r\n[Dateien]\r\n1=*\r\n")
+        z.writestr("ZUERST.TXT", "wird vor dem Fehler entpackt\r\n"); z.writestr(prg, daten)
+    if kaputt:
+        b = bytearray(open(datei, "rb").read()); i = b.index(daten); b[i + 100] ^= 0xFF; open(datei, "wb").write(b)
+paket("obj/KAPCRC.RDP", "KAPCRC", "K.EXE", True)
+paket("obj/VOLL.RDP", "VOLL", "K.EXE", False)
+paket("obj/LEER.RDP", "LEER", "K.EXE", False)
+PY
+for r in KAPCRC VOLL LEER; do mcopy -o -i $IMG obj/$r.RDP ::/; done
+gleich() { rm -f obj/averw_vgl.dat; mcopy -o $C "::$1" obj/averw_vgl.dat >/dev/null 2>&1 && cmp -s obj/averw_vgl.dat "$2"; }   # Datei auf C: = Datei hier
+zeig() { echo "$L" | iconv -f cp437 -t utf-8 -c | grep -E "Meldung|entpackt|deinstall|abgebrochen" | sed 's/^/       /'; }
+printf 'gehoert dem Benutzer\r\n' > obj/averw_probe.txt
+lauf 'A:\RD2\RD2AVERW.EXE T A:\KAPCRC.RDP'
+pruef "7 Vorprobe: beschaedigtes Paket scheitert beim Entpacken, neuer Ordner wieder weg" "echo \"\$L\" | grep -aq 'RD2AVERW: entpackt .*ZUERST.TXT' && ! echo \"\$L\" | grep -aq 'installiert 0x' && ! mdir $C ::/APPS/KAPCRC >/dev/null 2>&1"
+mmd $C ::/APPS/KAPCRC; mcopy -o $C obj/averw_probe.txt ::/APPS/KAPCRC/PROBE.TXT
+lauf 'A:\RD2\RD2AVERW.EXE T A:\KAPCRC.RDP'; zeig
+pruef "7a vorhandener Ordner, Installation scheitert: nicht eingetragen" "! echo \"\$L\" | grep -aq 'installiert 0x' && ! ini | grep -q KAPCRC"
+pruef "7a vorhandener Ordner, Installation scheitert: PROBE.TXT noch da" "gleich /APPS/KAPCRC/PROBE.TXT obj/averw_probe.txt"
+pruef "7a nicht leerer Ordner abgelehnt, nichts entpackt" "echo \"\$L\" | grep -aq 'Meldung Der Ordner C:.APPS.KAPCRC ist nicht leer' && ! mdir $C ::/APPS/KAPCRC/ZUERST.TXT >/dev/null 2>&1"
+mmd $C ::/APPS/VOLL ::/APPS/VOLL/SUB; mcopy -o $C obj/averw_probe.txt ::/APPS/VOLL/K.EXE; mcopy -o $C obj/averw_probe.txt ::/APPS/VOLL/SUB/TIEF.TXT
+lauf 'A:\RD2\RD2AVERW.EXE T A:\VOLL.RDP'; zeig
+pruef "7d heiles Paket in nicht leeren Ordner: abgelehnt, nicht eingetragen" "echo \"\$L\" | grep -aq 'Meldung Der Ordner C:.APPS.VOLL ist nicht leer' && ! ini | grep -q VOLL && ! mdir $C ::/APPS/VOLL/INSTALL.INI >/dev/null 2>&1"
+pruef "7d vorhandene Dateien unveraendert (auch gleichnamige und im Unterordner)" "gleich /APPS/VOLL/K.EXE obj/averw_probe.txt && gleich /APPS/VOLL/SUB/TIEF.TXT obj/averw_probe.txt"
+mmd $C ::/APPS/LEER
+lauf 'A:\RD2\RD2AVERW.EXE T A:\LEER.RDP'
+pruef "7e vorhandener leerer Ordner: installiert" "echo \"\$L\" | grep -aq 'installiert 0x' && ini | grep -q '^Ordner=C:.APPS.LEER\$' && mdir $C ::/APPS/LEER/K.EXE >/dev/null 2>&1"
 [ $F = 0 ] && echo "RD2AVERW: alles ok" || echo "RD2AVERW: FEHLER"
 exit $F

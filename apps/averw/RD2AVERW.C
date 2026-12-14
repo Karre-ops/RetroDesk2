@@ -88,6 +88,14 @@ static int ordner(const char *p)                  /* Ordner samt Zwischenordnern
     }
     return !FileFindFirst(p, FA_DIR, &fd) && (fd.attr & FA_DIR);
 }
+static int voll(LPCSTR o)                         /* Ordner o gibt es und er ist nicht leer */
+{
+    FINDDATA fd; WORD w; char p[80];
+    scpy(p, o, sizeof p); scat(p, "\\*.*", sizeof p);
+    w = FileFindFirst(p, FA_DIR | FA_HIDDEN | FA_SYSTEM | FA_RDONLY | FA_ARCH, &fd);
+    while (!w && fd.name[0] == '.') w = FileFindNext(&fd);
+    return !w;
+}
 static void schraeg(char *p, WORD n) { WORD l = slen(p); if (l && p[l - 1] != '\\' && l + 1 < n) { p[l] = '\\'; p[l + 1] = 0; } }
 static void ohne_schraeg(char *p) { WORD l = slen(p); if (l > 3 && p[l - 1] == '\\') p[l - 1] = 0; }
 /* Ordner darf geloescht werden: X:\..., nicht die Wurzel, nicht RD2 selbst und kein Ordner ueber RD2 */
@@ -547,7 +555,6 @@ static WORD installieren(HWND o)
     if (!ziel[0]) hpfad(ziel, "RD2APPS");
     schraeg(ziel, sizeof ziel); scat(ziel, kurz, sizeof ziel);
     for (;;) {
-        FINDDATA fd;
         if (!test && DialogRun(hi, 10, o, zproc, 0) != 1) { FileClose(qf); FileDelete(tini); pr("abgebrochen", 0); return 1; }
         for (i = 0; ziel[i]; i++) ziel[i] = gr(ziel[i]);
         ohne_schraeg(ziel);
@@ -558,7 +565,8 @@ static WORD installieren(HWND o)
                 pr("zu wenig Platz", 0);
                 if (frage(o, 69, l, a, b, MB_YESNO | MB_WARN | MB_DEFNO) != ID_YES) { if (test) { FileClose(qf); FileDelete(tini); return 1; } continue; }
             } }
-        if (!FileFindFirst(ziel, FA_DIR, &fd)) { if (frage(o, 44, ziel, 0, 0, MB_YESNO | MB_WARN | MB_DEFNO) != ID_YES) continue; }
+        /* nur neue oder leere Ordner: Aufraeumen nach einem Fehler und Deinstallieren loeschen den ganzen Ordner */
+        if (voll(ziel)) { frage(o, 44, ziel, 0, 0, MB_OK | MB_WARN); if (test) { FileClose(qf); FileDelete(tini); return 1; } continue; }
         if (ordner(ziel)) break;
         frage(o, 45, ziel, 0, 0, MB_OK | MB_ERROR); if (test) { FileClose(qf); FileDelete(tini); return 1; }
     }
