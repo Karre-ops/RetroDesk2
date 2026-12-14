@@ -12,7 +12,7 @@ A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\RDSHELL.EXE T A:\SK.TXT
 A:\RD2\RD2.EXE /NOMAUS /CGA A:\RD2\RDSHELL.EXE T A:\SK2.TXT
 A:\FDAPM.COM POWEROFF
 AE
-FMT=720 bash tools/mkdisk.sh $IMG obj/ae_rdshell.txt >/dev/null
+FMT=720 bash tools/mkdisk.sh $IMG obj/ae_rdshell.txt >/dev/null || exit 1
 python3 -c "f=open('$IMG','r+b'); f.seek(0x27); f.write(bytes([0x78,0x56,0x34,0x12]))"   # feste Seriennummer 1234-5678 (Bild, VOL)
 mmd -i $IMG ::/BIN 2>/dev/null; mcopy -o -i $IMG out/FREIMEM.EXE ::/BIN/; mdel -i $IMG ::/RD2/FREIMEM.EXE 2>/dev/null
 printf '[DOS]\r\nPfad=A:\\BIN\r\nComspec=A:\\NIX.COM\r\n' > obj/rdsh_ini.txt; mcopy -o -i $IMG obj/rdsh_ini.txt ::/RD2/RD2.INI

@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.."
 IMG=obj/verst.img; SER=obj/verst_com1.txt; S=/tmp/qmon_verst.sock; export QMON=$S; F=0
 printf '@echo off\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_verst.txt
-FMT=720 bash tools/mkdisk.sh $IMG obj/ae_verst.txt >/dev/null 2>&1   # 360 KB voll (25.11.2026)
+FMT=720 bash tools/mkdisk.sh $IMG obj/ae_verst.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }   # 360 KB voll (25.11.2026)
 echo geheim > obj/GEHEIM.TXT; mcopy -o -i $IMG obj/GEHEIM.TXT ::/; mattrib -i $IMG +h ::/GEHEIM.TXT
 alle=$(mdir -i $IMG -a -b :: | wc -l); sicht=$(mdir -i $IMG -b :: | wc -l)
 rm -f $SER $S; touch $SER

@@ -8,7 +8,7 @@
 cd "$(dirname "$0")/.."
 IMG=obj/inst720.img; HD=obj/inst_hd.img; F=0
 printf '@echo off\r\nA:\\RD2\\RD2SETUP.EXE\r\nA:\\FDAPM.COM POWEROFF\r\n' | tr -d '\r' > obj/ae_inst.txt
-NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') RDSYS.EXE CWSDPMI.EXE" SETUP=1 bash tools/mkdisk.sh $IMG obj/ae_inst.txt   # RDSYS (Diskette 3) mit drauf: SYS ohne Diskettenwechsel
+NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') RDSYS.EXE CWSDPMI.EXE" SETUP=1 bash tools/mkdisk.sh $IMG obj/ae_inst.txt || exit 1   # RDSYS (Diskette 3) mit drauf: SYS ohne Diskettenwechsel
 . test/xbedarf.sh; xbedarf $IMG
 Q="python3 test/qemu/qmon.py"
 waitscr() { for i in $(seq ${2:-30}); do $Q text 2>/dev/null | grep -q "$1" && return 0; sleep 1; done; return 1; }

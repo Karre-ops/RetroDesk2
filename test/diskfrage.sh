@@ -8,7 +8,7 @@ A:\\RD2\\RD2.EXE /VGA A:\\RD2\\DISKFRAG.EXE
 A:\\RD2\\RD2.EXE /CGA A:\\RD2\\DISKFRAG.EXE
 A:\\FDAPM.COM POWEROFF
 AE
-bash tools/mkdisk.sh $IMG obj/ae_dfrag.txt >/dev/null
+bash tools/mkdisk.sh $IMG obj/ae_dfrag.txt >/dev/null || exit 1
 rm -f $SER $SOCK obj/dfrag_*.ppm
 timeout 200 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \
   -serial file:$SER -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 &

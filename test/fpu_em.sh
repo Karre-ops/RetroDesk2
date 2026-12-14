@@ -7,7 +7,7 @@ nasm -f bin -o obj/EMSET.COM test/m512/EMSET.ASM || exit 1
 for em in 1 0; do
   [ $em = 1 ] && Z='A:\\EMSET.COM\r\n' || Z=''
   printf "@echo off\r\n${Z}A:\\\\RD2\\\\RD2.EXE /NOMAUS /CGA A:\\\\RD2\\\\LEER.EXE\r\nA:\\\\FDAPM.COM POWEROFF\r\n" > obj/ae_fpuem.txt
-  FMT=720 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') LEER.EXE" bash tools/mkdisk.sh $IMG obj/ae_fpuem.txt >/dev/null 2>&1
+  FMT=720 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') LEER.EXE" bash tools/mkdisk.sh $IMG obj/ae_fpuem.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
   mcopy -o -i $IMG obj/EMSET.COM ::/
   rm -f $SER; timeout 60 qemu-system-i386 -cpu 486 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a -serial file:$SER >/dev/null 2>&1
   L=$(tr -d '\r' < $SER); W=$([ $em = 1 ] && echo 0 || echo 1)

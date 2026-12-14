@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 IMG=obj/takt.img; SER=obj/takt_com1.txt; F=0
 pruef() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 printf '@echo off\r\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\TAKTTEST.EXE\r\nA:\\FDAPM.COM POWEROFF\r\n' | tr -d '\r' > obj/ae_takt.txt
-FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') TAKTTEST.EXE" bash tools/mkdisk.sh $IMG obj/ae_takt.txt >/dev/null 2>&1
+FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') TAKTTEST.EXE" bash tools/mkdisk.sh $IMG obj/ae_takt.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 w() { tr -d '\r' < $SER | grep -a "TAKTTEST: $1" | head -1 | sed 's/.*0x//' | python3 -c "import sys; print(int(sys.stdin.read().strip() or '0', 16))"; }
 for cpu in "" "-cpu pentium"; do
   n=${cpu:+Pentium}; n=${n:-Standard}
@@ -22,7 +22,7 @@ for cpu in "" "-cpu pentium"; do
 done
 # ---- RD2/32 (Pentium, CWSDPMI) ----
 printf '@echo off\r\nA:\\RD2\\CWSDPMI.EXE -p\r\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\TAKT32.EXE\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_takt32.txt
-FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') TAKT32.EXE RD32.MOD CWSDPMI.EXE" bash tools/mkdisk.sh $IMG obj/ae_takt32.txt >/dev/null 2>&1
+FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') TAKT32.EXE RD32.MOD CWSDPMI.EXE" bash tools/mkdisk.sh $IMG obj/ae_takt32.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 rm -f $SER; timeout 150 qemu-system-i386 -cpu pentium -m 16 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a -serial file:$SER >/dev/null 2>&1
 v() { tr -d '\r' < $SER | grep -a "TAKT32: $1" | head -1 | sed 's/.*0x//' | python3 -c "import sys; print(int(sys.stdin.read().strip() or '0', 16))"; }
 T1=$(v Teiler1); T8=$(v Teiler8); TK=$(v Takte); BI=$(v BIOS); KI=$(v "nach Kill")
