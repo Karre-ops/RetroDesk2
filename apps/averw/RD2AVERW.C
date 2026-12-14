@@ -183,6 +183,13 @@ static WORD sym_setzen(LPCSTR k, const BYTE FAR *neu, WORD nl)
     return r;
 }
 
+static void symweg(LPCSTR s)                      /* Symbol s entfernen, wenn es keine Anwendung der Liste mehr nutzt */
+{
+    char w[10]; WORD j;
+    for (j = 0; j < nk; j++) if (ProfileGetStr(ini, kl[j], "Symbol", "", w, 9) && gleich(w, s)) return;
+    sym_setzen(s, 0, 0); pr("Symbol weg ", s);
+}
+
 /* ---------------- Paket lesen (ZIP-Inhaltsverzeichnis) ---------------- */
 static BYTE speicher(void)
 {
@@ -531,9 +538,26 @@ static WORD lesen_ini(void)                       /* INSTALL.INI pruefen; 0 = ok
     voraussetzungen();
     return 0;
 }
-static WORD deinst(HWND o, LPCSTR k, BYTE still);
+/* Ersetzen: Der Ordner der alten Fassung (altd) heisst waehrend des Entpackens altn (NAME.ALT, gleicher Ort) und wird erst
+   nach dem Eintragen der neuen geloescht; bei einem Fehler bekommt er seinen Namen zurueck. altd leer: nichts umzubenennen */
+static char altd[68], altn[72];
+static void altname(void)                         /* altn aus altd: Endung des letzten Teils (8.3) durch .ALT ersetzen */
+{
+    WORD i, p = 0;
+    scpy(altn, altd, 68);
+    for (i = 0; altn[i]; i++) if (altn[i] == '\\') p = 0; else if (altn[i] == '.') p = i;
+    if (p) altn[p] = 0;
+    scat(altn, ".ALT", sizeof altn);
+    if (gleich(altn, altd)) altn[slen(altn) - 1] = '_';   /* heisst selbst schon NAME.ALT: NAME.AL_ */
+}
+static void zurueck(HWND o)                       /* alte Fassung wieder an ihren Platz */
+{
+    if (!altd[0]) return;
+    if (FileRename(altn, altd)) frage(o, 58, altn, 0, 0, MB_OK | MB_ERROR); else pr("alte Fassung zurueck ", altd);
+}
 static WORD installieren(HWND o)
 {
+    BYTE ers = 0; char as[10];
     WORD i, r, nd = 0, ni; char p[80], z[8]; HMEM hs = 0; BYTE FAR *sb; WORD sl = 0;
     pr("Paket ", arch);
     if (!speicher()) { frage(o, 39, 0, 0, 0, MB_OK | MB_ERROR); return 1; }
@@ -543,13 +567,17 @@ static WORD installieren(HWND o)
     if ((r = eine(ni, tini, 0, 0)) != 0 || (r = lesen_ini()) != 0) { FileClose(qf); FileDelete(tini); frage(o, r, r == 25 ? prog : r == 26 ? symb : arch, 0, 0, MB_OK | MB_ERROR); return 1; }
     pr("Anwendung ", kurz);
     { char a[16]; kbtext(a, platz); pr(geschaetzt ? "Platz geschaetzt " : "Platz ", a); pr("Voraussetzungen ", vtext); }
-    liste_lesen();
+    liste_lesen(); altd[0] = as[0] = 0;
     if (finde(kurz) < nk) {                       /* schon da: ersetzen? */
-        char v[16]; ProfileGetStr(ini, kurz, "Version", "", v, sizeof v);
-        if (frage(o, 41, name, v, vers, MB_YESNO | MB_ASK) != ID_YES || deinst(o, kurz, 1)) { FileClose(qf); FileDelete(tini); return 1; }
-        liste_lesen();
+        char v[16]; FINDDATA fd; ProfileGetStr(ini, kurz, "Version", "", v, sizeof v);
+        ers = 1; ProfileGetStr(ini, kurz, "Symbol", "", as, 9);
+        ProfileGetStr(ini, kurz, "Ordner", "", altd, sizeof altd); altname();
+        r = !loeschbar(altd) ? 43 : !FileFindFirst(altn, FA_DIR | FA_HIDDEN | FA_SYSTEM | FA_RDONLY | FA_ARCH, &fd) ? 48 : 0;
+        if (r) frage(o, r, r == 43 ? altd : altn, 0, 0, MB_OK | MB_WARN);
+        if (r || frage(o, 41, name, v, vers, MB_YESNO | MB_ASK) != ID_YES) { FileClose(qf); FileDelete(tini); return 1; }
+        if (FileFindFirst(altd, FA_DIR, &fd)) altd[0] = 0;   /* Ordner von Hand geloescht */
     }
-    if (nk >= MAXA) { FileClose(qf); FileDelete(tini); zahl(z, MAXA); frage(o, 42, z, 0, 0, MB_OK | MB_WARN); return 1; }
+    if (!ers && nk >= MAXA) { FileClose(qf); FileDelete(tini); zahl(z, MAXA); frage(o, 42, z, 0, 0, MB_OK | MB_WARN); return 1; }
     if (vfehlt[0]) { pr("Voraussetzungen fehlen: ", vfehlt); if (frage(o, 68, name, vfehlt, 0, MB_YESNO | MB_WARN) != ID_YES) { FileClose(qf); FileDelete(tini); return 1; } }
     ProfileGetStr(ini, "Einstellungen", "Basis", "", ziel, 60);   /* Vorgabe: <RD2>\RD2APPS\<Kurzname> */
     if (!ziel[0]) hpfad(ziel, "RD2APPS");
@@ -558,17 +586,19 @@ static WORD installieren(HWND o)
         if (!test && DialogRun(hi, 10, o, zproc, 0) != 1) { FileClose(qf); FileDelete(tini); pr("abgebrochen", 0); return 1; }
         for (i = 0; ziel[i]; i++) ziel[i] = gr(ziel[i]);
         ohne_schraeg(ziel);
-        if (!loeschbar(ziel) || slen(ziel) > 52) { frage(o, 43, ziel, 0, 0, MB_OK | MB_WARN); if (test) { FileClose(qf); FileDelete(tini); return 1; } continue; }
+        if (!loeschbar(ziel) || slen(ziel) > 52 || (altd[0] && ((vorn(ziel, altd) && ziel[slen(altd)] == '\\') || vorn(ziel, altn)))) { frage(o, 43, ziel, 0, 0, MB_OK | MB_WARN); if (test) { FileClose(qf); FileDelete(tini); return 1; } continue; }
         {   DWORD f = frei_kb(ziel[0]); char a[16], b[16], l[3];   /* Platz reicht? sonst warnen */
             if (f != 0xFFFFFFFFUL && f < platz) {
                 kbtext(a, f); kbtext(b, platz); l[0] = ziel[0]; l[1] = ':'; l[2] = 0;
                 pr("zu wenig Platz", 0);
                 if (frage(o, 69, l, a, b, MB_YESNO | MB_WARN | MB_DEFNO) != ID_YES) { if (test) { FileClose(qf); FileDelete(tini); return 1; } continue; }
             } }
-        /* nur neue oder leere Ordner: Aufraeumen nach einem Fehler und Deinstallieren loeschen den ganzen Ordner */
-        if (voll(ziel)) { frage(o, 44, ziel, 0, 0, MB_OK | MB_WARN); if (test) { FileClose(qf); FileDelete(tini); return 1; } continue; }
+        /* nur neue oder leere Ordner: Aufraeumen nach einem Fehler und Deinstallieren loeschen den ganzen Ordner.
+           Der Ordner der alten Fassung ist erlaubt: er ist hier schon umbenannt */
+        if (altd[0] && FileRename(altd, altn)) { FileClose(qf); FileDelete(tini); frage(o, 49, altd, 0, 0, MB_OK | MB_ERROR); return 1; }
+        if (voll(ziel)) { zurueck(o); frage(o, 44, ziel, 0, 0, MB_OK | MB_WARN); if (test) { FileClose(qf); FileDelete(tini); return 1; } continue; }
         if (ordner(ziel)) break;
-        frage(o, 45, ziel, 0, 0, MB_OK | MB_ERROR); if (test) { FileClose(qf); FileDelete(tini); return 1; }
+        zurueck(o); frage(o, 45, ziel, 0, 0, MB_OK | MB_ERROR); if (test) { FileClose(qf); FileDelete(tini); return 1; }
     }
     schraeg(ziel, sizeof ziel);
     CursorBusy(1);
@@ -592,7 +622,7 @@ static WORD installieren(HWND o)
     FileClose(qf); CursorBusy(0);
     if (r) {                                      /* Fehler: alles wieder weg */
         frage(o, r, p, symb, 0, MB_OK | MB_ERROR);
-        FileDelete(tini); ohne_schraeg(ziel); baum_weg(ziel);
+        FileDelete(tini); ohne_schraeg(ziel); baum_weg(ziel); zurueck(o);
         return 1;
     }
     FileDelete(tini);
@@ -607,8 +637,11 @@ static WORD installieren(HWND o)
     symname(p, prog); ProfileSetStr(ini, kurz, "Symbol", symb[0] ? p : "");
     ProfileSetStr(ini, kurz, "Paket", arch);
     zahl(z, nd); ProfileSetStr(ini, kurz, "Dateien", z);
-    scpy(kl[nk++], kurz, 9); liste_schreiben(nk);
+    if (!ers) scpy(kl[nk++], kurz, 9);            /* ersetzt: Platz in der Liste bleibt */
+    liste_schreiben(nk);
+    if (as[0]) symweg(as);                        /* Symbol der alten Fassung, wenn das neue anders heisst */
     TaskYield();                                  /* INI schreiben, bevor die Shell sie liest */
+    if (altd[0]) { pr("alte Fassung loeschen ", altn); if (baum_weg(altn)) frage(o, 52, altn, 0, 0, MB_OK | MB_WARN); }
     melden();
     DbgHex("RD2AVERW: installiert", nd);
     frage(o, 47, name, ziel, 0, MB_OK | MB_INFO);
@@ -616,7 +649,7 @@ static WORD installieren(HWND o)
 }
 
 /* ---------------- Deinstallieren / Verschieben ---------------- */
-static WORD deinst(HWND o, LPCSTR k, BYTE still)  /* still: beim Ersetzen (keine Rueckfrage, keine Schlussmeldung) */
+static WORD deinst(HWND o, LPCSTR k)
 {
     char o_[68], s[10], n[32], k2[10]; WORD i, j, alt;
     scpy(k2, k, sizeof k2);
@@ -625,7 +658,7 @@ static WORD deinst(HWND o, LPCSTR k, BYTE still)  /* still: beim Ersetzen (keine
     ProfileGetStr(ini, k2, "Name", k2, n, sizeof n);
     ProfileGetStr(ini, k2, "Symbol", "", s, 9);
     pr("deinstallieren ", k2);
-    if (!still && frage(o, 51, n, o_, 0, MB_YESNO | MB_WARN | MB_DEFNO) != ID_YES) return 1;
+    if (frage(o, 51, n, o_, 0, MB_YESNO | MB_WARN | MB_DEFNO) != ID_YES) return 1;
     if (!loeschbar(o_)) { frage(o, 43, o_, 0, 0, MB_OK | MB_ERROR); return 1; }
     CursorBusy(1);
     if (baum_weg(o_)) { CursorBusy(0); frage(o, 52, o_, 0, 0, MB_OK | MB_WARN); }   /* Rest bleibt: trotzdem austragen */
@@ -633,16 +666,12 @@ static WORD deinst(HWND o, LPCSTR k, BYTE still)  /* still: beim Ersetzen (keine
     alt = nk;
     for (j = i; j + 1 < nk; j++) scpy(kl[j], kl[j + 1], 10);
     nk--;
-    if (s[0]) {                                   /* Symbol nur weg, wenn keine andere Anwendung dasselbe Startprogramm hat */
-        char w[10];
-        for (j = 0; j < nk; j++) if (ProfileGetStr(ini, kl[j], "Symbol", "", w, 9) && gleich(w, s)) break;
-        if (j == nk) { sym_setzen(s, 0, 0); pr("Symbol weg ", s); }
-    }
+    if (s[0]) symweg(s);
     liste_schreiben(alt);
     abschnitt_weg(k2);
     melden();
     pr("deinstalliert ", k2);
-    if (!still) frage(o, 53, n, 0, 0, MB_OK | MB_INFO);
+    frage(o, 53, n, 0, 0, MB_OK | MB_INFO);
     return 0;
 }
 static WORD verschieben(HWND o, LPCSTR k, LPCSTR wohin)   /* wohin = 0: fragen */
@@ -710,7 +739,7 @@ static BOOL RDCALLBACK lproc(HWND d, WORD msg, WORD p1, DWORD p2)
     if (msg != M_COMMAND) return FALSE;
     i = (WORD)SendMessage(DlgItem(d, ID_LISTE), L_GETSEL, 0, 0);
     if (p1 == ID_LISTE) { if (HIWORD(p2) == N_SELECT) info(d); return TRUE; }
-    if (p1 == ID_DEINST && i < nk) { char k[10]; scpy(k, kl[i], sizeof k); deinst(d, k, 0); fuellen(d, i); info(d); return TRUE; }
+    if (p1 == ID_DEINST && i < nk) { char k[10]; scpy(k, kl[i], sizeof k); deinst(d, k); fuellen(d, i); info(d); return TRUE; }
     if (p1 == ID_VERSCH && i < nk) { char k[10]; scpy(k, kl[i], sizeof k); verschieben(d, k, 0); fuellen(d, i); info(d); return TRUE; }
     if (p1 == ID_INST) {
         FILEDLG f; arch[0] = 0;
@@ -739,7 +768,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     while (*cmd == ' ') cmd++;
     if (cmd[0] == 'T' && (cmd[1] == ' ' || !cmd[1])) { test = 1; cmd++; }
     cmd = wort(cmd, a, sizeof a);
-    if (a[0] == '/' && (a[1] | 0x20) == 'd') { wort(cmd, a, 10); r = (short)deinst(0, a, 0); }
+    if (a[0] == '/' && (a[1] | 0x20) == 'd') { wort(cmd, a, 10); r = (short)deinst(0, a); }
     else if (a[0] == '/' && (a[1] | 0x20) == 'm') { char k[10]; cmd = wort(cmd, k, sizeof k); wort(cmd, a, 53); r = (short)verschieben(0, k, a[0] ? a : 0); }
     else if (a[0]) { scpy(arch, a, sizeof arch); r = (short)installieren(0); }
     else DialogRun(inst, 11, 0, lproc, 0);

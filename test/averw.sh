@@ -8,7 +8,10 @@
 # 5. /M TESTAPP C:\SPIELE\TESTAPP: Dateien auf C:, alter Ordner weg, Ordner/Programm in der INI neu.
 # 6. /D TESTAPP: Ordner weg, Symbol weg, Liste 1=ZWEI, Abschnitt [TESTAPP] weg; ZWEI erneut installieren = ersetzen.
 # 7. Kein Datenverlust: a) Ziel C:\APPS\KAPCRC mit PROBE.TXT ist schon da, Paket beschaedigt -> PROBE.TXT bleibt
-#    d) heiles Paket in nicht leeren Ordner -> abgelehnt, Dateien unveraendert  e) vorhandener leerer Ordner ist erlaubt.
+#    b) ZWEI durch ein beschaedigtes Paket ersetzen  c) ZWEI ersetzen, Zieldialog mit Esc abbrechen -> alte Fassung unversehrt
+#    d) heiles Paket in nicht leeren Ordner -> abgelehnt, Dateien unveraendert  e) vorhandener leerer Ordner ist erlaubt
+#    f) Ersetzen in einen Unterordner der alten Fassung -> abgelehnt  g) ZWEI.ALT gibt es schon -> Meldung, nichts geaendert
+#    h) Ersetzen in denselben Ordner  i) in einen anderen Ordner -> kein alter Ordner, kein .ALT  j) altes Symbol verschwindet.
 cd "$(dirname "$0")/.."
 IMG=obj/averw.img; HD=obj/averw_hd.img; SER=obj/averw_com1.txt; SOCK=/tmp/qmon_averw.sock; F=0
 Q="python3 test/qemu/qmon.py"; export QMON=$SOCK; C="-i $HD@@32256"
@@ -128,11 +131,27 @@ def paket(datei, kurz, prg, kaputt):              # ungepackt; kaputt: ein Byte 
 paket("obj/KAPCRC.RDP", "KAPCRC", "K.EXE", True)
 paket("obj/VOLL.RDP", "VOLL", "K.EXE", False)
 paket("obj/LEER.RDP", "LEER", "K.EXE", False)
+paket("obj/ZWEIKAP.RDP", "ZWEI", "ZWEI.EXE", True)
+paket("obj/ZWEI3.RDP", "ZWEI", "ZWEI.EXE", False)
+paket("obj/TESTAPP3.RDP", "TESTAPP", "TESTAPP.EXE", False)
 PY
-for r in KAPCRC VOLL LEER; do mcopy -o -i $IMG obj/$r.RDP ::/; done
+for r in KAPCRC VOLL LEER ZWEIKAP ZWEI3 TESTAPP3; do mcopy -o -i $IMG obj/$r.RDP ::/; done
 gleich() { rm -f obj/averw_vgl.dat; mcopy -o $C "::$1" obj/averw_vgl.dat >/dev/null 2>&1 && cmp -s obj/averw_vgl.dat "$2"; }   # Datei auf C: = Datei hier
 zeig() { echo "$L" | iconv -f cp437 -t utf-8 -c | grep -E "Meldung|entpackt|deinstall|abgebrochen" | sed 's/^/       /'; }
 printf 'gehoert dem Benutzer\r\n' > obj/averw_probe.txt
+gibt() { mdir $C "::$1" >/dev/null 2>&1; }       # Datei oder Ordner auf C: vorhanden
+basis() { ini | sed "s/^Basis=.*/Basis=$1/; s/\$/\r/" > obj/averw_tmp.txt; mcopy -o -i $IMG obj/averw_tmp.txt ::/RD2/RD2AVERW.INI; }   # $1: \ doppelt
+zwei_neu() {   # Ausgangslage: ZWEI 2.0 installiert, dazu eine eigene Datei des Benutzers im Ordner
+  gleich /APPS/ZWEI/ZWEI.EXE out/LEER.EXE && ini | grep -q '^1=ZWEI' || lauf 'A:\RD2\RD2AVERW.EXE T A:\ZWEI.RDP'
+  mcopy -o $C obj/averw_probe.txt ::/APPS/ZWEI/EIGENE.DAT; gleich /APPS/ZWEI/ZWEI.EXE out/LEER.EXE || { echo "FEHLER Ausgangslage: ZWEI 2.0 nicht installiert"; F=1; }
+}
+zwei_heil() {   # $1 = Fall
+  ini > obj/averw_ini7.txt
+  pruef "$1: alte Fassung noch da (ZWEI.EXE, INSTALL.INI unveraendert)" "gleich /APPS/ZWEI/ZWEI.EXE out/LEER.EXE && gleich /APPS/ZWEI/INSTALL.INI $P/b/INSTALL.INI"
+  pruef "$1: eigene Datei im Ordner noch da" "gleich /APPS/ZWEI/EIGENE.DAT obj/averw_probe.txt"
+  pruef "$1: RD2AVERW.INI unveraendert (1=ZWEI, Version 2.0)" "grep -q '^1=ZWEI' obj/averw_ini7.txt && grep -q '^Version=2.0' obj/averw_ini7.txt && grep -q '^Programm=C:.APPS.ZWEI.ZWEI.EXE' obj/averw_ini7.txt"
+  pruef "$1: kein Rest ZWEI.ALT" "! gibt /APPS/ZWEI.ALT"
+}
 lauf 'A:\RD2\RD2AVERW.EXE T A:\KAPCRC.RDP'
 pruef "7 Vorprobe: beschaedigtes Paket scheitert beim Entpacken, neuer Ordner wieder weg" "echo \"\$L\" | grep -aq 'RD2AVERW: entpackt .*ZUERST.TXT' && ! echo \"\$L\" | grep -aq 'installiert 0x' && ! mdir $C ::/APPS/KAPCRC >/dev/null 2>&1"
 mmd $C ::/APPS/KAPCRC; mcopy -o $C obj/averw_probe.txt ::/APPS/KAPCRC/PROBE.TXT
@@ -147,5 +166,34 @@ pruef "7d vorhandene Dateien unveraendert (auch gleichnamige und im Unterordner)
 mmd $C ::/APPS/LEER
 lauf 'A:\RD2\RD2AVERW.EXE T A:\LEER.RDP'
 pruef "7e vorhandener leerer Ordner: installiert" "echo \"\$L\" | grep -aq 'installiert 0x' && ini | grep -q '^Ordner=C:.APPS.LEER\$' && mdir $C ::/APPS/LEER/K.EXE >/dev/null 2>&1"
+zwei_neu; lauf 'A:\RD2\RD2AVERW.EXE T A:\ZWEIKAP.RDP'; zeig
+zwei_heil "7b Ersetzen mit beschaedigtem Paket"
+zwei_neu; start 'A:\RD2\RD2AVERW.EXE A:\ZWEI3.RDP'   # ohne T: echte Dialoge
+if waitn "RD2AVERW: Voraussetzungen"; then
+  sleep 3; $Q "screendump obj/averw_7c1.ppm" sleep0.3 "sendkey ret" >/dev/null 2>&1   # "Ersetzen?" Ja
+  sleep 4; $Q "screendump obj/averw_7c2.ppm" sleep0.3 "sendkey esc" >/dev/null 2>&1   # Zieldialog: Abbruch
+  waitn "RD2AVERW: abgebrochen" 50 || F=1
+fi
+ende 60; zeig
+zwei_heil "7c Ersetzen, Zieldialog abgebrochen"
+zwei_neu; basis 'C:\\APPS\\ZWEI'; lauf 'A:\RD2\RD2AVERW.EXE T A:\ZWEI3.RDP'; zeig; basis 'C:\\APPS'
+pruef "7f Ersetzen in einen Unterordner der alten Fassung: abgelehnt" "echo \"\$L\" | grep -aq 'Meldung Der Ordner C:.APPS.ZWEI.ZWEI ist ' && ! echo \"\$L\" | grep -aq entpackt && ! gibt /APPS/ZWEI/ZWEI"
+zwei_heil "7f Unterordner"
+zwei_neu; mmd $C ::/APPS/ZWEI.ALT; mcopy -o $C obj/averw_probe.txt ::/APPS/ZWEI.ALT/ALT.TXT   # wie nach einem Stromausfall
+lauf 'A:\RD2\RD2AVERW.EXE T A:\ZWEI3.RDP'; zeig
+pruef "7g ZWEI.ALT gibt es schon: Meldung, nichts entpackt" "echo \"\$L\" | grep -aq 'Meldung C:.APPS.ZWEI.ALT gibt es schon' && ! echo \"\$L\" | grep -aq entpackt"
+pruef "7g ZWEI.ALT unveraendert" "gleich /APPS/ZWEI.ALT/ALT.TXT obj/averw_probe.txt"
+mdeltree $C ::/APPS/ZWEI.ALT; zwei_heil "7g ZWEI.ALT gibt es schon"
+zwei_neu; lauf 'A:\RD2\RD2AVERW.EXE T A:\ZWEI3.RDP'; zeig; ini > obj/averw_ini7.txt
+pruef "7h Ersetzen in denselben Ordner: neue Fassung 3.0 da, eingetragen, Platz in der Liste bleibt" "gibt /APPS/ZWEI/ZUERST.TXT && gibt /APPS/ZWEI/ZWEI.EXE && ! gleich /APPS/ZWEI/ZWEI.EXE out/LEER.EXE && grep -q '^1=ZWEI' obj/averw_ini7.txt && grep -q '^Version=3.0' obj/averw_ini7.txt && [ \$(grep -c '=ZWEI\$' obj/averw_ini7.txt) = 2 ]"
+pruef "7h alte Fassung ganz weg (EIGENE.DAT, ZWEI.ALT)" "! gibt /APPS/ZWEI/EIGENE.DAT && ! gibt /APPS/ZWEI.ALT"
+basis 'C:\\NEU'; lauf 'A:\RD2\RD2AVERW.EXE T A:\ZWEI.RDP'; zeig; ini > obj/averw_ini7.txt; basis 'C:\\APPS'
+pruef "7i Ersetzen in einen anderen Ordner: C:\\NEU\\ZWEI, eingetragen" "gleich /NEU/ZWEI/ZWEI.EXE out/LEER.EXE && grep -q '^Ordner=C:.NEU.ZWEI\$' obj/averw_ini7.txt && grep -q '^Version=2.0' obj/averw_ini7.txt"
+pruef "7i weder alter Ordner noch ZWEI.ALT uebrig" "! gibt /APPS/ZWEI && ! gibt /APPS/ZWEI.ALT && ! gibt /NEU/ZWEI.ALT"
+lauf 'A:\RD2\RD2AVERW.EXE T A:\TESTAPP.RDP'
+pruef "7j Vorprobe: Symbol TESTAPP eingetragen" "mtype -i $IMG ::/RD2/APPS2SYM.DAT 2>/dev/null | grep -aq TESTAPP"
+lauf 'A:\RD2\RD2AVERW.EXE T A:\TESTAPP3.RDP'
+pruef "7j ersetzt durch Fassung ohne Symbol: Symbol weg" "echo \"\$L\" | grep -aq 'installiert 0x' && ! mtype -i $IMG ::/RD2/APPS2SYM.DAT 2>/dev/null | grep -aq TESTAPP"
+
 [ $F = 0 ] && echo "RD2AVERW: alles ok" || echo "RD2AVERW: FEHLER"
 exit $F
