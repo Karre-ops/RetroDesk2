@@ -13,7 +13,7 @@ A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\RDIRC.EXE T
 A:\RD2\RD2.EXE /NOMAUS /CGA A:\RD2\RDIRC.EXE T
 A:\FDAPM.COM POWEROFF
 AE
-FMT=720 bash tools/mkdisk.sh $IMG obj/ae_rdirc.txt >/dev/null
+FMT=720 bash tools/mkdisk.sh $IMG obj/ae_rdirc.txt >/dev/null || exit 1
 mcopy -o -i $IMG test/qemu/pkt/NE2000.COM ::/
 printf '[Netz]\r\nDHCP=1\r\n[IRC]\r\nServer=10.0.2.2\r\nPort=6667\r\nNick=RD2\r\nKanal=#retro\r\nKennwort=geheim\r\n' > obj/rdirc_ini.txt
 mcopy -o -i $IMG obj/rdirc_ini.txt ::/RD2/RD2.INI

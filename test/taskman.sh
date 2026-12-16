@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.."
 IMG=obj/tm.img; SER=obj/tm_com1.txt; S=/tmp/qmon_tm.sock; export QMON=$S; F=0
 printf '@echo off\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\TASKMAN.EXE T\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_tm.txt
-NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') TASKMAN.EXE UHR.EXE" bash tools/mkdisk.sh $IMG obj/ae_tm.txt >/dev/null 2>&1
+NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') TASKMAN.EXE UHR.EXE" bash tools/mkdisk.sh $IMG obj/ae_tm.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 rm -f $SER $S; touch $SER
 timeout 130 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \
   -serial file:$SER -monitor unix:$S,server,nowait >/dev/null 2>&1 &

@@ -31,7 +31,15 @@ Von Diskette, CD oder Stick starten und im Setup „I“ wählen. Einzelheiten i
 
 ## Bauen und testen
 
-Braucht Open Watcom 2 (`/opt/ow`), Python 3, NASM, mtools, pycdlib und QEMU.
+Braucht Open Watcom 2 (`/opt/ow`), Python 3, NASM, mtools, pycdlib und QEMU, für die Tests außerdem:
+
+- **Pillow** für den Bildvergleich (Debian/Ubuntu: `sudo apt install python3-pil`).
+- **`boot.img`**, ein FreeDOS-Startabbild mit `KERNEL.SYS`, `FREEDOS/BIN/COMMAND.COM` und `FREEDOS/BIN/FDAPM.COM`.
+  Es liegt nicht im Repo. Passend ist `720k/x86BOOT.img` aus der FreeDOS 1.3 Floppy Edition
+  ([FD13-FloppyEdition.zip](https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.3/official/FD13-FloppyEdition.zip)).
+  Die Tests suchen nacheinander `test/qemu/boot.img`, `$RD2_BOOTIMG` (absoluter Pfad) und
+  `~/retrodesk-assets/boot.img`. Der letzte Ort gilt für alle Klone und Worktrees.
+  `tools/mkset.sh`, `tools/mkverteil.sh` und `test/notaus.sh` brauchen sie direkt unter `test/qemu/boot.img`.
 
 ```sh
 bash build.sh             # alles bauen -> out/, mit Größenprüfung

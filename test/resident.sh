@@ -7,7 +7,7 @@
 cd "$(dirname "$0")/.."
 IMG=obj/res.img; HD=obj/res_hd.img; SER=obj/res_com1.txt; S=/tmp/qmon_res.sock; export QMON=$S; F=0; P=$HD@@32256
 printf '@echo off\nC:\\RD2\\RD2.EXE /NOMAUS /VGA C:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_res.txt
-bash tools/mkdisk.sh $IMG obj/ae_res.txt >/dev/null 2>&1; bash tools/mkhd.sh $HD >/dev/null
+bash tools/mkdisk.sh $IMG obj/ae_res.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }; bash tools/mkhd.sh $HD >/dev/null
 python3 -c "import shutil; shutil.rmtree('obj/res_rd2', True)"; mkdir -p obj/res_rd2
 mcopy -n -i $IMG "::/RD2/*" obj/res_rd2/ && mmd -i $P ::/RD2 && mcopy -i $P obj/res_rd2/* ::/RD2/ && mcopy -i $P out/TSRTEST.EXE ::/ && printf '[System]\r\n' > obj/res_rd2.ini && mcopy -o -i $P obj/res_rd2.ini ::/RD2/RD2.INI || { echo "FEHLER Festplatte"; exit 1; }
 rm -f $SER $S

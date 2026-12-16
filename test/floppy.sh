@@ -23,7 +23,7 @@ A:\FDAPM.COM POWEROFF
 AE
 SYS=$(awk '$4=="S" && $1!="RDSYS.EXE" && $1!="SHELL.EXE" && $1!="SHELLX.MOD" && $1!="RDCTLX.MOD"{print $1}' tools/budget.txt | tr '\n' ' ')   # ohne SHELL, SHELLX und RDCTLX (hier nicht gebraucht): FILETEST braucht 17 KB frei fuer GROSS.INI
 NUR="$SYS LEER.EXE PING.EXE PONG.EXE RECHNE.EXE MEMTEST.EXE FILETEST.EXE RESTEST.EXE RESTEST.RDB MODTEST.EXE TESTMOD.MOD TESTMOD2.MOD HAENGT.EXE STRESS.EXE WURM.EXE" \
-  FMT=360 bash tools/mkdisk.sh $IMG obj/autoexec.txt   # prueft das Verteilformat (DriveInfo 360 KB)
+  FMT=360 bash tools/mkdisk.sh $IMG obj/autoexec.txt || exit 1   # prueft das Verteilformat (DriveInfo 360 KB)
 rm -f obj/andere.img; # andere Diskette absichtlich mit DERSELBEN Seriennummer (passiert real, wenn zwei Disketten
 # in derselben Sekunde formatiert werden): der Kern muss sie am Namen unterscheiden
 SN=$(python3 -c "import sys;d=open('$IMG','rb').read(48);print(d[0x27:0x2b][::-1].hex().upper())")

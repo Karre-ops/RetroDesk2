@@ -8,7 +8,7 @@ Q() { timeout 10 python3 test/qemu/qmon.py "$@" >/dev/null 2>&1; }
 waitn() { for i in $(seq ${3:-600}); do [ "$(grep -ac "$1" $2 2>/dev/null)" -ge "${4:-1}" ] 2>/dev/null && return 0; sleep 0.2; done; return 1; }
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 printf '@echo off\r\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\RDFDISK.EXE\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_fd32.txt
-FMT=720 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') RDFDISK.EXE RDDISK.MOD" bash tools/mkdisk.sh $IMG obj/ae_fd32.txt >/dev/null 2>&1
+FMT=720 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') RDFDISK.EXE RDDISK.MOD" bash tools/mkdisk.sh $IMG obj/ae_fd32.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 for fall in ja nein; do
   rm -f $HD; truncate -s 10G $HD; rm -f $S $SER; touch $SER
   timeout 300 qemu-system-i386 -cpu pentium -m 4 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 \

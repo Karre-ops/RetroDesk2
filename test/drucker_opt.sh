@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 IMG=obj/drkopt.img; SER=obj/drkopt_com1.txt; SOCK=/tmp/qmon_drkopt.sock; F=0
 pruef() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 printf '@echo off\r\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\OPTIONEN.EXE T7 A:\\T1\\\r\nA:\\RD2\\RD2.EXE /NOMAUS /CGA A:\\RD2\\PRNTEST.EXE\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_drkopt.txt
-FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') OPTIONEN.EXE PRNTEST.EXE RDPRN.MOD PCL.DRV" bash tools/mkdisk.sh $IMG obj/ae_drkopt.txt >/dev/null 2>&1
+FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') OPTIONEN.EXE PRNTEST.EXE RDPRN.MOD PCL.DRV" bash tools/mkdisk.sh $IMG obj/ae_drkopt.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 mkdir -p obj/drkopt/T1; printf 'FILES=20\r\nSHELL=A:\\RD2\\RD2.EXE /P A:\\RD2\\SHELL.EXE\r\n' > obj/drkopt/T1/CONFIG.SYS; printf 'x' > obj/drkopt/T1/COMMAND.COM
 mmd -i $IMG ::/T1; mcopy -i $IMG obj/drkopt/T1/* ::/T1/
 rm -f $SER $SOCK; touch $SER

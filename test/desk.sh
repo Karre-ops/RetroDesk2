@@ -12,7 +12,7 @@ if exist A:\RD2\RD2.STA del A:\RD2\RD2.STA
 A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\SHELL.EXE
 A:\FDAPM.COM POWEROFF
 AE
-bash tools/mkdisk.sh $IMG obj/ae_desk.txt
+bash tools/mkdisk.sh $IMG obj/ae_desk.txt || exit 1
 rm -f $SER $SOCK obj/desk?_*.ppm
 timeout 300 qemu-system-i386 -m 1 -display none -no-reboot -rtc base=2026-10-28T12:00:00,clock=vm -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \
   -serial file:$SER -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 &

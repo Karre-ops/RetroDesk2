@@ -13,7 +13,7 @@ a = Image.open('$1').convert('RGB'); print(a.size[0], a.size[1], len(a.getcolors
 lauf() {   # $1 Name  $2 Befehlszeile  $3 Grafik (leer = /VGA)  $4 Mindestfarben  $5 Breite  $6 Hoehe
   local opt="/VGA"; [ -n "$3" ] && opt=""
   printf '@echo off\r\nA:\\RD2\\CWSDPMI.EXE -p\r\nA:\\RD2\\RD2.EXE %s A:\\RD2\\WUERFEL.EXE %s\r\nA:\\FDAPM.COM POWEROFF\r\n' "$opt" "$2" > obj/ae_rd3d.txt
-  FMT=1440 bash tools/mkdisk.sh $IMG obj/ae_rd3d.txt >/dev/null 2>&1
+  FMT=1440 bash tools/mkdisk.sh $IMG obj/ae_rd3d.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
   mcopy -o -i $IMG out/WUERFEL.EXE out/RD32.MOD out/CWSDPMI.EXE ::/RD2/
   [ -n "$3" ] && { printf '[System]\r\nGrafik=%s\r\n' $3 > obj/RD2.INI; mcopy -o -i $IMG out/$3.DRV obj/RD2.INI ::/RD2/; }
   rm -f $SOCK $SER obj/r3d_$1*.ppm; touch $SER

@@ -12,7 +12,7 @@ bild() { python3 -c "
 from PIL import Image
 a = Image.open('$1').convert('RGB'); print(a.size[0], a.size[1], len(a.getcolors(1 << 20)))"; }
 printf '@echo off\r\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\SHELL.EXE\r\nA:\\FDAPM.COM POWEROFF\r\n' | tr -d '\r' > obj/ae_voll.txt
-FMT=720 bash tools/mkdisk.sh $IMG obj/ae_voll.txt >/dev/null 2>&1
+FMT=720 bash tools/mkdisk.sh $IMG obj/ae_voll.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 mcopy -o -i $IMG out/VOLLTEST.EXE ::/RD2/ZVOLL.EXE
 rm -f $SOCK $SER; touch $SER
 timeout 240 qemu-system-i386 -m 4 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \

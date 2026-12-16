@@ -12,7 +12,7 @@ A:\KEYTEST.COM
 A:\RD2\RD2.EXE /NOMAUS /CGA A:\RD2\INPTEST.EXE
 A:\FDAPM.COM POWEROFF
 AE
-NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') INPTEST.EXE" FMT=720 bash tools/mkdisk.sh $IMG obj/ae_tast.txt >/dev/null 2>&1
+NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') INPTEST.EXE" FMT=720 bash tools/mkdisk.sh $IMG obj/ae_tast.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 mcopy -o -i $IMG out/RDKEYB.COM ::/RD2/; mcopy -o -i $IMG obj/keytest.com ::/KEYTEST.COM
 rm -f $SER $S
 timeout 150 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \

@@ -18,7 +18,7 @@ starten() {
 }
 # ---- 1. Erkennung in RD2SETUP ----
 printf '@echo off\r\nA:\\RD2\\RD2SETUP.EXE\r\nA:\\FDAPM.COM POWEROFF\r\n' | tr -d '\r' > obj/ae_sysinfo1.txt
-NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') SYSTEST.EXE LEER.EXE" SETUP=1 FMT=720 bash tools/mkdisk.sh $IMG obj/ae_sysinfo1.txt >/dev/null 2>&1
+NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') SYSTEST.EXE LEER.EXE" SETUP=1 FMT=720 bash tools/mkdisk.sh $IMG obj/ae_sysinfo1.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 # Testprogramme mit BEDARF: Kopien von LEER.EXE mit eigener Ressource
 printf 'BEDARF CPU 386 FPU NETZ 3D BESCHLEUNIGER KLANG PCM KLANG OPL2\n' > obj/xb1.rc; printf 'BEDARF FARBEN 256 XMS 1024 KLANG MIDI RAM 9999\n' > obj/xb2.rc
 for n in 1 2; do cp out/LEER.EXE obj/XB$n.EXE; python3 tools/rdrc.py obj/xb$n.rc obj/xb$n.res >/dev/null && python3 tools/rd2link.py obj/XB$n.EXE "XB$n" --res obj/xb$n.res >/dev/null; mcopy -o -i $IMG obj/XB$n.EXE ::/RD2/; done

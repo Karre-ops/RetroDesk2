@@ -9,7 +9,7 @@ for lauf in "/P"; do
   IMG=obj/shell720.img; SER=obj/com1_shell.txt; rm -f $SER /tmp/qmon_s.sock
   echo "=== SHELL=A:\\RD2\\RD2.EXE ${lauf:-(ohne /P)}"
   echo "@echo off" > obj/ae_shell.txt
-  SHELLZEILE="SHELL=A:\\RD2\\RD2.EXE $lauf A:\\RD2\\DOSTEST.EXE A:\\RD2\\FREIMEM.EXE A:\\FREI.TXT N" bash tools/mkdisk.sh $IMG obj/ae_shell.txt
+  SHELLZEILE="SHELL=A:\\RD2\\RD2.EXE $lauf A:\\RD2\\DOSTEST.EXE A:\\RD2\\FREIMEM.EXE A:\\FREI.TXT N" bash tools/mkdisk.sh $IMG obj/ae_shell.txt || exit 1
   mdel -i $IMG ::/COMMAND.COM
   timeout 300 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \
     -serial file:$SER -monitor unix:/tmp/qmon_s.sock,server,nowait >/dev/null 2>&1 &

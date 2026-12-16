@@ -9,7 +9,7 @@ A:\RD2\RD2.EXE /NOMAUS /CGA A:\RD2\GDITEST.EXE
 A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\GDITEST.EXE
 A:\FDAPM.COM POWEROFF
 AE
-bash tools/mkdisk.sh $IMG obj/ae_gdi.txt
+bash tools/mkdisk.sh $IMG obj/ae_gdi.txt || exit 1
 rm -f $SER $SOCK obj/gdi_cga.ppm obj/gdi_vga.ppm
 timeout 200 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \
   -serial file:$SER -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 &

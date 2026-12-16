@@ -6,7 +6,7 @@ SER=obj/rd2v_com1.txt; IMG=obj/rd2v_a.img; F=0
 nasm -f bin -o obj/RD2V.COM src/rd2v/RD2V.ASM || exit 1
 nasm -f bin -o obj/DPMITEST.COM test/dos/DPMITEST.ASM || exit 1
 printf '@echo off\r\nA:\\RD2V.COM\r\nA:\\DPMITEST.COM\r\nA:\\DPMITEST.COM A\r\nA:\\DPMITEST.COM\r\nA:\\RD2V.COM\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_rd2v.txt
-SHELLZEILE=$'DEVICE=A:\\HIMEMX.EXE\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P' FMT=720 NUR=" " bash tools/mkdisk.sh $IMG obj/ae_rd2v.txt >/dev/null 2>&1
+SHELLZEILE=$'DEVICE=A:\\HIMEMX.EXE\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P' FMT=720 NUR=" " bash tools/mkdisk.sh $IMG obj/ae_rd2v.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 mcopy -o -i $IMG obj/RD2V.COM obj/DPMITEST.COM test/qemu/HIMEMX.EXE ::/
 rm -f $SER; touch $SER
 timeout 90 qemu-system-i386 -m 16 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \

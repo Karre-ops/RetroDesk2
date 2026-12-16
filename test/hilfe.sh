@@ -9,7 +9,7 @@ A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\HILFE.EXE T RD2.HLP 0
 A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\NOTIZ.EXE
 A:\FDAPM.COM POWEROFF
 AE
-NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') HILFE.EXE RD2.HLP RDPRN.MOD NOTIZ.EXE VGA16.DRV" FMT=720 bash tools/mkdisk.sh $IMG obj/ae_hilfe.txt >/dev/null 2>&1
+NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') HILFE.EXE RD2.HLP RDPRN.MOD NOTIZ.EXE VGA16.DRV" FMT=720 bash tools/mkdisk.sh $IMG obj/ae_hilfe.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 rm -f $SER $S obj/hilfe?.ppm
 timeout 200 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \
   -serial file:$SER -monitor unix:$S,server,nowait >/dev/null 2>&1 &

@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.."
 IMG=obj/vesa16.img; SER=obj/vesa16_com1.txt; F=0
 printf '@echo off\r\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\VESATEST.EXE\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_vesa16.txt
-FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') VESATEST.EXE" bash tools/mkdisk.sh $IMG obj/ae_vesa16.txt >/dev/null 2>&1
+FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') VESATEST.EXE" bash tools/mkdisk.sh $IMG obj/ae_vesa16.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 rm -f $SER; timeout 120 qemu-system-i386 -m 4 -display none -no-reboot -vga std -drive file=$IMG,format=raw,if=floppy,index=0 -boot a -serial file:$SER >/dev/null 2>&1
 L=$(tr -d '\r' < $SER)
 echo "$L" | grep "VESATEST: Modus ok" | sed 's/^/       /'

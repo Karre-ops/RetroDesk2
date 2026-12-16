@@ -9,7 +9,7 @@ A:\RD2\RD2.EXE /NOMAUS /CGA A:\RD2\UHR.EXE T
 A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\UHR.EXE T
 A:\FDAPM.COM POWEROFF
 AE
-bash tools/mkdisk.sh $IMG obj/ae_uhr.txt
+bash tools/mkdisk.sh $IMG obj/ae_uhr.txt || exit 1
 rm -f $SER $SOCK obj/uhr?_*.ppm
 timeout 300 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \
   -serial file:$SER -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 &

@@ -123,7 +123,7 @@ app apps/edit/RDEDIT.C RDEDIT.EXE "Editor"
 for z in INFLATE DEFLATE CRC; do wcc -0 -mm -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/zk_$z.obj apps/zip/$z.C || exit 1; done   # ZIP-Kern (auch test/zip_kern.c)
 APPOBJ=",obj/zk_INFLATE.obj,obj/zk_DEFLATE.obj,obj/zk_CRC.obj" app apps/zip/RDZIP.C RDZIP.EXE "ZIP"
 APPFLAGS="-i=apps/zip" APPOBJ=",obj/zk_INFLATE.obj,obj/zk_CRC.obj" app apps/averw/RD2AVERW.C RD2AVERW.EXE "Softwareverwaltung"   # RDP-Pakete (08.12.2026), Entpacken mit dem ZIP-Kern
-rm -rf obj/gruss && cp -r apps/averw/beispiel obj/gruss && cp $O/HALLO.EXE obj/gruss/GRUSS.EXE && python3 tools/mkrdp.py $O/GRUSS.RDP obj/gruss >/dev/null   # Beispielpaket (HALLO als GRUSS)
+rm -rf obj/gruss && cp -r apps/averw/beispiel obj/gruss && cp $O/HALLO.EXE obj/gruss/GRUSS.EXE && python3 tools/mkrdp.py $O/GRUSS.RDP obj/gruss >/dev/null || exit 1   # Beispielpaket (HALLO als GRUSS)
 # RDFORMAT: RD2-Oberflaeche + FreeDOS FORMAT 0.92a (GPL v2); FreeDOS-Dateien mit src/disk/fdshim.h (DOS ueber RDDISK.MOD)
 FDF="createfs floppy hdisk main savefs bcread prf userint driveio getopt init recordbc uformat msghlpr"
 for f in $FDF; do wcc -0 -mm -zp1 -os -s -zq -w0 -bt=dos -zl -fi=src/disk/fdshim.h -dRD2 -dNOCATS -i=src/disk/fdformat -fo=obj/fdf_$f.obj src/disk/fdformat/$f.c || exit 1; done
@@ -198,7 +198,8 @@ python3 tools/mkpas.py $O/RD2.PAS 2>/dev/null || echo "FEHLER RD2.PAS"   # Unit 
 # RD32MOD.EXE: 32-Bit-Module unter DOS fertigstellen (DOS-Fassung von rd32mod.py, mit sdk/MKM32.BAT)
 wcl -0 -ms -os -s -zq -w4 -bt=dos -fe=$O/RD32MOD.EXE -fo=obj/rd32mod.obj tools/RD32MOD.C >/dev/null || echo "FEHLER RD32MOD"
 # RDRC.EXE: Ressourcen-Compiler und Linker fuer das SDK (DOS-Fassung von rdrc.py + rd2link.py)
-nasm -f bin -o obj/RD2PAS.BIN sdk/RD2PAS.ASM && python3 -c "d=open('obj/RD2PAS.BIN','rb').read(); open('obj/rd2pas.h','w').write('static const unsigned char rd2pas[%d] = {' % len(d) + ','.join(str(b) for b in d) + '};\\n')" && python3 tools/mkrdrcdef.py obj/rdrcdef.h && wcl -0 -ms -os -s -zq -w4 -bt=dos -i=obj -fe=$O/RDRC.EXE -fo=obj/rdrc.obj tools/RDRC.C >/dev/null || echo "FEHLER RDRC"
+# Stapel 6 KB (-k6144): main() hat allein 4 KB Puffer, mit den 2 KB Vorgabe lief er ueber (RD2AVERW.RC: keine Meldung, Haenger)
+nasm -f bin -o obj/RD2PAS.BIN sdk/RD2PAS.ASM && python3 -c "d=open('obj/RD2PAS.BIN','rb').read(); open('obj/rd2pas.h','w').write('static const unsigned char rd2pas[%d] = {' % len(d) + ','.join(str(b) for b in d) + '};\\n')" && python3 tools/mkrdrcdef.py obj/rdrcdef.h && wcl -0 -ms -os -s -zq -w4 -bt=dos -k6144 -i=obj -fe=$O/RDRC.EXE -fo=obj/rdrc.obj tools/RDRC.C >/dev/null || echo "FEHLER RDRC"
 python3 tools/mkfont.py $O >/dev/null
 python3 tools/mkschmal.py $O                  # SYSK.FNT: schmale Schrift fuer 320 Punkte Breite
 # Einrichtung: normales DOS-Programm (Small, Watcom-Bibliothek), laeuft ohne RetroDesk
