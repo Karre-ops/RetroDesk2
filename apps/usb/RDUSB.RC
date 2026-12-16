@@ -15,6 +15,7 @@ TEXTE
   13 "FAT32, DOS kann es nicht"
   14 "FAT32 braucht ein DOS mit FAT32."
   15 " USB-Speicher verbunden. Weitere: Suchen."
+  16 " hat das Schreiben nicht bestÑtigt. Bitte die Daten prÅfen."
 ENDE
 DIALOG 10 "USB-Speicher" 0 0 240 128
   LIST                  40   8   8 224 72 WS_VSCROLL
@@ -39,6 +40,7 @@ TEXTE
   13 "FAT32, DOS cannot read it"
   14 "FAT32 needs a DOS with FAT32."
   15 " USB storage device(s) connected. More: Search."
+  16 " did not confirm writing. Please check your data."
 ENDE
 DIALOG 10 "USB storage" 0 0 240 128
   LIST                  40   8   8 224 72 WS_VSCROLL

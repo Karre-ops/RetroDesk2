@@ -61,6 +61,15 @@ DOS liest die FAT Sektor für Sektor. Der Treiber liest deshalb immer 4 KB (8 Se
 folgenden Anfragen aus diesem Puffer. Schreiben geht direkt auf den Stick. An UHCI/OHCI (USB 1.1) sind Sticks
 trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (`/D`) kostet ebenfalls Zeit.
 
+## Lese- und Schreibfehler
+
+- Ein Lesefehler im vorausgelesenen Bereich stört nicht: der Treiber liest dann nur noch die verlangten Sektoren einzeln.
+- Das Laufwerk wird nur abgeschaltet („nicht bereit“ bis zur nächsten Suche), wenn der Speicher gar nicht mehr antwortet
+  oder sein Datenträger fehlt. Nach einem einzelnen defekten Sektor oder bei Schreibschutz bleibt es benutzbar.
+- Überträgt der Speicher weniger Daten als verlangt, gilt das als Fehler.
+- Auswerfen, Neusuchen und das Ende von RD2 leeren den Schreibcache des Speichers (wichtig bei USB-Festplatten).
+  Bestätigt er das nicht, meldet `RDUSB.EXE` es beim Auswerfen.
+
 ## Grenzen und Hinweise
 
 - **USB-Tastatur und USB-Maus:** Mit der ersten Suche übernimmt RD2 die USB-Controller vom BIOS. Eine
@@ -83,7 +92,7 @@ trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (
   nehmen die Puffer auf; liegen sie am Ende, gibt der Treiber den Platz an DOS zurück. `/D` kostet 8 KB mehr.
   xHCI braucht zusätzlich etwas XMS (HIMEM), sonst 8 KB mehr.
   `DEVICEHIGH` geht nicht mit EMM386 (die Controller brauchen physische Adressen).
-- **EMM386:** Funktioniert, aber langsamer (Registerzugriffe oberhalb 1 MB über INT 15h AH=87h). Ohne EMM386
+- **EMM386:** Funktioniert (egal ob vor oder nach `RDUSB.SYS` geladen), aber langsamer (Registerzugriffe oberhalb 1 MB über INT 15h AH=87h). Ohne EMM386
   benutzt der Treiber den Unreal-Modus.
 - Registerbereiche oberhalb 4 GB (64-Bit-BARs) erreicht der Treiber nicht. Das kommt bei manchen neueren
   Mainboards vor; dann im BIOS „Above 4G Decoding“ abschalten.
@@ -99,7 +108,7 @@ trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (
 | D500h | Installationsprüfung | AL = FFh, BX = 5552h ('UR'), CH = Version 1, CL Bit 0 = schon gesucht, DL = erstes Laufwerk (0 = A:), DH = Zahl der Laufwerke |
 | D501h | Suchen (alle Controller zurücksetzen, neu aufzählen) | AL = Zahl der gefundenen Sticks |
 | D502h | Info zu Laufwerk BL (0 = erstes) nach ES:DI, 32 Byte | AL = 0 ok; Byte 0: 1 lesbar, 0 nicht lesbar, 2 FAT32 und das DOS kann es nicht; 1 Laufwerk, 2 Controllertyp (0 = kein Stick, 1 UHCI, 2 OHCI, 3 EHCI, 4 xHCI), 3 Port, 4–7 Sektoren, 8–31 Hersteller und Produkt |
-| D503h | Laufwerk BL auswerfen | – |
+| D503h | Laufwerk BL auswerfen, vorher den Schreibcache des Speichers leeren (SYNCHRONIZE CACHE) | AL = 0 ok, 1 Speicher hat das Leeren nicht bestätigt |
 | D505h | BL = 1: DOS kann FAT32, BL = 0: FAT32-Sticks ablehnen (gilt ab der nächsten Suche) | – |
 | D504h | Controllerliste nach ES:DI, je 4 Byte (Typ, Bus, Gerät/Funktion, Ports) | CX = Zahl |
 
@@ -109,5 +118,7 @@ Suche die Nachricht `RD2_USB` (MsgRegister) an alle Tasks; die Shell liest dann 
 ## Test
 
 `test/usb.sh`: Hot-Plug, Lesen und Schreiben an UHCI, OHCI, EHCI und xHCI, Stick ohne Partitionen, Hubs
-(auch EHCI mit UHCI-Begleitern) und die Bedienung in RD2 (Menü, Dialog, Auswerfen). Getestet in QEMU;
+(auch EHCI mit UHCI-Begleitern) und die Bedienung in RD2 (Menü, Dialog, Auswerfen).
+`test/usbfehler.sh`: abgelehnte Schreibbefehle, defekte Sektoren, Schreibschutz, Schreibcache, V86-Monitor nach dem
+Treiber. Getestet in QEMU;
 auf echter Hardware noch nicht.

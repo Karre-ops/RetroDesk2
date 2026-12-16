@@ -81,12 +81,12 @@ static void suchen(void)
 }
 static void auswerfen(BYTE u)                     /* u = Einheit (0 = erstes USB-Laufwerk) */
 {
-    char z[80], *p;
-    dospuffer(); ruf(0xD503, u, 0); melden();
-    p = kopie(z, StrGet(hi, 10)); *p++ = (char)('A' + erst + u); *p++ = ':'; kopie(p, StrGet(hi, 11));
+    char z[112], *p; BYTE f;
+    dospuffer(); ruf(0xD503, u, 0); f = (BYTE)((r.ax & 0xFF) == 1); melden();   /* 1: Speicher hat das Leeren seines Caches nicht bestaetigt */
+    p = kopie(z, StrGet(hi, 10)); *p++ = (char)('A' + erst + u); *p++ = ':'; kopie(p, StrGet(hi, f ? 16 : 11));
     DbgPrint(z);
     if (dlg) { liste(); DlgSetText(dlg, ID_TEXT, z); }
-    else if (!test) MsgBox(0, z, StrGet(hi, 1), MB_OK | MB_INFO);
+    else if (!test) MsgBox(0, z, StrGet(hi, 1), MB_OK | (f ? MB_WARN : MB_INFO));
 }
 static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
 {

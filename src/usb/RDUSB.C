@@ -20,6 +20,9 @@ enum { S_FS = 0, S_LS = 1, S_HS = 2, S_SS = 3 };
 #define E_FEHL  (-1)
 #define E_STALL (-2)
 #define E_ZEIT  (-3)
+#define E_KURZ  (-4)                              /* weniger Daten als verlangt */
+#define E_SCHUTZ (-5)                             /* schreibgeschuetzt */
+#define E_WEG   (-6)                              /* Speicher antwortet nicht mehr */
 
 typedef struct HC {
     BYTE typ, bus, df, nports, an;                /* df = Geraet << 3 | Funktion */
@@ -35,14 +38,14 @@ typedef struct DEV {
     BYTE frei, addr, speed, port, ttaddr, ttport, slot, tief; /* port: Port am Wurzelhub; tt*: naechster HS-Hub (Split) */
     HC *hc; struct DEV *eltern;
     WORD mps0, mpsin, mpsout; BYTE epin, epout, tin, tout;
-    BYTE hub, hports, msc, cfg;
+    BYTE hub, hports, msc, cfg, resf;             /* resf: Restangabe im CSW unbrauchbar */
     DWORD route;                                  /* xHCI */
     BYTE *ring[3]; WORD ri[3]; BYTE rc[3];        /* xHCI: Ringe EP0, Bulk ein, Bulk aus */
     BYTE *ctx;                                    /* xHCI: Ausgabekontext (konventionell) */
     DWORD ctxp;
 } DEV;
 typedef struct EINHEIT {                          /* Laufwerk */
-    DEV *d; BYTE da, neu, lun;                    /* da: Stick bereit; neu: Wechsel melden */
+    DEV *d; BYTE da, neu, lun, schr;              /* da: Stick bereit; neu: Wechsel melden; schr: seit dem letzten Leeren beschrieben */
     DWORD sek, off;                               /* Sektoren gesamt, Partitionsanfang */
     BYTE bpb[80];                                 /* BPB ab Offset 0Bh des Bootsektors */
     char name[25];                                /* Hersteller Produkt (INQUIRY) */
@@ -52,7 +55,7 @@ typedef struct EINHEIT {                          /* Laufwerk */
 static HC hc[MAXHC]; static BYTE nhc;
 static DEV dev[MAXDEV];
 static EINHEIT ein[MAXU]; static BYTE nein = 2, erstlw, keinhc;
-static BYTE v86;                                  /* 1: Speicherregister ueber INT 15h AH=87h */
+static BYTE v86;                                  /* 1: Speicherregister ueber INT 15h AH=87h; modus() prueft es bei jedem Aufruf */
 static DWORD physbasis;                           /* physische Adresse von Offset 0 des Treibers */
 static BYTE *bb;                                  /* Zwischenpuffer BB Bytes */
 static BYTE *uframes;                             /* UHCI: gemeinsame Rahmenliste (es laeuft immer nur ein UHCI) */
@@ -878,7 +881,8 @@ static void hub_ports(DEV *h)
 
 /* ======================================================================== Mass Storage (Bulk-Only, SCSI) */
 static DWORD tag;
-static BYTE *cbw;                                 /* 32 Byte CBW, danach 16 Byte CSW */
+static BYTE *cbw;                                 /* 32 Byte CBW, 16 Byte CSW, ab 64 REQUEST SENSE (18) */
+static WORD daten; static BYTE sns;               /* letzter Befehl: uebertragene Bytes; Fehlerursache (Sense Key) */
 static int reset_rec(DEV *d)                      /* Bulk-Only Mass Storage Reset, beide Halts weg */
 {
     dbg("Reset Recovery", d->addr);
@@ -887,10 +891,12 @@ static int reset_rec(DEV *d)                      /* Bulk-Only Mass Storage Rese
     if (d->hc->typ == T_XHCI) { xhalt(d, 1, xdci(d->epin, 1)); xhalt(d, 2, xdci(d->epout, 0)); }
     return E_FEHL;
 }
-/* SCSI-Befehl; Daten len Bytes in/aus bb. Liefert 0, 1 (CHECK CONDITION) oder Fehler */
+/* SCSI-Befehl; Daten len Bytes in/aus bb. Liefert 0, 1 (CHECK CONDITION) oder Fehler. REQUEST SENSE hat einen
+ * eigenen Puffer: in bb stehen beim Schreiben noch die Daten fuer die Wiederholung (16.12.2026) */
 static int scsi(DEV *d, BYTE lun, const BYTE *cdb, BYTE cl, BYTE in, WORD len)
 {
     BYTE *csw = cbw + 32; int r, k; WORD i;
+    daten = 0;
     nfill(cbw, 0, 31);
     W32(cbw, 0) = 0x43425355UL; W32(cbw, 4) = ++tag; W32(cbw, 8) = len; cbw[12] = in ? 0x80 : 0; cbw[13] = lun; cbw[14] = cl;
     for (i = 0; i < cl; i++) cbw[15 + i] = cdb[i];
@@ -899,7 +905,8 @@ static int scsi(DEV *d, BYTE lun, const BYTE *cdb, BYTE cl, BYTE in, WORD len)
     if (r == E_STALL) { halt_weg(d, 0); if (d->hc->typ == T_XHCI) xhalt(d, 2, xdci(d->epout, 0)); return reset_rec(d); }
     if (r != 31) return reset_rec(d);
     if (len) {
-        r = bulk(d, in, bb, len);
+        r = bulk(d, in, cdb[0] == 3 ? cbw + 64 : bb, len);
+        if (r > 0) daten = (WORD)r;
         if (r == E_STALL) { halt_weg(d, in); if (d->hc->typ == T_XHCI) xhalt(d, in ? 1 : 2, xdci(in ? d->epin : d->epout, in)); }
         else if (r < 0) return reset_rec(d);
     }
@@ -910,7 +917,15 @@ static int scsi(DEV *d, BYTE lun, const BYTE *cdb, BYTE cl, BYTE in, WORD len)
     }
     if (r != 13 || W32(csw, 0) != 0x53425355UL || W32(csw, 4) != tag || csw[12] > 1) { dbg("SCSI CSW Befehl/r/Status", ((DWORD)cdb[0] << 24) | ((DWORD)(r & 0xFF) << 8) | csw[12]); return reset_rec(d); }
     if (csw[12]) dbg("SCSI CHECK Befehl", cdb[0]);
+    else if ((cdb[0] == 0x28 || cdb[0] == 0x2A) && (daten != len || (W32(csw, 8) && !d->resf))) { dbg("SCSI zu kurz, Daten/Rest", ((DWORD)daten << 16) | (WORD)W32(csw, 8)); return E_KURZ; }
     return csw[12];
+}
+static const BYTE rs[6] = { 3, 0, 0, 0, 18, 0 }, tur[6] = { 0, 0, 0, 0, 0, 0 };
+static void ursache(DEV *d, BYTE lun)             /* nach CHECK CONDITION: REQUEST SENSE, Sense Key nach sns */
+{
+    sns = 0;
+    if (scsi(d, lun, rs, 6, 1, 18) == 0 && daten > 2) sns = (BYTE)(cbw[64 + 2] & 15);
+    dbg("Ursache", sns);
 }
 static int msc_lesen(EINHEIT *u, DWORD lba, WORD n, BYTE schreib)   /* n Sektoren (<= 8) ueber bb */
 {
@@ -922,17 +937,37 @@ static int msc_lesen(EINHEIT *u, DWORD lba, WORD n, BYTE schreib)   /* n Sektore
     for (k = 0; k < 3; k++) {
         r = scsi(u->d, u->lun, c, 10, !schreib, n * 512);
         if (r == 0) return 0;
-        if (r == 1) { BYTE s[6] = { 3, 0, 0, 0, 18, 0 }; scsi(u->d, u->lun, s, 6, 1, 18); }   /* REQUEST SENSE */
+        if (r == 1) { ursache(u->d, u->lun); if (schreib && sns == 7) return E_SCHUTZ; }
         else mdelay(50);
     }
+    if (r == 1) return sns == 2 ? E_WEG : E_FEHL; /* 2 = nicht bereit (Karte entnommen) */
+    if (r == E_KURZ) return E_FEHL;
+    r = scsi(u->d, u->lun, tur, 6, 0, 0);         /* Uebertragung gescheitert: Speicher weg oder nur dieser Sektor? */
+    if (r < 0) return E_WEG;
+    if (r) ursache(u->d, u->lun);
     return E_FEHL;
+}
+/* Schreibcache des Speichers leeren (SYNCHRONIZE CACHE), vor dem Auswerfen, Trennen und Neusuchen. 0 = ok oder unnoetig */
+static BYTE leeren(EINHEIT *u)
+{
+    static const BYTE sy[10] = { 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; int r; BYTE k;
+    if (!u->d || !u->schr) return 0;
+    u->schr = 0;
+    if (!u->d->eltern && !pconn(u->d->hc, (BYTE)(u->d->port - 1))) return 1;   /* schon abgezogen: nicht auf Antworten warten */
+    for (k = 0; k < 3; k++) {
+        r = scsi(u->d, u->lun, sy, 10, 0, 0);
+        if (r == 0) return 0;
+        if (r == 1) { ursache(u->d, u->lun); if (sns == 5) return 0; }   /* 5 = Befehl unbekannt: kein Cache */
+    }
+    dbg("Cache leeren gescheitert", (WORD)r);
+    return 1;
 }
 static void bpb_fest(EINHEIT *u);
 static EINHEIT *frei_einheit(void) { WORD i; for (i = 0; i < nein; i++) if (!ein[i].d) return &ein[i]; return 0; }
 static int msc_an(DEV *d)
 {
     EINHEIT *u = frei_einheit(); BYTE c[12]; int r; WORD i, k;
-    static const BYTE inq[6] = { 0x12, 0, 0, 0, 36, 0 }, tur[6] = { 0, 0, 0, 0, 0, 0 }, rs[6] = { 3, 0, 0, 0, 18, 0 };
+    static const BYTE inq[6] = { 0x12, 0, 0, 0, 36, 0 };
     if (!u) return E_FEHL;
     if (d->hc->typ == T_UHCI || d->hc->typ == T_OHCI) { if (!d->mpsin) d->mpsin = 64; if (!d->mpsout) d->mpsout = 64; }
     if (scsi(d, 0, inq, 6, 1, 36) != 0) { if (scsi(d, 0, inq, 6, 1, 36) != 0) return E_FEHL; }
@@ -948,12 +983,13 @@ static int msc_an(DEV *d)
         mdelay(100);
     }
     nfill(c, 0, 12); c[0] = 0x25;
-    for (i = 0; i < 3; i++) { if (scsi(d, 0, c, 10, 1, 8) == 0) break; scsi(d, 0, rs, 6, 1, 18); mdelay(100); }
+    for (i = 0; i < 3; i++) { if (scsi(d, 0, c, 10, 1, 8) == 0 && daten == 8) break; scsi(d, 0, rs, 6, 1, 18); mdelay(100); }
     if (i == 3) return E_FEHL;
+    d->resf = (BYTE)(W32(cbw + 32, 8) != 0);      /* alle 8 Bytes da und trotzdem ein Rest gemeldet: Angabe ist unbrauchbar */
     if (((DWORD)bb[4] << 24 | (DWORD)bb[5] << 16 | (WORD)bb[6] << 8 | bb[7]) != 512) return E_FEHL;   /* nur 512-Byte-Sektoren */
     u->sek = ((DWORD)bb[0] << 24 | (DWORD)bb[1] << 16 | (WORD)bb[2] << 8 | bb[3]) + 1;
     dbg("Sektoren", u->sek);
-    u->d = d; u->lun = 0; u->hctyp = d->hc->typ; u->port = d->port;
+    u->d = d; u->lun = 0; u->schr = 0; u->hctyp = d->hc->typ; u->port = d->port;
     bpb_fest(u);
     return 0;
 }
@@ -991,7 +1027,7 @@ static void suche(void)
 {
     WORD i, k, alt[MAXU]; HC *h;
     for (i = 0; i < nein; i++) alt[i] = ein[i].d && ein[i].da ? kennung(&ein[i]) : 0;   /* vorher bereite Sticks behalten ihr Laufwerk (Micha 09.12.2026) */
-    for (i = 0; i < nein; i++) { ein[i].d = 0; ein[i].da = 0; ein[i].neu = 1; ein[i].name[0] = 0; }
+    for (i = 0; i < nein; i++) { leeren(&ein[i]); ein[i].d = 0; ein[i].da = 0; ein[i].neu = 1; ein[i].name[0] = 0; }
     for (i = 0; i < MAXDEV; i++) dev[i].frei = 1;
     suchlauf = 0; gesucht = 1; cu = 0; dbg("Suche, Controller/V86", ((DWORD)nhc << 8) | v86);
     if (dbgan) { WORD t = takt(); mdelay(500); dbg("500 ms Wartezeit = Takte (soll 9)", (WORD)(takt() - t)); }   /* Port 61h richtig? */
@@ -1033,7 +1069,7 @@ static WORD bpbtab[MAXU];
 typedef struct { BYTE len, unit, cmd; WORD st; BYTE res[8]; BYTE md; void FAR *adr; WORD n, sek; void FAR *vol; DWORD sek32; } RH;
 static int io(EINHEIT *u, RH FAR *r, BYTE schreib)
 {
-    DWORD s = r->sek == 0xFFFF ? r->sek32 : r->sek; WORD n = r->n, k, f = 0; BYTE FAR *a = (BYTE FAR *)r->adr;
+    DWORD s = r->sek == 0xFFFF ? r->sek32 : r->sek; WORD n = r->n, k, f = 0; BYTE FAR *a = (BYTE FAR *)r->adr; BYTE einz = 0; int e;
     r->n = 0;
     if (!u->d || !u->da) return 0x8002;
     while (n) {
@@ -1045,11 +1081,19 @@ static int io(EINHEIT *u, RH FAR *r, BYTE schreib)
         }
         k = n > 8 ? 8 : n;
         if (s + k > u->sek - u->off) return 0x8008;
-        if (!schreib) { DWORD rest = u->sek - u->off - s; k = rest < 8 ? (WORD)rest : 8; }   /* immer 4 KB voraus lesen */
+        if (!schreib) { DWORD rest = u->sek - u->off - s; k = einz ? 1 : rest < 8 ? (WORD)rest : 8; }   /* 4 KB voraus lesen */
         if (schreib) fcopy((BYTE FAR *)bb, a, k * 512);
         if (dbgan) dbg(schreib ? "Schreiben LBA" : "Lesen LBA", s + u->off);
-        if (msc_lesen(u, s + u->off, k, schreib) < 0) { dbg("E/A Fehler, Laufwerk aus", k); u->da = 0; return schreib ? 0x800A : 0x800B; }
+        e = msc_lesen(u, s + u->off, k, schreib);
+        if (e < 0) {                              /* Laufwerk nur abschalten, wenn der Speicher weg ist: sonst gehen Puffer verloren, die DOS noch schreiben will */
+            dbg("E/A Fehler Sektoren/Art", ((DWORD)k << 16) | (WORD)e);
+            if (e == E_WEG) u->da = 0;
+            else if (e == E_SCHUTZ) return 0x8000;
+            else if (!schreib && !einz) { einz = 1; continue; }   /* der Fehler kann im Vorausbereich liegen: nur noch Verlangtes lesen */
+            return schreib ? 0x800A : 0x800B;
+        }
         if (!schreib) { cu = u; clba = s; cn = k; continue; }
+        u->schr = 1;
         a += k * 512; s += k; n -= k; f += k; r->n = f;
     }
     return 0;
@@ -1102,7 +1146,7 @@ static void belegen(void)                         /* nach INIT: Speicher fuer di
     if (t[T_UHCI]) ubelegen();
     if (t[T_XHCI]) xbelegen();
     utd = dalloc(t[T_UHCI] ? 70 * 32 + 64 : 4 * 64, 64);   /* UHCI: ein TD je Paket; OHCI/EHCI: hoechstens 3 TDs + Ende */
-    kb = dalloc(256 + 16, 16); cbw = dalloc(64, 32);
+    kb = dalloc(256 + 16, 16); cbw = dalloc(96, 32);
     for (i = 0; i < nhc; i++) {
         HC *h = &hc[i];
         if (h->typ == T_OHCI) { h->a = dalloc(256, 256); h->b = dalloc(16, 16); h->c = dalloc(16, 16); }
@@ -1113,10 +1157,12 @@ static void belegen(void)                         /* nach INIT: Speicher fuer di
       m[16] = (char)(k >= 10 ? '0' + k / 10 : ' '); m[17] = (char)('0' + k % 10); text(m); }
     *(void FAR * FAR *)((BYTE FAR *)rhp + 14) = MK_FP(treiberseg, (WORD)hoch);
 }
+/* EMM386 kann auch nach RDUSB.SYS geladen werden: V86 bei jedem Aufruf pruefen (LGDT und CR0 stuerzen dort ab) */
+static void modus(void) { v86 = (BYTE)(smsw() & 1); if (!v86) unreal(); }
 void __cdecl dos_anfrage(void)
 {
     BYTE c = ((RH FAR *)rhp)->cmd;
-    if (c) a20ein();
+    if (c) { modus(); a20ein(); }
     anfrage();
     if (c) a20zu(); else belegen();
 }
@@ -1155,7 +1201,7 @@ void __cdecl api2f(REGS FAR *g)
 {
     if ((BYTE)(g->eax >> 8) != 0xD5) { lw_verschieben(); return; }   /* AE00h: nur verschieben, dann weiter an den alten Haken */
     lw_verschieben();
-    a20ein(); api(g); a20zu();
+    modus(); a20ein(); api(g); a20zu();
 }
 static void api(REGS FAR *g)
 {
@@ -1173,7 +1219,7 @@ static void api(REGS FAR *g)
             g->eax &= ~0xFFUL;
         } else g->eax |= 0xFF;
         break;
-    case 3: if (bl < nein) { ein[bl].d = 0; ein[bl].da = 0; ein[bl].neu = 1; cu = 0; } break;   /* Auswerfen */
+    case 3: g->eax &= ~0xFFUL; if (bl < nein) { g->eax |= leeren(&ein[bl]); ein[bl].d = 0; ein[bl].da = 0; ein[bl].neu = 1; cu = 0; } break;   /* Auswerfen; AL = 1: Schreibcache nicht bestaetigt */
     case 5: if (bl) f32ok = 1; break;   /* nur freischalten: ein falsches "nein" liess FAT32-Sticks "nicht bereit" (Micha 09.12.2026) */
     case 6:                                       /* Protokoll (nur mit /D): bis CX Bytes nach ES:DI; CX = Laenge */
         { BYTE FAR *z = (BYTE FAR *)MK_FP(g->es, (WORD)g->edi); WORD n = 0, m = (WORD)g->ecx;
