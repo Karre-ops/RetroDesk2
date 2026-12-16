@@ -74,6 +74,9 @@ trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (
   nichts mehr, damit die FAT der alten Karte nicht auf der neuen landet. Danach „Suchen“ drücken. Besser vor dem
   Tausch auswerfen.
 - **Langsam anlaufende Festplatten:** Die Suche wartet bis zu 15 s, bis ein Speicher bereit ist.
+- **Speicher antwortet nicht:** Nach 5 s gibt der Treiber den Befehl auf und hält den Transfer am Controller an, damit
+  verspätete Daten nicht im Puffer des nächsten Befehls landen. Die Wartezeiten eicht er beim Start am BIOS-Takt
+  (`/D`-Protokoll: „Zeitfaktor“, auf echten Rechnern 1, in QEMU deutlich mehr).
 - Überträgt der Speicher weniger Daten als verlangt, gilt das als Fehler.
 - Auswerfen, Neusuchen und das Ende von RD2 leeren den Schreibcache des Speichers (wichtig bei USB-Festplatten).
   Bestätigt er das nicht, meldet `RDUSB.EXE` es beim Auswerfen.
@@ -95,7 +98,7 @@ trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (
 - **USB-3-Hubs** (SuperSpeed-Hubs) werden nicht unterstützt; ein Stick daran läuft meist über den USB-2-Teil des
   Hubs.
 - **Speicher:** Der Treiber meldet beim Start, wie viel er resident belegt („RDUSB: resident 23 KB“). Gemessen
-  in QEMU: nur OHCI 23 KB, nur EHCI 25 KB, nur UHCI 29 KB, EHCI mit UHCI-Begleitern 33 KB, xHCI ohne XMS 39 KB.
+  in QEMU: nur OHCI 23 KB, nur EHCI 25 KB, nur UHCI 29 KB, EHCI mit UHCI-Begleitern 33 KB, xHCI ohne XMS 40 KB.
   Der Code für Controller-Typen, die es im Rechner nicht gibt, und der INIT-Code werden nach dem Start frei und
   nehmen die Puffer auf; liegen sie am Ende, gibt der Treiber den Platz an DOS zurück. `/D` kostet 8 KB mehr.
   xHCI braucht zusätzlich etwas XMS (HIMEM), sonst 8 KB mehr. Ohne XMS gehen an xHCI höchstens vier Geräte
@@ -129,4 +132,4 @@ Suche die Nachricht `RD2_USB` (MsgRegister) an alle Tasks; die Shell liest dann 
 `test/usb.sh`: Hot-Plug, Lesen und Schreiben an UHCI, OHCI, EHCI und xHCI, Stick ohne Partitionen, Hubs
 (auch EHCI mit UHCI-Begleitern) und die Bedienung in RD2 (Menü, Dialog, Auswerfen).
 `test/usbfehler.sh`: abgelehnte Schreibbefehle, defekte Sektoren, Schreibschutz, Schreibcache, V86-Monitor nach dem
-Treiber, Datenträgerwechsel ohne neue Suche, vier Hubs an xHCI ohne und mit HIMEM. Getestet in QEMU, auf echter Hardware noch nicht abschließend.
+Treiber, Datenträgerwechsel ohne neue Suche, vier Hubs an xHCI ohne und mit HIMEM, langsame und hängende Sticks. Getestet in QEMU, auf echter Hardware noch nicht abschließend.
