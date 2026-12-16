@@ -369,6 +369,7 @@ typedef struct {
 #define M_BUTTONDOWN  0x0201                      /* p1 = Taste 1/2/3 | KS_* << 8 */
 #define M_BUTTONUP    0x0202
 #define M_DBLCLK      0x0203
+#define M_WHEEL       0x020A                      /* Mausrad: p1 = Raststufen (short, + = nach unten/zum Benutzer), p2 = MAKELONG(x, y) Client; DefWindowProc rollt 3 Zeilen je Stufe (WS_VSCROLL) oder gibt es an das Elternfenster (09.12.2026) */
 #define M_DROPFILES   0x0233                      /* p2 = HMEM mit Dateiliste (0-getrennt, 00 am Ende) */
 #define M_SOUNDDONE   0x0300                      /* p1 = 1 Musik, 2 Sample zu Ende (nicht nach ...Stop), 3 Haelfte p2 (0/1) gespielt (SM_HALBE), 4 Mischkanal p2 zu Ende */
 #define M_NETSTATE    0x0310                      /* p1 = NS_* des Netzes */
@@ -381,6 +382,7 @@ typedef struct {
 #define M_SETTINGS    0x0321                      /* Einstellungen geaendert (Farben, Sprache) */
 #define M_INITDIALOG  0x0330
 #define M_SYSMENU     0x0331                      /* an den Schreibtisch: Menue "RD" angeklickt, p1 = 1 Maus */
+#define M_TRAY        0x0332                      /* an den Schreibtisch: p1 = 1 Menueleiste neu gezeichnet (Uhr, Lautsprecher), 2 rechts in der Leiste geklickt, p2 = MAKELONG(x, y) (09.12.2026) */
 #define M_SCREENLOST  0x0322                      /* Vollbild (API 2.3): Alt+Tab, der Schirm gehoert RD2; nicht zeichnen, Klang still */
 #define M_SCREENBACK  0x0323                      /* Vollbild zurueck: ScreenRestore() und Bild neu zeichnen */
 #define M_USER        0x0400                      /* ab hier eigene */

@@ -62,6 +62,12 @@ Was sie nicht selbst behandeln, geben sie an DefWindowProc weiter.
 Wichtige Nachrichten: M_CREATE, M_PAINT (BeginPaint/EndPaint), M_KEY (p1 =
 Taste K_*), M_BUTTONDOWN, M_COMMAND (Menue, Knopf: p1 = id), M_TIMER,
 M_CLOSE, M_DESTROY (dann PostQuit).
+Mausrad (09.12.2026): M_WHEEL, p1 = Raststufen als short (+ = zum Benutzer
+hin, also nach unten), p2 = Mausposition im Fenster. Es geht an das Fenster
+unter dem Zeiger. DefWindowProc rollt Fenster mit WS_VSCROLL um 3 Zeilen je
+Stufe (M_SCROLL SB_LINEDOWN/SB_LINEUP) und reicht es sonst an das
+Elternfenster weiter; wer schon M_SCROLL kann, braucht also nichts zu tun.
+Treiber: RDMAUS (PS/2-Radmaus, serielle Microsoft-Radmaus) oder CuteMouse.
 
 
 3. Regeln

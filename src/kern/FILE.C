@@ -200,7 +200,7 @@ WORD RDK DriveInfo(WORD drive, DRIVEINFO FAR *di)       /* drive 1 = A: */
     for (i = 0; i < sizeof(DRIVEINFO); i++) p[i] = 0;
     if (!d) { kr.ax = 0x1900; rd_int(0x21, &kr); d = (kr.ax & 0xFF) + 1; }
     kr.ax = 0x4408; kr.bx = d; rd_int(0x21, &kr);
-    di->typ = CARRY ? DT_NONE : (kr.ax == 0 ? DT_FLOPPY : DT_HARD);
+    di->typ = CARRY ? DT_NONE : (kr.ax == 0 && d <= 2 ? DT_FLOPPY : DT_HARD);   /* Wechselmedium ab C: (USB-Stick, RDUSB.SYS): kein INT 13h, keine Wechselleitung (09.12.2026) */
     kr.ax = 0x4409; kr.bx = d; rd_int(0x21, &kr);
     if (!CARRY && (kr.dx & 0x1000)) di->typ = DT_NET;
     kr.ax = 0x440E; kr.bx = d; rd_int(0x21, &kr);

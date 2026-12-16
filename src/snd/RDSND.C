@@ -41,14 +41,15 @@ static void ein(WORD f);
 #pragma aux ein = "push ax" "popf" parm [ax]
 
 static BYTE gleich(LPCSTR a, const char *b) { while (*b) if ((*a++ & 0xDF) != (*b++ & 0xDF)) return 0; return *a == 0; }
-static void ton(WORD hz) { if (hz > 1) dv->beep(hz, 1); else dv->beep(0, 0); }
+static void ton(WORD hz) { if (hz > 1 && laut) dv->beep(hz, 1); else dv->beep(0, 0); }   /* Lautstaerke 0: auch der Lautsprecher still */
 static WORD laden(LPCSTR n)
 {
     FARPROC f; SNDDRV FAR *t;
     if (!(dm = ModLoad(n))) return 0;
     f = ModProc(dm, 1); t = f ? (SNDDRV FAR *)((void FAR * (RDAPI *)(void))f)() : 0;
     if (!t || t->h.typ != DRV_SND || t->h.groesse < sizeof(SNDDRV) || t->h.init(dpar)) { ModFree(dm); dm = 0; return 0; }
-    dv = t; return 1;
+    dv = t; if (t->volume) t->volume(2, laut);    /* Gesamtlautstaerke (Mischer ab SB Pro) aus RD2.INI */
+    return 1;
 }
 static const char ssys[] = "System";
 static void init(void)                            /* beim ersten Aufruf (laedt auf dem Stapel des Programms) */
@@ -62,6 +63,7 @@ static void init(void)                            /* beim ersten Aufruf (laedt a
     ProfileGetStr(ini, ssys, "Sound", "SPEAKER", w, sizeof w);
     sys = ProfileGetInt(ini, ssys, "Systemklang", 1) != 0;
     xrate = ProfileGetInt(ini, ssys, "MixRate", 0);
+    i = ProfileGetInt(ini, ssys, "Lautstaerke", 100); laut = i > 100 ? 127 : i * 127 / 100;   /* Regler in der Menueleiste (09.12.2026), Prozent */
     if (gleich(w, "SB")) {                        /* SB=A220 I5 D1 wie BLASTER (RD2SETUP) */
         static char b[24]; char *p = b, c; WORD v, ba;   /* im Datensegment: Stapel ist SS != DS */
         ProfileGetStr(ini, ssys, "SB", "A220 I5 D1", b, sizeof b);

@@ -141,7 +141,8 @@ void input_poll(void)
                 post_in(M_BUTTONDOWN, e[1] | (ks << 8), xy, x, y);
                 lastdown = now; ldx = x; ldy = y; ldb = e[1];
             }
-        } else post_in(M_BUTTONUP, e[1] | (ks << 8), xy, x, y);
+        } else if (e[0] == 4) post_in(M_WHEEL, e[1], xy, x, y);   /* Mausrad: Raststufen, + = nach unten */
+        else post_in(M_BUTTONUP, e[1] | (ks << 8), xy, x, y);
     }
     if (k_netpause) k_netpause(2);                /* RDTCP: Pakete bearbeiten (nicht aus dem Interrupt) */
     if (k_sndpause && (WORD)rd_ticks != sndt) { sndt = (WORD)rd_ticks; k_sndpause(2); }   /* RDSND: Musikende einmal je Takt (Diaet: Eingabe schneller) */
