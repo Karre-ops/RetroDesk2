@@ -2,7 +2,11 @@
 
 USB-Speicher sind USB-Sticks und USB-Festplatten (Mass Storage, Bulk-Only).
 
-Stand 09.12.2026, Branch `features-v1`. Alles 16 Bit (Real Mode), Treiber ab 386.
+Stand 16.12.2026. Alles 16 Bit (Real Mode), Treiber ab 386.
+
+> **Experimentell.** Die USB-Unterstützung ist in QEMU getestet, auf echter Hardware noch nicht abschließend. Bitte vorerst
+> nur Speicher verwenden, deren Daten entbehrlich oder gesichert sind. RD2 lädt den Treiber nicht von selbst: ohne die
+> Zeile in `CONFIG.SYS` (siehe unten) ist er nicht aktiv.
 
 ## Einrichten
 
@@ -120,5 +124,4 @@ Suche die Nachricht `RD2_USB` (MsgRegister) an alle Tasks; die Shell liest dann 
 `test/usb.sh`: Hot-Plug, Lesen und Schreiben an UHCI, OHCI, EHCI und xHCI, Stick ohne Partitionen, Hubs
 (auch EHCI mit UHCI-Begleitern) und die Bedienung in RD2 (Menü, Dialog, Auswerfen).
 `test/usbfehler.sh`: abgelehnte Schreibbefehle, defekte Sektoren, Schreibschutz, Schreibcache, V86-Monitor nach dem
-Treiber. Getestet in QEMU;
-auf echter Hardware noch nicht.
+Treiber. Getestet in QEMU, auf echter Hardware noch nicht abschließend.
