@@ -69,7 +69,11 @@ trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (
 
 - Ein Lesefehler im vorausgelesenen Bereich stört nicht: der Treiber liest dann nur noch die verlangten Sektoren einzeln.
 - Das Laufwerk wird nur abgeschaltet („nicht bereit“ bis zur nächsten Suche), wenn der Speicher gar nicht mehr antwortet
-  oder sein Datenträger fehlt. Nach einem einzelnen defekten Sektor oder bei Schreibschutz bleibt es benutzbar.
+  oder sein Datenträger fehlt oder getauscht wurde. Nach einem einzelnen defekten Sektor oder bei Schreibschutz bleibt es benutzbar.
+- **Karte im Kartenleser getauscht:** Meldet der Leser den Wechsel, schaltet der Treiber das Laufwerk ab und schreibt
+  nichts mehr, damit die FAT der alten Karte nicht auf der neuen landet. Danach „Suchen“ drücken. Besser vor dem
+  Tausch auswerfen.
+- **Langsam anlaufende Festplatten:** Die Suche wartet bis zu 15 s, bis ein Speicher bereit ist.
 - Überträgt der Speicher weniger Daten als verlangt, gilt das als Fehler.
 - Auswerfen, Neusuchen und das Ende von RD2 leeren den Schreibcache des Speichers (wichtig bei USB-Festplatten).
   Bestätigt er das nicht, meldet `RDUSB.EXE` es beim Auswerfen.
@@ -90,11 +94,12 @@ trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (
   mit FAT16 formatieren (bis 2 GB Partition). Sektoren größer als 512 Byte, exFAT und NTFS werden nicht unterstützt.
 - **USB-3-Hubs** (SuperSpeed-Hubs) werden nicht unterstützt; ein Stick daran läuft meist über den USB-2-Teil des
   Hubs.
-- **Speicher:** Der Treiber meldet beim Start, wie viel er resident belegt („RDUSB: resident 21 KB“). Gemessen
-  in QEMU: nur OHCI 21 KB, nur EHCI 23 KB, nur UHCI 26 KB, EHCI mit UHCI-Begleitern 30 KB, xHCI ohne XMS 37 KB.
+- **Speicher:** Der Treiber meldet beim Start, wie viel er resident belegt („RDUSB: resident 23 KB“). Gemessen
+  in QEMU: nur OHCI 23 KB, nur EHCI 25 KB, nur UHCI 29 KB, EHCI mit UHCI-Begleitern 33 KB, xHCI ohne XMS 39 KB.
   Der Code für Controller-Typen, die es im Rechner nicht gibt, und der INIT-Code werden nach dem Start frei und
   nehmen die Puffer auf; liegen sie am Ende, gibt der Treiber den Platz an DOS zurück. `/D` kostet 8 KB mehr.
-  xHCI braucht zusätzlich etwas XMS (HIMEM), sonst 8 KB mehr.
+  xHCI braucht zusätzlich etwas XMS (HIMEM), sonst 8 KB mehr. Ohne XMS gehen an xHCI höchstens vier Geräte
+  (Hubs zählen mit), weitere lehnt der Treiber ab.
   `DEVICEHIGH` geht nicht mit EMM386 (die Controller brauchen physische Adressen).
 - **EMM386:** Funktioniert (egal ob vor oder nach `RDUSB.SYS` geladen), aber langsamer (Registerzugriffe oberhalb 1 MB über INT 15h AH=87h). Ohne EMM386
   benutzt der Treiber den Unreal-Modus.
@@ -124,4 +129,4 @@ Suche die Nachricht `RD2_USB` (MsgRegister) an alle Tasks; die Shell liest dann 
 `test/usb.sh`: Hot-Plug, Lesen und Schreiben an UHCI, OHCI, EHCI und xHCI, Stick ohne Partitionen, Hubs
 (auch EHCI mit UHCI-Begleitern) und die Bedienung in RD2 (Menü, Dialog, Auswerfen).
 `test/usbfehler.sh`: abgelehnte Schreibbefehle, defekte Sektoren, Schreibschutz, Schreibcache, V86-Monitor nach dem
-Treiber. Getestet in QEMU, auf echter Hardware noch nicht abschließend.
+Treiber, Datenträgerwechsel ohne neue Suche, vier Hubs an xHCI ohne und mit HIMEM. Getestet in QEMU, auf echter Hardware noch nicht abschließend.

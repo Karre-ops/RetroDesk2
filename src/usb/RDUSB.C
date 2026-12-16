@@ -22,7 +22,7 @@ enum { S_FS = 0, S_LS = 1, S_HS = 2, S_SS = 3 };
 #define E_ZEIT  (-3)
 #define E_KURZ  (-4)                              /* weniger Daten als verlangt */
 #define E_SCHUTZ (-5)                             /* schreibgeschuetzt */
-#define E_WEG   (-6)                              /* Speicher antwortet nicht mehr */
+#define E_WEG   (-6)                              /* Speicher antwortet nicht mehr oder hat einen anderen Datentraeger */
 
 typedef struct HC {
     BYTE typ, bus, df, nports, an;                /* df = Geraet << 3 | Funktion */
@@ -630,6 +630,7 @@ static BYTE *xep(DEV *d, BYTE dci) { return xin + (WORD)d->hc->csz * (dci + 1); 
 static int xadresse(DEV *d)                       /* Slot holen, Adresse vergeben (EP0) */
 {
     HC *h = d->hc; int r; BYTE *s, *e; static const BYTE xs[4] = { 1, 2, 3, 4 };
+    if (!d->ctxp || !d->ring[0] || !d->ring[1] || !d->ring[2]) { dbg("xHCI: kein Speicher fuer das Geraet (HIMEM?)", 0); return E_FEHL; }   /* ohne XMS nur 4 Kontexte; Adresse 0 waere die Interrupttabelle */
     r = xbef(h, 0, 9UL << 10);
     if ((r & 0xFF) != 1) return E_FEHL;
     d->slot = (BYTE)(r >> 8);
@@ -882,7 +883,7 @@ static void hub_ports(DEV *h)
 /* ======================================================================== Mass Storage (Bulk-Only, SCSI) */
 static DWORD tag;
 static BYTE *cbw;                                 /* 32 Byte CBW, 16 Byte CSW, ab 64 REQUEST SENSE (18) */
-static WORD daten; static BYTE sns;               /* letzter Befehl: uebertragene Bytes; Fehlerursache (Sense Key) */
+static WORD daten; static BYTE sns, asc, ascq;    /* letzter Befehl: uebertragene Bytes; Fehlerursache (Sense Key, Zusatz) */
 static int reset_rec(DEV *d)                      /* Bulk-Only Mass Storage Reset, beide Halts weg */
 {
     dbg("Reset Recovery", d->addr);
@@ -923,10 +924,12 @@ static int scsi(DEV *d, BYTE lun, const BYTE *cdb, BYTE cl, BYTE in, WORD len)
 static const BYTE rs[6] = { 3, 0, 0, 0, 18, 0 }, tur[6] = { 0, 0, 0, 0, 0, 0 };
 static void ursache(DEV *d, BYTE lun)             /* nach CHECK CONDITION: REQUEST SENSE, Sense Key nach sns */
 {
-    sns = 0;
-    if (scsi(d, lun, rs, 6, 1, 18) == 0 && daten > 2) sns = (BYTE)(cbw[64 + 2] & 15);
-    dbg("Ursache", sns);
+    sns = asc = ascq = 0;
+    if (scsi(d, lun, rs, 6, 1, 18) == 0 && daten > 2) { sns = (BYTE)(cbw[64 + 2] & 15); if (daten > 13) { asc = cbw[64 + 12]; ascq = cbw[64 + 13]; } }
+    dbg("Ursache Key/ASC/ASCQ", ((DWORD)sns << 16) | ((WORD)asc << 8) | ascq);
 }
+/* Kartenleser: Karte getauscht (28h) oder andere Kapazitaet (2Ah/09h). Den Befehl dann nie wiederholen, er traefe den neuen Datentraeger */
+static BYTE getauscht(void) { return (BYTE)(sns == 6 && (asc == 0x28 || (asc == 0x2A && ascq == 9))); }
 static int msc_lesen(EINHEIT *u, DWORD lba, WORD n, BYTE schreib)   /* n Sektoren (<= 8) ueber bb */
 {
     BYTE c[10]; int r, k;
@@ -937,14 +940,14 @@ static int msc_lesen(EINHEIT *u, DWORD lba, WORD n, BYTE schreib)   /* n Sektore
     for (k = 0; k < 3; k++) {
         r = scsi(u->d, u->lun, c, 10, !schreib, n * 512);
         if (r == 0) return 0;
-        if (r == 1) { ursache(u->d, u->lun); if (schreib && sns == 7) return E_SCHUTZ; }
+        if (r == 1) { ursache(u->d, u->lun); if (schreib && sns == 7) return E_SCHUTZ; if (u->da && getauscht()) return E_WEG; }   /* da = 0: erste Meldung bei der Suche */
         else mdelay(50);
     }
     if (r == 1) return sns == 2 ? E_WEG : E_FEHL; /* 2 = nicht bereit (Karte entnommen) */
     if (r == E_KURZ) return E_FEHL;
     r = scsi(u->d, u->lun, tur, 6, 0, 0);         /* Uebertragung gescheitert: Speicher weg oder nur dieser Sektor? */
     if (r < 0) return E_WEG;
-    if (r) ursache(u->d, u->lun);
+    if (r) { ursache(u->d, u->lun); if (u->da && getauscht()) return E_WEG; }
     return E_FEHL;
 }
 /* Schreibcache des Speichers leeren (SYNCHRONIZE CACHE), vor dem Auswerfen, Trennen und Neusuchen. 0 = ok oder unnoetig */
@@ -957,7 +960,7 @@ static BYTE leeren(EINHEIT *u)
     for (k = 0; k < 3; k++) {
         r = scsi(u->d, u->lun, sy, 10, 0, 0);
         if (r == 0) return 0;
-        if (r == 1) { ursache(u->d, u->lun); if (sns == 5) return 0; }   /* 5 = Befehl unbekannt: kein Cache */
+        if (r == 1) { ursache(u->d, u->lun); if (sns == 5) return 0; if (getauscht()) return 1; }   /* 5 = Befehl unbekannt: kein Cache */
     }
     dbg("Cache leeren gescheitert", (WORD)r);
     return 1;
@@ -967,7 +970,7 @@ static EINHEIT *frei_einheit(void) { WORD i; for (i = 0; i < nein; i++) if (!ein
 static int msc_an(DEV *d)
 {
     EINHEIT *u = frei_einheit(); BYTE c[12]; int r; WORD i, k;
-    static const BYTE inq[6] = { 0x12, 0, 0, 0, 36, 0 };
+    static const BYTE inq[6] = { 0x12, 0, 0, 0, 36, 0 }, anl[6] = { 0x1B, 0, 0, 0, 1, 0 };   /* INQUIRY, START STOP UNIT (anlaufen) */
     if (!u) return E_FEHL;
     if (d->hc->typ == T_UHCI || d->hc->typ == T_OHCI) { if (!d->mpsin) d->mpsin = 64; if (!d->mpsout) d->mpsout = 64; }
     if (scsi(d, 0, inq, 6, 1, 36) != 0) { if (scsi(d, 0, inq, 6, 1, 36) != 0) return E_FEHL; }
@@ -975,11 +978,15 @@ static int msc_an(DEV *d)
     for (i = 8; i < 32; i++) { BYTE z = bb[i]; if (z < ' ' || z > 126) z = ' '; if (z == ' ' && (k == 0 || u->name[k - 1] == ' ')) continue; u->name[k++] = z; if (k == 24) break; }
     while (k && u->name[k - 1] == ' ') k--;
     u->name[k] = 0;
-    for (i = 0; i < 30; i++) {                    /* bis zu 3 s auf "bereit" warten */
+    for (i = k = 0; i < 150; i++) {               /* bis zu 15 s auf "bereit" warten (Festplatten laufen an) */
         r = scsi(d, 0, tur, 6, 0, 0);
         dbg("TEST UNIT READY", (WORD)r);
         if (r == 0) break;
-        if (r == 1) scsi(d, 0, rs, 6, 1, 18);
+        if (r == 1) {
+            ursache(d, 0);
+            if (sns == 2 && asc == 0x3A && i >= 5) return E_FEHL;   /* Kartenleser ohne Karte */
+            if (sns == 2 && asc == 4 && ascq == 2) scsi(d, 0, anl, 6, 0, 0);   /* wartet auf den Startbefehl */
+        } else if (++k == 3) return E_FEHL;       /* antwortet nicht */
         mdelay(100);
     }
     nfill(c, 0, 12); c[0] = 0x25;
