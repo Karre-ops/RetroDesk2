@@ -1,0 +1,127 @@
+; Ressourcen fuer RDDATEI.EXE
+SPRACHE DE
+TEXTE
+  1 "Dateimanager"
+  2 "Ordner"
+  3 "Diskette"
+  4 "Festplatte"
+  5 " Objekte"
+  6 " markiert, "
+  7 "Frei: "
+  8 "Zu viele Eintr„ge oder zu wenig Speicher: Liste unvollst„ndig."
+  9 "Der Server ist noch besch„ftigt."
+ 10 "Name"
+ 11 "Gr”áe"
+ 12 "Datum"
+ 13 "Zeit"
+ 14 "Attr"
+ 15 "Fehlt oder passt nicht in den Speicher: "
+ 16 "Nicht lesbar: "
+ 17 "L„sst sich hier nicht ”ffnen: "
+ 18 "Dateien auf dem Server zuerst auf ein Laufwerk kopieren."
+ 19 "Verbindung getrennt."
+ 20 "Ordner (Laufwerk:\\Pfad oder /Serverpfad):"
+ 40 "Kein FTP-Server eingetragen (RD > Netzwerk, Seite 4 Dienste)."
+ 41 "Verbinde mit "
+ 42 "Kein Netz (RD > Netzwerk)."
+ 43 "Server nicht gefunden: "
+ 44 "Keine Verbindung zum Server."
+ 45 "Der Server hat die Verbindung beendet."
+ 46 "Server: "
+ 47 "Lese "
+ENDE
+MENU 1
+  POPUP "&Datei"
+    ITEM "™&ffnen\tEingabe"          101
+    ITEM "&Gehe zu Ordner...\tStrg+L" 103
+    ITEM "&Aktualisieren\tF5"        102
+    TRENNER
+    ITEM "&Beenden\tAlt+X"           109
+  ENDE
+  POPUP "&Bearbeiten"
+    ITEM "&Alles markieren\tStrg+A"  201
+    ITEM "Markierung &umkehren"      202
+  ENDE
+  POPUP "&Ansicht"
+    ITEM "Nach &Name"                301
+    ITEM "Nach &Typ"                 302
+    ITEM "Nach &Gr”áe"               303
+    ITEM "Nach &Datum"               304
+    ITEM "&Absteigend"               305
+    TRENNER
+    ITEM "&Versteckte zeigen"        306
+    ITEM "&Baum zeigen"              307
+    TRENNER
+    ITEM "&Zurck\tAlt+Links"        308
+    ITEM "V&orw„rts\tAlt+Rechts"     309
+    ITEM "Ebene &h”her\tRcktaste"   310
+  ENDE
+  POPUP "&Netz"
+    ITEM "FTP &verbinden"            401
+    ITEM "&Trennen"                  402
+  ENDE
+ENDE
+SPRACHE EN
+TEXTE
+  1 "File manager"
+  2 "Folders"
+  3 "Floppy disk"
+  4 "Hard disk"
+  5 " objects"
+  6 " selected, "
+  7 "Free: "
+  8 "Too many entries or not enough memory: list incomplete."
+  9 "The server is still busy."
+ 10 "Name"
+ 11 "Size"
+ 12 "Date"
+ 13 "Time"
+ 14 "Attr"
+ 15 "Missing or does not fit into memory: "
+ 16 "Cannot read: "
+ 17 "Cannot be opened here: "
+ 18 "Copy files from the server to a drive first."
+ 19 "Disconnected."
+ 20 "Folder (drive:\\path or /server path):"
+ 40 "No FTP server set (RD > Network, page 4 Services)."
+ 41 "Connecting to "
+ 42 "No network (RD > Network)."
+ 43 "Server not found: "
+ 44 "No connection to the server."
+ 45 "The server closed the connection."
+ 46 "Server: "
+ 47 "Reading "
+ENDE
+MENU 1
+  POPUP "&File"
+    ITEM "&Open\tEnter"              101
+    ITEM "&Go to folder...\tCtrl+L"  103
+    ITEM "&Refresh\tF5"              102
+    TRENNER
+    ITEM "E&xit\tAlt+X"              109
+  ENDE
+  POPUP "&Edit"
+    ITEM "Select &all\tCtrl+A"       201
+    ITEM "&Invert selection"         202
+  ENDE
+  POPUP "&View"
+    ITEM "By &name"                  301
+    ITEM "By &type"                  302
+    ITEM "By &size"                  303
+    ITEM "By &date"                  304
+    ITEM "D&escending"               305
+    TRENNER
+    ITEM "Show &hidden"              306
+    ITEM "Show t&ree"                307
+    TRENNER
+    ITEM "&Back\tAlt+Left"           308
+    ITEM "&Forward\tAlt+Right"       309
+    ITEM "&Up\tBackspace"            310
+  ENDE
+  POPUP "&Network"
+    ITEM "FTP &connect"              401
+    ITEM "&Disconnect"               402
+  ENDE
+ENDE
+SPRACHE ALLE
+SYMBOL 1 "RDDATEI.ICO"

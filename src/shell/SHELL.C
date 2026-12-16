@@ -65,7 +65,7 @@ typedef struct { HWND w; char pfad[68]; HMEM h; short n, sel, oben, spalten, zei
 static HINST inst; static HWND desk; static HMENU msys, mbar;
 static short W, H, mh, th, ih, zh;                /* Schirm, Menueleiste, Textzeile, Symbol, Zellenhoehe */
 static char lw[26], lt[26]; static short nlw, lsel;   /* Laufwerke: Buchstabe, Typ */
-static BYTE ue, un; static WORD musb;            /* RDUSB.SYS: erstes Laufwerk (0 = A:), Anzahl; Nachricht "RD2_USB" von RDUSB.EXE */
+static BYTE ue, un; static WORD musb, mst;            /* RDUSB.SYS: erstes Laufwerk (0 = A:), Anzahl; Nachricht "RD2_USB" von RDUSB.EXE */
 extern DWORD u2f(WORD ax, WORD bx, void __far *p);   /* INT 2Fh AH=D5h; liefert DX:AX */
 #pragma aux u2f = "int 2Fh" parm [ax] [bx] [es di] value [dx ax] modify [cx];
 static void lwlesen(void)                         /* Laufwerke, nur Typ; USB-Laufwerke nur mit lesbarem Stick (RDUSB.SYS Info Byte 0) */
@@ -1209,9 +1209,11 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
     dbg("bereit");
     mprg = MsgRegister("RD2_PROGRAMME");          /* RDSETUP: PROGRAMM.LST geaendert */
     if (un) musb = MsgRegister("RD2_USB");
+    mst = MsgRegister("RD2_START");               /* Dateimanager: Datei oeffnen, p1 = HMEM mit dem Pfad */
     while (GetMessage(&m)) {
         WORD __near *z = (WORD __near *)&stkbot, f;      /* nie benutzter Stapel (Startcode loescht ihn): neuer Tiefstwert -> COM1 */
         if (m.msg == mprg && mprg) { dbg("Programme neu"); prgladen(); continue; }
+        if (m.msg == mst && mst) { char FAR *q = (char FAR *)MemLock(m.p1); if (q) { scpy(buf, q, 80); MemUnlock(m.p1); MemFree(m.p1); starten(buf); } continue; }
         if (m.msg == musb && musb) { dbg("USB neu"); lwlesen(); InvalidateRect(desk, 0, FALSE); continue; }   /* RDUSB.EXE: gesucht/ausgeworfen */
         DispatchMessage(&m);
         for (f = 0; !z[f]; f++) ;

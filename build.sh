@@ -106,6 +106,8 @@ app apps/uhr/UHR.C UHR.EXE "Uhr"   # voller Stapel: GetDC laedt Treiber und Modu
 app apps/notiz/NOTIZ.C NOTIZ.EXE "Notizblock"
 app apps/net/RDNET.C RDNET.EXE "Netzwerk"
 app apps/net/RDFTP.C RDFTP.EXE "FTP"
+APPFLAGS="-i=apps/datei" app apps/datei/RDDATEI.C RDDATEI.EXE "Dateimanager"   # Baum + Liste, Laufwerke und FTP (ersetzt spaeter RDFTP)
+modul apps/datei/DATFTP.C DATFTP.MOD "Dateimanager FTP" 0 M "-i=apps/datei -ml -r"
 app apps/net/RDIRC.C RDIRC.EXE "IRC"
 app apps/dos/RDSHELL.C RDSHELL.EXE "DOS-Fenster"
 app apps/rechner/RECHNER.C RECHNER.EXE "Rechner"
