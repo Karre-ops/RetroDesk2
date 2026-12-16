@@ -31,5 +31,6 @@ pruef "RD2/32: Rueckruf Teiler 1 mit 145,6 Hz (275..310)" "[ $T1 -ge 275 ] && [ 
 pruef "RD2/32: Teiler 8 (T1/8 +-2), TaktCount passt (+-3)" "[ $T8 -ge $(( T1 / 8 - 2 )) ] && [ $T8 -le $(( T1 / 8 + 2 )) ] && [ $TK -ge $(( T1 - 3 )) ] && [ $TK -le $(( T1 + 3 )) ]"
 pruef "RD2/32: BIOS-Uhr 18,2 Hz (34..39)" "[ $BI -ge 34 ] && [ $BI -le 39 ]"
 pruef "RD2/32: Rueckrufe auch in einer Schleife ohne API, TaktKill haelt an" "tr -d '\r' < $SER | grep -q 'TAKT32: Schleife ok' && [ $KI -le 1 ]"
+pruef "RD2/32: JoyRead erreichbar (ohne Gameport Fehler 8)" "[ $(v JoyRead) = 8 ]"
 pruef "RD2/32: Ende, Speicher vollstaendig zurueck" "tr -d '\r' < $SER | grep -q 'TAKT32: Ende' && tr -d '\r' < $SER | grep -q 'RD2: Speicher vollstaendig zurueck'"
 [ $F = 0 ] && echo "TAKT: alles ok"; exit $F

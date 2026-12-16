@@ -302,6 +302,8 @@ SwapReserveKB=64   ; freier Platz nach Dateiwachstum, 0 = keine Reserve
 Netz=PAKET          ; PAKET (Paketreiber), KEIN
 Sprache=DE
 Systemklang=1
+[Joystick]          ; JOYSTICK.EXE: A0=..A3= klein,mitte,gross je Achse, Vier=1 ein Joystick mit vier Achsen
+
 [Drucker]           ; OPTIONEN, Karte Drucker
 Treiber=ESCP24      ; EPSON9 (9 Nadeln), ESCP24 (24 Nadeln, ESC/P2), PCL (HP PCL 3/5)
 Port=1              ; 1, 2 = LPT1/LPT2, 0 = Datei (Datei=Pfad, sonst DRUCK.PRN)

@@ -28,6 +28,8 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     aus("JOYTEST: Start");
     DbgHex("JOYTEST: Kalibrieren A", JoyCalibrate(0));
     for (r = 0; r < 3; r++) { zeig(0); zeig(1); for (n = 0; n < 200; n++) TaskYield(); }
+    for (r = n = 0; r < 300; r++) { if (JoyRead(0, 0)) n++; TaskYield(); }   /* Ueberlauf des Zeitgebers (Teiler 8192): darf keine Messung kosten */
+    { char z[] = "JOYTEST: Fehlmessungen A 000"; z[25] = (char)('0' + n / 100); z[26] = (char)('0' + n / 10 % 10); z[27] = (char)('0' + n % 10); aus(z); }
     aus("JOYTEST: Ende"); if (df >= 0) FileClose(df);
     return 0;
 }

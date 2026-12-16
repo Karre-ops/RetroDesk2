@@ -264,6 +264,7 @@ RDF(0x12D, WORD,    SndTonePlay,    (HMEM daten, WORD flags))     /* Tonfolge: W
 /* ---- Eingabe ------------------------------------------------------------- */
 RDF(0x12F, WORD,    JoyRead,        (WORD nr, JOYSTATE FAR *js))   /* RD2.LIB (JOY.C): x/y -100..100, Tasten Bit 0/1 */
 RDF(0x130, WORD,    JoyCalibrate,   (WORD nr))                     /* RD2.LIB: jetzige Lage = Mitte */
+RDF(0x131, WORD,    JoyReadEx,      (WORD nr, JOYEX FAR *je))      /* RD2.LIB (API 2.5): bis 4 Achsen, Rundblick, 9 Tasten, SideWinder digital; 0 = ok */
 
 /* ---- Netz (RDNET) ---------------------------------------------------- */
 RDF(0x139, WORD,    NetCaps,        (NETINFO FAR *ni))            /* 0 = Netz bereit */

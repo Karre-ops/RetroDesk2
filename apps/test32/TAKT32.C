@@ -23,6 +23,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     TaktKill(a); i = n1; t0 = TickCount(); while (TickCount() - t0 < 300) TaskYield();
     DbgHex("TAKT32: nach Kill", n1 - i);
     TaktKill(b);
+    { JOYSTATE js; DbgHex("TAKT32: JoyRead", JoyRead(0, &js)); }   /* RD32.MOD traegt es ein: ohne Gameport 8, nicht 0 */
     DbgPrint("TAKT32: Ende");
     return 0;
 }

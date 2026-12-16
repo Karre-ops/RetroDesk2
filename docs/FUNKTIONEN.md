@@ -1,4 +1,4 @@
-# RD2 API 2.4: Funktionsliste (Stand 26.11.2026)
+# RD2 API 2.5: Funktionsliste (Stand 16.12.2026)
 
 Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Hand ändern.
 
@@ -213,6 +213,7 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x12D | Sound | `WORD SndTonePlay(HMEM daten, WORD flags)` |
 | 0x12F | Eingabe | `WORD JoyRead(WORD nr, JOYSTATE FAR *js)` |
 | 0x130 | Eingabe | `WORD JoyCalibrate(WORD nr)` |
+| 0x131 | Eingabe | `WORD JoyReadEx(WORD nr, JOYEX FAR *je)` |
 | 0x139 | Netz | `WORD NetCaps(NETINFO FAR *ni)` |
 | 0x13A | Netz | `WORD NetStart(HWND melden)` |
 | 0x13B | Netz | `WORD NetResolve(HWND melden, LPCSTR host)` |

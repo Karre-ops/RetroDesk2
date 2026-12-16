@@ -94,6 +94,11 @@ static void mcbs(WORD nachher)
     }
 }
 static void __far __pascal __loadds taskende(WORD t);
+/* Joystick: JoyRead/JoyCalibrate/JoyReadEx stehen in RD2.LIB (sdk/JOY.C), nicht im Kern. Hier eingebunden und in die
+ * API-Tabelle eingetragen, damit 32-Bit-Programme sie ueber die Bruecke erreichen (16.12.2026). */
+static WORD RDEXPORT j_read(WORD nr, JOYSTATE FAR *js) { return JoyRead(nr, js); }
+static WORD RDEXPORT j_kal(WORD nr) { return JoyCalibrate(nr); }
+static WORD RDEXPORT j_ex(WORD nr, JOYEX FAR *je) { return JoyReadEx(nr, je); }
 static WORD dpmi(void)
 {
     WORD paras = 0, eo = 0, es_ = 0, ok = 0, seg; BYTE fl = 0; HMEM h; BYTE FAR *p;
@@ -122,6 +127,7 @@ static WORD dpmi(void)
         seg = FP_SEG(p) + ((FP_OFF(p) + 15) >> 4);
     }
     *(void (__far __pascal * __far *)(WORD))(void __far *)((FARPROC __far *)_rd2api)[0x036] = taskende;   /* RDO_TASKENDE: Kern meldet jedes Taskende */
+    { FARPROC __far *t = (FARPROC __far *)_rd2api; t[0x12F] = (FARPROC)j_read; t[0x130] = (FARPROC)j_kal; t[0x131] = (FARPROC)j_ex; }
     g.api = _rd2api; g.svcsp = (WORD)&g_stktop;
     mcbs(0);
     dpmi_enter(seg);

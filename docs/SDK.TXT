@@ -278,11 +278,23 @@ fest. Schriften werden mit der Aufloesung skaliert. Beispiel: apps/test/PRNTEST.
 
 5e. Joystick
 ---------------------------------------------------------------
-  JOYSTATE js;  if (JoyRead(0, &js)) ...   0 = Joystick A, 1 = B
+  JOYSTATE js;  if (!JoyRead(0, &js)) ...   0 = Joystick A, 1 = B
 js.x, js.y -100..100 (Mitte 0, links/oben negativ), js.tasten Bit 0 = Feuer 1,
 Bit 1 = Feuer 2. JoyCalibrate(0): jetzige Lage ist die Mitte (Knueppel
-loslassen). Ohne Joystick 0, LastError RD_ERR_NOTSUP. Laeuft in RD2.LIB
-(Gameport 201h, gemessen mit dem Zeitgeber, auf XT und Pentium gleich).
+loslassen). Rueckgabe 0 = gelesen, ohne Joystick RD_ERR_NOTSUP. Laeuft in
+RD2.LIB (Gameport 201h, gemessen mit dem Zeitgeber, auf XT und Pentium gleich).
+Ab API 2.5: JOYEX j;  if (!JoyReadEx(0, &j)) ...
+  j.art       JA_ANALOG, JA_3DPRO, JA_PREC, JA_FFPRO (Microsoft SideWinder)
+  j.achsen    Bits JX_X, JX_Y, JX_RUDER, JX_SCHUB, JX_HUT: was es gibt
+  j.x, j.y, j.ruder  -1000..1000;  j.schub  0..1000
+  j.hut       Rundblick: 0 Mitte, 1 oben, 2 rechts oben, 3 rechts .. 8
+  j.tasten    Bit 0 = Taste 1 .. Bit 8 = Taste 9;  j.roh  Rohwerte
+SideWinder 3D Pro und Precision Pro werden von selbst erkannt (digital, ab
+386) und kalibrieren sich selbst; JoyRead liefert bei ihnen x, y und zwei
+Tasten. Der erste Aufruf sucht und dauert bis zu 0,2 s, danach hoechstens 1 ms
+(gesperrte Interrupts), neue Werte kommen alle 14 ms. JoyCalibrate(0) sucht neu.
+Kalibrierung und vier Achsen: JOYSTICK.EXE (Optionen > Maus), RD2.INI
+[Joystick] A0=..A3=, Vier=1. RD2/32: dieselben Funktionen (RD32.MOD).
 
 5f. FM-Klang (AdLib, OPL2/OPL3)
 ---------------------------------------------------------------
@@ -338,6 +350,7 @@ Programme pruefen Neuerungen mit KernVersion() >= ..., bevor sie sie nutzen.
        (0x127-0x12B, 5c), SndMusicMem und SndTonePlay (0x12C-0x12D, 5h).
        RD2.LIB: ScreenModeVesa, ScreenVesaList, ScreenPut
        (VESA fuer 16 Bit, Abschnitt Vollbild). DirGet: Puffer RD_DIRMAX Bytes.
+  2.5  JoyReadEx (0x131, Abschnitt 5e); JoyRead auch in RD2/32.
 Ein Programm, das mit einer neueren API gebaut ist, startet auf einem
 aelteren Kern nicht (RD_ERR_VERSION).
 
