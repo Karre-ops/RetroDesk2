@@ -2,6 +2,10 @@
 ; Belegt den Speicher oberhalb 512 KB (Strategie "letzter passender Block"), schreibt DOS (8) als Besitzer ein, damit
 ; der Block nach dem Programmende bleibt, und setzt 40:13 auf 512. nasm -f bin -o KB512.COM KB512.ASM
         org 100h
+        mov sp, 400h            ; eigenen Block auf 1 KB verkleinern, sonst gehoert einem .COM aller Speicher (16.12.2026)
+        mov bx, 40h
+        mov ah, 4Ah
+        int 21h
         int 12h                 ; KB laut BIOS
         cmp ax, 512
         jbe fertig

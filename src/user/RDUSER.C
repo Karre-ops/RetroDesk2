@@ -782,7 +782,7 @@ DWORD RDEXPORT u_DefWindowProc(HWND h, WORD m, WORD p1, DWORD p2)
         else if (w_[i].parent) sendi(w_[i].parent, M_WHEEL, p1, p2);
         return 0;
     case M_KEY:
-        if (p1 == 0x100 + 0x3E && (HIWORD(p2) & KS_ALT)) PostMessage(hw(top(i)), M_CLOSE, 0, 0);   /* Alt+F4 */
+        if ((p1 == 0x16B || p1 == 0x100 + 0x3E) && (HIWORD(p2) & KS_ALT)) PostMessage(hw(top(i)), M_CLOSE, 0, 0);   /* Alt+F4 */
         else if (p1 == K_F10 && top(i) == act) menulauf(act, 0, 0);
         else if (p1 == 0x171 && (HIWORD(p2) & KS_ALT)) maxi(top(i));   /* Alt+F10 */
         else if ((p1 == 0x1A5 || p1 == 0x16D) && (HIWORD(p2) & KS_ALT)) {   /* Alt+Tab (101er-BIOS), Alt+F6 (jedes BIOS) */

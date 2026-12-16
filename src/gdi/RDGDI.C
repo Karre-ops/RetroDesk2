@@ -196,10 +196,11 @@ static void zhin(void)                            /* Zeiger an (mx, my) zeichnen
     con = 1;
     drv->cursor(zx, zy, gk.zb);
 }
-/* Zeichenaufruf beruehrt l..r-1, t..b-1 (Geraetekoordinaten) */
+/* Zeichenaufruf beruehrt l..r-1, t..b-1 (Geraetekoordinaten). Waagrecht mit Rand: die Treiber sichern unter dem
+   Zeiger ganze Bytes (x & ~7, 24 Punkte), sonst kaeme dort spaeter altes Bild zurueck (16.12.2026) */
 static void ex(short l, short t, short r, short b)
 {
-    if (con && dv == drv && l < zx + zw && r > zx && t < zy + zh && b > zy) zweg();
+    if (con && dv == drv && l < zx + 24 && r > zx - 8 && t < zy + zh && b > zy) zweg();
 }
 #pragma aux mhandler parm [ax] [bx] [cx] [dx]
 static void __far __loadds mhandler(WORD ev, WORD bt, WORD x, WORD y)
