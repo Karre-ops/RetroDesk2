@@ -21,6 +21,27 @@ Stand 16.12.2026. Joysticks am Gameport (15-polig, Adresse 201h). USB-Joysticks 
 - **Protokoll** schreibt `JOYSTICK.TXT` in den RD2-Ordner. Wenn ein Joystick nicht oder falsch erkannt wird, bitte diese Datei
   mitschicken: Sie enthält die Erkennung, die Datenpakete und eine Aufnahme des Gameports.
 
+## Test am echten Gerät (offen)
+
+Gesucht: SideWinder 3D Pro oder Precision Pro an einem Rechner ab 486 mit Gameport.
+
+1. Branch `Joystick` bauen (siehe README) und RD2 von dem damit erzeugten Diskettensatz installieren oder aktualisieren.
+   Nur `JOYSTICK.EXE` zu kopieren reicht nicht, es braucht den neuen Kern (API 2.5). `JOYSTICK.EXE` liegt auf Diskette 3.
+2. Joystick an den Gameport stecken, **Optionen → Maus → „Joystick…“** öffnen.
+3. Steht oben das richtige Modell?
+4. Alles einmal bewegen: Knüppel, Drehgriff, Schub, Rundblick und jede Taste. Laufen Ruder und Schub in die richtige
+   Richtung? Passen Rundblick und Tastennummern?
+5. **„Protokoll“** drücken und `JOYSTICK.TXT` aus dem RD2-Ordner schicken, auch wenn alles klappt. Bitte Rechner und
+   Soundkarte (Gameport) dazuschreiben.
+
+Stand der Prüfung:
+
+- SideWinder nur gegen Nachbildungen geprüft (64 Prüfungen). Nachbildung und Treiber folgen beide dem Linux-Treiber, ein
+  gemeinsamer Denkfehler fiele dort nicht auf.
+- Analog in DOSBox geprüft, dort steht der Knüppel immer in der Mitte.
+- Der volle Testlauf (`test/voll.sh`) folgt nach dem Test am Gerät; erst danach soll der Branch nach `main`.
+- Diskette 3 hat noch rund 31 KB frei, wichtig für den geplanten neuen Dateimanager.
+
 ## Grenzen
 
 - Der SideWinder schickt seine Daten im Takt weniger Mikrosekunden. Rechner, die den Gameport nicht alle 3,5 µs abfragen
