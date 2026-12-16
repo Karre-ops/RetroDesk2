@@ -154,10 +154,12 @@ static DWORD rdh(struct HC *h, WORD o);
 #define RD(h, o)    rdh((h), (o))
 #define WR(h, o, v) wr((h)->op + (o), (DWORD)(v))
 
-/* ---- Zeit: Port 61h Bit 4 wechselt alle 15,085 us (AT-Auffrischung) ---- */
+/* ---- Zeit: Port 61h Bit 4 wechselt alle 15,085 us (AT-Auffrischung). In QEMU kippt es bei jedem Lesen, aus 5 s
+ * wurden 35 ms: eichen() vergleicht bei INIT mit dem BIOS-Takt, zf = Faktor (echte Rechner: 1) (16.12.2026) ---- */
+static WORD zf = 1;
 static void udelay(WORD us)
 {
-    WORD n = us / 15 + 1; BYTE a = inb(0x61) & 0x10, b;
+    DWORD n = (DWORD)(us / 15 + 1) * zf; BYTE a = inb(0x61) & 0x10, b;
     while (n) { b = inb(0x61) & 0x10; if (b != a) { a = b; n--; } }
 }
 static void mdelay(WORD ms) { while (ms--) udelay(1000); }
@@ -533,32 +535,34 @@ static int ebulk(DEV *d, BYTE in, BYTE *buf, WORD len)
 /* a = DCBAA, b = Befehlsring (16 TRBs), c = Ereignisring (32 TRBs), erst; Ringe der Geraete 8 TRBs (letzter = Link) */
 static BYTE *xin;                                 /* Eingabekontext (gemeinsam, 33 x 64 Byte) */
 #define XPS(p) (0x400 + 0x10 * (p))
-static void xput(BYTE *ring, WORD n, WORD *ix, BYTE *cy, DWORD p0, DWORD p1, DWORD st, DWORD ctl)
+static DWORD xput(BYTE *ring, WORD n, WORD *ix, BYTE *cy, DWORD p0, DWORD p1, DWORD st, DWORD ctl)   /* liefert die Adresse des TRB */
 {
-    BYTE *t = ring + 16 * *ix;
+    BYTE *t = ring + 16 * *ix; DWORD adr = PHYS(t);
     W32(t, 0) = p0; W32(t, 4) = p1; W32(t, 8) = st; W32(t, 12) = ctl | *cy;
     if (++*ix == n - 1) {                         /* Link zurueck an den Anfang, Zyklus wechseln */
         t = ring + 16 * (n - 1); W32(t, 0) = PHYS(ring); W32(t, 4) = 0; W32(t, 8) = 0; W32(t, 12) = (6UL << 10) | 2 | *cy;
         *ix = 0; *cy ^= 1;
     }
+    return adr;
 }
-static int xwarte(HC *h, BYTE typ, BYTE slot, DWORD *st)   /* naechstes Ereignis des Typs (32 Transfer, 33 Befehl): Code */
+/* naechstes Ereignis des Typs (32 Transfer, 33 Befehl): Code. Verspaetete Ereignisse anderer Endpunkte und TRBs (trb, 0 = jeder) verwerfen */
+static int xwarte(HC *h, BYTE typ, BYTE slot, BYTE dci, DWORD trb, DWORD *st)
 {
     WORD ms = 0, k = 0;
     while (ms < 5000) {
-        BYTE *e = h->c + 16 * h->ei; DWORD ctl = W32(e, 12), s = W32(e, 8);
+        BYTE *e = h->c + 16 * h->ei; DWORD ctl = W32(e, 12), s = W32(e, 8), a = W32(e, 0);
         if ((BYTE)(ctl & 1) != h->ec) { udelay(100); if (++k == 10) { k = 0; ms++; } continue; }
         if (++h->ei == 32) { h->ei = 0; h->ec ^= 1; }
         wr(h->rt + 0x38, PHYS(h->c + 16 * h->ei) | 8); wr(h->rt + 0x3C, 0);   /* ERDP, EHB loeschen */
-        if ((BYTE)((ctl >> 10) & 63) == typ && (typ == 33 || (BYTE)(ctl >> 24) == slot)) { if (st) *st = s; return (int)(s >> 24) | (typ == 33 ? (int)((ctl >> 24) << 8) : 0); }
+        if ((BYTE)((ctl >> 10) & 63) == typ && (!trb || !a || a == trb) && (typ == 33 || ((BYTE)(ctl >> 24) == slot && ((BYTE)(ctl >> 16) & 31) == dci))) { if (st) *st = s; return (int)(s >> 24) | (typ == 33 ? (int)((ctl >> 24) << 8) : 0); }
     }
     return E_ZEIT;
 }
 static int xbef(HC *h, DWORD p0, DWORD ctl)       /* Befehl; liefert Code | Slot << 8 */
 {
-    xput(h->b, 16, &h->ci, &h->cc, p0, 0, 0, ctl);
+    DWORD t = xput(h->b, 16, &h->ci, &h->cc, p0, 0, 0, ctl);
     wr(h->db, 0);
-    return xwarte(h, 33, 0, 0);
+    return xwarte(h, 33, 0, 0, t, 0);
 }
 static void xhandoff(HC *h)
 {
@@ -657,7 +661,7 @@ static int xmps0(DEV *d, WORD mps)                /* EP0-Paketgroesse aendern (E
     if ((r & 0xFF) != 1) return E_FEHL;
     d->mps0 = mps; return 0;
 }
-static int xkonfig(DEV *d)                        /* Bulk-Endpunkte (Stick) oder Hub-Angaben eintragen */
+static int xkonfig(DEV *d, BYTE neu)              /* Bulk-Endpunkte (Stick) oder Hub-Angaben eintragen; neu: Endpunkte ersetzen (Toggle 0, Ringe leer) */
 {
     static const BYTE xs[4] = { 1, 2, 3, 4 }; BYTE *s, *e, di, dout, m = 1; int r;
     nfill(xin, 0, 33 * 64);
@@ -668,6 +672,7 @@ static int xkonfig(DEV *d)                        /* Bulk-Endpunkte (Stick) oder
     if (d->msc) {
         di = xdci(d->epin, 1); dout = xdci(d->epout, 0); m = di > dout ? di : dout;
         W32(xin, 4) |= (1UL << di) | (1UL << dout);
+        if (neu) W32(xin, 0) = (1UL << di) | (1UL << dout);
         e = xep(d, di); W32(e, 4) = (3UL << 1) | (6UL << 3) | ((DWORD)d->mpsin << 16); W32(e, 8) = PHYS(d->ring[1]) | 1; W32(e, 16) = 3072;
         e = xep(d, dout); W32(e, 4) = (3UL << 1) | (2UL << 3) | ((DWORD)d->mpsout << 16); W32(e, 8) = PHYS(d->ring[2]) | 1; W32(e, 16) = 3072;
         d->ri[1] = d->ri[2] = 0; d->rc[1] = d->rc[2] = 1; nfill(d->ring[1], 0, 128); nfill(d->ring[2], 0, 128);
@@ -682,6 +687,17 @@ static void xhalt(DEV *d, BYTE k, BYTE dci)       /* nach Stall/Fehler: Endpunkt
     xbef(d->hc, 0, ((DWORD)d->slot << 24) | ((DWORD)dci << 16) | (14UL << 10));
     xbef(d->hc, (PHYS(d->ring[k] + 16 * d->ri[k])) | d->rc[k], ((DWORD)d->slot << 24) | ((DWORD)dci << 16) | (16UL << 10));
 }
+/* nach Zeitueberschreitung: Endpunkt anhalten, sonst schreibt der Controller spaeter noch in den Puffer des naechsten Befehls (16.12.2026) */
+static void xstop(DEV *d, BYTE k, BYTE dci)
+{
+    dbg("xHCI: Endpunkt anhalten, Code", (BYTE)xbef(d->hc, 0, ((DWORD)d->slot << 24) | ((DWORD)dci << 16) | (15UL << 10)));
+    xbef(d->hc, (PHYS(d->ring[k] + 16 * d->ri[k])) | d->rc[k], ((DWORD)d->slot << 24) | ((DWORD)dci << 16) | (16UL << 10));
+}
+static void xneu(DEV *d)                          /* Reset Recovery: beide Bulk-Endpunkte anhalten und neu eintragen */
+{
+    xstop(d, 1, xdci(d->epin, 1)); xstop(d, 2, xdci(d->epout, 0));
+    xkonfig(d, 1);
+}
 static int xctrl(DEV *d, BYTE *setup, BYTE *data, WORD len)
 {
     BYTE in = setup[0] & 0x80; DWORD st; int r;
@@ -689,19 +705,19 @@ static int xctrl(DEV *d, BYTE *setup, BYTE *data, WORD len)
     if (len) xput(d->ring[0], 8, &d->ri[0], &d->rc[0], PHYS(data), 0, len, (3UL << 10) | (in ? 0x10000UL : 0));
     xput(d->ring[0], 8, &d->ri[0], &d->rc[0], 0, 0, 0, (4UL << 10) | 0x20 | (len && in ? 0 : 0x10000UL));
     wr(d->hc->db + 4 * d->slot, 1);
-    r = xwarte(d->hc, 32, d->slot, &st);
+    r = xwarte(d->hc, 32, d->slot, 1, 0, &st);
     if (r == 1 || r == 13) return len;            /* Laenge der Datenphase nicht gemeldet: Anforderung */
-    if (r != E_ZEIT) xhalt(d, 0, 1);
+    if (r == E_ZEIT) xstop(d, 0, 1); else xhalt(d, 0, 1);
     return r == 6 ? E_STALL : r == E_ZEIT ? E_ZEIT : E_FEHL;
 }
 static int xbulk(DEV *d, BYTE in, BYTE *buf, WORD len)
 {
-    BYTE k = in ? 1 : 2, dci = xdci(in ? d->epin : d->epout, in); DWORD st; int r;
-    xput(d->ring[k], 8, &d->ri[k], &d->rc[k], PHYS(buf), 0, len, (1UL << 10) | 0x20 | 0x04);
+    BYTE k = in ? 1 : 2, dci = xdci(in ? d->epin : d->epout, in); DWORD st, t; int r;
+    t = xput(d->ring[k], 8, &d->ri[k], &d->rc[k], PHYS(buf), 0, len, (1UL << 10) | 0x20 | 0x04);
     wr(d->hc->db + 4 * d->slot, dci);
-    r = xwarte(d->hc, 32, d->slot, &st);
+    r = xwarte(d->hc, 32, d->slot, dci, t, &st);
     if (r == 1 || r == 13) return (int)(len - (WORD)(st & 0xFFFFFFUL));
-    if (r != E_ZEIT) xhalt(d, k, dci);
+    if (r == E_ZEIT) xstop(d, k, dci); else xhalt(d, k, dci);
     return r == 6 ? E_STALL : r == E_ZEIT ? E_ZEIT : E_FEHL;
 }
 
@@ -850,11 +866,11 @@ static void geraet(HC *h, BYTE speed, BYTE port, DEV *eltern, BYTE hport)
     if (d->hub) {
         if (ctrl(d, 0xA0, 6, 0x2900, 0, 9) < 7) goto weg;
         d->hports = kb[2] > 15 ? 15 : kb[2];
-        if (h->typ == T_XHCI && xkonfig(d) < 0) goto weg;
+        if (h->typ == T_XHCI && xkonfig(d, 0) < 0) goto weg;
         if (d->tief < 4) hub_ports(d);
         return;
     }
-    if (h->typ == T_XHCI && xkonfig(d) < 0) goto weg;
+    if (h->typ == T_XHCI && xkonfig(d, 0) < 0) goto weg;
     if (msc_an(d) == 0) return;
 weg:
     if (h->typ == T_XHCI && d->slot) xbef(h, 0, ((DWORD)d->slot << 24) | (10UL << 10));   /* Slot freigeben */
@@ -887,9 +903,8 @@ static WORD daten; static BYTE sns, asc, ascq;    /* letzter Befehl: uebertragen
 static int reset_rec(DEV *d)                      /* Bulk-Only Mass Storage Reset, beide Halts weg */
 {
     dbg("Reset Recovery", d->addr);
-    ctrl(d, 0x21, 0xFF, 0, 0, 0);
-    halt_weg(d, 1); halt_weg(d, 0);
-    if (d->hc->typ == T_XHCI) { xhalt(d, 1, xdci(d->epin, 1)); xhalt(d, 2, xdci(d->epout, 0)); }
+    if (ctrl(d, 0x21, 0xFF, 0, 0, 0) != E_ZEIT) { halt_weg(d, 1); halt_weg(d, 0); }   /* antwortet gar nicht: nicht noch zweimal 5 s warten */
+    if (d->hc->typ == T_XHCI) xneu(d);
     return E_FEHL;
 }
 /* SCSI-Befehl; Daten len Bytes in/aus bb. Liefert 0, 1 (CHECK CONDITION) oder Fehler. REQUEST SENSE hat einen
@@ -1037,7 +1052,7 @@ static void suche(void)
     for (i = 0; i < nein; i++) { leeren(&ein[i]); ein[i].d = 0; ein[i].da = 0; ein[i].neu = 1; ein[i].name[0] = 0; }
     for (i = 0; i < MAXDEV; i++) dev[i].frei = 1;
     suchlauf = 0; gesucht = 1; cu = 0; dbg("Suche, Controller/V86", ((DWORD)nhc << 8) | v86);
-    if (dbgan) { WORD t = takt(); mdelay(500); dbg("500 ms Wartezeit = Takte (soll 9)", (WORD)(takt() - t)); }   /* Port 61h richtig? */
+    if (dbgan) { WORD t = takt(); dbg("Zeitfaktor Port 61h (soll 1)", zf); mdelay(500); dbg("500 ms Wartezeit = Takte (soll 9)", (WORD)(takt() - t)); }   /* Port 61h richtig? */
     if (keinhc) return;
     for (i = 0; i < nhc; i++) {                   /* Reihenfolge: xHCI, EHCI (gibt LS/FS an die Begleiter), OHCI/UHCI */
         h = &hc[i]; h->naddr = 0;
@@ -1274,6 +1289,19 @@ static void pci_suche(void)
         }
     for (b = 0; b < nhc; b++) for (d = b + 1; d < nhc; d++) if (hc[d].typ > hc[b].typ) { HC x = hc[b]; hc[b] = hc[d]; hc[d] = x; }   /* xHCI, EHCI zuerst */
 }
+WORD flaggen(void);
+#pragma aux flaggen = "pushf" "pop ax" value [ax]
+static void eichen(void)                          /* zf: wie oft udelay(1000) in einen BIOS-Takt (55 ms) passt; der groessere von zwei Werten */
+{
+    WORD t, n, i, m = 0;
+    if (!(flaggen() & 0x200)) return;             /* ohne Interrupts steht der Takt */
+    t = takt(); for (n = 0; n < 20000 && takt() == t; n++) udelay(1000);
+    for (i = 0; i < 2; i++) {
+        t = takt(); for (n = 0; n < 20000 && takt() == t; n++) udelay(1000);
+        if (n < 20000 && n > m) m = n;
+    }
+    if (m >= 110) zf = (m + 27) / 55;
+}
 static void init(RH FAR *r)
 {
     BYTE FAR *c = *(BYTE FAR * FAR *)((BYTE FAR *)r + 18); WORD i;
@@ -1294,6 +1322,7 @@ static void init(RH FAR *r)
     v86 = (BYTE)(smsw() & 1);
     gdtr.b = physbasis + (WORD)gdt;
     if (!v86) unreal();
+    eichen();
     if (!keinhc) pci_suche();
     for (i = 0; i < MAXDEV; i++) dev[i].frei = 1;
     for (i = 0; i < nein; i++) { bpbtab[i] = (WORD)bpb0; ein[i].neu = 1; }
