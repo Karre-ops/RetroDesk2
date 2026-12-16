@@ -34,6 +34,7 @@ qende() { for i in $(seq 40); do kill -0 $QP 2>/dev/null || break; sleep 0.5; do
 dosdisk() {   # $1 Bild, $2 AUTOEXEC
   NUR="RD2.EXE" bash tools/mkdisk.sh $1 $2 >/dev/null 2>&1
   printf 'DEVICE=A:\\RDUSB.SYS\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS
+  mcopy -o -i $1 src/disk/fdkern/KERNEL.SYS src/disk/freecom/COMMAND.COM ::/   # fester Stand aus dem Repo: boot.img kann einen FAT32-Kern und englische Texte haben
   mcopy -o -i $1 $T/CONFIG.SYS out/RDUSB.SYS obj/USBSCAN.COM obj/WARTE.COM obj/A20AUS.COM ::/
 }
 
