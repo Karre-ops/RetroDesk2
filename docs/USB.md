@@ -132,4 +132,5 @@ Suche die Nachricht `RD2_USB` (MsgRegister) an alle Tasks; die Shell liest dann 
 `test/usb.sh`: Hot-Plug, Lesen und Schreiben an UHCI, OHCI, EHCI und xHCI, Stick ohne Partitionen, Hubs
 (auch EHCI mit UHCI-Begleitern) und die Bedienung in RD2 (Menü, Dialog, Auswerfen).
 `test/usbfehler.sh`: abgelehnte Schreibbefehle, defekte Sektoren, Schreibschutz, Schreibcache, V86-Monitor nach dem
-Treiber, Datenträgerwechsel ohne neue Suche, vier Hubs an xHCI ohne und mit HIMEM, langsame und hängende Sticks. Getestet in QEMU, auf echter Hardware noch nicht abschließend.
+Treiber, Datenträgerwechsel ohne neue Suche, vier Hubs an xHCI ohne und mit HIMEM.
+`test/usblangsam.sh`: langsame und hängende Sticks, auch im Betrieb angesteckt, an allen vier Controllern. Getestet in QEMU, auf echter Hardware noch nicht abschließend.
