@@ -150,7 +150,7 @@ _DATA segment word public use16 'DATA'
 _DATA ends
 _BSS segment word public use16 'BSS'
 public _stapel, _stapel_ende, _bss_ende
-_stapel db 1024 dup (?)          ; gemessen hoechstens 420 Byte (QEMU, alle Controller, Hub); Rest fuer fremde IRQs (10.12.2026)
+_stapel db 2048 dup (?)          ; gemessen hoechstens 558 Byte (QEMU, OHCI, vier Hubs hintereinander); Rest fuer fremde IRQs: Maus, Klang (16.12.2026)
 _stapel_ende label byte
 _BSS ends
 BSSE segment word public use16 'BSS'
