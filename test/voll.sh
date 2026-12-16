@@ -1,6 +1,7 @@
 #!/bin/bash
 # Voller Testsatz: alle test/*.sh nacheinander (ohne Messungen und schnell.sh), je hoechstens 6 Minuten.
 # Ergebnis: obj/voll/<name>.txt je Test, Zusammenfassung obj/voll/ERGEBNIS.txt
+# pascal (braucht Turbo Pascal und Free Pascal) laeuft nur mit PASCAL=1: nach Aenderungen an tools/mkpas.py, sdk/RD2PAS.ASM, RDRC /PAS
 cd "$(dirname "$0")/.."
 mkdir -p obj/voll; [ -n "$1" ] || : > obj/voll/ERGEBNIS.txt   # $1: ab diesem Test weitermachen
 # bootlw braucht obj/inst_hd.img aus install.sh, dosshell obj/ifmt_hd.img aus install_fmt.sh: laufen direkt danach
@@ -10,6 +11,7 @@ for t in $LISTE; do
     [ -n "$1" ] && [[ "$n" < "$1" ]] && [ "$n" != bootlw ] && continue
     [ -n "$1" ] && [ "$n" = bootlw ] && [[ "install" < "$1" ]] && continue
     case $n in voll|schnell|bench|bench_modi|kurz) continue;; esac
+    [ $n = pascal ] && [ "$PASCAL" != 1 ] && { echo "--      pascal           ausgelassen (PASCAL=1 schaltet ihn ein)" >> obj/voll/ERGEBNIS.txt; continue; }
     for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*|dosbox) [ "$(readlink $p/cwd)" = "$PWD" ] && kill ${p#/proc/} 2>/dev/null;; esac; done   # nur eigene (andere Chats teilen die Sandbox)
     a=$(date +%s)
     timeout 360 bash $t > obj/voll/$n.txt 2>&1 < /dev/null; rc=$?
