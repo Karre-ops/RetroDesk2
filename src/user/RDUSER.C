@@ -557,19 +557,21 @@ void RDEXPORT u_MoveWindow(HWND h, short x, short y, short b, short hh, BOOL neu
     frei(w_[i].parent, &alt);
     if (neu) neuz(i, 0);
 }
+static void kneu(WORD i) { if (sichtbar(i) && w_[i].parent) inval(i, 0, 1); }   /* Steuerelement neu; Hauptfenster nicht */
 void RDEXPORT u_SetWindowText(HWND h, LPCSTR s)
 {
     WORD i = idx(h);
     if (!i) { bad(); return; }
     scpy(w_[i].text, s, sizeof w_[i].text);
     if (sichtbar(i)) { rahmen(i); if (i == act) leiste(); }
+    kneu(i);                                      /* dort steht der Text in der Flaeche (17.12.2026) */
 }
 WORD RDEXPORT u_GetWindowText(HWND h, LPSTR buf, WORD len)
 {
     WORD i = idx(h), n = 0;
     if (!i) return bad();
     if (!len) return 0;
-    while (n + 1 < len && w_[i].text[n]) { buf[n] = w_[i].text[n]; n++; }
+    while (n + 1 < len && (buf[n] = w_[i].text[n]) != 0) n++;
     buf[n] = 0;
     return n;
 }
@@ -711,13 +713,13 @@ void RDEXPORT u_ScreenToClient(HWND h, POINT FAR *p) { short x, y; WORD i = idx(
 BOOL RDEXPORT u_IsWindow(HWND h) { return idx(h) != 0; }
 void RDEXPORT u_EnableWindow(HWND h, BOOL an)
 {
-    WORD i = idx(h);
+    WORD i = idx(h); BYTE zu = (BYTE)!an;
     if (!i) { bad(); return; }
-    if (w_[i].dis == !an) return;
-    w_[i].dis = (BYTE)!an;
-    if (an) w_[i].stil &= ~WS_DISABLED; else w_[i].stil |= WS_DISABLED;
-    sendi(i, M_ENABLE, an ? 1 : 0, 0);
-    if (sichtbar(i) && w_[i].parent) inval(i, 0, 1);   /* Hauptfenster (Besitzer eines Dialogs) sieht gleich aus: nicht neu zeichnen */
+    if (w_[i].dis == zu) return;
+    w_[i].dis = zu;
+    if (zu) w_[i].stil |= WS_DISABLED; else w_[i].stil &= ~WS_DISABLED;
+    sendi(i, M_ENABLE, !zu, 0);
+    kneu(i);                                      /* Hauptfenster (Besitzer eines Dialogs) sieht gleich aus: nicht neu zeichnen */
 }
 HWND RDEXPORT u_CaptureMouse(HWND h) { WORD alt = cap; cap = (BYTE)idx(h); return hw(alt); }
 void RDEXPORT u_ReleaseMouse(void) { cap = 0; }
