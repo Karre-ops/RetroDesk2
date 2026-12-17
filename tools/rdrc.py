@@ -190,7 +190,9 @@ def uebersetze(pfad):
             elif w in RT:
                 nr = zahl(t[1]); f = os.path.join(basis, t[2][1])
                 if not os.path.exists(f): raise Fehler(f"Datei fehlt: {t[2][1]}")
-                res.append((RT[w], nr, sprache, open(f, "rb").read()))
+                d = open(f, "rb").read()
+                if RT[w] == 4 and len(d) > 4 and d[:4] == b"\0\0\1\0": raise Fehler(f"{t[2][1]}: Windows-Symbol, erst mit ICO2RDB umwandeln")
+                res.append((RT[w], nr, sprache, d))
             else: raise Fehler(f"unbekannt: {t[0][1]}")
         except (Fehler, IndexError) as e:
             sys.exit(f"{pfad}({nr_zeile}): {e if isinstance(e, Fehler) else 'zu wenige Angaben'}")

@@ -339,6 +339,7 @@ static void datei(W typ, W nr, W sp, const char *rcpfad)
     plen = fread(puf, 1, PUF, f);
     if (fgetc(f) != EOF) { fclose(f); fehler("Datei zu gross (32 KB): %s", tok[2]); }
     fclose(f);
+    if (typ == 4 && plen > 4 && !memcmp(puf, "\0\0\1", 4)) fehler("%s: Windows-Symbol, erst mit ICO2RDB umwandeln", tok[2]);
     fertig(typ, nr, sp);
 }
 

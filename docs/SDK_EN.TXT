@@ -13,6 +13,7 @@ SDK.TXT.
   \SDK\RD2MOD.ASM    startup code for modules (.MOD) and drivers (.DRV)
   \SDK\RD2.LIB       library (Open Watcom, medium model)
   \SDK\RDRC.EXE      resource compiler and linker (DOS, runs on the XT)
+  \SDK\ICO2RDB.EXE   converts Windows icons (.ICO) (DOS)
   \SDK\BEISPIEL\     HALLO.C and HALLO.RC: window, menu, mouse clicks; GESAMT.C,
                      VOLLTEST.C, VESATEST.C, VOLLMAUS.C, TAKTTEST.C, MIXTEST.C,
                      PRNTEST.C, LISTTEST.C (referred to as apps/test/... below)
@@ -30,6 +31,14 @@ SDK.TXT.
 
 -0 generates 8086 code (runs on the XT), -mm is the medium memory model.
 Without resources use "-" instead of the .RC:  RDRC - HALLO.EXE "Hallo"
+
+Program icon, also from a Windows icon:
+
+  ICO2RDB HALLO.ICO HALLO.RDB        then in HALLO.RC:  SYMBOL 1 "HALLO.RDB"
+
+ICO2RDB takes the 32 x 32 image with 16 colours, otherwise the next best one
+(1 to 32 bit, packed PNG images are skipped), and adds a version for CGA. The
+icon shows in colour on colour screens and in black and white elsewhere.
 
 RDRC appends the RD2 block (name, type, API version, stack) and the
 resources to the EXE. Switches:

@@ -92,8 +92,9 @@ freiwillig die CGA-Fassung 32×16 (Flag-Bit 2). Auf buntem Schirm erscheint es f
 rechnet der Kern es um, auf CGA nimmt er die CGA-Fassung, wenn es eine gibt.
 
 `tools/mkrdp.py` baut das Bild selbst: Steht `Symbol=NAME.RDB` in der INSTALL.INI, fehlt aber `NAME.RDB` und
-`NAME.TXT` ist da (Textbild wie bei `tools/mkrdb.py`), wird daraus ein 16-Farben-Bild, mit `NAME_C.TXT` als
-CGA-Fassung. Die Textbilder kommen nicht ins Paket.
+`NAME.ICO` ist da (Windows-Symbol), wird es umgewandelt wie mit `ICO2RDB` (SDK). Gibt es stattdessen
+`NAME.TXT` (Textbild wie bei `tools/mkrdb.py`), wird daraus ein 16-Farben-Bild, mit `NAME_C.TXT` als
+CGA-Fassung. Die Vorlagen (`.ICO`, `.TXT`) kommen nicht ins Paket.
 
 ### Paket bauen
 
@@ -200,8 +201,14 @@ Basis=C:\RD2\RD2APPS
 Gleiches Format wie `FARBSYM.DAT`: hintereinander je Symbol `char name[8]` (Startprogramm ohne Endung, groß, mit 0
 aufgefüllt), `WORD nr` (immer 1 = Symbol 1 des Programms), `WORD länge`, danach das RDB-Bild.
 
-Der Kern (`RDKX.MOD`, `IconDraw`/`IconDrawFile`) sucht ein Programmsymbol zuerst in `FARBSYM.DAT` (nur bei buntem
-Schirm), dann in `APPS2SYM.DAT` (jeder Schirm) und erst danach im Programm selbst. Das Symbol erscheint damit überall,
+Der Kern (`RDKX.MOD`, `IconDraw`/`IconDrawFile`) sucht ein Programmsymbol in dieser Reihenfolge (seit 17.12.2026):
+
+1. `APPS2SYM.DAT` (installiertes Paket, jeder Schirm),
+2. ein farbiges Bild im Programm selbst (nur bei buntem Schirm),
+3. `FARBSYM.DAT` (nur bei buntem Schirm, für die mitgelieferten Programme),
+4. das Schwarz-Weiß-Bild im Programm.
+
+Ein fremdes Programm mit eigenem farbigem Symbol behält es also auch dann, wenn es so heißt wie eines von RD2. Das Symbol erscheint damit überall,
 wo die Shell das Programm zeigt: im Dateimanager und auf dem Schreibtisch (Datei > „Auf den Schreibtisch“).
 Menüeinträge haben in RD2 keine Symbole.
 

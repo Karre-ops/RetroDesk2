@@ -244,18 +244,24 @@ static BYTE gfarbe(const BYTE FAR *c, WORD wuerfel)
     i = (BYTE)(r > 0xC0 || g > 0xC0 || b > 0xC0 ? 8 : 0); t = (BYTE)(i ? 0xAA : 0x55);
     return (BYTE)(i | (r >= t ? 4 : 0) | (g >= t ? 2 : 0) | (b >= t ? 1 : 0));
 }
-static WORD rdbmake(const BYTE FAR *p, WORD len, WORD cga, HBMP FAR *weiss, HBMP FAR *schwarz, WORD bunt)
+/* Bild aus einer Folge waehlen: CGA-Fassung wie der Schirm zaehlt doppelt, Farbe bzw. Schwarz-Weiss einfach, sonst das erste */
+static const RDBH FAR *rdbwahl(const BYTE FAR *q, WORD len, WORD cga, WORD bunt)
 {
-    const RDBH FAR *k = 0, FAR *x; const BYTE FAR *q = p, FAR *pal, FAR *z, FAR *mk; WORD n, y, c, sb, db, v, b, im; BYTE FAR *w, FAR *s; DWORD nl;
+    const RDBH FAR *k = 0, FAR *x; WORD n, g, best = 0; DWORD nl;
     while (len >= sizeof(RDBH)) {
         x = (const RDBH FAR *)q;
         if (x->sig[0] != 'R' || x->sig[3] != '1' || !x->w || !x->h || x->w > 2048 || x->h > 2048 || (x->bpp != 1 && x->bpp != 4 && x->bpp != 8)) break;
         if ((nl = rdblen(x)) > len) break;
         n = (WORD)nl;
-        if (!k || ((x->flags >> 2) & 1) == cga) k = x;
-        if (((x->flags >> 2) & 1) == cga) break;
+        g = 1 + (((x->flags >> 2) & 1) == cga) * 2 + ((x->bpp > 1) == (bunt != 0));
+        if (g > best) { best = g; k = x; }
         q += n; len -= n;
     }
+    return k;
+}
+static WORD rdbmake(const BYTE FAR *p, WORD len, WORD cga, HBMP FAR *weiss, HBMP FAR *schwarz, WORD bunt)
+{
+    const RDBH FAR *k = rdbwahl(p, len, cga, bunt); const BYTE FAR *pal, FAR *z, FAR *mk; WORD y, c, sb, db, v, b, im; BYTE FAR *w, FAR *s;
     if (!k) { SetLastError(RD_ERR_FORMAT); return 0; }
     pal = (const BYTE FAR *)(k + 1); z = pal + (k->bpp > 1 ? 3 << k->bpp : 0);
     sb = (WORD)(((DWORD)k->w * k->bpp + 7) >> 3); mk = z + sb * k->h; db = (k->w + 7) >> 3;
@@ -286,15 +292,14 @@ static WORD rdbmake(const BYTE FAR *p, WORD len, WORD cga, HBMP FAR *weiss, HBMP
     MemUnlock(*weiss); if (schwarz && *schwarz) MemUnlock(*schwarz);
     return 1;
 }
-static WORD fromres(HINST i, WORD typ, WORD id, WORD cga, HBMP FAR *a, HBMP FAR *b)
+static HBMP RDEXPORT x_BmpLoad(HINST i, WORD id)
 {
-    HMEM r = ResLoad(i, typ, id); BYTE FAR *p; WORD ok = 0;
+    HMEM r = ResLoad(i, RT_BITMAP, id); BYTE FAR *p; HBMP b = 0;
     if (!r) return 0;
-    if ((p = (BYTE FAR *)MemLock(r)) != 0) { ok = rdbmake(p, (WORD)MemSize(r), cga, a, b, 0); MemUnlock(r); }
+    if ((p = (BYTE FAR *)MemLock(r)) != 0) { rdbmake(p, (WORD)MemSize(r), 0, &b, 0, 0); MemUnlock(r); }
     ResFree(r);
-    return ok;
+    return b;
 }
-static HBMP RDEXPORT x_BmpLoad(HINST i, WORD id) { HBMP b = 0; fromres(i, RT_BITMAP, id, 0, &b, 0); return b; }
 static HBMP RDEXPORT x_BmpLoadFile(LPCSTR name)
 {
     short f = FileOpen(name, FO_READ | FO_DENYNONE); long n; HMEM m = 0; BYTE FAR *p; HBMP b = 0;
@@ -313,32 +318,42 @@ static HBMP RDEXPORT x_BmpLoadFile(LPCSTR name)
 /* Symbole bleiben nach dem ersten Zeichnen geladen (8 Stueck, danach das aelteste weg). CGA-Fassung,
    wenn der Schirm hoechstens 200 Zeilen hat. */
 static struct { HINST i; WORD id, cga; HBMP w, s; } ic[8]; static WORD icn;
-/* Farbiger Satz (FARBSYM.DAT im RD2-Verzeichnis): char name[8] (Programmdatei ohne Endung), WORD nr,
-   WORD laenge, RDB1. Gilt nur bei buntem Schirm; sonst und wenn nichts passt, das Symbol des Programms.
-   APPS2SYM.DAT (gleiches Format, Softwareverwaltung RD2AVERW, 08.12.2026): Symbole installierter Anwendungen,
-   gilt auf jedem Schirm (S/W aus dem Farbbild, CGA-Fassung, wenn vorhanden). */
-static WORD farbsym(HINST i, WORD id, WORD bpp, WORD cga, HBMP FAR *a, HBMP FAR *b)
+/* Symbolsaetze im RD2-Verzeichnis: char name[8] (Programmdatei ohne Endung), WORD nr, WORD laenge, RDB1.
+   FARBSYM.DAT: farbige Symbole der mitgelieferten Programme, nur bei buntem Schirm.
+   APPS2SYM.DAT (Softwareverwaltung RD2AVERW, 08.12.2026): Symbole installierter Anwendungen, gilt auf jedem Schirm. */
+static WORD farbsym(const char *satz, HINST i, WORD id, WORD bunt, WORD cga, HBMP FAR *a, HBMP FAR *b)
 {
-    struct { char n[8]; WORD nr, len; } e; char nm[8]; WORD k = 0, d; short f; long pos; HMEM h; const char *q;
+    struct { char n[8]; WORD nr, len; } e; char nm[8]; WORD k = 0; short f; long pos = 0; HMEM h; const char *q, *p;
     if (!ires(i, pfad, sizeof pfad)) return 0;
-    for (q = pfad; *q; q++) if (*q == '\\' || *q == ':') k = (WORD)(q - pfad + 1);
-    for (q = pfad + k, k = 0; k < 8; k++) nm[k] = *q && *q != '.' ? *q++ : 0;
-    for (d = bpp < 4; d < 2; d++) {               /* d = 0: FARBSYM.DAT (nur bunt), 1: APPS2SYM.DAT */
-        if ((f = hopen(d ? "APPS2SYM.DAT" : "FARBSYM.DAT")) < 0) continue;
-        pos = 0;
-        while (FileRead(f, &e, sizeof e) == sizeof e) {
-            pos += sizeof e;
-            for (k = 0; k < 8 && e.n[k] == nm[k]; k++) ;
-            if (e.nr == id && k == 8) {
-                if ((h = rload(f, pos, e.len, 0, 0)) == 0) return 0;   /* schliesst f */
-                k = rdbmake((BYTE FAR *)MemLock(h), e.len, d ? cga : 0, a, b, bpp >= 4 ? bpp : 0); MemUnlock(h); MemFree(h);
-                return k;
-            }
-            pos += e.len; FileSeek(f, pos, 0);
+    for (q = p = pfad; *p; ) if (*p++ == '\\' || p[-1] == ':') q = p;
+    for (; k < 8; k++) nm[k] = *q && *q != '.' ? *q++ : 0;
+    if ((f = hopen(satz)) < 0) return 0;
+    while (FileRead(f, &e, sizeof e) == sizeof e) {
+        pos += sizeof e;
+        for (k = 0; k < 8 && e.n[k] == nm[k]; k++) ;
+        if (e.nr == id && k == 8) {
+            if (!(h = rload(f, pos, e.len, 0, 0))) return 0;   /* schliesst f */
+            k = rdbmake((BYTE FAR *)MemLock(h), e.len, cga, a, b, bunt); MemUnlock(h); MemFree(h);
+            return k;
         }
-        FileClose(f);
+        pos += e.len; FileSeek(f, pos, 0);
     }
+    FileClose(f);
     return 0;
+}
+/* Symbol eines Programms. Vorrang: installiertes Paket, farbiges Bild im Programm (nur bunter Schirm), FARBSYM.DAT,
+   Bild im Programm in Schwarz-Weiss. So bekommt ein fremdes Programm mit gleichem Namen nicht unser Symbol (17.12.2026) */
+static WORD symhol(HINST i, WORD id, WORD bpp, WORD cga, HBMP FAR *a, HBMP FAR *b)
+{
+    HMEM r; BYTE FAR *p = 0; const RDBH FAR *k; WORD ok, n, bunt = bpp >= 4 ? bpp : 0;
+    if (farbsym("APPS2SYM.DAT", i, id, bunt, cga, a, b)) return 1;
+    if ((r = ResLoad(i, RT_ICON, id)) != 0) p = (BYTE FAR *)MemLock(r);
+    k = p ? rdbwahl(p, n = (WORD)MemSize(r), cga, bunt) : 0;
+    ok = bunt && (!k || k->bpp == 1) && farbsym("FARBSYM.DAT", i, id, bunt, cga, a, b);
+    if (!ok && k) ok = rdbmake(p, n, cga, a, b, bunt);
+    MemUnlock(r);                                 /* 0 schadet nicht */
+    ResFree(r);
+    return ok;
 }
 static WORD xkey, neg[8], negn;                   /* xkey: Pruefsumme des Pfads (Ablage), neg: ohne Symbol */
 static WORD RDEXPORT x_IconDraw(HDC dc, short x, short y, HINST i, WORD id)
@@ -351,7 +366,7 @@ static WORD RDEXPORT x_IconDraw(HDC dc, short x, short y, HINST i, WORD id)
         if (i == XFILE) for (k = 0; k < 8; k++) if (neg[k] == key) return 0;
         k = icn++ & 7;
         if (ic[k].w) { BmpFree(ic[k].w); if (ic[k].s) BmpFree(ic[k].s); ic[k].w = 0; ic[k].s = 0; }
-        if (!farbsym(i, id, bpp, cga, &ic[k].w, &ic[k].s) && !fromres(i, RT_ICON, id, cga, &ic[k].w, &ic[k].s)) { ic[k].w = 0; if (i == XFILE) neg[negn++ & 7] = key; return 0; }
+        if (!symhol(i, id, bpp, cga, &ic[k].w, &ic[k].s)) { ic[k].w = 0; if (i == XFILE) neg[negn++ & 7] = key; return 0; }
         ic[k].i = i; ic[k].id = key; ic[k].cga = cga;
     }
     bh = (WORD FAR *)MemLock(ic[k].w); bw = bh[0]; bhh = bh[1]; fb = bh[2]; MemUnlock(ic[k].w);   /* Kopf: w, h, bpp, bpr */
@@ -435,7 +450,7 @@ da: if (*s) typ = (BYTE)*s;
 /* Nur fuer RDSYMB.MOD (Export 21): Symbol id der Programmdatei als Bitmaps wie in x_IconDraw, gehoeren dem Aufrufer; 0 = keins */
 static WORD RDEXPORT x_symlesen(LPCSTR d, WORD bpp, WORD cga, HBMP FAR *a, HBMP FAR *b)
 {
-    xf = d; return farbsym(XFILE, 1, bpp, cga, a, b) || fromres(XFILE, RT_ICON, 1, cga, a, b);
+    xf = d; return symhol(XFILE, 1, bpp, cga, a, b);
 }
 static WORD RDEXPORT k_FileIcon(HDC dc, short x, short y, LPCSTR d, WORD attr, WORD fl)   /* macht RDSYMB.MOD Nr. 4 */
 {

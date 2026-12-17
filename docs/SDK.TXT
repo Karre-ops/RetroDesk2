@@ -13,6 +13,7 @@ oder Assembler. Englische Fassung: SDK_EN.TXT.
   \SDK\RD2MOD.ASM    Startcode fuer Module (.MOD) und Treiber (.DRV)
   \SDK\RD2.LIB       Bibliothek (Open Watcom, Modell Medium)
   \SDK\RDRC.EXE      Ressourcen-Compiler und Linker (DOS, laeuft auf dem XT)
+  \SDK\ICO2RDB.EXE   Windows-Symbole (.ICO) umwandeln (DOS)
   \SDK\BEISPIEL\     HALLO.C und HALLO.RC: Fenster, Menue, Mausklicks; GESAMT.C,
                      VOLLTEST.C, VESATEST.C, VOLLMAUS.C, TAKTTEST.C, MIXTEST.C,
                      PRNTEST.C, LISTTEST.C (im Text als apps/test/...)
@@ -42,6 +43,15 @@ Ressourcen an die EXE. Schalter:
   /PAS        Pascal-Programm (siehe PASCAL.TXT)
 
 Ein zweiter Lauf ersetzt den alten Anhang, die EXE wird nicht doppelt laenger.
+
+Programmsymbol, auch aus einem Windows-Symbol:
+
+  ICO2RDB HALLO.ICO HALLO.RDB        danach in HALLO.RC:  SYMBOL 1 "HALLO.RDB"
+
+ICO2RDB nimmt das Bild mit 32 x 32 Punkten und 16 Farben, sonst das naechst-
+beste (1 bis 32 Bit, gepackte PNG-Bilder nicht), und legt eine Fassung fuer
+CGA dazu. Auf Farbschirmen erscheint das Symbol farbig, sonst schwarz-weiss.
+
 Unter DOS gestartet meldet ein RD2-Programm "Dieses Programm benoetigt
 RetroDesk 2." und endet.
 

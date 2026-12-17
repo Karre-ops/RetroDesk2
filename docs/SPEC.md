@@ -264,7 +264,7 @@ Binärformate:
 - **MENU**: Folge von Einträgen `WORD flags (MF_POPUP 1, MF_SEP 2, MF_END 4, MF_GRAY 8), WORD id, Text\0`.
 - **DIALOG**: Kopf `DWORD stil, short x,y,w,h, WORD anzahl, Titel\0`, dann je Element `Klasse\0, Text\0, WORD id, short x,y,w,h, DWORD stil`.
 - **STRING**: `WORD anzahl`, dann `WORD id, WORD offset`, dann die Texte.
-- **ICON/BITMAP/CURSOR**: Format `.RDB` (Abschnitt 7).
+- **ICON/BITMAP/CURSOR**: Format `.RDB` (Abschnitt 7). Ein Programmsymbol (`SYMBOL 1`) darf mehrere Bilder hintereinander enthalten: 32 x 32 mit 16 Farben und Maske, Schwarz-Weiß-Fassung, CGA-Fassung 32 x 16 (Flag 4). RD2 nimmt das zum Schirm passende und rechnet sonst um. Windows-Symbole wandelt `ICO2RDB.EXE` (SDK) bzw. `tools/ico2rdb.py` um. Vorrang vor `FARBSYM.DAT`: [SOFTWAREVERWALTUNG.md](SOFTWAREVERWALTUNG.md) Abschnitt 5.
 - **ACCEL**: `WORD taste, WORD ks, WORD id`.
 
 Sprache: Der Kern sucht zuerst die Ressource in `LangGet()`, dann Englisch, dann Sprache 0. Systemtexte (Kern, Shell) liegen in `DE.LNG`/`EN.LNG`. Das Format ist dasselbe wie STRING, mit Kopf `RDL1` + `WORD sprache`.

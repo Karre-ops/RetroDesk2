@@ -3,7 +3,8 @@
 
 ORDNER enthaelt INSTALL.INI und alle Dateien der Anwendung (Unterordner erlaubt). Das Paket ist eine normale
 ZIP-Datei (Deflate) mit der Endung .RDP; Namen werden gross und muessen DOS-tauglich (8.3) sein.
-Symbol: steht in INSTALL.INI Symbol=NAME.RDB und fehlt NAME.RDB, aber NAME.TXT ist da (Textbild wie
+Symbol: steht in INSTALL.INI Symbol=NAME.RDB und fehlt NAME.RDB, aber NAME.ICO ist da (Windows-Symbol), wandelt
+mkrdp es um (tools/ico2rdb.py). Sonst mit NAME.TXT (Textbild wie
 tools/mkrdb.py, 32x32, 16 Farben), baut mkrdp das Bild (mit NAME_C.TXT als CGA-Fassung 32x16, wenn vorhanden).
 Prueft vorher: Name, Kurzname (1..8 Zeichen A-Z 0-9 _ -), Programm, [Dateien], Startprogramm und Symbol im Paket.
 Format: docs/SOFTWAREVERWALTUNG.md"""
@@ -70,16 +71,20 @@ def main():
     symbol = wert("Paket", "Symbol").replace("\\", "/").upper()
     if symbol and symbol not in inhalt:
         stamm = symbol.rsplit(".", 1)[0]
-        txt = inhalt.get(stamm + ".TXT")
-        if not txt:
-            fehler(f"Symbol {symbol} fehlt (und {stamm}.TXT auch)")
-        rdb = os.path.join(tmp, "SYM.RDB")
-        cmd = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "mkrdb.py"), rdb, txt]
-        if stamm + "_C.TXT" in inhalt:
-            cmd += [inhalt[stamm + "_C.TXT"], "--cga"]
-        subprocess.run(cmd + ["--bpp", "4"], check=True, stdout=subprocess.DEVNULL)
+        ico, txt = inhalt.get(stamm + ".ICO"), inhalt.get(stamm + ".TXT")
+        if not ico and not txt:
+            fehler(f"Symbol {symbol} fehlt (und {stamm}.ICO und {stamm}.TXT auch)")
+        rdb, wkz = os.path.join(tmp, "SYM.RDB"), os.path.dirname(os.path.abspath(__file__))
+        if ico:                                   # Windows-Symbol umwandeln
+            if subprocess.run([sys.executable, os.path.join(wkz, "ico2rdb.py"), ico, rdb]).returncode:
+                fehler(f"Symbol {stamm}.ICO nicht umgewandelt")
+        else:
+            cmd = [sys.executable, os.path.join(wkz, "mkrdb.py"), rdb, txt]
+            if stamm + "_C.TXT" in inhalt:
+                cmd += [inhalt[stamm + "_C.TXT"], "--cga"]
+            subprocess.run(cmd + ["--bpp", "4"], check=True, stdout=subprocess.DEVNULL)
         inhalt[symbol] = rdb
-        for n in (stamm + ".TXT", stamm + "_C.TXT"):   # Textbilder nicht mitpacken
+        for n in (stamm + ".ICO",) if ico else (stamm + ".TXT", stamm + "_C.TXT"):   # Vorlagen nicht mitpacken
             inhalt.pop(n, None)
     if symbol and open(inhalt[symbol], "rb").read(4) != b"RDB1":
         fehler(f"Symbol {symbol} ist kein RDB-Bild")

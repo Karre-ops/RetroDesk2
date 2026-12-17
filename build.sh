@@ -204,6 +204,7 @@ wcl -0 -ms -os -s -zq -bt=dos -fe=$O/TSRTEST.EXE -fo=obj/tsrtest.obj apps/test/T
 python3 tools/mkpas.py $O/RD2.PAS 2>/dev/null || echo "FEHLER RD2.PAS"   # Unit RD2 fuer Turbo Pascal und Free Pascal (SDK)
 # RD32MOD.EXE: 32-Bit-Module unter DOS fertigstellen (DOS-Fassung von rd32mod.py, mit sdk/MKM32.BAT)
 wcl -0 -ms -os -s -zq -w4 -bt=dos -fe=$O/RD32MOD.EXE -fo=obj/rd32mod.obj tools/RD32MOD.C >/dev/null || echo "FEHLER RD32MOD"
+wcl -0 -ms -os -s -zq -w4 -bt=dos -k4096 -fe=$O/ICO2RDB.EXE -fo=obj/ico2rdb.obj tools/ICO2RDB.C >/dev/null || echo "FEHLER ICO2RDB"   # Windows-Symbole umwandeln (SDK)
 # RDRC.EXE: Ressourcen-Compiler und Linker fuer das SDK (DOS-Fassung von rdrc.py + rd2link.py)
 # Stapel 6 KB (-k6144): main() hat allein 4 KB Puffer, mit den 2 KB Vorgabe lief er ueber (RD2AVERW.RC: keine Meldung, Haenger)
 nasm -f bin -o obj/RD2PAS.BIN sdk/RD2PAS.ASM && python3 -c "d=open('obj/RD2PAS.BIN','rb').read(); open('obj/rd2pas.h','w').write('static const unsigned char rd2pas[%d] = {' % len(d) + ','.join(str(b) for b in d) + '};\\n')" && python3 tools/mkrdrcdef.py obj/rdrcdef.h && wcl -0 -ms -os -s -zq -w4 -bt=dos -k6144 -i=obj -fe=$O/RDRC.EXE -fo=obj/rdrc.obj tools/RDRC.C >/dev/null || echo "FEHLER RDRC"
