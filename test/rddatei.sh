@@ -85,7 +85,7 @@ lauf_b() {
   waitn 'SHELL: Ordner A:\\00\\ ' 1 && sleep 1.5 && Q "sendkey kp_6" sleep0.4 "sendkey ret"; sleep 6
   Q "screendump obj/dat_7_vga.ppm"
   klick 70 180; sleep 4                           # Baum: A:, 00, RD2, T1, VIELE (Zeile 4)
-  Q "screendump obj/dat_7b_vga.ppm"; klick 440 98; sleep 2                          # Kopf "Groesse"
+  Q "screendump obj/dat_7b_vga.ppm"; klick 400 98; sleep 2                          # Kopf "Groesse"
   Q "screendump obj/dat_7c_vga.ppm"; geh 185 300; Q "mouse_button 1" sleep0.3 "mouse_move 30 0" sleep0.2 "mouse_move 30 0" sleep0.4 "mouse_button 0" sleep1 "screendump obj/dat_8_vga.ppm"
   klick 60 116; sleep 3; klick 290 180; Q "sendkey b" sleep0.4 "sendkey ret"; sleep 5   # BRIEF.TXT startet die Shell mit NOTIZ
   Q "screendump obj/dat_8b_vga.ppm" "sendkey esc"; sleep 1.5; Q "sendkey alt-f4"; sleep 2; Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"; }

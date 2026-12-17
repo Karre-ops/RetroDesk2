@@ -1,4 +1,4 @@
-# RD2 API 2.4: Funktionsliste (Stand 26.11.2026)
+# RD2 API 2.6: Funktionsliste (Stand 17.12.2026)
 
 Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Hand ändern.
 

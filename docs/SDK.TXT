@@ -15,7 +15,7 @@ oder Assembler. Englische Fassung: SDK_EN.TXT.
   \SDK\RDRC.EXE      Ressourcen-Compiler und Linker (DOS, laeuft auf dem XT)
   \SDK\BEISPIEL\     HALLO.C und HALLO.RC: Fenster, Menue, Mausklicks; GESAMT.C,
                      VOLLTEST.C, VESATEST.C, VOLLMAUS.C, TAKTTEST.C, MIXTEST.C,
-                     PRNTEST.C (im Text als apps/test/...)
+                     PRNTEST.C, LISTTEST.C (im Text als apps/test/...)
   \SDK\PASCAL.ZIP    Unit RD2.PAS, Beispiele, Anleitung fuer Pascal (gepackt)
 
 
@@ -68,6 +68,14 @@ unter dem Zeiger. DefWindowProc rollt Fenster mit WS_VSCROLL um 3 Zeilen je
 Stufe (M_SCROLL SB_LINEDOWN/SB_LINEUP) und reicht es sonst an das
 Elternfenster weiter; wer schon M_SCROLL kann, braucht also nichts zu tun.
 Treiber: RDMAUS (PS/2-Radmaus, serielle Microsoft-Radmaus) oder CuteMouse.
+
+Listen (17.12.2026, API 2.6): Die Klassen CL_TABELLE (Spalten mit Kopf,
+Symbole, Mehrfachauswahl), CL_BAUM (auf- und zuklappen) und CL_LEISTE
+(Symbolknoepfe, Textfeld) legt man wie andere Steuerelemente mit CreateWindow
+an. Die Zeilen einer Tabelle bleiben im Programm: Sie fragt mit M_ZEILE nur
+nach den sichtbaren, text = Spalten durch Tabulator getrennt. Nachrichten
+TA_*, BA_*, LE_* in RD2.H, Beispiel \SDK\BEISPIEL\LISTTEST.C. Braucht
+RDLISTE.MOD (Netzdiskette).
 
 
 3. Regeln

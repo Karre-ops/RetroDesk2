@@ -42,6 +42,7 @@ for dk, name in (("S", "Systemdiskette"), ("P", "Programmdiskette"), ("N", "Netz
     fs = [f for f, d in disk.items() if d == dk and os.path.exists(os.path.join(out, f))]
     if not fs: continue
     summe = sum(clu(os.path.getsize(os.path.join(out, f))) for f in fs) + (lim.get("@DOS", 0) if dk == "S" else 0)
+    if dk in "PN": summe += 19456 + 2048 + clu((len(fs) + 2) * 32)   # COPYING, QUELLEN.TXT und Ordner \RD2, wie tools/mkset.sh (17.12.2026)
     mx = lim["@SYSTEM_DISK"] if dk == "S" else (1457664 if dk == "Z" else lim["@DISK"])
     ok = summe <= mx; err += not ok
     print(f"{'ok    ' if ok else 'FEHLER'} {name} ({'1,44 MB' if dk == 'Z' else '360 KB'}) {summe} / {mx} Bytes" + (" inkl. DOS 5" if dk == "S" else "") + f", {len(fs)} Dateien, frei {mx - summe if dk == 'Z' else lim['@DISK'] - summe}")

@@ -4,10 +4,8 @@
  *
  * Pfad pf: Laufwerk "C:\ORDNER\" (immer mit \ am Ende), Server "/pub" (ohne / am Ende). Das erste Zeichen '/' heisst FTP.
  * Liste: Saetze ENT im Block hl, Namen hintereinander im Block hn, beide wachsen mit (bis LMAX Eintraege, danach Hinweis).
- * Baum: Saetze KNOTEN in Anzeigereihenfolge, tiefe 0 = Laufwerk bzw. Server; zugeklappte Unterordner sind nicht gespeichert.
- * Zeichnen: Baum und Liste loeschen nie den Hintergrund (RD_NOBG), Text wird deckend geschrieben: kein Flackern.
- * Die Liste merkt sich je Bildschirmzeile, was dort steht (hs), und schreibt beim Blaettern nur die Zeichen, die sich
- * aendern. Das ist schneller als ScrollWindow: RDGDI kopiert Schirm -> Schirm zeilenweise ueber einen Puffer.
+ * Fenster: Knopfleiste, Baum und Liste sind Steuerelemente von RD2 (LEISTE, BAUM, TABELLE, docs/LISTEN.md). Die Liste
+ * fragt ihre Zeilen mit M_ZEILE ab, die Knoten des Baums stehen im Steuerelement (oberste Ebene = Laufwerk bzw. Server).
  * Befehlszeile "[V] [T] [Ordner]": V verbindet sofort, T Testmodus (DbgPrint "DATEI: ..."), test/rddatei.sh. */
 #include "RD2.H"
 #include "DATEI.H"
@@ -27,35 +25,26 @@
 #define CM_HOCH    310
 #define CM_VERB    401
 #define CM_TRENN   402
+#define ID_BAUM    2                              /* Steuerelemente; die Leiste meldet CM_PFAD bei Klick ins Textfeld */
+#define ID_LISTE   3
 #define M_MODWEG   (M_USER + 2)                   /* an uns selbst: DATFTP.MOD freigeben (nie aus dem Modul heraus) */
 
 #define PFL  128
 #define LMAX 4000
 #define NBYT 60000U
-#define KMAX 900
-#define SYB  16                                   /* Breite eines kleinen Symbols */
-#define TX   (SYB + 4)                            /* Liste: Text beginnt hier */
-#define EINR 14                                   /* Baum: Einrueckung je Ebene */
 #define SPB  6                                    /* Trenner */
-enum { SY_ORDNER, SY_DATEI, SY_PROG, SY_DISK, SY_PLATTE, SY_NETZ, SY_PLUS, SY_MINUS, SY_LINKS, SY_RECHTS, SY_HOCH, SY_AUF, SY_AB, NSYM };
-
+#define U_BAUM 3                                  /* Zeitgeber: Ordner im Baum erst nach kurzer Ruhe lesen */
 typedef struct { WORD nm, dat, zeit; BYTE attr, mk; DWORD gr; } ENT;
-typedef struct { BYTE tiefe, fl; char n[FN]; } KNOTEN;
-#define K_AUF  1                                  /* aufgeklappt */
-#define K_LEER 2                                  /* hat keine Unterordner (gelesen) */
-#define K_FTP  4
-#define K_DISK 8
-
-static HINST hi; static HWND hw, wb, wl; static HMENU mn;
-static short cw, th, cbr, cho;                    /* Zeichen, Fenster innen */
+#define K_FTP  0x10                               /* eigene Bits im Baumknoten (BF_NUTZER) */
+#define K_DISK 0x20
+static HINST hi; static HWND hw, wb, wl, wk; static HMENU mn;
+static short cw, th, cbr, cho;                    /* Zeichen, Fenster innen; wk Knopfleiste, wb Baum, wl Liste */
 static short yl, bl, kopfh;                       /* Oberkante Kopfzeile, Breite des Baums, Hoehe der Knopfzeile (0 = keine) */
 static BYTE test, mess, klein, baum_an = 1, zieht, inliste = 1; static short zx;
 static char pf[PFL], titel[PFL + 20], st[100], buf[200];
-static HBMP sbm; static HDC sdc;
 
-static HMEM hl, hn, hk; static ENT FAR *L; static char FAR *N; static KNOTEN FAR *K; static BYTE gesp;
-static WORD n, lcap, nu, ncap, cur, oben, zeilen, anker; static BYTE voll;
-static WORD kn, kcap, kcur = 0xFFFF, koben, kzeilen;
+static HMEM hl, hn; static ENT FAR *L; static char FAR *N; static BYTE gesp;
+static WORD n, lcap, nu, ncap; static BYTE voll;
 static BYTE sortart, ab, verst; static DWORD frei, summe; static WORD nmark; static BYTE freida;
 static char sname[FN];                            /* Cursor nach dem Lesen auf diesen Namen */
 
@@ -69,7 +58,7 @@ static void scpy(char *d, LPCSTR s, WORD m) { while (--m && *s) *d++ = *s++; *d 
 static void scat(char *d, LPCSTR s, WORD m) { WORD l = slen(d); if (l < m) scpy(d + l, s, (WORD)(m - l)); }
 static char gr(char c) { return (char)(c >= 'a' && c <= 'z' ? c - 32 : c); }
 static short vgl(LPCSTR a, LPCSTR b) { while (*a && gr(*a) == gr(*b)) { a++; b++; } return (short)((BYTE)gr(*a) - (BYTE)gr(*b)); }
-static char *zahl(char *d, DWORD v)               /* mit Tausenderpunkten, liefert das Ende */
+static char FAR *zahl(char FAR *d, DWORD v)               /* mit Tausenderpunkten, liefert das Ende */
 {
     char t[16]; WORD i = 0, k = 0;
     do { if (k && !(k % 3)) t[i++] = '.'; t[i++] = (char)('0' + (WORD)(v % 10)); k++; } while ((v /= 10) != 0);
@@ -80,8 +69,11 @@ static void pr(LPCSTR a, LPCSTR b) { char t[160]; if (!test) return; scpy(t, "DA
 static void prz(LPCSTR a, WORD v) { char t[8]; zahl(t, v); pr(a, t); }
 static BYTE istftp(void) { return (BYTE)(pf[0] == '/'); }
 static LPCSTR endung(LPCSTR s) { LPCSTR p = 0; for (; *s; s++) if (*s == '.') p = s + 1; return p ? p : s; }
-static void sperr(void) { if (!gesp++) { L = hl ? (ENT FAR *)MemLock(hl) : 0; N = hn ? (char FAR *)MemLock(hn) : 0; K = hk ? (KNOTEN FAR *)MemLock(hk) : 0; } }
-static void los(void) { if (!--gesp) { if (hl) MemUnlock(hl); if (hn) MemUnlock(hn); if (hk) MemUnlock(hk); } }
+static DWORD li(WORD m, WORD p1, DWORD p2) { return SendMessage(wl, m, p1, p2); }   /* Nachricht an die Liste bzw. den Baum */
+static DWORD ba(WORD m, WORD p1, DWORD p2) { return SendMessage(wb, m, p1, p2); }
+static WORD cursor(void) { return (WORD)li(TA_GETCUR, 0, 0); }   /* 0xFFFF = Liste leer */
+static void sperr(void) { if (!gesp++) { L = hl ? (ENT FAR *)MemLock(hl) : 0; N = hn ? (char FAR *)MemLock(hn) : 0; } }
+static void los(void) { if (!--gesp) { if (hl) MemUnlock(hl); if (hn) MemUnlock(hn); } }
 static BYTE wachse(HMEM *h, DWORD g)              /* Block vergroessern, waehrend nichts gesperrt ist; 1 = ok */
 {
     HMEM x = *h ? MemRealloc(*h, g, MEM_MOVABLE) : MemAlloc(g, MEM_MOVABLE);
@@ -91,162 +83,45 @@ static BYTE wachse(HMEM *h, DWORD g)              /* Block vergroessern, waehren
 static void status(LPCSTR t) { RECT r; scpy(st, t, sizeof st); r.l = 0; r.r = cbr; r.t = (short)(cho - th - 3); r.b = cho; InvalidateRect(hw, &r, FALSE); }
 static void statz(WORD id, LPCSTR b) { scpy(buf, StrGet(hi, id), sizeof buf); scat(buf, b, sizeof buf); pr("Status ", buf); status(buf); }
 
-/* ---------------- Kleine Symbole: einmal in eine Bitmap, danach nur noch kopieren ---------------- */
-static const WORD sym[NSYM][12] = {
-    { 0x0000, 0x3C00, 0x4200, 0x81FC, 0x8002, 0x8002, 0x8002, 0x8002, 0x8002, 0x8002, 0xFFFE, 0x0000 },
-    { 0x3FC0, 0x2060, 0x2050, 0x2078, 0x2008, 0x2008, 0x2008, 0x2008, 0x2008, 0x2008, 0x2008, 0x3FF8 },
-    { 0x0000, 0xFFFE, 0xFFFE, 0x8002, 0xBF02, 0x8002, 0xBFC2, 0x8002, 0xBE02, 0x8002, 0xFFFE, 0x0000 },
-    { 0xFFFC, 0xA016, 0xA016, 0xA016, 0x9FE2, 0x8002, 0x9FE2, 0xA012, 0xAFD2, 0xA012, 0xA012, 0xFFFE },
-    { 0x0000, 0x0000, 0x3FF8, 0x4004, 0x8002, 0xFFFE, 0x8002, 0x801A, 0x8002, 0xFFFE, 0x0000, 0x0000 },
-    { 0x7F00, 0x4100, 0x4100, 0x7F00, 0x0800, 0x0FE0, 0x0020, 0x01FC, 0x0104, 0x0104, 0x01FC, 0x0000 },
-    { 0x0000, 0xFF80, 0x8080, 0x8880, 0x8880, 0xBE80, 0x8880, 0x8880, 0x8080, 0xFF80, 0x0000, 0x0000 },
-    { 0x0000, 0xFF80, 0x8080, 0x8080, 0x8080, 0xBE80, 0x8080, 0x8080, 0x8080, 0xFF80, 0x0000, 0x0000 },
-    { 0x0000, 0x0000, 0x0800, 0x1800, 0x3F80, 0x7F80, 0x3F80, 0x1800, 0x0800, 0x0000, 0x0000, 0x0000 },
-    { 0x0000, 0x0000, 0x0200, 0x0300, 0x3F80, 0x3FC0, 0x3F80, 0x0300, 0x0200, 0x0000, 0x0000, 0x0000 },
-    { 0x0000, 0x0800, 0x1C00, 0x3E00, 0x7F00, 0x1C00, 0x1C00, 0x1C00, 0x1C00, 0x0000, 0x0000, 0x0000 },
-    { 0x0000, 0x0000, 0x0000, 0x0000, 0x0800, 0x1C00, 0x3E00, 0x7F00, 0x0000, 0x0000, 0x0000, 0x0000 },
-    { 0x0000, 0x0000, 0x0000, 0x0000, 0x7F00, 0x3E00, 0x1C00, 0x0800, 0x0000, 0x0000, 0x0000, 0x0000 } };
-static const WORD sym8[NSYM][8] = {                   /* CGA: Zeile 8 Punkte hoch */
-    { 0x0000, 0x7800, 0x87F8, 0x8008, 0x8008, 0x8008, 0xFFF8, 0x0000 },
-    { 0x3F80, 0x20C0, 0x2040, 0x2040, 0x2040, 0x2040, 0x3FC0, 0x0000 },
-    { 0xFFF8, 0xFFF8, 0x8008, 0xBE08, 0xBF88, 0x8008, 0xFFF8, 0x0000 },
-    { 0xFFF8, 0xA028, 0xBFE8, 0x8008, 0x9FC8, 0x9048, 0xFFF8, 0x0000 },
-    { 0x0000, 0x7FF0, 0x8008, 0xFFF8, 0x8028, 0xFFF8, 0x0000, 0x0000 },
-    { 0xFE00, 0x8200, 0xFE00, 0x1000, 0x13F8, 0x1E08, 0x03F8, 0x0000 },
-    { 0xFF80, 0x8880, 0x8880, 0xBE80, 0x8880, 0x8880, 0xFF80, 0x0000 },
-    { 0xFF80, 0x8080, 0x8080, 0xBE80, 0x8080, 0x8080, 0xFF80, 0x0000 },
-    { 0x1000, 0x3000, 0x7F80, 0x3000, 0x1000, 0x0000, 0x0000, 0x0000 },
-    { 0x0400, 0x0600, 0x7F80, 0x0600, 0x0400, 0x0000, 0x0000, 0x0000 },
-    { 0x1000, 0x3800, 0x7C00, 0x1000, 0x1000, 0x0000, 0x0000, 0x0000 },
-    { 0x0000, 0x0000, 0x0800, 0x1C00, 0x3E00, 0x7F00, 0x0000, 0x0000 },
-    { 0x0000, 0x7F00, 0x3E00, 0x1C00, 0x0800, 0x0000, 0x0000, 0x0000 } };
-static void symbole(void)
-{
-    WORD s, y, x, a, m; RECT r; short o = (short)(th >= 12 ? (th - 12) / 2 : 0);
-    if (!(sbm = BmpCreate(NSYM * SYB, (WORD)th, 1)) || !(sdc = BmpDC(sbm))) return;
-    r.l = r.t = 0; r.r = NSYM * SYB; r.b = th; SetBrush(sdc, C_WHITE, PAT_SOLID); FillRect(sdc, &r); SetPen(sdc, C_BLACK);
-    for (s = 0; s < NSYM; s++) for (y = 0; y < (WORD)(th >= 12 ? 12 : 8); y++) {
-        m = th >= 12 ? sym[s][y] : sym8[s][y];
-        for (x = 0; x < 16; x++) if (m & (0x8000u >> x)) { a = x; while (x < 15 && (m & (0x8000u >> (x + 1)))) x++; Line(sdc, (short)(s * SYB + a), (short)(y + o), (short)(s * SYB + x), (short)(y + o)); }
-    }
-}
-static void symb(HDC d, short x, short y, WORD s) { if (sdc) BitBlt(d, x, y, SYB, th, sdc, (short)(s * SYB), 0, ROP_COPY); }
+/* ---------------- Liste ---------------- */
 static void weiss(HDC d, short l, short t, short r, short b) { RECT q; if (l >= r || t >= b) return; q.l = l; q.t = t; q.r = r; q.b = b; SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &q); }
 static void schwarz(HDC d, BYTE inv) { SetBkMode(d, BK_OPAQUE); SetTextColor(d, inv ? C_WHITE : C_BLACK); SetBkColor(d, inv ? C_BLACK : C_WHITE); }
 
-static void rahmen(HDC d, short x, short y, short b, BYTE inv)   /* Cursor bzw. Auswahl ohne Eingabe; CGA: nur ein Strich, der Rahmen schnitte in die Buchstaben */
+static BYTE bit[LMAX / 8 + 1];                    /* Auswahl, ein Bit je Eintrag: nur beim Ordnen und Zusammenzaehlen */
+static void zwei(char FAR *d, WORD v) { d[0] = (char)('0' + v / 10 % 10); d[1] = (char)('0' + v % 10); }
+static void lzeile(TABZEILE FAR *z)               /* M_ZEILE: Name, Groesse, Datum, Zeit, Attribute */
 {
-    RECT r; SetPen(d, inv ? C_WHITE : C_BLACK);
-    if (th < 12) { if (!inv) Line(d, x, (short)(y + th - 1), (short)(x + b - 1), (short)(y + th - 1)); return; }
-    r.l = x; r.r = (short)(x + b); r.t = y; r.b = (short)(y + th); Frame(d, &r);
-}
-
-/* ---------------- Liste ---------------- */
-typedef struct { BYTE da, sym, mk, rahm; char t[92]; } SZEILE;   /* eine Bildschirmzeile der Liste; da = 0: unbekannt, ganz zeichnen */
-static HMEM hs; static SZEILE FAR *S; static WORD scap;
-static void alt_weg(void) { WORD i; if (hs && (S = (SZEILE FAR *)MemLock(hs)) != 0) { for (i = 0; i < scap; i++) S[i].da = 0; MemUnlock(hs); } }
-static WORD sp_attr, sp_zeit, sp_dat, sp_gr, nc;  /* Spalten in Zeichen: Anfang, Groesse: Ende; 0xFFFF = kein Platz */
-static void spalten(void)
-{
-    RECT r; GetClientRect(wl, &r);
-    nc = (WORD)((r.r - TX) / cw); if (nc > 90) nc = 90;
-    sp_attr = sp_zeit = sp_dat = 0xFFFF; sp_gr = nc;
-    if (nc >= 24) {
-        WORD p = nc;
-        if (nc >= 50) { p -= 4; sp_attr = p; p--; }
-        if (nc >= 45) { p -= 5; sp_zeit = p; p--; }
-        if (nc >= 36) { p -= 10; sp_dat = p; p -= 2; }
-        sp_gr = p;
-    }
-    zeilen = (WORD)(r.b / th); if (!zeilen) zeilen = 1;
-    if (zeilen > scap && wachse(&hs, (DWORD)zeilen * sizeof(SZEILE))) scap = zeilen;   /* misslingt: Zeilen darueber immer ganz */
-}
-static void zwei(char *d, WORD v) { d[0] = (char)('0' + v / 10 % 10); d[1] = (char)('0' + v % 10); }
-static void lzeile(HDC d, WORD i)                 /* Zeile i; nur was sich gegenueber dem Schirm aendert */
-{
-    char t[92], z[16]; WORD k, m; ENT FAR *e = &L[i]; LPCSTR s = N + e->nm; short y = (short)((i - oben) * th); BYTE o = (BYTE)(e->attr & FA_DIR);
-    for (k = 0; k < nc; k++) t[k] = ' ';
-    m = (WORD)(sp_gr - (o ? 1 : 11)); if (nc < 24) m = nc;
-    for (k = 0; s[k] && k < m; k++) t[k] = s[k];
-    if (s[k] && k) t[k - 1] = '~';
-    if (!o && nc >= 24) { zahl(z, e->gr); m = slen(z); for (k = 0; k < m; k++) t[sp_gr - m + k] = z[k]; }
-    if (sp_dat != 0xFFFF && e->dat) { char *q = t + sp_dat; zwei(q, e->dat & 31); q[2] = '.'; zwei(q + 3, (e->dat >> 5) & 15); q[5] = '.'; m = (WORD)(1980 + (e->dat >> 9)); zwei(q + 6, m / 100); zwei(q + 8, m % 100); }
-    if (sp_zeit != 0xFFFF && e->dat) { char *q = t + sp_zeit; zwei(q, e->zeit >> 11); q[2] = ':'; zwei(q + 3, (e->zeit >> 5) & 63); }
-    if (sp_attr != 0xFFFF && !istftp()) { char *q = t + sp_attr; q[0] = (char)(e->attr & FA_RDONLY ? 'R' : '-'); q[1] = (char)(e->attr & FA_HIDDEN ? 'H' : '-'); q[2] = (char)(e->attr & FA_SYSTEM ? 'S' : '-'); q[3] = (char)(e->attr & FA_ARCH ? 'A' : '-'); }
-    s = endung(s);
-    {   BYTE sy = (BYTE)(o ? SY_ORDNER : !vgl(s, "EXE") || !vgl(s, "COM") || !vgl(s, "BAT") ? SY_PROG : SY_DATEI), rahm = (BYTE)(i == cur && inliste && GetFocus() == wl);
-        WORD a = 0, b = nc; SZEILE FAR *z = 0;
-        if (i - oben < scap && (S = (SZEILE FAR *)MemLock(hs)) != 0) z = &S[i - oben];
-        if (!z || !z->da || z->sym != sy) symb(d, 2, y, sy);
-        if (z && z->da && z->mk == e->mk && !z->rahm && !rahm) { while (a < b && z->t[a] == t[a]) a++; while (b > a && z->t[b - 1] == t[b - 1]) b--; }
-        if (b > a) { schwarz(d, e->mk); TextOut(d, (short)(TX + a * cw), y, t + a, (short)(b - a)); }
-        if (rahm) rahmen(d, TX, y, (short)(nc * cw), e->mk);
-        if (z) { z->da = 1; z->sym = sy; z->mk = e->mk; z->rahm = rahm; for (k = a; k < b; k++) z->t[k] = t[k]; }
-        if (z) MemUnlock(hs); }
-}
-static void lbalken(void) { ScrollSet(wl, SB_VERT, (short)oben, (short)(n > zeilen ? n - zeilen : 0), (short)zeilen); }
-static void lmalen(void)
-{
-    PAINT ps; HDC d = BeginPaint(wl, &ps); RECT r; WORD i;
-    GetClientRect(wl, &r); sperr(); alt_weg();    /* hier kann Fremdes gestanden haben */
-    if (ps.neu.l < 2) weiss(d, 0, ps.neu.t, 2, ps.neu.b);
-    if (ps.neu.r > TX - 2) { weiss(d, TX - 2, ps.neu.t, TX, ps.neu.b); weiss(d, (short)(TX + nc * cw), ps.neu.t, r.r, ps.neu.b); }
-    for (i = oben + (WORD)(ps.neu.t / th); i < n && i < oben + zeilen && (short)((i - oben) * th) < ps.neu.b; i++) lzeile(d, i);
+    ENT FAR *e; LPCSTR s; char FAR *q = z->text; WORD l;
+    if (z->zeile >= n) return;
+    sperr(); e = &L[z->zeile]; s = N + e->nm; while ((*q = *s) != 0) { q++; s++; } s = N + e->nm; *q++ = '\t';
+    if (!(e->attr & FA_DIR)) q = zahl(q, e->gr);
+    *q++ = '\t';
+    if (e->dat) { zwei(q, e->dat & 31); q[2] = '.'; zwei(q + 3, (e->dat >> 5) & 15); q[5] = '.'; l = (WORD)(1980 + (e->dat >> 9)); zwei(q + 6, l / 100); zwei(q + 8, l % 100); q += 10; }
+    *q++ = '\t';
+    if (e->dat) { zwei(q, e->zeit >> 11); q[2] = ':'; zwei(q + 3, (e->zeit >> 5) & 63); q += 5; }
+    *q++ = '\t';
+    if (!istftp()) { *q++ = (char)(e->attr & FA_RDONLY ? 'R' : '-'); *q++ = (char)(e->attr & FA_HIDDEN ? 'H' : '-'); *q++ = (char)(e->attr & FA_SYSTEM ? 'S' : '-'); *q++ = (char)(e->attr & FA_ARCH ? 'A' : '-'); }
+    *q = 0; s = endung(s);
+    z->symbol = e->attr & FA_DIR ? SYM_ORDNER : !vgl(s, "EXE") || !vgl(s, "COM") || !vgl(s, "BAT") ? SYM_PROG : SYM_DATEI;
     los();
-    i = n > oben ? n - oben : 0; if (i > zeilen) i = zeilen;
-    weiss(d, 0, (short)(i * th), r.r, r.b);
-    EndPaint(wl, &ps);
 }
-static void lneu(WORD i)                          /* eine sichtbare Zeile sofort zeichnen */
+static WORD lsuche(WORD i, char c)                /* M_SUCHE: naechster Name mit diesem Buchstaben, + 1; 0xFFFF = keiner */
 {
-    HDC d; if (i < oben || i >= oben + zeilen || i >= n) return;
-    d = GetDC(wl); if (d) { sperr(); lzeile(d, i); los(); ReleaseDC(wl, d); }
+    WORD j; if (!n) return 0xFFFF;
+    sperr(); for (j = 0, c = gr(c); j < n; j++) { i = i + 1 < n ? i + 1 : 0; if (gr(N[L[i].nm]) == c) break; } los();
+    return j < n ? i + 1 : 0xFFFF;
 }
-static void lrollen(WORD neu)                     /* oberste Zeile setzen */
-{
-    WORD m = n > zeilen ? n - zeilen : 0, i; HDC d;
-    if (neu > m) neu = m;
-    if (neu == oben) return;
-    oben = neu; UpdateWindow(wl);
-    if ((d = GetDC(wl)) != 0) { sperr(); for (i = oben; i < n && i < oben + zeilen; i++) lzeile(d, i); los(); ReleaseDC(wl, d); }
-    lbalken();
-}
-static BYTE L_mark(WORD i) { BYTE m; sperr(); m = L[i].mk; los(); return m; }
 static void stat_neu(void) { st[0] = 0; status(""); }
-static void summen(void) { WORD i; nmark = 0; summe = 0; for (i = 0; i < n; i++) if (L[i].mk) { nmark++; summe += L[i].gr; } }
-static void setz(WORD i, BYTE wie)                /* Cursor auf i; wie 0 nur diesen waehlen, 1 vom Anker bis hier, 2 umschalten, 3 nur Cursor */
+static void summen(void)                          /* Zahl und Groesse der markierten */
 {
-    WORD j, a, b, alt = cur; BYTE m; static BYTE neu[12]; WORD o;
-    if (!n) return;
-    if (i >= n) i = n - 1;
-    if (wie != 1) anker = i;
-    a = anker < i ? anker : i; b = anker < i ? i : anker;
-    for (j = 0; j < sizeof neu; j++) neu[j] = 0;
-    cur = i; o = oben;
-    if (i < oben) o = i; else if (i >= oben + zeilen) o = i - zeilen + 1;
-    sperr();
-    if (!wie && nmark <= 1 && (!nmark || L[alt].mk)) {   /* haeufigster Fall: nur die alte und die neue Zeile, ohne die ganze Liste */
-        L[alt].mk = 0; L[i].mk = 1; nmark = 1; summe = L[i].gr;
-        if (o != oben) lrollen(o); lneu(alt); if (alt != i) lneu(i);
-        los(); if (st[0]) stat_neu(); return;
-    }
-    for (j = 0; j < n; j++) {
-        m = wie == 0 ? (BYTE)(j == i) : wie == 1 ? (BYTE)(j >= a && j <= b) : wie == 2 && j == i ? (BYTE)!L[j].mk : L[j].mk;
-        if (m != L[j].mk || j == alt || j == i) { L[j].mk = m; if (j >= o && j - o < sizeof neu * 8) neu[(j - o) >> 3] |= 1 << ((j - o) & 7); }
-    }
-    summen();
-    lrollen(o);
-    for (j = 0; j < zeilen && j < sizeof neu * 8; j++) if (neu[j >> 3] & (1 << (j & 7))) lneu(oben + j);
-    los(); stat_neu();
-}
-static void alle(BYTE um)                         /* alles markieren, um: Markierung umkehren */
-{
-    WORD i; sperr(); for (i = 0; i < n; i++) L[i].mk = (BYTE)(um ? !L[i].mk : 1);
-    summen(); los(); InvalidateRect(wl, 0, FALSE); stat_neu(); prz("markiert ", nmark);
+    WORD i; nmark = (WORD)li(TA_ZAHLWAHL, 0, 0); summe = 0;
+    if (nmark < 50) { for (i = 0; (i = (WORD)li(TA_NEXTWAHL, i, 0)) != 0xFFFF; i++) { sperr(); if (i < n) summe += L[i].gr; los(); } return; }
+    li(TA_GETBITS, (WORD)sizeof bit, (DWORD)(BYTE FAR *)bit);   /* viele: alle Bits auf einmal */
+    sperr(); for (i = 0; i < n; i++) if (bit[i >> 3] >> (i & 7) & 1) summe += L[i].gr; los(); 
 }
 
 /* ---- Lesen und Sortieren ---- */
-static void leeren(void) { n = 0; nu = 0; cur = oben = anker = 0; voll = 0; nmark = 0; summe = 0; }
+static void leeren(void) { n = 0; nu = 0; voll = 0; nmark = 0; summe = 0; }
 static void rein(LPCSTR s, BYTE attr, WORD dat, WORD zeit, DWORD g)   /* Eintrag anhaengen */
 {
     WORD l = slen(s) + 1; char t[FN];
@@ -268,18 +143,18 @@ static BYTE vorher(const ENT *a, ENT FAR *b)      /* a vor b? Ordner immer zuers
     if (!c) c = vgl(x, y);
     return (BYTE)(ab ? c > 0 : c < 0);
 }
-static void sortieren(void)                       /* Shellsort, Cursor bleibt auf seinem Namen */
+static WORD sortieren(WORD c)                     /* Shellsort; c = Eintrag, dessen neuer Platz gefragt ist */
 {
-    WORD g, i, j, c; ENT t;
-    sperr(); c = cur < n ? L[cur].nm : 0;
+    WORD g, i, j; ENT t;
+    sperr(); c = c < n ? L[c].nm : 0;
     for (g = 1; g < n / 3; ) g = g * 3 + 1;
     for (; g; g /= 3) for (i = g; i < n; i++) {
         t = L[i]; for (j = i; j >= g && vorher(&t, &L[j - g]); j -= g) L[j] = L[j - g];
         L[j] = t;
     }
-    for (i = 0; i < n; i++) if (L[i].nm == c) { cur = i; break; }
     if (n) { pr("erster ", N + L[0].nm); pr("letzter ", N + L[n - 1].nm); }
-    los();
+    for (i = 0; i < n && L[i].nm != c; i++) ;
+    los(); return i < n ? i : 0;
 }
 static void platz(void)
 {
@@ -288,14 +163,10 @@ static void platz(void)
 }
 static void liste_da(void)                        /* frisch gelesen: ordnen, Cursor, anzeigen */
 {
-    WORD i;
-    DWORD t0 = TickCount(), t1;
-    cur = 0; sortieren(); cur = 0; t1 = TickCount(); sperr();
+    WORD i, cur = 0; DWORD t0 = TickCount(), t1;
+    sortieren(0); t1 = TickCount(); sperr();
     if (sname[0]) for (i = 0; i < n; i++) if (!vgl(N + L[i].nm, sname)) { cur = i; break; }
-    sname[0] = 0; if (n) L[cur].mk = 1;
-    summen(); los(); anker = cur; oben = cur >= zeilen ? cur - zeilen / 2 : 0;
-    if (oben + zeilen > n) oben = n > zeilen ? n - zeilen : 0;
-    lbalken(); InvalidateRect(wl, 0, FALSE); stat_neu();
+    sname[0] = 0; los(); li(TA_ANZAHL, n, n ? cur : 0xFFFF); summen(); stat_neu();
     if (voll) statz(8, "");
     if (mess) { prz("ms Ordnen ", (WORD)(t1 - t0)); t1 = TickCount(); UpdateWindow(wl); prz("ms Zeichnen ", (WORD)(TickCount() - t1)); }
     prz("Eintraege ", n);
@@ -318,140 +189,72 @@ static WORD lesen(LPCSTR p)                       /* Ordner auf einem Laufwerk; 
 }
 
 /* ---------------- Baum ---------------- */
+static WORD kflags(WORD i) { BAUMKNOTEN k; return ba(BA_GET, i, (DWORD)(BAUMKNOTEN FAR *)&k) ? k.flags : 0; }
+static WORD ktiefe(WORD i) { BAUMKNOTEN k; return ba(BA_GET, i, (DWORD)(BAUMKNOTEN FAR *)&k) ? k.tiefe : 0; }
+static void kleer(WORD i, BYTE an) { ba(BA_FLAGS, i, MAKELONG(BF_LEER, an ? BF_LEER : 0)); }
 static void kpfad(WORD i, char *d)                /* Pfad eines Knotens */
 {
-    WORD kette[24], m = 0; BYTE t = K[i].tiefe, ftp; char s[FN];
-    kette[m++] = i;
-    while (t) { while (i && K[i].tiefe >= t) i--; t = K[i].tiefe; if (m < 24) kette[m++] = i; }
-    ftp = (BYTE)(K[i].fl & K_FTP);
-    if (ftp) scpy(d, "/", PFL); else { d[0] = K[i].n[0]; d[1] = ':'; d[2] = '\\'; d[3] = 0; }
-    for (m--; m; m--) { scpy(s, K[kette[m - 1]].n, sizeof s); if (ftp && d[1]) scat(d, "/", PFL); scat(d, s, PFL); if (!ftp) scat(d, "\\", PFL); }
+    WORD kette[24], m = 0; BAUMKNOTEN k;
+    while (i != 0xFFFF && m < 24) { kette[m++] = i; i = (WORD)ba(BA_PARENT, i, 0); }
+    d[0] = 0; if (!m || !ba(BA_GET, kette[--m], (DWORD)(BAUMKNOTEN FAR *)&k)) return;
+    if (k.flags & K_FTP) scpy(d, "/", PFL); else { d[0] = k.text[0]; d[1] = ':'; d[2] = '\\'; d[3] = 0; }
+    while (m--) { ba(BA_GET, kette[m], (DWORD)(BAUMKNOTEN FAR *)&k); if ((k.flags & K_FTP) && d[1]) scat(d, "/", PFL); scat(d, k.text, PFL); if (!(k.flags & K_FTP)) scat(d, "\\", PFL); }
 }
-static BYTE kplatz(WORD i, LPCSTR s, BYTE tiefe, BYTE fl)   /* Knoten vor i einfuegen; nur mit genau einer Sperre oder ohne */
+static void kkind(WORD i, LPCSTR s, WORD fl)      /* Unterordner alphabetisch einhaengen */
 {
-    WORD j; char t[FN]; BYTE g = gesp;
-    scpy(t, s, sizeof t);
-    if (kn >= kcap) {
-        if (kcap >= KMAX) return 0;
-        if (g) { gesp = 1; los(); }
-        j = wachse(&hk, (DWORD)(kcap + 32) * sizeof(KNOTEN)); if (j) kcap += 32;
-        if (g) { sperr(); gesp = g; }
-        if (!j) return 0;
-    }
-    sperr();
-    for (j = kn; j > i; j--) K[j] = K[j - 1];
-    K[i].tiefe = tiefe; K[i].fl = fl; for (j = 0; j < FN; j++) K[i].n[j] = t[j];
-    kn++; if (kcur != 0xFFFF && kcur >= i) kcur++;
-    los(); return 1;
-}
-static void kzu(WORD i)                           /* alles unter i entfernen */
-{
-    WORD e = i + 1, m;
-    sperr(); while (e < kn && K[e].tiefe > K[i].tiefe) e++;
-    m = e - i - 1; if (m) { for (; e < kn; e++) K[e - m] = K[e]; kn -= m; }
-    if (kcur != 0xFFFF && kcur > i) { if (kcur <= i + m) kcur = i; else kcur -= m; }
-    K[i].fl &= ~K_AUF; los();
-}
-static WORD ksuche(WORD i, LPCSTR s)              /* Kind von i mit Namen s, 0xFFFF = keins */
-{
-    WORD j; BYTE t = K[i].tiefe;
-    for (j = i + 1; j < kn && K[j].tiefe > t; j++) if (K[j].tiefe == t + 1 && !vgl(K[j].n, s)) return j;
-    return 0xFFFF;
-}
-static void kkind(WORD i, LPCSTR s)               /* Kind alphabetisch einfuegen */
-{
-    WORD j; BYTE t = K[i].tiefe;
-    for (j = i + 1; j < kn && K[j].tiefe > t; j++) if (K[j].tiefe == t + 1 && vgl(K[j].n, s) > 0) break;
-    kplatz(j, s, (BYTE)(t + 1), (BYTE)(K[i].fl & K_FTP));
+    BAUMKNOTEN k; k.symbol = SYM_ORDNER; k.flags = (fl & K_FTP) | BF_SORT; scpy(k.text, s, sizeof k.text); ba(BA_ADD, i, (DWORD)(BAUMKNOTEN FAR *)&k);
 }
 static void kauf(WORD i)                          /* aufklappen: Unterordner aus der Liste (gleicher Pfad) oder von der Platte */
 {
-    char p[PFL + 4]; FINDDATA f; WORD j, a;
-    sperr(); kzu(i); kpfad(i, p); a = kn;
-    if (!vgl(p, pf)) { for (j = 0; j < n; j++) if (L[j].attr & FA_DIR) kkind(i, N + L[j].nm); }
-    else if (!(K[i].fl & K_FTP)) {
+    char p[PFL + 4]; FINDDATA f; WORD j, fl = kflags(i), a;
+    ba(C_ZEICHNEN, 0, 0); ba(BA_LEER, i, 0); kpfad(i, p); a = (WORD)ba(BA_COUNT, 0, 0);
+    if (!vgl(p, pf)) { sperr(); for (j = 0; j < n; j++) if (L[j].attr & FA_DIR) kkind(i, N + L[j].nm, fl); los(); }
+    else if (!(fl & K_FTP)) {
         scat(p, "*.*", sizeof p); CursorBusy(TRUE);
         if (!FileFindFirst(p, (WORD)(FA_DIR | (verst ? FA_HIDDEN | FA_SYSTEM : 0)), &f)) do {
-            if ((f.attr & FA_DIR) && f.name[0] != '.') kkind(i, f.name);
+            if ((f.attr & FA_DIR) && f.name[0] != '.') kkind(i, f.name, fl);
         } while (!FileFindNext(&f));
         CursorBusy(FALSE);
     }
-    K[i].fl = (BYTE)((K[i].fl & ~(K_AUF | K_LEER)) | (kn > a ? K_AUF : K_LEER));
-    los();
+    if ((WORD)ba(BA_COUNT, 0, 0) == a) kleer(i, 1);
+    ba(C_ZEICHNEN, 1, 0);
 }
-static void bbalken(void) { if (koben + kzeilen > kn) koben = kn > kzeilen ? kn - kzeilen : 0; ScrollSet(wb, SB_VERT, (short)koben, (short)(kn > kzeilen ? kn - kzeilen : 0), (short)kzeilen); }
-static void bzeile(HDC d, WORD i, short br)
+static WORD kwurzel(BYTE ftp, char lw)            /* Knoten des Servers bzw. Laufwerks, 0xFFFF = keiner */
 {
-    char t[FN + 20]; KNOTEN FAR *k = &K[i]; short y = (short)((i - koben) * th), x = (short)(2 + k->tiefe * EINR), w; BYTE wahl = (BYTE)(i == kcur);
-    weiss(d, 0, y, x, (short)(y + th));
-    if (k->fl & K_LEER) weiss(d, x, y, (short)(x + EINR), (short)(y + th)); else symb(d, x, y, k->fl & K_AUF ? SY_MINUS : SY_PLUS);
-    x += EINR; symb(d, x, y, k->tiefe ? SY_ORDNER : k->fl & K_FTP ? SY_NETZ : k->fl & K_DISK ? SY_DISK : SY_PLATTE); x += SYB + 1;
-    weiss(d, (short)(x - 1), y, x, (short)(y + th));
-    scpy(t, k->n, FN); if (!k->tiefe) { scat(t, " ", sizeof t); scat(t, k->fl & K_FTP ? srvname : StrGet(hi, k->fl & K_DISK ? 3 : 4), sizeof t); }
-    w = TextWidth(d, t, -1);
-    schwarz(d, (BYTE)(wahl && !inliste)); TextOut(d, x, y, t, -1);
-    if (wahl && inliste) rahmen(d, x, y, w, 0);
-    weiss(d, (short)(x + w), y, br, (short)(y + th));
-}
-static void bmalen(void)
-{
-    PAINT ps; HDC d = BeginPaint(wb, &ps); RECT r; WORD i;
-    GetClientRect(wb, &r); sperr();
-    for (i = koben + (WORD)(ps.neu.t / th); i < kn && i < koben + kzeilen && (short)((i - koben) * th) < ps.neu.b; i++) bzeile(d, i, r.r);
-    los(); i = kn - koben; if (i > kzeilen) i = kzeilen;
-    weiss(d, 0, (short)(i * th), r.r, r.b);
-    EndPaint(wb, &ps);
-}
-static void brollen(WORD neu)
-{
-    WORD m = kn > kzeilen ? kn - kzeilen : 0;
-    if (neu > m) neu = m;
-    if (neu == koben) return;
-    koben = neu; InvalidateRect(wb, 0, FALSE); UpdateWindow(wb); bbalken();
-}
-static void bneu(WORD i)
-{
-    HDC d; RECT r; if (i < koben || i >= koben + kzeilen || i >= kn) return;
-    GetClientRect(wb, &r); d = GetDC(wb); if (d) { sperr(); bzeile(d, i, r.r); los(); ReleaseDC(wb, d); }
-}
-static void bsetz(WORD i)                         /* Auswahl im Baum, ohne zu lesen */
-{
-    WORD a = kcur;
-    if (i >= kn) return;
-    kcur = i; brollen(i < koben ? i : i >= koben + kzeilen ? i - kzeilen + 1 : koben);
-    if (a != i) bneu(a);
-    bneu(i);
+    BAUMKNOTEN k; WORD i;
+    for (i = (WORD)ba(BA_KIND, 0xFFFF, 0); i != 0xFFFF; i = (WORD)ba(BA_NEXT, i, 0))
+        if (ba(BA_GET, i, (DWORD)(BAUMKNOTEN FAR *)&k) && (ftp ? (k.flags & K_FTP) != 0 : !(k.flags & K_FTP) && k.text[0] == lw)) break;
+    return i;
 }
 static void baum_zeigen(void)                     /* Knoten zu pf suchen, fehlende Ebenen aufklappen */
 {
-    WORD i, j, alt = kn, k; BYTE neu = 0; LPCSTR p = pf; char s[FN];
-    sperr();
-    for (i = 0; i < kn; i++) if (!K[i].tiefe && (istftp() ? (K[i].fl & K_FTP) : !(K[i].fl & K_FTP) && K[i].n[0] == pf[0])) break;
-    if (i >= kn) { los(); return; }
-    p += istftp() ? 1 : 3;
+    WORD i = kwurzel(istftp(), pf[0]), j, k, m; BYTE neu = 0; LPCSTR p = pf; char s[FN];
+    if (i == 0xFFFF) return;
+    ba(C_ZEICHNEN, 0, 0); p += istftp() ? 1 : 3;
     while (*p) {
         for (j = 0; *p && *p != '\\' && *p != '/'; p++) if (j < FN - 1) s[j++] = *p;
         s[j] = 0; if (*p) p++;
-        if (!(K[i].fl & K_AUF)) { kauf(i); neu = 1; }
-        if ((k = ksuche(i, s)) == 0xFFFF) { kkind(i, s); neu = 1; K[i].fl = (BYTE)((K[i].fl | K_AUF) & ~K_LEER); if ((k = ksuche(i, s)) == 0xFFFF) break; }
+        if (!(kflags(i) & BF_AUF)) kauf(i);
+        if ((k = (WORD)ba(BA_FIND, i, (DWORD)(LPCSTR)s)) == 0xFFFF) { kkind(i, s, kflags(i)); if ((k = (WORD)ba(BA_FIND, i, (DWORD)(LPCSTR)s)) == 0xFFFF) break; }
         i = k;
     }
-    for (j = k = 0; j < n; j++) if (L[j].attr & FA_DIR) { k++; if ((K[i].fl & K_AUF) && ksuche(i, N + L[j].nm) == 0xFFFF) neu |= 2; }
-    if (K[i].fl & K_AUF) { for (j = i + 1; j < kn && K[j].tiefe > K[i].tiefe; j++) if (K[j].tiefe == K[i].tiefe + 1) k--; if (k) neu |= 2; }   /* Unterordner dazu oder weg */
-    else { BYTE f = (BYTE)(k ? K[i].fl & ~K_LEER : K[i].fl | K_LEER); if (f != K[i].fl) { K[i].fl = f; neu |= 1; } }
-    if ((neu & 2) || (((K[i].fl & K_FTP) || !K[i].tiefe) && k && !(K[i].fl & K_AUF))) { kauf(i); neu |= 1; }
+    sperr(); m = kflags(i);
+    for (j = k = 0; j < n; j++) if (L[j].attr & FA_DIR) { k++; if ((m & BF_AUF) && !neu && (WORD)ba(BA_FIND, i, (DWORD)(LPCSTR)(N + L[j].nm)) == 0xFFFF) neu = 1; }
     los();
-    if (neu || kn != alt) { kcur = i; bbalken(); InvalidateRect(wb, 0, FALSE); }
-    bsetz(i);
+    if (m & BF_AUF) { for (j = (WORD)ba(BA_KIND, i, 0); j != 0xFFFF; j = (WORD)ba(BA_NEXT, j, 0)) k--; if (k) neu = 1; }   /* Unterordner dazu oder weg */
+    else { kleer(i, (BYTE)!k); if (k && ((m & K_FTP) || !ktiefe(i))) neu = 1; }
+    if (neu) kauf(i);
+    ba(BA_SETSEL, i, 0); ba(C_ZEICHNEN, 1, 0);
 }
 static void laufwerke(void)
 {
-    DRIVEINFO di; WORD i; char t[4]; kn = 0; kcur = 0xFFFF;
-    t[1] = ':'; t[2] = 0;
+    DRIVEINFO di; WORD i; BAUMKNOTEN k; BYTE fest;
     for (i = 1; i <= 26; i++) if (!DriveInfo((WORD)(i | DI_NURTYP), &di) && di.typ != DT_NONE && !(di.flags & DI_PHANTOM)) {
-        t[0] = (char)('@' + i); kplatz(kn, t, 0, (BYTE)(di.typ == DT_HARD || di.typ == DT_RAM ? 0 : K_DISK));
+        fest = (BYTE)(di.typ == DT_HARD || di.typ == DT_RAM);
+        k.text[0] = (char)('@' + i); k.text[1] = ':'; k.text[2] = ' '; scpy(k.text + 3, StrGet(hi, fest ? 4 : 3), sizeof k.text - 3);
+        k.symbol = fest ? SYM_PLATTE : SYM_DISK; k.flags = fest ? 0 : K_DISK; ba(BA_ADD, 0xFFFF, (DWORD)(BAUMKNOTEN FAR *)&k);
     }
-    kplatz(kn, "FTP", 0, K_FTP);
+    scpy(k.text, "FTP ", sizeof k.text); scat(k.text, srvname, sizeof k.text); k.symbol = SYM_NETZ; k.flags = K_FTP; ba(BA_ADD, 0xFFFF, (DWORD)(BAUMKNOTEN FAR *)&k);
 }
 
 /* ---------------- Hauptfenster ---------------- */
@@ -459,51 +262,14 @@ static void titel_neu(void)
 {
     scpy(titel, StrGet(hi, 1), sizeof titel); scat(titel, " - ", sizeof titel); if (istftp()) scat(titel, srvname, sizeof titel); scat(titel, pf, sizeof titel);
     SetWindowText(hw, titel);
-    if (kopfh) { RECT r; r.l = 0; r.r = cbr; r.t = 0; r.b = kopfh; InvalidateRect(hw, &r, FALSE); }
-}
-static void knopf(HDC d, short i, BYTE an)        /* Zurueck, Vorwaerts, Ebene hoeher */
-{
-    RECT r;
-    r.l = (short)(4 + i * 30); r.r = (short)(r.l + 26); r.t = 3; r.b = (short)(kopfh - 4);
-    SetPen(d, C_BLACK); Frame(d, &r); Line(d, (short)(r.l + 1), r.b, r.r, r.b); Line(d, r.r, (short)(r.t + 1), r.r, r.b);
-    r.l++; r.t++; r.r--; r.b--; SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &r);
-    if (!an) return;
-    symb(d, (short)(r.l + 7), (short)((r.t + r.b - th) / 2 + 1), (WORD)(SY_LINKS + i));
-}
-static void titelspalte(HDC d, WORD p, WORD id, BYTE art, BYTE rechts)   /* Kopf ueber der Liste */
-{
-    char t[20]; short x, w;
-    if (p == 0xFFFF) return;
-    scpy(t, StrGet(hi, id), sizeof t);
-    w = TextWidth(d, t, -1); x = (short)((baum_an ? bl + SPB : 0) + TX + p * cw); if (rechts) x -= w;
-    if (art == sortart) { symb(d, (short)(rechts ? x - 14 : x + w + 2), (short)(yl + 1), ab ? SY_AB : SY_AUF); schwarz(d, 0); }
-    TextOut(d, x, (short)(yl + 1), t, -1);
+    if (!wk) return;
+    buf[0] = 0; if (istftp()) scat(buf, srvname, sizeof buf); scat(buf, pf, sizeof buf); SendMessage(wk, C_SETTEXT, 0, (DWORD)(LPCSTR)buf);
+    SendMessage(wk, LE_AKTIV, CM_ZURUECK, vp > 0); SendMessage(wk, LE_AKTIV, CM_VOR, vp + 1 < vn); SendMessage(wk, LE_AKTIV, CM_HOCH, istftp() ? pf[1] != 0 : pf[3] != 0);
 }
 static void malen(void)
 {
-    PAINT ps; HDC d = BeginPaint(hw, &ps); RECT r; short y, x0 = (short)(baum_an ? bl + SPB : 0), w; char t[120], *p;
+    PAINT ps; HDC d = BeginPaint(hw, &ps); RECT r; short y; char t[120];
     SetPen(d, C_BLACK);
-    if (kopfh && ps.neu.t < kopfh) {
-        weiss(d, 0, 0, cbr, 3); weiss(d, 0, (short)(kopfh - 3), cbr, (short)(kopfh - 1)); weiss(d, 0, 3, 4, (short)(kopfh - 3)); weiss(d, 91, 3, 98, (short)(kopfh - 3));
-        weiss(d, 31, 3, 34, (short)(kopfh - 3)); weiss(d, 61, 3, 64, (short)(kopfh - 3)); weiss(d, (short)(cbr - 4), 3, cbr, (short)(kopfh - 3));
-        knopf(d, 0, (BYTE)(vp > 0)); knopf(d, 1, (BYTE)(vp + 1 < vn)); knopf(d, 2, (BYTE)(istftp() ? pf[1] != 0 : pf[3] != 0));
-        r.l = 98; r.r = (short)(cbr - 4); r.t = 3; r.b = (short)(kopfh - 3); Frame(d, &r); r.l++; r.t++; r.r--; r.b--;
-        t[0] = 0; if (istftp()) scat(t, srvname, sizeof t); scat(t, pf, sizeof t);
-        w = (short)((r.r - r.l - 8) / cw); p = t; if ((short)slen(t) > w) p += slen(t) - w;   /* zu lang: das Ende zeigen */
-        y = (short)((r.t + r.b - th) / 2); schwarz(d, 0); TextOut(d, (short)(r.l + 4), y, p, -1);
-        w = (short)(r.l + 4 + slen(p) * cw); weiss(d, r.l, r.t, (short)(r.l + 4), r.b); weiss(d, w, r.t, r.r, r.b); weiss(d, (short)(r.l + 4), r.t, w, y); weiss(d, (short)(r.l + 4), (short)(y + th), w, r.b);
-        Line(d, 0, (short)(kopfh - 1), (short)(cbr - 1), (short)(kopfh - 1));
-    }
-    if (ps.neu.b > yl && ps.neu.t < yl + th + 3) {
-        weiss(d, 0, yl, cbr, (short)(yl + th + 2)); schwarz(d, 0);
-        Line(d, 0, (short)(yl + th + 2), (short)(cbr - 1), (short)(yl + th + 2));
-        if (baum_an) TextOut(d, 4, (short)(yl + 1), StrGet(hi, 2), -1);
-        spalten();
-        titelspalte(d, 0, 10, sortart == 1 ? 1 : 0, 0); if (nc >= 24) titelspalte(d, sp_gr, 11, 2, 1);
-        titelspalte(d, sp_dat, 12, 3, 0); titelspalte(d, sp_zeit, 13, 9, 0); titelspalte(d, sp_attr, 14, 9, 0);
-        if (sp_dat != 0xFFFF) Line(d, (short)(x0 + TX + sp_dat * cw - cw), yl, (short)(x0 + TX + sp_dat * cw - cw), (short)(yl + th + 1));
-        if (nc >= 24) Line(d, (short)(x0 + TX + (sp_gr - 11) * cw), yl, (short)(x0 + TX + (sp_gr - 11) * cw), (short)(yl + th + 1));
-    }
     if (baum_an) {                                /* Trenner */
         r.l = bl; r.r = (short)(bl + SPB); r.t = yl; r.b = (short)(cho - th - 4);
         SetBkColor(d, C_WHITE); SetBrush(d, C_BLACK, PAT_GRAY50); FillRect(d, &r); SetBrush(d, C_WHITE, PAT_SOLID);
@@ -521,7 +287,7 @@ static void malen(void)
         m = (WORD)((cbr - 4) / cw); if (m > sizeof t - 1) m = sizeof t - 1;
         for (k = slen(t); k < m; k++) t[k] = ' ';
         t[m] = 0;
-        if (freida && m > 40) { scpy(z, StrGet(hi, 7), sizeof z); p = zahl(z + slen(z), frei >> 10); scpy(p, " KB", 4); q = slen(z); if (t[m - q - 2] == ' ') for (k = 0; k < q; k++) t[m - q - 1 + k] = z[k]; }
+        if (freida && m > 40) { scpy(z, StrGet(hi, 7), sizeof z); zahl(z + slen(z), frei >> 10); scat(z, " KB", sizeof z); q = slen(z); if (t[m - q - 2] == ' ') for (k = 0; k < q; k++) t[m - q - 1 + k] = z[k]; }
         schwarz(d, 0); TextOut(d, 4, y, t, (short)m);
         weiss(d, (short)(4 + m * cw), y, cbr, cho); weiss(d, 4, (short)(y + th), cbr, cho);
     }
@@ -535,13 +301,10 @@ static void groesse(void)                         /* Fenster oder Trenner geaend
     if (bl > cbr - 120) bl = (short)(cbr - 120);
     if (bl < 60) bl = 60;
     yl = kopfh; u = (short)(cho - th - 4); x = (short)(baum_an ? bl + SPB : 0);
-    MoveWindow(wb, 0, (short)(yl + th + 3), bl, (short)(u - yl - th - 3), FALSE); ShowWindow(wb, baum_an ? SW_SHOW : SW_HIDE);
-    MoveWindow(wl, x, (short)(yl + th + 3), (short)(cbr - x), (short)(u - yl - th - 3), FALSE);
-    spalten(); GetClientRect(wb, &r); kzeilen = (WORD)(r.b / th); if (!kzeilen) kzeilen = 1;
-    if (oben + zeilen > n) oben = n > zeilen ? n - zeilen : 0;
-    if (cur >= oben + zeilen) oben = cur - zeilen + 1;
-    lbalken(); bbalken();
-    InvalidateRect(hw, 0, FALSE); InvalidateRect(wb, 0, FALSE); InvalidateRect(wl, 0, FALSE);
+    if (wk) MoveWindow(wk, 0, 0, cbr, kopfh, FALSE);
+    MoveWindow(wb, 0, yl, bl, (short)(u - yl), FALSE); ShowWindow(wb, baum_an ? SW_SHOW : SW_HIDE);
+    MoveWindow(wl, x, yl, (short)(cbr - x), (short)(u - yl), FALSE);
+    InvalidateRect(hw, 0, FALSE); InvalidateRect(wb, 0, FALSE); InvalidateRect(wl, 0, FALSE); if (wk) InvalidateRect(wk, 0, FALSE);
 }
 
 /* ---------------- Wohin ---------------- */
@@ -594,7 +357,7 @@ static void hoch(void)
     hin(t);
 }
 static void verlauf(short r) { if (r < 0 ? !vp : vp + 1 >= vn) return; vp = (BYTE)(vp + r); vnicht = 1; hin(vl[vp]); }
-static void neu_lesen(void) { sperr(); if (cur < n) scpy(sname, N + L[cur].nm, sizeof sname); los(); vnicht = 1; hin(pf); }
+static void neu_lesen(void) { WORD cur = cursor(); sperr(); if (cur < n) scpy(sname, N + L[cur].nm, sizeof sname); los(); vnicht = 1; hin(pf); }
 
 /* Dateien startet die Shell: sie kennt Zuordnung, Startart, Bedarf und DOS-Programme. Ohne Shell nur RD2-Programme. */
 static void starten(LPCSTR p)
@@ -611,7 +374,7 @@ static void starten(LPCSTR p)
 }
 static void oeffnen(void)
 {
-    char s[FN], t[PFL]; BYTE o;
+    char s[FN], t[PFL]; BYTE o; WORD cur = cursor();
     if (cur >= n) return;
     sperr(); scpy(s, N + L[cur].nm, sizeof s); o = (BYTE)(L[cur].attr & FA_DIR); los();
     if (slen(pf) + slen(s) + 2 > (istftp() ? PFL : 80)) { statz(16, s); return; }
@@ -620,20 +383,15 @@ static void oeffnen(void)
 }
 static void baum_hin(void)                        /* gewaehlten Knoten oeffnen */
 {
-    char t[PFL]; if (kcur >= kn) return;
-    sperr(); kpfad(kcur, t); if (!ftpda && (K[kcur].fl & K_FTP) && !K[kcur].tiefe) t[0] = 0; los();
-    if (!t[0]) ftp_hin(""); else if (vgl(t, pf)) hin(t);
+    char t[PFL]; WORD i = (WORD)ba(BA_GETSEL, 0, 0); if (i == 0xFFFF) return;
+    TimerKill(hw, U_BAUM); kpfad(i, t);
+    if (!ftpda && t[0] == '/' && !t[1]) ftp_hin(""); else if (vgl(t, pf)) hin(t);
 }
-static void klappen(WORD i, BYTE auf)
+static void klappen(WORD i)                       /* N_AUF; Server: Unterordner kommen mit der Liste */
 {
-    char t[PFL]; BYTE fl; WORD alt = kcur;
-    if (i >= kn) return;
-    sperr(); fl = K[i].fl; kpfad(i, t); los();
-    if (auf == ((fl & K_AUF) != 0) || (auf && (fl & K_LEER))) return;
-    if (auf && (fl & K_FTP) && vgl(t, pf)) { bsetz(i); baum_hin(); return; }   /* Server: Unterordner kommen mit der Liste */
-    if (auf) kauf(i); else kzu(i);
-    bbalken(); InvalidateRect(wb, 0, FALSE);
-    if (!auf && kcur == i && alt != i) baum_hin();   /* der gezeigte Ordner lag darunter */
+    char t[PFL];
+    if (kflags(i) & K_FTP) { kpfad(i, t); if (vgl(t, pf)) { ba(BA_SETSEL, i, 0); baum_hin(); return; } }
+    kauf(i);
 }
 static void verbinden(void) { if (ftpda) return; ftp_hin(""); }
 static void trennen(void) { if (fm && fende) fende(); }
@@ -644,14 +402,13 @@ static void ftp_meldung(WORD art, DWORD p2)
     FSTAND FAR *s = (FSTAND FAR *)p2; FDATEI FAR *f = (FDATEI FAR *)p2; WORD i;
     switch (art) {
     case FM_STAND: statz(s->nr, s->text); break;
-    case FM_ANFANG: ftpda = 1; if (!ftpwart) break; leeren(); scpy(pf, (LPCSTR)p2, sizeof pf); lbalken(); InvalidateRect(wl, 0, FALSE); statz(T_LISTE, pf); break;
+    case FM_ANFANG: ftpda = 1; if (!ftpwart) break; leeren(); scpy(pf, (LPCSTR)p2, sizeof pf); li(TA_ANZAHL, 0, 0xFFFF); statz(T_LISTE, pf); break;
     case FM_DATEI: if (ftpwart) rein(f->name, f->attr, f->dat, f->zeit, f->gr); break;
     case FM_LISTE: if (!ftpwart) break; ftpwart = 0; da(); break;
     case FM_FEHLER: ftpda = 1; ftpwart = 0; vnicht = 0; sname[0] = 0; statz(s->nr, s->text); break;
     case FM_WEG:
         ftpda = 0; ftpwart = 0; vnicht = 0; PostMessage(hw, M_MODWEG, 0, 0);
-        sperr(); for (i = 0; i < kn && !((K[i].fl & K_FTP) && !K[i].tiefe); i++) ; los();
-        if (i < kn) { kzu(i); sperr(); K[i].fl &= ~K_LEER; los(); bbalken(); InvalidateRect(wb, 0, FALSE); }
+        if ((i = kwurzel(1, 0)) != 0xFFFF) { ba(BA_LEER, i, 0); kleer(i, 0); }
         if (istftp()) { scpy(fziel, "", 2); for (i = vn; i; i--) if (vl[i - 1][0] != '/') { scpy(fziel, vl[i - 1], sizeof fziel); break; }
             if (!fziel[0]) { SYSINFO si; KernInfo(&si); fziel[0] = (char)('@' + (si.bootlw ? si.bootlw : 3)); fziel[1] = ':'; fziel[2] = '\\'; fziel[3] = 0; }
             hin(fziel); }                         /* zurueck auf das letzte Laufwerk */
@@ -661,6 +418,7 @@ static void ftp_meldung(WORD art, DWORD p2)
 }
 
 /* ---------------- Befehle ---------------- */
+static void pfeil(void) { li(TA_SORT, sortart == 2 ? 1 : sortart == 3 ? 2 : 0, ab); }   /* Typ steht im Namen */
 static void haken(void)
 {
     WORD i; for (i = 0; i < 4; i++) MenuCheck(mn, (WORD)(CM_SORT + i), i == sortart);
@@ -670,14 +428,17 @@ static void haken(void)
 }
 static void ordnen(BYTE art)                      /* noch einmal dieselbe Spalte: andersherum */
 {
-    RECT r;
+    WORD i, c = cursor();
     if (art == 9) ab = !ab; else if (art == sortart) ab = !ab; else { sortart = art; ab = (BYTE)(art == 3); }
-    CursorBusy(TRUE); sortieren(); CursorBusy(FALSE);
-    if (cur < oben || cur >= oben + zeilen) { oben = cur > zeilen / 2 ? cur - zeilen / 2 : 0; if (oben + zeilen > n) oben = n > zeilen ? n - zeilen : 0; lbalken(); }
-    r.l = 0; r.r = cbr; r.t = yl; r.b = (short)(yl + th + 2); InvalidateRect(hw, &r, FALSE); InvalidateRect(wl, 0, FALSE);
+    CursorBusy(TRUE); li(TA_GETBITS, sizeof bit, (DWORD)(BYTE FAR *)bit);
+    sperr(); for (i = 0; i < n; i++) L[i].mk = (BYTE)(bit[i >> 3] >> (i & 7) & 1); los();   /* die Auswahl wandert mit */
+    c = sortieren(c); for (i = 0; i < sizeof bit; i++) bit[i] = 0;
+    sperr(); for (i = 0; i < n; i++) if (L[i].mk) bit[i >> 3] |= 1 << (i & 7); los();
+    li(TA_SETBITS, c, (DWORD)(BYTE FAR *)bit); CursorBusy(FALSE); pfeil();
     prz("Sortierung ", (WORD)(sortart + (ab ? 10 : 0)));
 }
-static void fokus(BYTE l) { if (!baum_an) l = 1; inliste = l; SetFocus(l ? wl : wb); lneu(cur); bneu(kcur); }
+static void alle(WORD um) { li(TA_ALLE, um, 0); summen(); stat_neu(); prz("markiert ", nmark); }   /* 1 alles, 2 umkehren */
+static void fokus(BYTE l) { if (!baum_an) l = 1; inliste = l; SetFocus(l ? wl : wb); }
 static void befehl(WORD id)
 {
     switch (id) {
@@ -685,8 +446,8 @@ static void befehl(WORD id)
     case CM_NEU: neu_lesen(); break;
     case CM_PFAD: { char t[PFL]; scpy(t, pf, sizeof t); if (InputBox(hw, StrGet(hi, 20), StrGet(hi, 1), t, 80) && t[0]) { if (t[0] != '/' && t[1] != ':') statz(16, t); else hin(t); } break; }
     case CM_ENDE: DestroyWindow(hw); break;
-    case CM_ALLE: alle(0); break;
-    case CM_UMKEHR: alle(1); break;
+    case CM_ALLE: alle(1); break;
+    case CM_UMKEHR: alle(2); break;
     case CM_SORT: case CM_SORT + 1: case CM_SORT + 2: case CM_SORT + 3: if ((BYTE)(id - CM_SORT) != sortart) ordnen((BYTE)(id - CM_SORT)); break;
     case CM_AB: ordnen(9); break;
     case CM_VERST: verst = !verst; neu_lesen(); break;
@@ -698,8 +459,8 @@ static void befehl(WORD id)
     case CM_TRENN: trennen(); break;
     }
 }
-static void kontext(HWND w, short x, short y) { POINT p; p.x = x; p.y = y; ClientToScreen(w, &p); befehl(MenuPopup(w, mn, 0, p.x, p.y)); }
-static BYTE gemeinsam(WORD k, WORD ks)            /* Tasten in beiden Haelften; 1 = verbraucht */
+static void kontext(HWND w) { POINT p; DWORD o = SendMessage(w, C_GETPOS, 0, 0); p.x = (short)LOWORD(o); p.y = (short)HIWORD(o); ClientToScreen(w, &p); befehl(MenuPopup(w, mn, 0, p.x, p.y)); }
+static BYTE taste(WORD k, WORD ks)                /* was Liste und Baum nicht brauchen; 1 = verbraucht */
 {
     if (k == K_TAB) { fokus((BYTE)!inliste); return 1; }
     if (k == K_BACK) { hoch(); return 1; }
@@ -710,106 +471,26 @@ static BYTE gemeinsam(WORD k, WORD ks)            /* Tasten in beiden Haelften; 
     if (k == 0x12D && (ks & KS_ALT)) { DestroyWindow(hw); return 1; }   /* Alt+X */
     return 0;
 }
-static DWORD RDCALLBACK lproc(HWND w, WORD msg, WORD p1, DWORD p2)
+static void liste_meldet(WORD m)
 {
-    WORD i, ks = HIWORD(p2); short y = (short)HIWORD(p2);
-    switch (msg) {
-    case M_PAINT: if (wl) { lmalen(); return 0; } break;
-    case M_SETFOCUS: case M_KILLFOCUS: if (msg == M_SETFOCUS) inliste = 1; lneu(cur); return 0;
-    case M_WHEEL: i = oben; if ((short)p1 < 0) { p1 = (WORD)(-(short)p1 * 3); i = i > p1 ? i - p1 : 0; } else i += p1 * 3; lrollen(i); return 0;
-    case M_SCROLL:
-        switch (p1) {
-        case SB_LINEUP: if (oben) lrollen(oben - 1); break;
-        case SB_LINEDOWN: lrollen(oben + 1); break;
-        case SB_PAGEUP: lrollen(oben > zeilen ? oben - zeilen : 0); break;
-        case SB_PAGEDOWN: lrollen(oben + zeilen); break;
-        case SB_THUMB: lrollen(LOWORD(p2)); break;
-        case SB_TOP: lrollen(0); break;
-        case SB_BOTTOM: lrollen(n); break;
-        }
-        return 0;
-    case M_BUTTONDOWN:
-        if (!inliste || GetFocus() != w) fokus(1);
-        i = oben + (WORD)(y / th); if (y / th >= (short)zeilen) i = n;
-        if ((p1 & 0xFF) == 2) { if (i < n && !L_mark(i)) setz(i, 0); kontext(w, (short)LOWORD(p2), y); return 0; }
-        if (i < n) setz(i, (BYTE)((p1 >> 8) & KS_SHIFT ? 1 : (p1 >> 8) & KS_CTRL ? 2 : 0));
-        return 0;
-    case M_DBLCLK: i = oben + (WORD)(y / th); if ((p1 & 0xFF) == 1 && i < n && y / th < (short)zeilen) { setz(i, 0); oeffnen(); } return 0;
-    case M_CHAR: return 0;
-    case M_KEY:
-        if (gemeinsam(p1, ks)) return 0;
-        { BYTE wie = (BYTE)(ks & KS_SHIFT ? 1 : ks & KS_CTRL ? 3 : 0);
-        switch (p1) {
-        case K_UP: setz(cur ? cur - 1 : 0, wie); return 0;
-        case K_DOWN: setz(cur + 1, wie); return 0;
-        case K_PGUP: setz(cur > zeilen - 1 ? cur - (zeilen - 1) : 0, wie); return 0;
-        case K_PGDN: setz(cur + zeilen - 1, wie); return 0;
-        case K_HOME: setz(0, wie); return 0;
-        case K_END: setz(n - 1, wie); return 0;
-        case K_ENTER: oeffnen(); return 0;
-        case ' ': case K_INS: if (ks & KS_ALT) break; i = cur; setz(i, 2); if (p1 == K_INS) setz(i + 1, 3); return 0;
-        case 1: if (ks & KS_CTRL) { alle(0); return 0; } break;
-        case 0x15D: kontext(w, TX, (short)((cur - oben + 1) * th)); return 0;
-        case K_F10: if (ks & KS_SHIFT) { kontext(w, TX, (short)((cur - oben + 1) * th)); return 0; } break;
-        }
-        if (p1 > ' ' && p1 < 0x100 && !(ks & (KS_ALT | KS_CTRL)) && n) {   /* Buchstabe: naechster Name damit */
-            WORD j; sperr();
-            for (j = 1, i = cur; j <= n; j++) { i = i + 1 < n ? i + 1 : 0; if (gr(N[L[i].nm]) == gr((char)p1)) break; }
-            los(); if (j <= n) setz(i, 0);
-            return 0;
-        } }
-        break;
+    switch (m) {
+    case N_FOKUS: inliste = 1; break;
+    case N_SELECT: summen(); stat_neu(); if (nmark > 1) prz("markiert ", nmark); break;
+    case N_DBLCLK: summen(); oeffnen(); break;
+    case N_RCLICK: kontext(wl); break;
+    case N_KOPF: { WORD s = (WORD)li(TA_KOPF, 0, 0); ordnen((BYTE)(s == 0 ? 0 : s == 1 ? 2 : 3)); break; }
     }
-    return DefWindowProc(w, msg, p1, p2);
 }
-static DWORD RDCALLBACK bproc(HWND w, WORD msg, WORD p1, DWORD p2)
+static void baum_meldet(WORD m)
 {
-    WORD i, ks = HIWORD(p2); short x = (short)LOWORD(p2), y = (short)HIWORD(p2), x0; BYTE fl;
-    switch (msg) {
-    case M_PAINT: if (wb) { bmalen(); return 0; } break;
-    case M_SETFOCUS: inliste = 0; bneu(kcur); return 0;
-    case M_WHEEL: i = koben; if ((short)p1 < 0) { p1 = (WORD)(-(short)p1 * 3); i = i > p1 ? i - p1 : 0; } else i += p1 * 3; brollen(i); return 0;
-    case M_SCROLL:
-        switch (p1) {
-        case SB_LINEUP: if (koben) brollen(koben - 1); break;
-        case SB_LINEDOWN: brollen(koben + 1); break;
-        case SB_PAGEUP: brollen(koben > kzeilen ? koben - kzeilen : 0); break;
-        case SB_PAGEDOWN: brollen(koben + kzeilen); break;
-        case SB_THUMB: brollen(LOWORD(p2)); break;
-        }
-        return 0;
-    case M_BUTTONDOWN: case M_DBLCLK:
-        if (inliste || GetFocus() != w) fokus(0);
-        i = koben + (WORD)(y / th); if (i >= kn || y / th >= (short)kzeilen || (p1 & 0xFF) != 1) return 0;
-        sperr(); x0 = (short)(2 + K[i].tiefe * EINR); fl = K[i].fl; los();
-        if (x >= x0 && x < x0 + EINR && !(fl & K_LEER)) { klappen(i, (BYTE)!(fl & K_AUF)); return 0; }
-        if (msg == M_DBLCLK) { klappen(i, (BYTE)!(fl & K_AUF)); return 0; }
-        bsetz(i); baum_hin(); return 0;
-    case M_TIMER: TimerKill(w, 1); baum_hin(); return 0;
-    case M_CHAR: return 0;
-    case M_KEY:
-        if (gemeinsam(p1, ks)) return 0;
-        i = kcur; if (i >= kn) i = 0;
-        sperr(); fl = K ? K[i].fl : 0; los();
-        switch (p1) {
-        case K_UP: if (i) i--; break;
-        case K_DOWN: i++; break;
-        case K_PGUP: i = i > kzeilen ? i - kzeilen : 0; break;
-        case K_PGDN: i += kzeilen; break;
-        case K_HOME: i = 0; break;
-        case K_END: i = kn - 1; break;
-        case K_RIGHT: case '+': if (fl & K_AUF) i++; else { klappen(i, 1); return 0; } break;
-        case K_LEFT: case '-': if (fl & K_AUF) { klappen(i, 0); return 0; } sperr(); { BYTE t = K[i].tiefe; if (t) while (i && K[i].tiefe >= t) i--; } los(); break;
-        case K_ENTER: TimerKill(w, 1); baum_hin(); return 0;
-        default: return DefWindowProc(w, msg, p1, p2);
-        }
-        if (i >= kn) i = kn - 1;
-        bsetz(i);                                 /* gelesen wird erst nach kurzer Ruhe, Diskette und Server nur mit Eingabe */
-        sperr(); fl = (BYTE)((K[i].fl & (K_FTP | K_DISK)) != 0); los();
-        TimerKill(w, 1); if (!fl) TimerSet(w, 1, 500);
-        return 0;
+    WORD i = (WORD)ba(BA_HIT, 0, 0);
+    switch (m) {
+    case N_FOKUS: inliste = 0; break;
+    case N_SELECT: TimerKill(hw, U_BAUM); if (!(kflags((WORD)ba(BA_GETSEL, 0, 0)) & (K_FTP | K_DISK))) TimerSet(hw, U_BAUM, 500); break;   /* gelesen wird erst nach kurzer Ruhe, Diskette und Server nur mit Eingabe */
+    case N_CLICKED: case N_ENTER: baum_hin(); break;
+    case N_AUF: klappen(i); break;
+    case N_ZU: if ((WORD)ba(BA_GETSEL, 0, 0) == i) baum_hin(); break;   /* der gezeigte Ordner lag darunter */
     }
-    return DefWindowProc(w, msg, p1, p2);
 }
 static void strich(void) { HDC d = GetDC(hw); RECT r; if (!d) return; r.l = zx; r.r = (short)(zx + 2); r.t = yl; r.b = (short)(cho - th - 4); InvertRect(d, &r); ReleaseDC(hw, d); }
 static DWORD RDCALLBACK proc(HWND w, WORD msg, WORD p1, DWORD p2)
@@ -822,22 +503,22 @@ static DWORD RDCALLBACK proc(HWND w, WORD msg, WORD p1, DWORD p2)
     case M_ACTIVATE: if (p1 && wl) SetFocus(inliste ? wl : wb); break;
     case M_BUTTONDOWN:
         if ((p1 & 0xFF) != 1) return 0;
-        if (kopfh && y < kopfh) { if (x >= 4 && x < 94) { x = (short)((x - 4) / 30); if (x == 0) verlauf(-1); else if (x == 1) verlauf(1); else hoch(); } else if (x >= 98) befehl(CM_PFAD); return 0; }
         if (baum_an && x >= bl && x < bl + SPB && y < cho - th - 4) { zieht = 1; zx = x; strich(); CaptureMouse(w); return 0; }
-        if (y >= yl && y < yl + th + 2 && x > (baum_an ? bl + SPB : 0)) {   /* Spaltenkopf: danach ordnen */
-            WORD c = (WORD)((x - (baum_an ? bl + SPB : 0) - (x > TX ? TX : 0)) / cw);
-            ordnen((BYTE)(sp_dat != 0xFFFF && c >= sp_dat ? 3 : nc >= 24 && c >= sp_gr - 11 ? 2 : 0));
-        }
         return 0;
     case M_MOUSEMOVE: if (zieht && x != zx && x >= 60 && x < cbr - 120) { strich(); zx = x; strich(); } return 0;
     case M_BUTTONUP: if (zieht) { zieht = 0; strich(); ReleaseMouse(); bl = zx; groesse(); } return 0;
     case M_MENUOPEN: haken(); return 0;
-    case M_COMMAND: befehl(p1); return 0;
-    case M_TIMER: case M_NETSTATE: case M_NETRESOLVED: case M_NETCONNECT: case M_NETDATA: case M_NETCLOSED: if (fm && fmsg) fmsg(w, msg, p1, p2); return 0;
+    case M_ZEILE: lzeile((TABZEILE FAR *)p2); return 0;
+    case M_ZEILEN: if (p2) sperr(); else los(); return 0;
+    case M_SUCHE: return lsuche(LOWORD(p2), (char)HIWORD(p2));
+    case M_COMMAND: if (p1 == ID_LISTE) liste_meldet(HIWORD(p2)); else if (p1 == ID_BAUM) baum_meldet(HIWORD(p2)); else befehl(p1); return 0;
+    case M_KEY: if (taste(p1, HIWORD(p2))) return 0; break;
+    case M_TIMER: if (p1 == U_BAUM) { baum_hin(); return 0; }   /* sonst: Uhr des FTP-Moduls */
+    case M_NETSTATE: case M_NETRESOLVED: case M_NETCONNECT: case M_NETDATA: case M_NETCLOSED: if (fm && fmsg) fmsg(w, msg, p1, p2); return 0;
     case M_FTP: ftp_meldung(p1, p2); return 0;
     case M_MODWEG: if (fm && !ftpda && !ftpwart) { ModFree(fm); fm = 0; } return 0;
     case M_CLOSE: DestroyWindow(w); return 0;
-    case M_DESTROY: wl = wb = 0; if (fm) { scpy(pf, "C:\\", 4); fende(); } pr("Ende", ""); PostQuit(0); return 0;
+    case M_DESTROY: wl = wb = wk = 0; if (fm) { scpy(pf, "C:\\", 4); fende(); } pr("Ende", ""); PostQuit(0); return 0;
     }
     return DefWindowProc(w, msg, p1, p2);
 }
@@ -845,7 +526,9 @@ static BOOL klasse(LPCSTR s, WNDPROC p) { WNDCLASS c; c.name = s; c.proc = p; c.
 
 short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
 {
-    MSG m; HDC d; short W, H; char start[PFL], ini[80]; BYTE autov = 0;
+    MSG m; HDC d; short W, H; char start[PFL], ini[80]; BYTE autov = 0; TABSPALTE sp[5]; WORD i;
+    static const WORD breit[5] = { 0, 10, 11, 5, 4 }, abz[5] = { 0, 24, 36, 45, 50 };   /* Name, Groesse, Datum, Zeit, Attribute */
+    static const LEISTENKNOPF kn[3] = { { CM_ZURUECK, SYM_LINKS }, { CM_VOR, SYM_RECHTS }, { CM_HOCH, SYM_HOCH } };
     (void)show; hi = inst; start[0] = 0;
     if (cmd && cmd[0] == 'V' && (BYTE)cmd[1] <= ' ') { autov = 1; cmd++; while (*cmd == ' ') cmd++; }
     if (cmd && cmd[0] == 'T' && (BYTE)cmd[1] <= ' ') { test = 1; cmd++; while (*cmd == ' ') cmd++; }
@@ -853,30 +536,32 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     if (cmd && *cmd) scpy(start, cmd, sizeof start); else DirGet(0, start);
     if (start[1] != ':') { SYSINFO si; KernInfo(&si); start[0] = (char)('@' + (si.bootlw ? si.bootlw : 3)); start[1] = ':'; start[2] = '\\'; start[3] = 0; }
     ini_datei(ini, sizeof ini); ProfileGetStr(ini, "FTP", "Server", "", srvname, sizeof srvname);
-    klasse("RdDatei", proc); klasse("RdDatBaum", bproc); klasse("RdDatList", lproc);
+    klasse("RdDatei", proc);
     d = GetDC(0); W = GetCaps(d, CAPS_W); H = GetCaps(d, CAPS_H); th = GetCaps(d, CAPS_TEXTH); cw = TextWidth(d, "M", 1); ReleaseDC(0, d);
-    klein = (BYTE)(H < 300); kopfh = (short)(klein ? 0 : th + 14); if (W < 500) baum_an = 0;   /* CGA: keine Knopfzeile, der Pfad steht im Titel */
-    bl = (short)(W / 100 * 27 + 10); symbole();
+    klein = (BYTE)(H < 300); if (W < 500) baum_an = 0;   /* CGA: keine Knopfzeile, der Pfad steht im Titel */
+    bl = (short)(W / 100 * 27 + 10);
     hw = CreateWindow("RdDatei", StrGet(hi, 1), WS_NORMAL, (short)(W / 64), (short)(klein ? th + 4 : H / 12), (short)(W - W / 32), (short)(klein ? H - th - 8 : H - H / 12 - H / 30), 0, 1, hi);
     if (!hw) return 1;
-    wb = CreateWindow("RdDatBaum", "", WS_CHILD | WS_VSCROLL, 0, 0, 100, 60, hw, 2, hi);
-    wl = CreateWindow("RdDatList", "", WS_CHILD | WS_VSCROLL | WS_VISIBLE, 100, 0, 100, 60, hw, 3, hi);
-    if (!wb || !wl) return 1;
+    if (!klein && (wk = CreateWindow(CL_LEISTE, "", WS_CHILD | WS_VISIBLE, 0, 0, 100, 20, hw, CM_PFAD, hi)) != 0) { kopfh = (short)SendMessage(wk, LE_HOEHE, 0, 0); SendMessage(wk, LE_KNOEPFE, 3, (DWORD)(const LEISTENKNOPF FAR *)kn); }
+    wb = CreateWindow(CL_BAUM, StrGet(hi, 2), WS_CHILD | WS_VSCROLL, 0, 0, 100, 60, hw, ID_BAUM, hi);
+    wl = CreateWindow(CL_TABELLE, "", WS_CHILD | WS_VSCROLL | WS_VISIBLE | TAS_SYMBOL, 100, 0, 100, 60, hw, ID_LISTE, hi);
+    if (!wb || !wl) { MsgBox(0, StrGet(hi, 21), StrGet(hi, 1), MB_OK | MB_ERROR); return 1; }
+    for (i = 0; i < 5; i++) { sp[i].titel = StrGet(hi, (WORD)(10 + i)); sp[i].breite = breit[i]; sp[i].ab = abz[i]; sp[i].art = i == 1 || i == 2 ? TA_RECHTS : 0; }
+    li(TA_SPALTEN, 5, (DWORD)(TABSPALTE FAR *)sp); pfeil();
     mn = MenuLoad(hi, 1); MenuSet(hw, mn);
     laufwerke(); groesse(); ShowWindow(hw, SW_SHOW); SetFocus(wl);
     hin(start); if (!pf[0]) { start[3] = 0; hin(start); }
     if (!pf[0]) { SYSINFO si; KernInfo(&si); start[0] = si.home[0]; start[1] = ':'; start[2] = '\\'; start[3] = 0; hin(start); }   /* Startordner weg: Laufwerk von RD2 */
     if (!pf[0]) { scpy(pf, start, sizeof pf); da(); }
     if (mess) {                                   /* Befehlszeile M, test/rddatei_tempo.sh: Cursor um eine Zeile, Liste um eine Zeile */
-        DWORD t = TickCount(); WORD i; for (i = 1; i <= 10; i++) setz(i, 0); UpdateWindow(hw); prz("ms 10x Cursor ", (WORD)(TickCount() - t));
-        t = TickCount(); for (i = 1; i <= 10; i++) lrollen(i); prz("ms 10x Blaettern ", (WORD)(TickCount() - t)); DestroyWindow(hw);
+        DWORD t = TickCount(); for (i = 1; i <= 10; i++) li(TA_SETCUR, i, TW_WAHL); UpdateWindow(hw); prz("ms 10x Cursor ", (WORD)(TickCount() - t));
+        t = TickCount(); for (i = 1; i <= 10; i++) li(TA_SETTOP, i, 0); prz("ms 10x Blaettern ", (WORD)(TickCount() - t)); DestroyWindow(hw);
     }
     pr("bereit", "");
     if (autov) verbinden();
     while (GetMessage(&m)) DispatchMessage(&m);
     if (fm) ModFree(fm);
-    MenuFree(mn); if (sdc) DCFree(sdc); if (sbm) BmpFree(sbm);
-    if (hl) MemFree(hl); if (hn) MemFree(hn); if (hk) MemFree(hk);
-    if (hs) MemFree(hs);
+    MenuFree(mn);
+    if (hl) MemFree(hl); if (hn) MemFree(hn);
     return 0;
 }

@@ -585,11 +585,11 @@ DWORD RDEXPORT c_Dialog(HWND h, WORD msg, WORD p1, DWORD p2)
 /* ---- Klassen anmelden --------------------------------------------------------------- */
 #define EXP_KLASSEN 0x22                           /* Export-Nummer von c_Button, dann der Reihe nach */
 static const char * const kn[] = { CL_BUTTON, CL_CHECK, CL_RADIO, CL_STATIC, CL_GROUP, CL_EDIT, "RDDIALOG", CL_LIST, CL_PROGRESS };
-static const char * const kx[] = { CL_TEXT, CL_COMBO, CL_SCROLL };
+static const char * const kx[] = { CL_TEXT, CL_COMBO, CL_SCROLL, CL_TABELLE, CL_BAUM, CL_LEISTE };   /* 0..2 RDCTLX, 3..5 RDLISTE */
 static int gl(LPCSTR a, LPCSTR b) { while (*a && *a == *b) a++, b++; return *a == *b; }
 void RDEXPORT c_CtlInit(LPCSTR kl)
 {
-    WNDCLASS wc; HMOD m; WORD i, j;
+    WNDCLASS wc; HMOD m; WORD i, j, a;
     if (!(m = ModLoad("RDCTL.MOD"))) return;      /* schon geladen: nur Zaehler */
     for (i = 0; i < sizeof kn / sizeof kn[0]; i++) {
         wc.name = kn[i]; wc.proc = (WNDPROC)ModProc(m, EXP_KLASSEN + i); wc.stil = CS_SYSTEM; wc.daten = 0;
@@ -597,9 +597,9 @@ void RDEXPORT c_CtlInit(LPCSTR kl)
         if (wc.proc) RegisterClass(&wc);
     }
     ModFree(m);
-    for (j = 0; kl && j < 3; j++) if (gl(kl, kx[j])) {    /* TEXT, COMBO, SCROLL stehen in RDCTLX */
-        if (!(m = ModLoad("RDCTLX.MOD"))) return;
-        for (i = 0; i < 3; i++) { wc.name = kx[i]; wc.proc = (WNDPROC)ModProc(m, 3 + i); wc.inst = i ? 0 : (0x8000 | m); if (wc.proc) RegisterClass(&wc); }
+    for (j = 0; kl && j < 6; j++) if (gl(kl, kx[j])) {    /* stehen in eigenen Modulen */
+        a = j < 3 ? 0 : 3; if (!(m = ModLoad(a ? "RDLISTE.MOD" : "RDCTLX.MOD"))) return;
+        for (i = 0; i < 3; i++) { wc.name = kx[a + i]; wc.proc = (WNDPROC)ModProc(m, (a ? 2 : 3) + i); wc.inst = i ? 0 : (0x8000 | m); if (wc.proc) RegisterClass(&wc); }
         return;                                   /* Referenz behalten (verwerfbar bleibt es), RDUSER gibt sie am Ende frei */
     }
 }

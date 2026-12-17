@@ -11,7 +11,7 @@ Die Ordnerfenster des Schreibtischs bleiben. Aussehen und Bedienung nach Karsten
 | 4 | RDFTP entfernen, Menüpunkt umstellen, Hilfe, voller Testlauf | offen |
 
 ## Teile
-- `apps/datei/RDDATEI.C`: Fenster, Baum, Liste.
+- `apps/datei/RDDATEI.C`: Fenster, Daten, Befehle. Liste, Baum und Knopfleiste sind Steuerelemente von RD2 (`RDLISTE.MOD`, `docs/LISTEN.md`).
 - `apps/datei/DATFTP.C` (DATFTP.MOD): FTP, nur während einer Verbindung geladen. Meldet über `M_FTP` (`DATEI.H`).
 - `src/shell/SHELL.C`: Nachricht `RD2_START` (p1 = HMEM mit Pfad). Dateien öffnet die Shell, weil sie Zuordnung,
   Startart, Bedarf und DOS-Programme kennt.
@@ -30,10 +30,10 @@ DOSBox, 620 Dateien, Befehlszeile `M Ordner`. 315 Takte/ms entsprechen ungefähr
 
 | | CGA, 315 | CGA, 1000 | VGA, 3000 |
 |---|---|---|---|
-| Ordner lesen | 2,0 s | 0,6 s | 0,2 s |
-| Liste ganz zeichnen | 0,67 s | 0,21 s | 0,10 s |
+| Ordner lesen | 1,8 s | 0,5 s | 0,2 s |
+| Liste ganz zeichnen | 0,78 s | 0,22 s | 0,11 s |
 | Cursor eine Zeile | 0,09 s | 0,03 s | 0,01 s |
-| eine Zeile blättern | 0,47 s | 0,14 s | 0,06 s |
+| eine Zeile blättern | 0,50 s | 0,15 s | 0,07 s |
 | dasselbe mit ScrollWindow | 1,24 s | 0,37 s | 0,25 s |
 
 ScrollWindow ist langsam, weil RDGDI Schirm -> Schirm zeilenweise über einen Puffer kopiert; die Treiberfunktion `copy`

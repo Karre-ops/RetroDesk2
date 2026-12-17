@@ -13,7 +13,7 @@
 #include "../gdi/GDII.H"
 
 #define MAXW   64                                 /* 29.10.2026: 40 reichte nicht fuer Optionen + Netzwerk + Dateiauswahl */
-#define MAXCL  16
+#define MAXCL  24                                 /* 17.12.2026: 15 Systemklassen, dazu Schreibtisch und Programme */
 #define NSLOT  6                                  /* gleichzeitig offene Fenster-DCs */
 #define F_PAINTQ 0x01                             /* M_PAINT eingestellt */
 #define F_ERASE  0x02

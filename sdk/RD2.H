@@ -18,7 +18,7 @@
 #define RD2_H
 
 #define RD2_API_MAJOR 2
-#define RD2_API_MINOR 4
+#define RD2_API_MINOR 6
 #define RD2_API_VERSION ((RD2_API_MAJOR << 8) | RD2_API_MINOR)
 #define RD_DIRMAX 67                              /* DirGet: "X:\" + 64 Zeichen DOS-Pfad + 0 (Audit 24.11.) */
 
@@ -385,6 +385,9 @@ typedef struct {
 #define M_TRAY        0x0332                      /* an den Schreibtisch: p1 = 1 Menueleiste neu gezeichnet (Uhr, Lautsprecher), 2 rechts in der Leiste geklickt, p2 = MAKELONG(x, y) (09.12.2026) */
 #define M_SCREENLOST  0x0322                      /* Vollbild (API 2.3): Alt+Tab, der Schirm gehoert RD2; nicht zeichnen, Klang still */
 #define M_SCREENBACK  0x0323                      /* Vollbild zurueck: ScreenRestore() und Bild neu zeichnen */
+#define M_ZEILE       0x0334                      /* TABELLE an die Eltern: p1 = ID, p2 = TABZEILE FAR * ausfuellen (nur waehrend des Zeichnens, nichts aendern) */
+#define M_SUCHE       0x0335                      /* TABELLE an die Eltern: Buchstabe getippt, p1 = ID, p2 = MAKELONG(Cursor, Zeichen); Zeile + 1, 0xFFFF = keine, 0 = Tabelle sucht selbst */
+#define M_ZEILEN      0x0336                      /* TABELLE an die Eltern: p1 = ID, p2 = 1 gleich kommen M_ZEILE, 0 fertig: Gelegenheit, die Daten nur einmal zu sperren */
 #define M_USER        0x0400                      /* ab hier eigene */
 
 /* Steuerelement-Meldungen (M_COMMAND hi-Wort von p2) */
@@ -393,6 +396,10 @@ typedef struct {
 #define N_SELECT  2
 #define N_DBLCLK  3
 #define N_ENTER   4
+#define N_KOPF    6                               /* TABELLE: Spaltenkopf angeklickt, Spalte mit TA_KOPF */
+#define N_FOKUS   7                               /* TABELLE/BAUM: hat die Eingabe bekommen */
+#define N_AUF     8                               /* BAUM: Knoten BA_HIT soll aufklappen: Kinder einhaengen oder BF_LEER setzen */
+#define N_ZU      9                               /* BAUM: Knoten BA_HIT ist zugeklappt */
 #define N_RCLICK  5                               /* LIST: rechte Maustaste (Eintrag schon gewaehlt) */
 /* Nachrichten an Steuerelemente (DlgSetText usw. benutzen sie) */
 #define C_SETTEXT  0x0340                         /* p2 = Text */
@@ -412,6 +419,81 @@ typedef struct {
 #define L_SETSEL   0x0354                         /* p1 = Index (0xFFFF = keine) */
 #define L_GETTEXT  0x0355                         /* p1 = Index, p2 = Puffer (33 Zeichen); C_GETTEXT = Auswahl */
 #define L_DELETE   0x0356                         /* p1 = Index */
+#define C_ZEICHNEN 0x034A                         /* BAUM: p1 = 0 vor vielen Aenderungen, 1 danach (schachtelbar) */
+/* TABELLE (RDLISTE.MOD, API 2.6; docs/LISTEN.md). Die Zeilen bleiben im Programm, es fuellt sie bei M_ZEILE aus. C_GETPOS: Ort von N_RCLICK */
+#define TA_SPALTEN  0x0360                        /* p1 = Anzahl (1..8), p2 = TABSPALTE FAR *; alle Titel leer: kein Kopf */
+#define TA_ANZAHL   0x0361                        /* p1 = Zeilen, p2 = Zeile mit Cursor und Auswahl (0xFFFF = keine Auswahl) */
+#define TA_COUNT    0x0362
+#define TA_GETCUR   0x0363                        /* Cursorzeile, 0xFFFF = Tabelle leer */
+#define TA_SETCUR   0x0364                        /* p1 = Zeile, p2 = TW_*; meldet nichts */
+#define TA_GETTOP   0x0365
+#define TA_SETTOP   0x0366                        /* rollen: p1 = oberste Zeile */
+#define TA_ZEILEN   0x0367                        /* so viele passen ins Fenster */
+#define TA_GETWAHL  0x0368                        /* p1 = Zeile: 1 = markiert */
+#define TA_ZAHLWAHL 0x0369                        /* Zahl der markierten */
+#define TA_NEXTWAHL 0x036A                        /* naechste markierte ab p1, 0xFFFF = keine */
+#define TA_ALLE     0x036B                        /* p1 = 0 keine, 1 alle, 2 umkehren */
+#define TA_GETBITS  0x036C                        /* p1 = Puffergroesse, p2 = Puffer: ein Bit je Zeile (Zeile 0 = Bit 0) */
+#define TA_SETBITS  0x036D                        /* p1 = Cursor, p2 = Puffer: Auswahl nach dem Umordnen */
+#define TA_NEU      0x036E                        /* Zeile p1 hat sich geaendert, 0xFFFF = alle */
+#define TA_SORT     0x036F                        /* Pfeil im Kopf: p1 = Spalte (0xFFFF = keiner), p2 = 1 absteigend */
+#define TA_KOPF     0x0370                        /* zuletzt angeklickte Spalte */
+#define TAS_SYMBOL  0x00200000UL                  /* Stil: Symbol vor jeder Zeile */
+#define TAS_EINZELN 0x00400000UL                  /* Stil: nur eine Zeile waehlbar */
+#define TW_WAHL 0                                 /* nur diese Zeile waehlen */
+#define TW_BIS  1                                 /* vom Anker bis hier */
+#define TW_UM   2                                 /* diese umschalten */
+#define TW_NUR  3                                 /* nur den Cursor setzen */
+#define TA_RECHTS 1                               /* TABSPALTE.art: rechtsbuendig */
+typedef struct {
+    LPCSTR titel;                                 /* hoechstens 15 Zeichen */
+    WORD breite;                                  /* Zeichen; Spalte 0 bekommt immer den Rest */
+    WORD ab;                                      /* erst zeigen, wenn die Tabelle mindestens so viele Zeichen breit ist */
+    WORD art;                                     /* 0 oder TA_RECHTS */
+} TABSPALTE;
+typedef struct {
+    WORD zeile;                                   /* gefragt */
+    WORD symbol;                                  /* SYM_*, 0 = keins */
+    char text[128];                               /* Spalten durch Tabulator getrennt */
+} TABZEILE;
+/* BAUM: Knoten stehen im Steuerelement, Nummer = Platz in der Anzeige (aendert sich beim Einhaengen und Zuklappen).
+ * Fenstertext = Ueberschrift, leer = keine. Aufgeklappt ist ein Knoten genau dann, wenn er Kinder hat. */
+#define BA_ADD     0x0374                         /* p1 = Elternknoten (0xFFFF = oberste Ebene), p2 = BAUMKNOTEN FAR *; liefert die Nummer oder 0xFFFF */
+#define BA_LEER    0x0375                         /* alle Kinder von p1 weg, 0xFFFF = ganzer Baum */
+#define BA_COUNT   0x0376
+#define BA_GET     0x0377                         /* p1 = Nummer, p2 = BAUMKNOTEN FAR * */
+#define BA_FLAGS   0x0378                         /* p1 = Nummer, p2 = MAKELONG(Maske, Wert) */
+#define BA_PARENT  0x0379                         /* 0xFFFF = keiner */
+#define BA_FIND    0x037A                         /* Kind von p1 mit Text p2 (ohne Gross/klein), 0xFFFF = keins */
+#define BA_KIND    0x037B                         /* erstes Kind von p1 */
+#define BA_NEXT    0x037C                         /* naechster Knoten derselben Ebene */
+#define BA_GETSEL  0x037D
+#define BA_SETSEL  0x037E                         /* meldet nichts */
+#define BA_HIT     0x037F                         /* Knoten der letzten Meldung */
+#define BF_AUF   0x01                             /* aufgeklappt (nur lesen) */
+#define BF_LEER  0x02                             /* hat keine Kinder: kein Kaestchen */
+#define BF_NUTZER 0xF0                            /* diese vier Bits gehoeren dem Programm */
+#define BF_SORT  0x100                            /* BA_ADD: nach dem Text einordnen statt hinten */
+typedef struct { WORD symbol, flags, tiefe; char text[48]; } BAUMKNOTEN;
+/* LEISTE: Klick auf einen Knopf = M_COMMAND mit seiner ID (wie ein Menuepunkt), Klick ins Textfeld = ID der Leiste */
+#define LE_KNOEPFE 0x0384                         /* p1 = Anzahl (bis 12), p2 = LEISTENKNOPF FAR *; Symbol 0 = Luecke */
+#define LE_AKTIV   0x0385                         /* p1 = ID, p2 = 1 waehlbar, 0 ohne Symbol */
+#define LE_HOEHE   0x0386                         /* passende Fensterhoehe; C_SETTEXT: Textfeld rechts daneben */
+typedef struct { WORD id, symbol; } LEISTENKNOPF;
+#define SYM_ORDNER 1
+#define SYM_DATEI  2
+#define SYM_PROG   3
+#define SYM_DISK   4
+#define SYM_PLATTE 5
+#define SYM_NETZ   6
+#define SYM_PLUS   7
+#define SYM_MINUS  8
+#define SYM_LINKS  9
+#define SYM_RECHTS 10
+#define SYM_HOCH   11
+#define SYM_AUF    12
+#define SYM_AB     13
+#define SYM_ZAHL   13
 
 /* Fensterstile */
 #define WS_TITLE    0x00000001UL
@@ -480,6 +562,9 @@ typedef struct {
 #define CL_SCROLL   "SCROLL"
 #define CL_PROGRESS "PROGRESS"
 #define CL_GROUP    "GROUP"
+#define CL_TABELLE  "TABELLE"                     /* ab API 2.6 */
+#define CL_BAUM     "BAUM"
+#define CL_LEISTE   "LEISTE"
 
 /* MsgBox */
 #define MB_OK       0x0000

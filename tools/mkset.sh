@@ -29,7 +29,7 @@ neu RD2_2.IMG "RD2 PROG"; mmd -i $O/RD2_2.IMG ::/RD2; kopie RD2_2.IMG $(liste P)
 neu RD2_3.IMG "RD2 NETZ"; mmd -i $O/RD2_3.IMG ::/RD2; kopie RD2_3.IMG $(liste N); mcopy -i $O/RD2_3.IMG $T/COPYING $T/QUELLEN.TXT ::/
 neu RD2_4.IMG "RD2 EXTRA"; mmd -i $O/RD2_4.IMG ::/SDK
 mcopy -i $O/RD2_4.IMG sdk/RD2.H sdk/RD2API.H sdk/RD2DRV.H sdk/RD2ORD.H sdk/RD2START.ASM sdk/RD2MOD.ASM out/RD2.LIB out/RDRC.EXE ::/SDK/
-mcopy -i $O/RD2_4.IMG docs/SDK.TXT docs/SDK_EN.TXT ::/SDK/; mmd -i $O/RD2_4.IMG ::/SDK/BEISPIEL; mcopy -i $O/RD2_4.IMG apps/hallo/HALLO.C apps/hallo/HALLO.RC sdk/SWAPSAFE.C apps/test/GESAMT.C apps/test/VOLLTEST.C apps/test/VESATEST.C apps/test/VOLLMAUS.C apps/test/TAKTTEST.C apps/test/MIXTEST.C apps/test/PRNTEST.C ::/SDK/BEISPIEL/   # PLAN_API 6: Beispiele zu Vollbild, VESA, Maus, Takt, Mischer, Drucken
+mcopy -i $O/RD2_4.IMG docs/SDK.TXT docs/SDK_EN.TXT ::/SDK/; mmd -i $O/RD2_4.IMG ::/SDK/BEISPIEL; mcopy -i $O/RD2_4.IMG apps/hallo/HALLO.C apps/hallo/HALLO.RC sdk/SWAPSAFE.C apps/test/GESAMT.C apps/test/VOLLTEST.C apps/test/VESATEST.C apps/test/VOLLMAUS.C apps/test/TAKTTEST.C apps/test/MIXTEST.C apps/test/PRNTEST.C apps/test/LISTTEST.C ::/SDK/BEISPIEL/   # PLAN_API 6: Beispiele zu Vollbild, VESA, Maus, Takt, Mischer, Drucken
 python3 -c "import zipfile,sys; z=zipfile.ZipFile('$T/PASCAL.ZIP','w',zipfile.ZIP_DEFLATED,compresslevel=9); [z.write(f, f.split('/')[-1].upper()) for f in sys.argv[1:]]" out/RD2.PAS sdk/RD2PAS.ASM apps/pascal/PHALLO.PAS apps/pascal/PTEST.PAS docs/PASCAL.TXT
 mcopy -i $O/RD2_4.IMG $T/PASCAL.ZIP ::/SDK/   # Pascal-Teil gepackt (Diskette 4 voll, 24.11.2026): RDZIP entpackt ihn
 mcopy -i $O/RD2_4.IMG $T/COPYING $T/LIZENZ.TXT $T/QUELLEN.TXT ::/
