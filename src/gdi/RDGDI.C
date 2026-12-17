@@ -422,7 +422,7 @@ short RDEXPORT g_GetCaps(HDC h, WORD i)
         if (!bh) return 0;
         if (i == CAPS_W) v = (short)bh->w; else if (i == CAPS_H) v = (short)bh->h;
         else if (i == CAPS_BPP) v = 1; else if (i == CAPS_FARBEN) v = 2;
-        else if (i == CAPS_ASPX || i == CAPS_ASPY) v = 100; else if (i == CAPS_TECH) v = 1;
+        else if (i == CAPS_TEXTH) v = (short)syshoehe(); else if (i == CAPS_ASPX || i == CAPS_ASPY) v = 100; else if (i == CAPS_TECH) v = 1;
         MemUnlock(d->bmp);
         return v;
     }

@@ -11,7 +11,7 @@ Die Ordnerfenster des Schreibtischs bleiben. Aussehen und Bedienung nach Karsten
 | 3 | Registerkarten | fertig (17.12.2026) |
 | 3 | ZIP packen und entpacken | fertig (17.12.2026) |
 | 4 | RDFTP entfernt, Menüpunkt, Hilfe (F1), Diskettensatz | fertig (17.12.2026) |
-| 5 | Ziehen mit der Maus (`docs/PLAN_SYMBOLE_ZIEHEN.md`, Teil B) | in Arbeit |
+| 5 | Ziehen mit der Maus (`docs/ZIEHEN.md`) | fertig (17.12.2026) |
 
 ## Teile
 - `apps/datei/RDDATEI.C`: Fenster, Daten, Befehle. Liste, Baum und Knopfleiste sind Steuerelemente von RD2 (`RDLISTE.MOD`, `docs/LISTEN.md`).
@@ -51,6 +51,9 @@ F7 neuer Ordner, „Neue Textdatei...“ (Menü Datei), F2 umbenennen, Entf in d
 Befehle für den gewählten Ordner. Die Zwischenablage benutzt das Format `CF_FILES` (`RD2.H`), andere Programme können mitmachen.
 Ändert ein anderes Programm Dateien (Nachricht `RD2_DATEIEN`), liest der Dateimanager den gezeigten Ordner neu.
 
+Mit der Maus: Auswahl oder einen Ordner im Baum ziehen, auf einen Ordner in der Liste, im Baum oder auf dem Schreibtisch, auch zum
+Server und zurück, auf den Müll oder in RDEDIT und RDZIP. Regeln und Technik: `docs/ZIEHEN.md`, Test: `test/ziehen.sh`.
+
 Mit dem Server geht alles genauso, auch mit ganzen Ordnern: laden, senden, verschieben, umbenennen, löschen, neuer Ordner.
 Die Übertragung läuft im Hintergrund, die Statuszeile zeigt den Stand, Esc bricht ab.
 - Laden schreibt nach `RD2FTP.$$$` und benennt erst nach vollständigem Empfang um. Verschieben löscht die Quelle erst danach.
@@ -61,8 +64,8 @@ Die Übertragung läuft im Hintergrund, die Statuszeile zeigt den Stand, Esc bri
 - Der Server hat keinen Müll (Löschen ist endgültig) und kann nicht selbst kopieren, nur verschieben.
 
 ## Platz
-RDDATEI.EXE, DATFTP.MOD, RDLISTE.MOD, RDSYMB.MOD, RDEIGEN.MOD und RDPACK.MOD liegen auf der Netzdiskette (Diskette 3). Damit das
-passt, ist RDUSB.SYS samt RDUSB.EXE auf Diskette 5 gezogen; den Treiber gibt es ohnehin erst ab 386. Frei bleiben 5 KB.
+RDDATEI.EXE, DATFTP.MOD, RDLISTE.MOD, RDSYMB.MOD, RDEIGEN.MOD, RDPACK.MOD und RDZIEH.MOD liegen auf der Netzdiskette (Diskette 3).
+Damit das passt, sind RDUSB.SYS, RDUSB.EXE und CWSDPMI.EXE auf Diskette 5 gezogen; alle drei laufen ohnehin erst ab 386. Frei bleiben 14 KB.
 
 ## Grenzen
 Ein FTP-Auftrag merkt sich bis 60000 Byte Namen; reicht das nicht oder ist ein Name zu lang, kommt am Ende ein Hinweis.

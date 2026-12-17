@@ -45,6 +45,7 @@ Statt `M_SYMBOL` gibt es `TA_SYMBOL`, die Tabelle hält die Bilder selbst. Die L
 keine eigenen Programmsymbole (sonst liefe beim Zeichnen das Laufwerk).
 
 ## Teil B: Ziehen
+Umgesetzt am 17.12.2026, der heutige Stand steht in `docs/ZIEHEN.md`.
 
 **B1 RD2-Funktion.** `DragFiles(HWND quelle, HMEM dateien, WORD symbol)` in neuem Modul `RDZIEH.MOD` (verwerfbar, nur während des
 Ziehens geladen, Systemdiskette). Der Block ist derselbe wie in der Zwischenablage (`CF_FILES`).

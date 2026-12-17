@@ -131,11 +131,18 @@ static WORD rollziel(WORD oben, WORD zeilen, WORD n, WORD p1, DWORD p2)   /* M_S
 }
 static WORD radziel(WORD oben, WORD p1) { short s = (short)p1 * 3; if (s >= 0) return oben + s; s = -s; return oben > (WORD)s ? oben - s : 0; }
 
+static BYTE zugweit(BYTE FAR *zug, short x0, short y0, short x, short y, WORD tasten)   /* 5 Punkte Weg mit gedrueckter Taste: 1 = ziehen */
+{
+    if (!(tasten & 1)) { *zug = 0; return 0; }
+    if (x - x0 < 5 && x0 - x < 5 && y - y0 < 5 && y0 - y < 5) return 0;
+    *zug = 0; return 1;
+}
+
 /* ---------------- TABELLE ---------------- */
 typedef struct { char titel[16]; WORD x; BYTE breite, ab, art; } SP;
 typedef struct {
     GEM g; WORD n, cur, oben, zeilen, anker, nmark, nc, scap, kopf; short tx, kh, px, py;
-    WORD sort; BYTE ab, ns, kopf_an; HMEM hs, hm; WORD mcap; SP sp[SPMAX];
+    WORD sort; BYTE ab, ns, kopf_an, zug; HMEM hs, hm; WORD mcap; SP sp[SPMAX];
     HWND eltern; WORD id, auf; BYTE FAR *pm; struct SZ FAR *ps;   /* auf: Bloecke hm/hs sind gesperrt, pm/ps gelten (tauf/tzu) */
 } TAB;
 typedef struct SZ { BYTE da, sym, mk, rahm; char t[ZMAX]; } SZEILE;   /* eine Bildschirmzeile; da = 0: unbekannt, ganz zeichnen */
@@ -347,10 +354,26 @@ DWORD RDEXPORT l_Tabelle(HWND h, WORD msg, WORD p1, DWORD p2)
             mel = N_KOPF; break;
         }
         k = (WORD)((y - T->kh) / T->g.th); i = k < T->zeilen && k + T->oben < T->n ? T->oben + k : NIX;
+        T->zug = 0;
         if (msg == M_DBLCLK) { if ((p1 & 0xFF) == 1 && i != NIX) { tsetz(h, T, i, TW_WAHL); mel = N_DBLCLK; } break; }
         if ((p1 & 0xFF) == 2) { if (i != NIX && !mk(T, i)) { tsetz(h, T, i, TW_WAHL); MemUnlock(hb); melde(h, N_SELECT); if (IsWindow(h)) melde(h, N_RCLICK); return 0; } mel = N_RCLICK; break; }
-        if ((p1 & 0xFF) == 1 && i != NIX) { tsetz(h, T, i, (p1 >> 8) & KS_SHIFT ? TW_BIS : (p1 >> 8) & KS_CTRL ? TW_UM : TW_WAHL); mel = N_SELECT; }
+        if ((p1 & 0xFF) == 1 && i != NIX) {       /* zug: 1 gedrueckt, 2 auf einer von mehreren markierten: die Auswahl faellt erst beim Loslassen */
+            k = (p1 >> 8) & KS_SHIFT ? TW_BIS : (p1 >> 8) & KS_CTRL ? TW_UM : TW_WAHL; T->zug = 1;
+            if (k == TW_WAHL && T->nmark > 1 && mk(T, i)) { k = TW_NUR; T->zug = 2; }
+            tsetz(h, T, i, k); if (!mk(T, i)) T->zug = 0;
+            mel = N_SELECT;
+        }
         break;
+    case M_MOUSEMOVE:
+        if (T->zug && zugweit(&T->zug, T->px, T->py, x, y, p1)) mel = N_ZIEHEN;
+        break;
+    case M_BUTTONUP: if (T->zug == 2 && (p1 & 0xFF) == 1) { tsetz(h, T, T->cur, TW_WAHL); mel = N_SELECT; } T->zug = 0; break;
+    case TA_ZIEHT: {
+        ZIEHEN FAR *z = (ZIEHEN FAR *)p2; y = (short)(z->y - T->kh); k = y < T->g.th ? 1 : y >= (short)(T->zeilen - 1) * T->g.th ? 2 : 0;   /* am Rand: rollen */
+        if (k == 1 ? !T->oben : T->oben + T->zeilen >= T->n) k = 0;
+        if (z->phase == ZP_TU) { if (k) trollen(h, T, k == 1 ? T->oben - 1 : T->oben + 1); break; }
+        z->tu = k != 0; i = y < 0 ? NIX : T->oben + (WORD)(y / T->g.th); if (i >= T->n || i >= T->oben + T->zeilen) { rc = NIX; break; }
+        rc = i; z->feld.l = T->tx; z->feld.r = (short)(T->tx + T->nc * T->g.cw); z->feld.t = (short)(T->kh + (i - T->oben) * T->g.th); z->feld.b = (short)(z->feld.t + T->g.th); break; }
     case M_KEY:
         i = T->cur; k = ks & KS_SHIFT ? TW_BIS : ks & KS_CTRL ? TW_NUR : TW_WAHL; mel = N_SELECT;
         if (!(ks & KS_ALT)) switch (p1) {
@@ -380,7 +403,7 @@ fertig:
 
 /* ---------------- BAUM ---------------- */
 typedef struct { BYTE tiefe, fl, sym, frei; char n[48]; } KNOTEN;
-typedef struct { GEM g; WORD n, cap, cur, oben, zeilen, hit; short kh, px, py; BYTE still; HMEM hk; } BAU;
+typedef struct { GEM g; WORD n, cap, cur, oben, zeilen, hit; short kh, px, py; BYTE still, zug; HMEM hk; } BAU;
 
 static WORD kende(KNOTEN FAR *K, WORD n, WORD i) { WORD e = i + 1; while (e < n && K[e].tiefe > K[i].tiefe) e++; return e; }
 static void bmass(HWND h, BAU FAR *B)
@@ -461,7 +484,7 @@ static DWORD badd(HWND h, BAU FAR *B, WORD e, const BAUMKNOTEN FAR *q)   /* Knot
 }
 DWORD RDEXPORT l_Baum(HWND h, WORD msg, WORD p1, DWORD p2)
 {
-    HMEM hb = (HMEM)GetWindowData(h, 0); BAU FAR *B; KNOTEN FAR *K = 0; DWORD rc = 0; WORD mel = NIX, i, j; short x = (short)LOWORD(p2), y = (short)HIWORD(p2), x0; BYTE t, klapp = 0;
+    HMEM hb = (HMEM)GetWindowData(h, 0); BAU FAR *B; KNOTEN FAR *K = 0; DWORD rc = 0; WORD mel = NIX, i, j; short x = (short)LOWORD(p2), y = (short)HIWORD(p2), x0; BYTE t, klapp = 0; RECT r;
     if (msg == M_CREATE) {
         if (!(hb = anlegen(h, sizeof(BAU), 1))) return 0xFFFFFFFFUL;
         B = (BAU FAR *)MemLock(hb); B->cur = NIX; bmass(h, B); if (wachse(&B->hk, 40UL * sizeof(KNOTEN))) B->cap = 40; i = B->cap; MemUnlock(hb);
@@ -506,7 +529,17 @@ DWORD RDEXPORT l_Baum(HWND h, WORD msg, WORD p1, DWORD p2)
         if ((p1 & 0xFF) != 1) break;
         x0 = (short)(2 + K[i].tiefe * EINR); B->hit = i;
         if (msg == M_DBLCLK || (x >= x0 && x < x0 + EINR && !(K[i].fl & BF_LEER))) { klapp = (BYTE)(K[i].fl & BF_AUF ? 2 : 1); break; }
-        bsetz(h, B, K, i); mel = N_CLICKED; break;
+        B->px = x; B->py = y; B->zug = 1; break;   /* gewaehlt wird beim Loslassen: wer zieht, will nicht wechseln */
+    case M_MOUSEMOVE: if (B->zug && zugweit(&B->zug, B->px, B->py, x, y, p1)) mel = N_ZIEHEN; break;
+    case M_BUTTONUP: if (B->zug && (p1 & 0xFF) == 1 && B->hit < B->n) { bsetz(h, B, K, B->hit); mel = N_CLICKED; } B->zug = 0; break;
+    case BA_ZIEHT: {
+        ZIEHEN FAR *z = (ZIEHEN FAR *)p2; y = (short)(z->y - B->kh); j = y < B->g.th ? 1 : y >= (short)(B->zeilen - 1) * B->g.th ? 2 : 0;
+        if (j == 1 ? !B->oben : B->oben + B->zeilen >= B->n) j = 0;
+        i = y < 0 ? NIX : B->oben + (WORD)(y / B->g.th); if (i >= B->n || i >= B->oben + B->zeilen) i = NIX;
+        t = (BYTE)(i != NIX && !(K[i].fl & (BF_AUF | BF_LEER)) && z->ruhe >= 1000);   /* eine Sekunde auf einem Ordner: aufklappen */
+        if (z->phase == ZP_TU) { if (j) brollen(h, B, j == 1 ? B->oben - 1 : B->oben + 1); else if (t) { B->hit = i; klapp = 1; } break; }
+        z->tu = j || t; if ((rc = i) == NIX) break;
+        z->feld.l = (short)(3 + (K[i].tiefe + 1) * EINR + SYB); GetClientRect(h, &r); z->feld.r = r.r; z->feld.t = (short)(B->kh + (i - B->oben) * B->g.th); z->feld.b = (short)(z->feld.t + B->g.th); break; }
     case M_KEY:
         if ((HIWORD(p2) & (KS_ALT | KS_CTRL)) || !B->n) goto weiter;
         i = B->cur < B->n ? B->cur : 0; B->hit = i;

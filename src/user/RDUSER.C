@@ -742,12 +742,14 @@ DWORD RDEXPORT u_SendMessage(HWND h, WORD m, WORD p1, DWORD p2)
 }
 DWORD RDEXPORT u_DispatchMessage(const MSG FAR *m)
 {
-    WORD i = idx(m->w), t;
+    WORD i = idx(m->w), t; DWORD r;
     if (pnach) nachposten();                      /* ein Platz ist gerade frei geworden */
     if (!i) return 0;
     if ((m->msg == M_BUTTONDOWN || m->msg == M_NCBUTTONDOWN) && (t = top(i)) != act) u_SetActive(hw(t));
     if (m->msg == M_PAINT && leer(&w_[i].inv)) { w_[i].flags &= ~F_PAINTQ; return 0; }   /* schon gezeichnet */
-    return sendi(i, m->msg, m->p1, m->p2);
+    r = sendi(i, m->msg, m->p1, m->p2);
+    if (m->msg == M_ZIEHT) *(WORD FAR *)m->p2 = (WORD)r;   /* Antwort an DragFiles (ZIEHEN.antwort), auch ueber Programmgrenzen */
+    return r;
 }
 static void ziehen(WORD i, short mx, short my, int gr)   /* Titel (gr = 0) oder Ecke (gr = 1) gezogen: Umriss folgt */
 {
@@ -1275,12 +1277,12 @@ void RDEXPORT u_CursorSet(HINST inst, WORD id)
     WORD t = TaskSelf(), k; BYTE f = 0; HMEM r; BYTE FAR *p;
     if (t >= 16) return;
     if (inst) {
-        if (!(r = ResLoad(inst, RT_CURSOR, id))) return;
+        if (!(r = inst == CUR_BLOCK ? (HMEM)id : ResLoad(inst, RT_CURSOR, id))) return;
         if ((p = (BYTE FAR *)MemLock(r)) != 0 && MemSize(r) >= 66) {
             if (zakt == 5) zform(0);
             for (k = 0; k < 66; k++) zeig[k] = p[k];
             zeigt = (BYTE)t; f = 5;
-        } else SetLastError(RD_ERR_FORMAT);
+        }                                         /* falsche Groesse: nichts geschieht */
         if (p) MemUnlock(r);
         ResFree(r);
         if (!f) return;

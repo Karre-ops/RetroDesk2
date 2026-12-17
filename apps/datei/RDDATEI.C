@@ -548,9 +548,11 @@ static void baum_hin(void)                        /* gewaehlten Knoten oeffnen *
     TimerKill(hw, U_BAUM); kpfad(i, t);
     if (!ftpda && t[0] == '/' && !t[1]) ftp_hin(""); else if (vgl(t, pf)) hin(t);
 }
+static BYTE imzug;                                /* ein M_ZIEHT laeuft: klappen() darf nicht in einen Serverordner wechseln */
 static void klappen(WORD i)                       /* N_AUF; Server: Unterordner kommen mit der Liste */
 {
     char t[PFL];
+    if (imzug && (kflags(i) & K_FTP)) return;
     if (kflags(i) & K_FTP) { kpfad(i, t); if (vgl(t, pf)) { ba(BA_SETSEL, i, 0); baum_hin(); return; } }
     kauf(i);
 }
@@ -578,12 +580,13 @@ static void baum_frisch(LPCSTR p)                 /* aufgeklappten Ordner p im B
     if (i != 0xFFFF && (kflags(i) & BF_AUF)) { kauf(i); baum_zeigen(); }
 }
 /* Auswahl als Block im Format CF_FILES: WORD art, Ordner, Namen. Im Baum der gewaehlte Ordner selbst. Serverordner mit / hinten. */
+static WORD zugk = 0xFFFF;                        /* Knoten, der gerade gezogen wird: nicht der gewaehlte */
 static HMEM sammeln(WORD art)
 {
     static char o[PFL]; HMEM h; char FAR *p, FAR *q; LPCSTR s; WORD i, c, l; DWORD g; BYTE ftp;
     c = cursor(); scpy(o, pf, sizeof o); ftp = istftp();
     if (!inliste) {
-        if ((i = (WORD)ba(BA_GETSEL, 0, 0)) == 0xFFFF || !ktiefe(i)) return 0;
+        if ((i = zugk != 0xFFFF ? zugk : (WORD)ba(BA_GETSEL, 0, 0)) == 0xFFFF || !ktiefe(i)) return 0;
         kpfad(i, o); ftp = (BYTE)(o[0] == '/'); l = slen(o); if (!ftp) o[--l] = 0;
         for (i = l; o[i - 1] != '\\' && o[i - 1] != '/'; i--) ;
         if (!(h = MemAlloc(2 + l + 4, MEM_MOVABLE | MEM_SHARE)) || !(p = (char FAR *)MemLock(h))) { statz(32, ""); return 0; }
@@ -695,6 +698,47 @@ static void uebertrage(WORD art, LPCSTR o, LPCSTR ziel)   /* kopieren oder versc
     else if (z[0] != '/') auftrag(FA_LADEN | v, z, o, namen(o), "");
     else if (art == FJ_COPY) statz(30, "");
     else if (vgl(o, z)) auftrag(FA_UM, z, o, namen(o), "");
+}
+/* ---- Ziehen mit der Maus (DragFiles, M_ZIEHT, docs/ZIEHEN.md) ---- */
+static void ziehe(void)                           /* N_ZIEHEN: Auswahl bzw. Ordner im Baum */
+{
+    static ZIEHEN z; HMEM h; LPCSTR p; WORD a, i;
+    if (farbeit) return;
+    if (!inliste) zugk = (WORD)ba(BA_HIT, 0, 0);
+    h = sammeln(FJ_COPY); zugk = 0xFFFF; if (!h) return;
+    if (!(p = (LPCSTR)MemLock(h))) { MemFree(h); return; }
+    p += 2; z.groesse = sizeof z; z.liste = p; z.attr = FA_DIR; z.symbol = 0;
+    if (inliste) { i = nmark ? (WORD)li(TA_NEXTWAHL, 0, 0) : cursor(); sperr(); if (i < n) z.attr = L[i].attr; los(); }
+    a = DragFiles(hw, &z);
+    if (!wl) { MemUnlock(h); MemFree(h); return; }   /* inzwischen geschlossen */
+    if (a == FJ_TRASH) { danach(); fuehre_aus(FJ_TRASH, p, namen(p), "", FJF_FRAGE); }
+    else if (a == FJ_COPY || a == FJ_MOVE) uebertrage(a, p, z.ziel);
+    else if (LastError() == RD_ERR_NOTFOUND) statz(15, "RDZIEH.MOD");
+    MemUnlock(h); MemFree(h);
+}
+static WORD ziel_hier(ZIEHEN FAR *z)              /* M_ZIEHT: welcher Ordner liegt unter dem Zeiger? */
+{
+    char t[PFL]; WORD i; BYTE eig = (BYTE)(z->quelle == hw), o;
+    if (z->fenster == wl) {
+        i = (WORD)li(TA_ZIEHT, 0, (DWORD)z); if (z->phase == ZP_TU) return ZI_NEIN;
+        scpy(t, pf, sizeof t); sperr(); o = (BYTE)(i < n && (L[i].attr & FA_DIR));
+        if (o && slen(t) + slen(N + L[i].nm) + 2 < PFL) { if (istftp() && t[1]) scat(t, "/", sizeof t); scat(t, N + L[i].nm, sizeof t); if (!istftp()) scat(t, "\\", sizeof t); }
+        else z->feld.r = z->feld.l;               /* Datei oder freie Flaeche: der gezeigte Ordner */
+        los();
+    } else if (z->fenster == wb) {
+        imzug = 1; i = (WORD)ba(BA_ZIEHT, 0, (DWORD)z); imzug = 0; if (z->phase == ZP_TU || i == 0xFFFF) return ZI_NEIN;
+        kpfad(i, t);
+    } else return ZI_NEIN;
+    if (!t[0] || slen(t) >= sizeof z->ziel) return ZI_NEIN;
+    if (t[0] == '/' && (!ftpda || farbeit || (!eig && z->liste[0] == '/'))) return ZI_NEIN;   /* zwischen zwei Programmen nicht von Server zu Server */
+    fcpy(z->ziel, t, sizeof z->ziel);
+    return t[0] == '/' && !eig ? ZI_SELBST : ZI_ZIEL;   /* die Verbindung zum Server hat nur dieses Programm */
+}
+static void gefallen(WORD art, HMEM h)            /* M_DROPFILES: aus einem anderen Programm auf den Server */
+{
+    const FALLDATEN FAR *f = (const FALLDATEN FAR *)MemLock(h);
+    if (f) { if (ftpda && !farbeit) uebertrage(art, f->liste, f->ziel); MemUnlock(h); }
+    MemFree(h);
 }
 static void aktion(WORD id)
 {
@@ -885,6 +929,7 @@ static void liste_meldet(WORD m)
     case N_FOKUS: inliste = 1; break;
     case N_SELECT: summen(); stat_neu(); if (nmark > 1) prz("markiert ", nmark); break;
     case N_DBLCLK: summen(); oeffnen(); break;
+    case N_ZIEHEN: ziehe(); break;
     case N_RCLICK: kontext(wl); break;
     case N_KOPF: { WORD s = (WORD)li(TA_KOPF, 0, 0); ordnen((BYTE)(s == 0 ? 0 : s == 1 ? 2 : 3)); break; }
     }
@@ -897,6 +942,7 @@ static void baum_meldet(WORD m)
     case N_SELECT: TimerKill(hw, U_BAUM); if (!(kflags((WORD)ba(BA_GETSEL, 0, 0)) & (K_FTP | K_DISK))) TimerSet(hw, U_BAUM, 500); break;   /* gelesen wird erst nach kurzer Ruhe, Diskette und Server nur mit Eingabe */
     case N_CLICKED: case N_ENTER: baum_hin(); break;
     case N_AUF: klappen(i); break;
+    case N_ZIEHEN: ziehe(); break;
     case N_ZU: if ((WORD)ba(BA_GETSEL, 0, 0) == i) baum_hin(); break;   /* der gezeigte Ordner lag darunter */
     }
 }
@@ -925,6 +971,8 @@ static DWORD RDCALLBACK proc(HWND w, WORD msg, WORD p1, DWORD p2)
     case M_KEY: if (taste(p1, HIWORD(p2))) return 0; break;
     case M_TIMER: if (p1 == U_BAUM) { baum_hin(); return 0; }   /* sonst: Uhr des FTP-Moduls */
     case M_NETSTATE: case M_NETRESOLVED: case M_NETCONNECT: case M_NETDATA: case M_NETSEND: case M_NETCLOSED: if (fm && fmsg) fmsg(w, msg, p1, p2); return 0;
+    case M_ZIEHT: return wl ? ziel_hier((ZIEHEN FAR *)p2) : ZI_NEIN;
+    case M_DROPFILES: gefallen(p1, (HMEM)p2); return 0;
     case M_FTP: ftp_meldung(p1, p2); return 0;
     case M_MODWEG: if (fm && !ftpda && !ftpwart) { ModFree(fm); fm = 0; } return 0;
     case M_CLOSE: DestroyWindow(w); return 0;

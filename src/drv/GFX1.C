@@ -391,12 +391,11 @@ static void RDEXPORT d_cursor(short x, short y, const BYTE FAR *mb)
     c_nb = (BYTE)(BPR - ((WORD)x >> 3) < 3 ? BPR - ((WORD)x >> 3) : 3);
     for (r = 0; r < c_h; r++) {
         BYTE __far *p = VP(x, y + r);
-        DWORD a = (0xFF0000FFUL | ((DWORD)((mb[2 * r] << 8) | mb[2 * r + 1]) << 8)) >> sh;
-        DWORD o = ((DWORD)((mb[32 + 2 * r] << 8) | mb[33 + 2 * r]) << 8) >> sh;
-        BYTE A[3], X[3];
-        A[0] = (BYTE)(a >> 16); A[1] = (BYTE)(a >> 8); A[2] = (BYTE)a;
-        X[0] = (BYTE)(o >> 16); X[1] = (BYTE)(o >> 8); X[2] = (BYTE)o;
-        for (k = 0; k < c_nb; k++) { csv[r][k] = p[k]; p[k] = (BYTE)((p[k] & A[k]) ^ X[k]); }
+        WORD v = (mb[32] << 8) | mb[33];   /* WORD: ohne Vorzeichen, sonst links ein schwarzer Streifen */
+        DWORD a = (0xFF0000FFUL | ((DWORD)((mb[0] << 8) | mb[1]) << 8)) >> sh;
+        DWORD o = ((DWORD)v << 8) >> sh;
+        mb += 2;
+        for (k = 0; k < c_nb; k++, a <<= 8, o <<= 8) { csv[r][k] = p[k]; p[k] = (BYTE)((p[k] & (BYTE)(a >> 16)) ^ (BYTE)(o >> 16)); }
     }
     c_on = 1;
 }

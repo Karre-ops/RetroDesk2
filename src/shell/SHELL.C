@@ -84,7 +84,7 @@ static char buf[200], qv[80];                     /* Text; Pfad */
 static HWND letzt; static HMENU mlw, mps;
 static char prg[MAXP][68], prgn[MAXP][9]; static BYTE nprg, psy[MAXP], nps, pm[MAXP], npm, dm[MAXP], ndm;   /* psy: Programme auf dem Schreibtisch */   /* PROGRAMM.LST: Datei, Abschnitt */
 static BYTE wl[26];                               /* Wechsel je Laufwerk: 1 = eben gelesen, 2 = Abfrage aus (kein Signal / keine Diskette) */
-static HWND zw; static short zx, zy; static BYTE zieht, liste;   /* liste: Listenansicht in allen Ordnern */   /* Ziehen: Quelle, Startpunkt, 1 = gedrueckt, 2 = zieht */
+static HWND zw; static short zx, zy; static BYTE zieht, liste;   /* liste: Listenansicht in allen Ordnern */   /* Ziehen: Quelle, Startpunkt, 1 = gedrueckt */
                                 /* zuletzt aktives Ordnerfenster vor dem jetzigen */
 
 /* ---- kleine Helfer ---------------------------------------------------------------------- */
@@ -366,22 +366,27 @@ static short anzahl(ORDNER *o, EINTRAG FAR *e)    /* markierte, sonst die Auswah
 static int betrifft(ORDNER *o, EINTRAG FAR *e, short i, short n) { return e[i].name[0] != '.' && (n ? e[i].mark : i == o->sel); }
 /* Kopieren, Verschieben, Loeschen, Umbenennen, neuer Ordner: alles macht RD2 (FileJob, RDKOPIE.MOD), hier nur die Namen sammeln.
  * ziel 0: RD2 fragt, Vorgabe ist das zuletzt benutzte andere Fenster bzw. der jetzige Name */
-static void auftrag(ORDNER *o, WORD art, LPCSTR ziel)
+static void arbeit(WORD art, WORD fl, LPCSTR ordner, LPCSTR namen, LPCSTR ziel)   /* FileJob, danach alle Fenster neu */
 {
     static const char * const was[] = { "", "kopiert", "verschoben", "geloescht", "Papierkorb", "", "umbenannt", "Ordner angelegt", "Attribute", "Attribute", "", "gepackt", "entpackt" };
-    FILEJOB a; EINTRAG FAR *e; HMEM h; char FAR *p; short i, mk = 0; WORD k = 0; LPCSTR s; ORDNER *z = ord(letzt);
+    FILEJOB a; WORD k;
+    a.groesse = sizeof a; a.art = art; a.flags = fl; a.ordner = ordner; a.namen = namen; scpy(a.ziel, ziel, sizeof a.ziel);
+    k = FileJob(GetActive(), &a) ? 0 : LastError();
+    { LPCSTR m = art >= FJ_ZIP ? "RDPACK.MOD" : art == FJ_PROPS ? "RDEIGEN.MOD" : "RDKOPIE.MOD"; if (k == RD_ERR_NOTFOUND && !werkzeug(buf, m)) fehler(m, k); }
+    if (a.fertig || (k != RD_ERR_ABORT && art != FJ_PROPS) || art <= FJ_MOVE) { dbg(was[a.art]); alle_neu(); }
+}
+static void auftrag(ORDNER *o, WORD art, LPCSTR ziel)
+{
+    EINTRAG FAR *e; HMEM h; char FAR *p; short i, mk = 0; WORD k = 0; LPCSTR s; ORDNER *z = ord(letzt);
     if (!o->h || !(e = (EINTRAG FAR *)MemLock(o->h))) return;
     if (art != FJ_MKDIR && art != FJ_RENAME && art != FJ_UNZIP) for (i = 0; i < o->n; i++) mk += e[i].mark;
     if ((art != FJ_MKDIR && !anzahl(o, e)) || (art == FJ_RENAME && (o->sel < 0 || e[o->sel].name[0] == '.')) || !(h = MemAlloc((DWORD)o->n * 13 + 2, MEM_MOVABLE))) { MemUnlock(o->h); return; }
     p = (char FAR *)MemLock(h);
     for (i = 0; i < o->n; i++) if (betrifft(o, e, i, mk)) { for (s = e[i].name; (p[k++] = *s) != 0; s++) ; }
     p[k] = 0; MemUnlock(o->h);
-    a.groesse = sizeof a; a.art = art; a.flags = ziel ? 0 : FJF_FRAGE; a.ordner = o->pfad; a.namen = p; a.ziel[0] = 0;
-    if (ziel) scpy(a.ziel, ziel, sizeof a.ziel); else if (art <= FJ_MOVE) scpy(a.ziel, z && z != o ? z->pfad : o->pfad, sizeof a.ziel);
-    k = FileJob(GetActive(), &a) ? 0 : LastError();
+    if (!ziel) { mk = 1; ziel = art > FJ_MOVE ? (LPCSTR)"" : z && z != o ? (LPCSTR)z->pfad : (LPCSTR)o->pfad; } else mk = 0;
+    arbeit(art, mk ? FJF_FRAGE : 0, o->pfad, p, ziel);
     MemUnlock(h); MemFree(h);
-    { LPCSTR m = art >= FJ_ZIP ? "RDPACK.MOD" : art == FJ_PROPS ? "RDEIGEN.MOD" : "RDKOPIE.MOD"; if (k == RD_ERR_NOTFOUND && !werkzeug(buf, m)) fehler(m, k); }
-    if (a.fertig || (k != RD_ERR_ABORT && art != FJ_PROPS) || art <= FJ_MOVE) { dbg(was[a.art]); alle_neu(); }
 }
 /* ---- Datei-Eigenschaften: Name, Groesse, Datum/Zeit, Attribute (Schreibgeschuetzt, Versteckt, System, Archiv) ---- */
 /* Das Info-Fenster liegt in SHELLX.MOD (verwerfbar):
@@ -425,30 +430,47 @@ static short treffer(ORDNER *o, short px, short py)   /* Eintrag unter Client-Pu
     return px >= 0 && py >= 0 && x < o->spalten && i < o->n ? i : -1;
 }
 static short lwbei(short x, short y);
-static void fallen(ORDNER *o, short x, short y, WORD ks)   /* Ziehen beendet bei Client-Punkt der Quelle */
+/* Ziehen mit der Maus: RD2 fuehrt es (DragFiles, M_ZIEHT, docs/ZIEHEN.md), hier nur Quelle und Ziele */
+static void lwfeld(short i, RECT *r);
+static short muell(short i);
+static WORD ziel_hier(HWND w, ZIEHEN FAR *z)      /* Ordnerfenster w oder Schreibtisch: was liegt unter dem Zeiger? */
 {
-    POINT p; HWND t; ORDNER *z; char ziel[80]; short i, k = -1; EINTRAG FAR *e; int weg;
-    p.x = x; p.y = y; ClientToScreen(o->w, &p);
-    if ((t = WindowFromPoint(p.x, p.y)) == 0) return;
-    ziel[0] = 0; z = ord(t); ScreenToClient(t, &p);
-    if (z && p.y < LB) k = p.x / (ZB / 3);        /* Laufwerksleiste: Wurzel des Laufwerks */
-    else if (z) {
-        scpy(ziel, z->pfad, sizeof ziel);
-        if ((i = treffer(z, p.x, p.y)) >= 0 && z->h && (e = (EINTRAG FAR *)MemLock(z->h)) != 0) {
-            if ((e[i].attr & FA_DIR) && !(z == o && (i == o->sel || e[i].mark))) {
-                if (e[i].name[0] == '.') { char *q = ziel + slen(ziel) - 1; while (q > ziel + 2 && q[-1] != '\\') q--; *q = 0; }
-                else if (slen(ziel) + slen(e[i].name) + 1 < 67) { scat(ziel, e[i].name, sizeof ziel); scat(ziel, "\\", sizeof ziel); }
-                else ziel[0] = 0;                 /* zu tief: nicht in einen abgeschnittenen Pfad (Audit 24.11.) */
+    ORDNER *o = ord(w); char t[80]; short i, k = -1; EINTRAG FAR *e; RECT r; LPCSTR p;
+    t[0] = 0; r.l = r.r = r.t = r.b = 0;
+    if (o && z->y < LB) { k = z->x / (ZB / 3); r.l = k * (ZB / 3); r.r = r.l + ZB / 3; r.t = 2; r.b = LB - 2; }   /* Laufwerksleiste: Wurzel des Laufwerks */
+    else if (o) {
+        i = z->y < LB + th ? -1 : z->y >= LB + (liste ? th + 2 : zh) * o->zeilen - th ? 1 : 0;   /* am Rand: rollen */
+        if (i < 0 ? !o->oben : (o->oben + o->zeilen) * o->spalten >= o->n) i = 0;
+        if (z->phase == ZP_TU) { if (i) SendMessage(w, M_SCROLL, i < 0 ? SB_LINEUP : SB_LINEDOWN, 0); return ZI_NEIN; }
+        z->tu = i != 0; scpy(t, o->pfad, sizeof t);
+        if ((i = treffer(o, z->x, z->y)) >= 0 && o->h && (e = (EINTRAG FAR *)MemLock(o->h)) != 0) {
+            if (e[i].attr & FA_DIR) {
+                zellrect(o, i, &r);
+                if (e[i].name[0] == '.') { char *q = t + slen(t) - 1; while (q > t + 2 && q[-1] != '\\') q--; *q = 0; }
+                else if (slen(t) + slen(e[i].name) + 1 < 67) { scat(t, e[i].name, sizeof t); scat(t, "\\", sizeof t); }
+                else t[0] = 0;                    /* zu tief: nicht in einen abgeschnittenen Pfad (Audit 24.11.) */
             }
-            MemUnlock(z->h);
+            MemUnlock(o->h);
         }
-    } else if (t == desk) k = lwbei(p.x, p.y);
-    if (k >= 0 && k < nlw) { ziel[0] = lw[k]; ziel[1] = ':'; ziel[2] = '\\'; ziel[3] = 0; }
-    if (!ziel[0]) return;
-    weg = (ziel[0] | 0x20) == (o->pfad[0] | 0x20);
-    if (ks & KS_CTRL) weg = 0; else if (ks & KS_SHIFT) weg = 1;
-    DbgPrint(ziel);
-    auftrag(o, weg ? FJ_MOVE : FJ_COPY, ziel);
+    } else if (w == desk && (k = lwbei(z->x, z->y)) >= 0) { lwfeld(k, &r); if (k >= nlw && muell(psy[k - nlw])) { z->feld = r; return ZI_MUELL; } }
+    if (k >= 0 && k < nlw) { t[0] = lw[k]; t[1] = ':'; t[2] = '\\'; t[3] = 0; }
+    if (!t[0]) return ZI_NEIN;
+    z->feld = r; for (p = t, i = 0; (z->ziel[i] = *p) != 0; p++) i++;
+    return ZI_ZIEL;
+}
+static void ziehe(ORDNER *o)                      /* markierte bzw. gewaehlter Eintrag */
+{
+    static ZIEHEN z; EINTRAG FAR *e; HMEM h; char FAR *p; short i, mk = 0, n1 = -1; WORD k = 0, a; LPCSTR s;
+    if (!o->h || !(e = (EINTRAG FAR *)MemLock(o->h))) return;
+    for (i = 0; i < o->n; i++) mk += e[i].mark;
+    if (!anzahl(o, e) || !(h = MemAlloc((DWORD)o->n * 13 + sizeof o->pfad + 2, MEM_MOVABLE)) || !(p = (char FAR *)MemLock(h))) { MemUnlock(o->h); return; }
+    for (s = o->pfad; (p[k++] = *s) != 0; s++) ;
+    for (i = 0; i < o->n; i++) if (betrifft(o, e, i, mk)) { if (n1 < 0) { n1 = i; z.attr = e[i].attr; z.symbol = symbol(&e[i]); } for (s = e[i].name; (p[k++] = *s) != 0; s++) ; }
+    p[k] = 0; MemUnlock(o->h); z.groesse = sizeof z; z.liste = p; z.inst = inst;
+    a = DragFiles(o->w, &z);
+    if (a == FJ_COPY || a == FJ_MOVE || a == FJ_TRASH) arbeit(a, a == FJ_TRASH ? FJF_FRAGE : FJF_KOPIE, p, p + slen(p) + 1, a == FJ_TRASH ? (LPCSTR)"" : (LPCSTR)z.ziel);
+    else if (LastError() == RD_ERR_NOTFOUND) fehler("RDZIEH.MOD", RD_ERR_NOTFOUND);
+    MemUnlock(h); MemFree(h);
 }
 static void markieren(ORDNER *o, short i)
 {
@@ -630,15 +652,13 @@ static DWORD RDCALLBACK ordproc(HWND w, WORD msg, WORD p1, DWORD p2)
     case M_MOUSEMOVE:
         if (zieht == 1 && zw == w) {
             x = (short)LOWORD(p2) - zx; y = (short)HIWORD(p2) - zy;
-            if (x > 4 || x < -4 || y > 4 || y < -4) { zieht = 2; CursorSet(0, CUR_HAND); }
+            if (x > 4 || x < -4 || y > 4 || y < -4) { zieht = 0; ReleaseMouse(); ziehe(o); }
         }
         return 0;
     case M_BUTTONUP:
-        if (zieht && zw == w) {
-            i = zieht; zieht = 0; ReleaseMouse(); CursorSet(0, CUR_ARROW);
-            if (i == 2) fallen(o, (short)LOWORD(p2), (short)HIWORD(p2), p1 >> 8);
-        }
+        if (zieht && zw == w) { zieht = 0; ReleaseMouse(); }
         return 0;
+    case M_ZIEHT: return ziel_hier(w, (ZIEHEN FAR *)p2);
     case M_SCROLL:
         i = o->oben;
         if (p1 == SB_LINEUP) i--; else if (p1 == SB_LINEDOWN) i++;
@@ -887,6 +907,7 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
 {
     PAINT ps; HDC d; RECT r; short i, y;
     switch (msg) {
+    case M_ZIEHT: return ziel_hier(w, (ZIEHEN FAR *)p2);
     case M_PAINT:
         d = BeginPaint(w, &ps); GetClientRect(w, &r);
         SetBrush(d, dvorn, PAT_GRAY50); SetBkColor(d, dhint); FillRect(d, &ps.neu);   /* nur der ungueltige Teil */

@@ -209,6 +209,20 @@ static void dialog(BYTE neu)
     ziel[0] = 0;
     oeffnen(p);
 }
+static void gefallen(HMEM h)                      /* hineingezogen: ohne Archiv ein .ZIP oeffnen, sonst alles dazupacken */
+{
+    FALLDATEN FAR *f = (FALLDATEN FAR *)MemLock(h); WORD l; BYTE m = fragen; char z[80];
+    if (f && !busy) {
+        l = slen(f->ziel); scpy(z, f->ziel, sizeof z);
+        if (!offen && l > 4 && gr(z[l - 3]) == 'Z' && gr(z[l - 2]) == 'I' && gr(z[l - 1]) == 'P' && z[l - 4] == '.') { ziel[0] = 0; oeffnen(z); }
+        else {
+            if (!offen) dialog(1);
+            if (offen && speicher()) { scpy(z, arch, sizeof z); fragen = 0; lauf(FJ_ZIP, 0, f->liste, f->liste + slen(f->liste) + 1, z, 57); fragen = m; neu_laden(); }
+        }
+    }
+    if (f) MemUnlock(h);
+    MemFree(h);
+}
 static void dazu(BYTE ordner)
 {
     char p[80];
@@ -267,6 +281,8 @@ static DWORD RDAPI proc(HWND w, WORD msg, WORD p1, DWORD p2)
         else if (p1 == CM_ENDE) PostMessage(w, M_CLOSE, 0, 0);
         if (li) SetFocus(li);
         return 0;
+    case M_ZIEHT: return busy || ((ZIEHEN FAR *)p2)->liste[0] == '/' ? ZI_NEIN : ZI_SELBST;
+    case M_DROPFILES: gefallen((HMEM)p2); return 0;
     case M_CLOSE: if (busy) return 0; DestroyWindow(w); return 0;
     case M_DESTROY: PostQuit(0); return 0;
     }

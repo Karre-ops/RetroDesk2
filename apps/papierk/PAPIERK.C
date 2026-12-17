@@ -54,8 +54,16 @@ static BOOL auftrag(HWND d, WORD art, LPCSTR namen)
 static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
 {
     WORD i; char nm[16];
-    (void)p2;
     if (msg == M_INITDIALOG) { fuellen(d); SetFocus(DlgItem(d, ID_LISTE)); return TRUE; }
+    if (msg == M_ZIEHT) return ((ZIEHEN FAR *)p2)->liste[0] == '/' ? ZI_NEIN : ZI_NIMMT;   /* hineingezogen: in den Muell */
+    if (msg == M_DROPFILES) {
+        FALLDATEN FAR *f = (FALLDATEN FAR *)MemLock((HMEM)p2); static FILEJOB a;
+        if (f) {
+            a.groesse = sizeof a; a.art = FJ_TRASH; a.flags = FJF_FRAGE; a.ordner = f->liste; a.namen = f->liste + slen(f->liste) + 1; a.ziel[0] = 0;
+            FileJob(d, &a); MemUnlock((HMEM)p2); DbgPrint("PAPIERK: hineingezogen"); lesen(); fuellen(d);
+        }
+        MemFree((HMEM)p2); return TRUE;
+    }
     if (msg != M_COMMAND) return FALSE;
     i = (WORD)SendMessage(DlgItem(d, ID_LISTE), L_GETSEL, 0, 0);
     if (p1 == ID_ZURUECK || p1 == ID_WEG) {

@@ -24,7 +24,10 @@ SendMessage(wt, TA_ANZAHL, n, 0);                 /* n Zeilen, Cursor auf Zeile 
 - Spalte 0 bekommt den Platz, der übrig bleibt; `ab` blendet eine Spalte aus, wenn die Tabelle schmaler ist.
 - Auswahl: ein Bit je Zeile in der Tabelle (`TA_NEXTWAHL`, `TA_GETBITS`). Wer umordnet, holt die Bits vorher und setzt
   sie danach mit `TA_SETBITS`. `TAS_EINZELN`: nur eine Zeile wählbar.
-- Meldungen: `N_SELECT`, `N_DBLCLK` (auch Eingabe), `N_RCLICK` (Ort: `C_GETPOS`), `N_KOPF` (Spalte: `TA_KOPF`), `N_FOKUS`.
+- Meldungen: `N_SELECT`, `N_DBLCLK` (auch Eingabe), `N_RCLICK` (Ort: `C_GETPOS`), `N_KOPF` (Spalte: `TA_KOPF`), `N_FOKUS`,
+  `N_ZIEHEN` (markierte Zeilen werden gezogen: jetzt `DragFiles` rufen). Ein Druck auf eine von mehreren markierten Zeilen hebt die
+  Auswahl erst beim Loslassen auf.
+- Ziel beim Ziehen: `M_ZIEHT` mit `TA_ZIEHT` weiterreichen, es liefert die Zeile unter dem Zeiger und rollt am Rand (`docs/ZIEHEN.md`).
 - Symbole: `SYM_*` nennt `FileType(name, attr, 0, 0)` gleich für jede Datei. Eigene Symbole von RD2-Programmen lädt
   `TA_SYMBOL` (p1 = Platz 0 bis 63, p2 = Pfad der Programmdatei), in der Zeile heißen sie `SYM_EIGEN` + Platz. Danach `TA_NEU`.
   Laden liest die Datei, also erst nach dem Zeichnen und einzeln, wenn keine Nachricht wartet (Beispiel: `symnach()` in `RDDATEI.C`).
@@ -36,7 +39,9 @@ Die Knoten stehen im Steuerelement (`BA_ADD` mit `BAUMKNOTEN`), höchstens 1200.
 ändert sich beim Einhängen und Zuklappen: nicht aufheben. Aufgeklappt ist ein Knoten genau dann, wenn er Kinder hat.
 - `N_AUF`: Knoten `BA_HIT` soll aufklappen. Das Programm hängt die Kinder ein oder setzt `BF_LEER` (kein Kästchen mehr).
 - `N_ZU`: Die Kinder sind schon weg. Lag die Auswahl darunter, steht sie jetzt auf dem Knoten.
-- `N_SELECT` Tastatur, `N_CLICKED` Maus, `N_ENTER`, `N_RCLICK`, `N_FOKUS`.
+- `N_SELECT` Tastatur, `N_CLICKED` Maus, `N_ENTER`, `N_RCLICK`, `N_FOKUS`, `N_ZIEHEN` (Knoten `BA_HIT` wird gezogen;
+  gewählt wird erst beim Loslassen der Maustaste, ein gezogener Knoten bleibt also ungewählt).
+- Ziel beim Ziehen: `BA_ZIEHT`, wie `TA_ZIEHT`; nach einer Sekunde auf einem zugeklappten Ordner kommt `N_AUF`.
 - Viele Änderungen zwischen `C_ZEICHNEN` 0 und 1. Vier Bits (`BF_NUTZER`) gehören dem Programm. Fenstertext = Überschrift.
 
 ## LEISTE (`CL_LEISTE`)

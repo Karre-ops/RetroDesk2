@@ -112,6 +112,12 @@ and the program that opens it. Your own associations: RD2.INI [Dateitypen]
 MOD=MUSIK.EXE (no path = RD2 directory, several separated by commas).
 FileIcon draws the matching icon, large or small (FI_KLEIN); 0 = none.
 
+Dragging: DragFiles(window, &z) drags files with the mouse (struct ZIEHEN).
+It returns FJ_COPY, FJ_MOVE or FJ_TRASH: run it with FileJob, target is
+z.ziel. ZI_UEBER: the target does it, 0: nothing. To accept files, answer
+M_ZIEHT in your main window: ZI_ZIEL with a folder in z->ziel, or ZI_SELBST
+and then handle M_DROPFILES (FALLDATEN, MemFree it). Example: RDEDIT.
+
 
 3. Rules
 --------

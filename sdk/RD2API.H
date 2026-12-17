@@ -210,7 +210,7 @@ RDF(0x0C9, void,    ScrollSet,      (HWND w, WORD balken, short pos, short max, 
 RDF(0x0CA, short,   ScrollGet,      (HWND w, WORD balken))
 RDF(0x0D1, HWND,    CaptureMouse,   (HWND w))
 RDF(0x0D2, void,    ReleaseMouse,   (void))
-RDF(0x0D3, void,    CursorSet,      (HINST i, WORD id))           /* 0,CUR_* = Standardzeiger */
+RDF(0x0D3, void,    CursorSet,      (HINST i, WORD id))           /* 0,CUR_* = Standardzeiger; CUR_BLOCK,HMEM = eigene Form aus dem Speicher (66 Bytes wie RT_CURSOR, RD2 gibt den Block frei; API 2.6) */
 RDF(0x0D4, void,    CursorBusy,     (BOOL an))                    /* Sanduhr */
 RDF(0x0D5, void,    CursorPos,      (POINT FAR *p))
 RDF(0x0D9, HMENU,   MenuLoad,       (HINST i, WORD id))
@@ -241,6 +241,7 @@ RDF(0x104, BOOL,    FileDialog,     (HWND owner, FILEDLG FAR *fd))
 RDF(0x105, BOOL,    InputBox,       (HWND owner, LPCSTR frage, LPCSTR titel, LPSTR buf, WORD len))
 RDF(0x106, BOOL,    HelpShow,       (HWND owner, LPCSTR datei, WORD thema)) /* F1-Hilfe */
 RDF(0x107, BOOL,    FileJob,        (HWND owner, FILEJOB FAR *a))  /* kopieren, verschieben, loeschen, Muell ... (API 2.6); FALSE: LastError, RD_ERR_ABORT = abgebrochen */
+RDF(0x108, WORD,    DragFiles,      (HWND quelle, ZIEHEN FAR *z)) /* Dateien mit der Maus ziehen: kehrt beim Loslassen zurueck. FJ_COPY, FJ_MOVE, FJ_TRASH = jetzt selbst ausfuehren (z->ziel), ZI_UEBER = das Ziel macht es, 0 = nichts; API 2.6 */
 RDF(0x112, void,    CtlInit,        (LPCSTR klasse))                       /* intern: Standardklassen anmelden (RDUSER) */
 
 /* ---- Sound (RDSND) -------------------------------------------------------- */

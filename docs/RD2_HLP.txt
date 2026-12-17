@@ -29,6 +29,7 @@ Der Schreibtisch zeigt die Laufwerke und die Programme, die Sie dort abgelegt ha
 Das Menü RD ganz links enthält Info, {Zubehör|7}, Einstellungen und Beenden.
 Ein Klick mit der rechten Maustaste auf ein Symbol öffnet sein Menü, zum Beispiel Öffnen, Laufwerksinfo oder Formatieren.
 Programme legen Sie mit "Auf den Schreibtisch" aus dem Programmmenü ab, siehe {Programme starten|6}.
+Dateien lassen sich mit der Maus ziehen: auf einen Ordner, ein Laufwerk, den Müll oder in den {Dateimanager|15}.
 Rechts in der Menüleiste steht die Uhrzeit.
 @3 Fenster
 Jedes Fenster hat rechts im Titel drei Felder: Minimieren (Strich), Maximieren (Viereck) und Schließen (X).
@@ -113,6 +114,7 @@ Strg+X, Strg+C, Strg+V: ausschneiden, kopieren, einfügen
 F2: umbenennen, F7: neuer Ordner, Entf: in den Müll
 F3: anzeigen, F4: bearbeiten, Strg+F: suchen, Alt+Eingabe: Eigenschaften
 Strg+T: neue Karte, Strg+W: Karte schließen, Strg+Tab: nächste Karte
+Mit der Maus ziehen: gleiches Laufwerk verschiebt, anderes kopiert. Strg kopiert, Umschalt verschiebt, Esc bricht ab.
 Packen und Entpacken (ZIP) stehen im Menü Datei und im Menü der rechten Maustaste.
 Netz, "FTP verbinden" meldet sich beim Server an. Kopiert wird dort genauso, im Hintergrund; Esc bricht ab. Auf dem Server gelöschte Dateien kommen nicht in den Müll.
 Zurück zum {Inhalt|0}.

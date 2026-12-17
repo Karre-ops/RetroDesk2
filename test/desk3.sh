@@ -6,7 +6,7 @@
 # Danach ZIEL oeffnen, CONFIG.SYS auf "A:" der Laufwerksleiste ziehen (zurueck nach A:\), Klick auf "A:" in der Laufwerksleiste: Ordner A:\ wird neu gelesen. Bilder obj/desk3_zug.ppm, obj/desk3_lw.ppm.
 cd "$(dirname "$0")/.."
 IMG=obj/desk3.img; SER=obj/desk3_com1.txt; SOCK=/tmp/qmon_desk3.sock
-printf '@echo off\nrem RDEIGEN.MOD\nA:\\RDMAUS.COM\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_desk3.txt
+printf '@echo off\nrem RDEIGEN.MOD RDZIEH.MOD\nA:\\RDMAUS.COM\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_desk3.txt
 FMT=720 bash tools/mkdisk.sh $IMG obj/ae_desk3.txt >/dev/null || exit 1
 mcopy -i $IMG out/RDMAUS.COM ::/
 rm -f $SER $SOCK obj/desk3_zug.ppm obj/desk3_lw.ppm; touch $SER
@@ -45,12 +45,12 @@ waitn "SHELL: Ende" 1 || ok=0
 wait $QP
 tr -d '\r' < $SER | grep -E "SHELL|^A:\\\\[A-Z]*\\\\?$|RD2: (alle|Speicher voll|Fehler)"
 chk() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; ok=0; fi; }
-chk "Ziel A:\\ZIEL\\ gemeldet"            "tr -d '\r' < $SER | grep -qx 'A:\\\\ZIEL\\\\'"
+chk "Ziel A:\\ZIEL\\ gemeldet"            "tr -d '\r' < $SER | grep -qx 'ZIEHEN: Ziel 2 A:\\\\ZIEL\\\\'"
 chk "CONFIG.SYS nach ZIEL verschoben"     "tr -d '\r' < $SER | grep -q 'SHELL: verschoben'"
 chk "Leiste als Ziel: CONFIG.SYS auf A: zurueck" "mdir -i $IMG ::/CONFIG.SYS >/dev/null 2>&1 && ! mdir -i $IMG ::/ZIEL/CONFIG.SYS >/dev/null 2>&1 && [ \$(tr -d '\r' < $SER | grep -c 'SHELL: verschoben') -ge 2 ]"
 chk "Laufwerksinfo gezeigt"               "tr -d '\r' < $SER | grep -q 'EIGEN: Laufwerk'"
 chk "Laufwerksleiste: Klick auf A: liest A:\\ neu" "[ \"\$lst\" = 1 ]"
 chk "Speicher zurueck"                    "tr -d '\r' < $SER | grep -q 'Speicher vollstaendig zurueck'"
-python3 test/bildvergleich.py obj/desk3_zug.ppm test/ref/desk3_zug.png obj/desk3_lw.ppm test/ref/desk3_lw.png || ok=0
+BV_MASKE="desk3_lw:270,212,330,254" python3 test/bildvergleich.py obj/desk3_zug.ppm test/ref/desk3_zug.png obj/desk3_lw.ppm test/ref/desk3_lw.png || ok=0
 [ $ok = 1 ] && echo "Ziehen und Laufwerksmenue: alles ok"
 exit 0

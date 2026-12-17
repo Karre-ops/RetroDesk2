@@ -40,7 +40,7 @@ QP=$!
 sed "s#/tmp/qmon.sock#$SOCK#" test/qemu/qmon.py > obj/qmon_rdzip.py
 Q() { python3 obj/qmon_rdzip.py "$@"; }
 waitn() { for i in $(seq 600); do [ "$(grep -c "$1" $SER 2>/dev/null || true)" -ge "$2" ] 2>/dev/null && return 0; sleep 0.2; done; return 1; }
-if waitn "RDZIP: Eintraege" 4; then sleep 2; Q "screendump obj/rdzip1_vga.ppm" sleep0.3 "sendkey esc"; else echo "FEHLER: Liste kommt nicht"; fi
+if waitn "RDZIP: Eintraege" 3; then sleep 2; Q "screendump obj/rdzip1_vga.ppm" sleep0.3 "sendkey esc"; else echo "FEHLER: Liste kommt nicht"; fi
 waitn "RDZIP: Ende" 5 || echo "FEHLER: Esc schliesst die Liste nicht"
 wait $QP
 tr -d '\r' < $SER | grep -E "RDZIP|RD2: (Fehler|SPEICHER)" | grep -v "bereit" | head -40

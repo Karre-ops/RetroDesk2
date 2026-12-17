@@ -115,6 +115,13 @@ und das Programm, das sie oeffnet. Eigene Zuordnungen: RD2.INI [Dateitypen]
 MOD=MUSIK.EXE (ohne Pfad im RD2-Verzeichnis, mehrere durch Komma getrennt).
 FileIcon zeichnet das Symbol dazu, gross oder klein (FI_KLEIN); 0 = keins.
 
+Ziehen: DragFiles(fenster, &z) zieht Dateien mit der Maus (Struktur ZIEHEN).
+Rueckgabe FJ_COPY, FJ_MOVE oder FJ_TRASH: mit FileJob ausfuehren, Ziel ist
+z.ziel. ZI_UEBER: das Ziel macht es selbst, 0: nichts. Wer Dateien annimmt,
+beantwortet M_ZIEHT im Hauptfenster: ZI_ZIEL mit einem Ordner in z->ziel oder
+ZI_SELBST (ZI_NIMMT, wenn die Dateien dabei verschwinden), dann folgt
+M_DROPFILES (FALLDATEN, danach MemFree). Beispiele: RDEDIT, PAPIERK.
+
 
 3. Regeln
 ---------

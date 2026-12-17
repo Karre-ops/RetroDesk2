@@ -687,6 +687,12 @@ static DWORD RDAPI proc(HWND w, WORD msg, WORD p1, DWORD p2)
         MenuEnable(mn, CM_EIN, !nurlesen && ClipGet(CF_TEXT) != 0); MenuEnable(mn, CM_ERSETZEN, !nurlesen);
         return 0;
     case M_COMMAND: befehl(p1); return 0;
+    case M_ZIEHT: return ((ZIEHEN FAR *)p2)->liste[0] == '/' || (((ZIEHEN FAR *)p2)->attr & FA_DIR) ? ZI_NEIN : ZI_SELBST;   /* Datei hineingezogen: oeffnen */
+    case M_DROPFILES: {
+        FALLDATEN FAR *f = (FALLDATEN FAR *)MemLock((HMEM)p2);
+        if (f && weg()) { scpy(pfad, f->ziel, sizeof pfad); laden(); neu_a(); if (test) DbgPrint("RDEDIT: hineingezogen"); }
+        if (f) MemUnlock((HMEM)p2);
+        MemFree((HMEM)p2); return 0; }
     case M_CLOSE: if (weg()) DestroyWindow(w); return 0;
     case M_DESTROY: alle_frei(); PostQuit(0); return 0;
     }

@@ -18,11 +18,12 @@ RDKX.MOD         8192 8.25   S  (17.12.2026: Dateitypen, farbige Symbole aus Pro
 RDINFO.MOD       2048    2   S  SysInfo und BedarfCheck (API 2.3), verwerfbar: nur im Speicher, solange gebraucht (20.11.2026)
 RDAUSL.MOD       3072    3.5 S  Auslagern bei Speichermangel nach XMS oder RD2.SWP (nur Festplatte), bleibt geladen, nur wenn es ein Ziel gibt (25.10.)
 RDGDIX.MOD       4608    4.5 S  Grafik-Zusatz: Ellipse, runde Rechtecke, Polygone, Fuellen (verwerfbar, bei Bedarf); 28.10.: 4,5 KB fuer Grafikwahl (Liste/Auswahl aus RDGDI)
-RDCTL.MOD       17664   16.5 S  (17.12.: 17 KB Datei, 16,5 KB Speicher: zeichnet nur Geaendertes, Seitenwechsel DM_SEITE)  Steuerelemente und Dialoge (verwerfbar, bei Bedarf; 23.10.: 12 -> 14 KB fuer LIST, PROGRESS, InputBox)
+RDCTL.MOD       17664   16.75 S (17.12.: 16,75 KB Speicher fuer DragFiles)  (17.12.: 17 KB Datei, 16,5 KB Speicher: zeichnet nur Geaendertes, Seitenwechsel DM_SEITE)  Steuerelemente und Dialoge (verwerfbar, bei Bedarf; 23.10.: 12 -> 14 KB fuer LIST, PROGRESS, InputBox)
 RDCTLX.MOD      12288   11.75   S  (17.12.: 11,75 KB Speicher fuer REGISTER und COMBO nach oben)  Dateidialog, TEXT, COMBO, SCROLL (verwerfbar)
-RDLISTE.MOD     16384   16   N  Listen-Steuerelemente TABELLE, BAUM, LEISTE (verwerfbar, nur wenn ein Programm sie anlegt; API 2.6, 17.12.2026)
+RDLISTE.MOD     17408   16.5 N  (17.12.2026: +1 KB fuer das Ziehen mit der Maus: TA_ZIEHT, BA_ZIEHT, N_ZIEHEN)  Listen-Steuerelemente TABELLE, BAUM, LEISTE (verwerfbar, nur wenn ein Programm sie anlegt; API 2.6, 17.12.2026)
 RDSYMB.MOD       6144    7   N  kleine Symbole der Listen: Dateitypen, RD2-Programme verkleinert (verwerfbar, nur beim Anlegen einer Liste und je neuem Symbol; API 2.6, 17.12.2026)
 RDKOPIE.MOD     11264   14   S  FileJob: kopieren, verschieben, loeschen, Muell mit Ordnern, umbenennen (verwerfbar, nur waehrend des Vorgangs; API 2.6, 17.12.2026)
+RDZIEH.MOD       10240   10.5 N  DragFiles: Dateien mit der Maus ziehen, mit Umriss oder Symbol (verwerfbar, nur waehrend des Ziehens; API 2.6, 17.12.2026)
 RDEIGEN.MOD     13312   14   N  FileJob: Eigenschaften (mit Ordnerinhalt, Startart, Laufwerk) und Dateisuche fuer alle Programme (verwerfbar, nur waehrend des Dialogs; API 2.6, 17.12.2026); ersetzt die Teile in SHELLX.MOD. Auf Diskette 3 neben RDLISTE.MOD, die Systemdiskette ist voll
 RDPACK.MOD      24576   36.5 N  FileJob: ZIP packen, entpacken, pruefen fuer alle Programme (verwerfbar, nur waehrend des Vorgangs; API 2.6, 17.12.2026); der ZIP-Kern steckt damit nicht mehr in RDZIP.EXE
 RDUSER.MOD       28672 35.75   S  (17.12.: 35,75 KB Speicher fuer Cliplisten mit 40 statt 16 Rechtecken (Gruppenrahmen mit vielen Elementen) und schnelleres Aufdecken und Verschieben)  (09.12.2026: 28 KB Datei, 34 KB Speicher fuer Mausrad M_WHEEL und Lautsprecher/Uhr in der Leiste M_TRAY) (20.11.2026: 33,5 KB fuer Vollbild, PLAN_32BIT Schritt 2) Fenster, Menues, Schreibtisch-Anbindung der Shell (29.10.: 31,5 KB fuer 64 statt 40 Fenster, Optionen + Netzwerk + Dateiauswahl; 24.10.: 26 -> 27 KB fuer WS_DESKTOP, M_SYSMENU; 25.10.: 28 KB fuer Groesse, Minimieren, Alt+Tab, Variante B; 26.10.: 29 KB fuer Maximieren, Parkreihe, drei Titelfelder, Variante B; -oa -ol)
@@ -98,7 +99,7 @@ TESTMOD2.MOD     2048    0   T
 RDTCP.MOD       20480   25   N  (17.12.2026: 25 KB, Empfangsring 9 KB statt 6 KB, fasst ein volles 8-KB-Fenster) TCP/IP, DHCP, DNS (Punkt 8; RDKX laedt es beim ersten NetStart; 18 -> 22 KB: Empfangsring 4 x 1518 Bytes fuer den Paketreiber)
 RDNET.EXE       24576   20   N  Netzwerk-Einstellungen: Karte, Adresse, Zeit, Dienste, Netztest (Punkt 8)
 COMMAND.COM     99328    0   N  FreeCOM 0.85a deutsch (GPL v2), unveraendert; INSTALL kopiert es nach C:\RD2, RD2.EXE startet es beim Beenden (31.10.: fehlte auf frisch eingerichteten Platten)
-CWSDPMI.EXE     21504    0   N  CWSDPMI r7 (GPL, unveraendert), DPMI-Host fuer DJGPP-Programme; INSTALL/RD2SETUP nur ab 386 (20.11.2026)
+CWSDPMI.EXE     21504    0   Z  (17.12.2026: auf Diskette 5 zu RD2/32, es laeuft erst ab 386; Platz fuer RDZIEH.MOD)  CWSDPMI r7 (GPL, unveraendert), DPMI-Host fuer DJGPP-Programme; INSTALL/RD2SETUP nur ab 386 (20.11.2026)
 RDDATEI.EXE     32768   34   N  Dateimanager mit Ordnerbaum und Liste, Laufwerke und FTP (Branch Dateimanager, Stufe 1, 16.12.2026); ersetzt seit 17.12.2026 (Stufe 4) RDFTP.EXE (19 KB)
 DATFTP.MOD      13312   15   N  FTP-Teil des Dateimanagers, nur waehrend einer Verbindung geladen (16.12.2026); 17.12.2026: +5 KB Laden, Senden, Loeschen mit Ordnern.
 RDIRC.EXE       12288   20   N  IRC: Verlauf 120 Zeilen, UTF-8/CP437, ZNC-Kennwort (Punkt 8)

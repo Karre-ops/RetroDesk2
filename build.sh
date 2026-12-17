@@ -65,12 +65,13 @@ modul src/ctl/RDLISTE.C RDLISTE.MOD "Listen" 0x0080 M "-mc -r"   # TABELLE, BAUM
 python3 tools/mksymb.py src/ctl/SYMBOLE.TXT obj/SYMBOLE.H || exit 1
 modul src/ctl/RDSYMB.C RDSYMB.MOD "Symbole" 0x0080 M "-ms -r -i=obj"   # kleine Symbole der Listen: Dateitypen, Programme (API 2.6)
 modul src/ctl/RDKOPIE.C RDKOPIE.MOD "Dateien" 0x0080 M "-ms -r"   # FileJob: kopieren, verschieben, loeschen, Muell (API 2.6)
+modul src/ctl/RDZIEH.C RDZIEH.MOD "Ziehen" 0x0080 M "-ms -r"   # DragFiles: Dateien mit der Maus ziehen (API 2.6)
 modul src/ctl/RDEIGEN.C RDEIGEN.MOD "Eigenschaften" 0x0080 M "-mc -r"   # FileJob: Eigenschaften, Suchen (API 2.6)
 for z in INFLATE DEFLATE CRC; do wcc -0 -mc -zu -os -s -zq -w4 -bt=dos -zl -r -i=sdk -fo=obj/zm_$z.obj apps/zip/$z.C || exit 1; done   # ZIP-Kern fuer das Modul
 MODOBJ=",obj/zm_INFLATE.obj,obj/zm_DEFLATE.obj,obj/zm_CRC.obj" modul src/ctl/RDPACK.C RDPACK.MOD "ZIP" 0x0080 M "-mc -r -i=apps/zip"   # FileJob: ZIP packen, entpacken, pruefen (API 2.6)
 modul src/disk/RDDISK.C RDDISK.MOD "Laufwerke" 0x0080 M -i=disk
 modul src/drv/GFX1.C CGA.DRV "CGA" 0 D -dCGA
-modul src/drv/GFX1.C HGC.DRV "Hercules" 0 D -dHGC
+modul src/drv/GFX1.C HGC.DRV "Hercules" 0 D "-dHGC -oa"   # -oa: haelt HGC.DRV unter 6144 Bytes (6 KB auf der Systemdiskette)
 modul src/drv/VGA16.C VGA16.DRV "VGA 16 Farben" 0 D -dVGA16
 modul src/drv/VGA16.C EGA.DRV "EGA 16 Farben" 0 D -dEGA
 modul src/drv/VGA16.C EGA320.DRV "EGA 320x200 16 Farben" 0 D -dEGA320
@@ -106,7 +107,7 @@ mv $O/RDTCP.MOD.exe $O/RDTCP.MOD 2>/dev/null || true
 python3 tools/rd2link.py $O/RDTCP.MOD "TCP/IP" --type M --flags 0 >/dev/null
 for t in MODTEST FILETEST HAENGT STRESS GDITEST GFXWAHL TEXTTEST INPTEST RESTEST WINTEST JOYTEST MENUTEST ZEIGTEST DLGTEST LISTTEST DISKFRAG DOPPFMT SYSTEST VOLLTEST TAKTTEST VOLLMAUS KOPTEST; do app apps/test/$t.C $t.EXE "$t"; done
 modul src/shell/SHELLX.C SHELLX.MOD "Shell-Zusatz" 0x0080 M "-ml -r -oa -ol"   # Info, Laufwerksinfo, Eigenschaften, Suchen (verwerfbar)
-APPSTACK=3584 app src/shell/SHELL.C SHELL.EXE "Shell"   # Stack 3,5 KB (31.10.: desk.sh misst bis 2,7 KB belegt, COM1 "SHELL: Stapel frei")
+APPSTACK=4096 app src/shell/SHELL.C SHELL.EXE "Shell"   # Stack 4 KB (17.12.: beim Laufwerksdialog (RDEIGEN.MOD) blieben von 3,5 KB nur 294 Bytes, COM1 "SHELL: Stapel frei")
 app apps/hilfe/HILFE.C HILFE.EXE "Hilfe"   # F1: HelpShow -> RDKX -> RDPRN.MOD Nr. 6 -> HILFE.EXE
 iconv -f UTF-8 -t CP437 docs/RD2_HLP.txt > $O/RD2.HLP
 app apps/laut/LAUT.C LAUT.EXE "Lautstaerke"   # Regler in der Menueleiste (09.12.2026)

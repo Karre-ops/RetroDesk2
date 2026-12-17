@@ -231,6 +231,35 @@ typedef struct {
     WORD   fertig;                                /* Rueckgabe: so viele von namen sind erledigt */
 } FILEJOB;
 
+/* Dateien ziehen (API 2.6, RDZIEH.MOD, docs/ZIEHEN.md). Quelle: DragFiles mit groesse, liste, attr, symbol. Ziel: M_ZIEHT beantworten */
+#define ZI_NEIN   0                               /* Antwort auf M_ZIEHT: hierher nicht */
+#define ZI_ZIEL   1                               /* Ordner steht in ziel, die Quelle kopiert oder verschiebt */
+#define ZI_SELBST 2                               /* das Ziel arbeitet selbst und bekommt M_DROPFILES */
+#define ZI_MUELL  3                               /* die Quelle legt in den Muell */
+#define ZI_NIMMT  4                               /* wie ZI_SELBST, die Dateien verschwinden dabei (p1 = FJ_TRASH) */
+#define ZI_UEBER  0x00FF                          /* DragFiles: das Ziel hat uebernommen */
+#define ZP_ZIEL   0                               /* M_ZIEHT: was geschaehe hier? */
+#define ZP_TU     1                               /* jetzt rollen oder aufklappen (tu war gesetzt), Antwort egal */
+typedef struct {
+    WORD   antwort;                               /* gehoert RD2 */
+    WORD   groesse;                               /* sizeof(ZIEHEN) */
+    LPCSTR liste;                                 /* Ordner "X:\ORDNER\" bzw. "/pfad" (Server), dann Namen darin, je mit 0, am Ende 00 */
+    WORD   attr;                                  /* Attribute des ersten Namens */
+    HINST  inst; WORD symbol;                     /* Symbol (IconDraw), wenn RD2 keins kennt; symbol 0 = allgemeines */
+    HWND   quelle;                                /* ab hier fuellt RD2 aus: Fenster von DragFiles */
+    HWND   fenster;                               /* Fenster unter dem Zeiger, auch ein Steuerelement */
+    short  x, y;                                  /* Zeiger, Client-Koordinaten von fenster */
+    WORD   phase, ruhe;                           /* ZP_*; so viele ms steht der Zeiger still */
+    RECT   feld;                                  /* Ziel: dieses Feld in fenster hervorheben (leer = nichts) */
+    WORD   tu;                                    /* Ziel: 1 = moechte rollen oder aufklappen, RD2 fragt dann mit ZP_TU */
+    char   ziel[80];                              /* Ziel: Ordner, "" bei ZI_SELBST = das ganze Fenster */
+} ZIEHEN;
+typedef struct {                                  /* M_DROPFILES */
+    WORD   art;                                   /* FJ_COPY, FJ_MOVE */
+    char   ziel[80];                              /* der Ordner, den das Ziel genannt hat, sonst die erste Datei mit Pfad */
+    char   liste[2];                              /* wie ZIEHEN.liste */
+} FALLDATEN;
+
 typedef struct {
     BYTE mod[5], car[5];                          /* OPL: 20h,40h,60h,80h,E0h */
     BYTE feedback;                                /* C0h */
@@ -401,7 +430,8 @@ typedef struct {
 #define M_BUTTONUP    0x0202
 #define M_DBLCLK      0x0203
 #define M_WHEEL       0x020A                      /* Mausrad: p1 = Raststufen (short, + = nach unten/zum Benutzer), p2 = MAKELONG(x, y) Client; DefWindowProc rollt 3 Zeilen je Stufe (WS_VSCROLL) oder gibt es an das Elternfenster (09.12.2026) */
-#define M_DROPFILES   0x0233                      /* p2 = HMEM mit Dateiliste (0-getrennt, 00 am Ende) */
+#define M_DROPFILES   0x0233                      /* losgelassen, das Ziel arbeitet (ZI_SELBST): p1 = FJ_COPY/FJ_MOVE, p2 = HMEM mit FALLDATEN, danach MemFree (API 2.6) */
+#define M_ZIEHT       0x0234                      /* Dateien werden ueber das Hauptfenster gezogen: p1 = ZP_*, p2 = ZIEHEN FAR *; Antwort ZI_* (docs/ZIEHEN.md, API 2.6) */
 #define M_SOUNDDONE   0x0300                      /* p1 = 1 Musik, 2 Sample zu Ende (nicht nach ...Stop), 3 Haelfte p2 (0/1) gespielt (SM_HALBE), 4 Mischkanal p2 zu Ende */
 #define M_NETSTATE    0x0310                      /* p1 = NS_* des Netzes */
 #define M_NETRESOLVED 0x0311                      /* p1 = 0 ok, p2 = IP */
@@ -431,6 +461,7 @@ typedef struct {
 #define N_KOPF    6                               /* TABELLE: Spaltenkopf angeklickt, Spalte mit TA_KOPF */
 #define N_FOKUS   7                               /* TABELLE/BAUM: hat die Eingabe bekommen */
 #define N_AUF     8                               /* BAUM: Knoten BA_HIT soll aufklappen: Kinder einhaengen oder BF_LEER setzen */
+#define N_ZIEHEN  10                              /* TABELLE: markierte Zeilen, BAUM: Knoten BA_HIT wird gezogen, jetzt DragFiles rufen */
 #define N_ZU      9                               /* BAUM: Knoten BA_HIT ist zugeklappt */
 #define N_RCLICK  5                               /* LIST: rechte Maustaste (Eintrag schon gewaehlt) */
 /* Nachrichten an Steuerelemente (DlgSetText usw. benutzen sie) */
@@ -478,6 +509,7 @@ typedef struct {
 #define TW_BIS  1                                 /* vom Anker bis hier */
 #define TW_UM   2                                 /* diese umschalten */
 #define TW_NUR  3                                 /* nur den Cursor setzen */
+#define TA_ZIEHT    0x0372                        /* M_ZIEHT: p2 weiterreichen; liefert die Zeile unter dem Zeiger (0xFFFF = keine), setzt feld und tu, rollt */
 #define TA_RECHTS 1                               /* TABSPALTE.art: rechtsbuendig */
 typedef struct {
     LPCSTR titel;                                 /* hoechstens 15 Zeichen */
@@ -507,6 +539,7 @@ typedef struct {
 #define BF_AUF   0x01                             /* aufgeklappt (nur lesen) */
 #define BF_LEER  0x02                             /* hat keine Kinder: kein Kaestchen */
 #define BF_NUTZER 0xF0                            /* diese vier Bits gehoeren dem Programm */
+#define BA_ZIEHT   0x0380                         /* M_ZIEHT: p2 weiterreichen; liefert den Knoten unter dem Zeiger (0xFFFF = keiner), setzt feld und tu, rollt, klappt auf */
 #define BF_SORT  0x100                            /* BA_ADD: nach dem Text einordnen statt hinten */
 typedef struct { WORD symbol, flags, tiefe; char text[48]; } BAUMKNOTEN;
 /* LEISTE: Klick auf einen Knopf = M_COMMAND mit seiner ID (wie ein Menuepunkt), Klick ins Textfeld = ID der Leiste */
@@ -542,6 +575,7 @@ typedef struct { WORD id, symbol; } LEISTENKNOPF;
  * eine Textzeile hoch, deckend auf Weiss, Programme mit Pfad bekommen ihr eigenes (liest die Datei jedes Mal: in Listen TA_SYMBOL nehmen).
  * Wer viele zeichnet, haelt RDSYMB.MOD mit ModLoad geladen; fehlt es, liefert FileIcon immer 0 */
 #define FI_KLEIN 1
+#define FI_BLATT 2                                /* gross: auch Text und unbekannte Dateien als Blatt statt 0 */
 
 /* Fensterstile */
 #define WS_TITLE    0x00000001UL
@@ -727,6 +761,7 @@ typedef struct { WORD id, symbol; } LEISTENKNOPF;
 #define CUR_TEXT  2
 #define CUR_CROSS 3
 #define CUR_HAND  4
+#define CUR_BLOCK ((HINST)0xFFFF)                 /* CursorSet: die Nummer ist ein HMEM mit der Form, RD2 gibt es frei (API 2.6) */
 
 /* Sound */
 #define SC_SPEAKER 0x0001

@@ -88,8 +88,9 @@ static WORD RDEXPORT s_FileIcon(HDC d, short x, short y, LPCSTR p, WORD attr, WO
     if (fl & FI_KLEIN) h = GetCaps(d, CAPS_TEXTH);
     else {
         if (t == SYM_PROG) return IconDrawFile(d, x, y, p, 1);
-        if (t < SYM_BILD || t > SYM_SYSTEM) return 0;
-        u = (short)(GetCaps(d, CAPS_H) > 200 ? 30 : 14); h = (short)(u == 30 ? 14 : 8); x += 6; y++;   /* Blatt wie DOK.TXT, 20 Punkte breit */
+        if ((t < SYM_BILD || t > SYM_SYSTEM) && (!(fl & FI_BLATT) || (attr & FA_DIR))) return 0;
+        if ((s = GetDC(0)) == 0) return 0;
+        u = (short)(GetCaps(s, CAPS_H) > 200 ? 30 : 14); ReleaseDC(0, s);   /* d kann eine kleine Bitmap sein */ h = (short)(u == 30 ? 14 : 8); x += 6; y++;   /* Blatt wie DOK.TXT, 20 Punkte breit */
         w.l = x; w.t = y; w.r = (short)(x + 14); w.b = (short)(y + u); SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &w); w.r = (short)(x + 20); w.t = (short)(y + (u == 30 ? 7 : 3)); FillRect(d, &w);
         SetPen(d, C_BLACK); Line(d, x, y, (short)(x + 13), y); Line(d, x, y, x, (short)(y + u - 1)); Line(d, x, (short)(y + u - 1), (short)(x + 19), (short)(y + u - 1));
         Line(d, (short)(x + 19), w.t, (short)(x + 19), (short)(y + u - 1)); Line(d, (short)(x + 13), y, (short)(x + 13), w.t); Line(d, (short)(x + 13), w.t, (short)(x + 19), w.t); Line(d, (short)(x + 13), y, (short)(x + 19), w.t);

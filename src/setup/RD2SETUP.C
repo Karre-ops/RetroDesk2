@@ -550,7 +550,7 @@ static int shell_eintragen(const char *ziel, int y, int *verloren)
         if ((w[0] || !alt) && gibts(pf) && stricmp(p[P_MAUS].wert[i], "KEINE") && stricmp(p[P_MAUS].wert[i], "DOS"))
             { sprintf(z, "INSTALL=%s%s\r\n", pf, w); NEU(z); }
     }
-    sprintf(pf, "%sCWSDPMI.EXE", ziel);           /* ab 386: DPMI-Host resident (RD2/32, DJGPP ohne PATH); kommt erst danach mit Diskette 3 */
+    sprintf(pf, "%sCWSDPMI.EXE", ziel);           /* ab 386: DPMI-Host resident (RD2/32, DJGPP ohne PATH); kommt erst danach mit Diskette 5 */
     if (cpu >= 5) { sprintf(z, "INSTALL=%s -p -s-\r\n", pf); NEU(z); }
     return sschreib(cs, o) ? (alt ? 1 : 3) : 0;
 }

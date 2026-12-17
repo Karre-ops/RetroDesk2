@@ -358,7 +358,7 @@ static WORD symhol(HINST i, WORD id, WORD bpp, WORD cga, HBMP FAR *a, HBMP FAR *
 static WORD xkey, neg[8], negn;                   /* xkey: Pruefsumme des Pfads (Ablage), neg: ohne Symbol */
 static WORD RDEXPORT x_IconDraw(HDC dc, short x, short y, HINST i, WORD id)
 {
-    WORD k, cga = GetCaps(dc, CAPS_H) <= 200, bpp = GetCaps(dc, CAPS_BPP);   /* Schirm-DC: Werte des Schirms */ HDC s; COLOR alt; WORD FAR *bh, bw, bhh, fb;   /* fb: Bit pro Punkt des Bildes */
+    WORD k, cga = GetCaps(dc, CAPS_TEXTH) < 10, bpp = GetCaps(dc, CAPS_BPP);   /* TEXTH: gilt auch in einer Bitmap */ HDC s; COLOR alt; WORD FAR *bh, bw, bhh, fb;   /* fb: Bit pro Punkt des Bildes */
     WORD key = i == XFILE ? id ^ xkey : id;
     for (k = 0; k < 8; k++)
         if (ic[k].w && ic[k].i == i && ic[k].id == key && ic[k].cga == cga && MemSize(ic[k].w)) break;

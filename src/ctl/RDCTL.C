@@ -634,6 +634,7 @@ DWORD RDEXPORT c_Dialog(HWND h, WORD msg, WORD p1, DWORD p2)
     HWND k[MAXK], f; WORD n, i;
     switch (msg) {
     case M_CREATE: SetWindowData(h, 3, MAGIC | T_DLG); return 0;
+    case M_ZIEHT: return (DWORD)dproc(h, msg, p1, p2);   /* die Dialogprozedur antwortet selbst: ZI_* */
     case DM_SEITE: seite(h, p1); return 0;
     case M_KEY:
         if (dproc(h, msg, p1, p2)) return 0;
@@ -769,6 +770,7 @@ static BOOL extern_(LPCSTR mod, HWND w, void FAR *x)   /* Export 2 eines Moduls 
 }
 BOOL RDEXPORT c_FileDialog(HWND owner, FILEDLG FAR *fd) { return extern_("RDCTLX.MOD", owner, fd); }
 BOOL RDEXPORT c_FileJob(HWND owner, FILEJOB FAR *a) { return extern_(a && a->art >= FJ_ZIP ? "RDPACK.MOD" : a && a->art >= FJ_PROPS ? "RDEIGEN.MOD" : "RDKOPIE.MOD", owner, a); }
+WORD RDEXPORT c_DragFiles(HWND w, ZIEHEN FAR *z) { return (WORD)extern_("RDZIEH.MOD", w, z); }
 void RDEXPORT c_DialogEnd(HWND dlg, short e) { SetWindowData(dlg, 2, DLG_ENDE | (WORD)e); }
 HWND RDEXPORT c_DlgItem(HWND dlg, WORD id)
 {
@@ -888,7 +890,7 @@ static void RDEXPORT c_ende(void) { }
 static struct { WORD n; FARPROC f[0x2A]; } ext = { 0x2A, {
     C(ende), C(DialogRun), C(DialogEnd), C(DlgItem), C(DlgSetText), C(DlgGetText), C(DlgSetInt), C(DlgGetInt),
     C(DlgCheck), C(DlgChecked), C(DialogIndirect), 0, 0, 0, 0, 0,
-    0, C(MsgBox), C(FileDialog), C(InputBox), 0, C(FileJob), 0, 0,
+    0, C(MsgBox), C(FileDialog), C(InputBox), 0, C(FileJob), C(DragFiles), 0,
     0, 0, 0, 0, 0, 0, 0, 0,
     C(CtlInit), C(Button), C(Check), C(Radio), C(Static), C(Group), C(Edit), C(Dialog), C(List), C(Progress),
 } };
