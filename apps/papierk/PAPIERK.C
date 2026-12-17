@@ -1,6 +1,6 @@
 /* PAPIERK.EXE - Papierkorb (Zubehoer, RD-Menue): zeigt X:\PAPIERK\PAPIERK.LST ("Name|Originalpfad" je Zeile),
  * Wiederherstellen (an den alten Ort), Loeschen (endgueltig), Leeren. Befehlszeile: Laufwerksbuchstabe, sonst C.
- * Die Shell legt beim Loeschen auf der Festplatte Dateien hier ab (SHELL.C papier). */
+ * Ablegen, Wiederherstellen und Loeschen (auch ganze Ordner) macht RD2 mit FileJob (RDKOPIE.MOD), hier nur die Anzeige. */
 #include "RD2.H"
 
 #define NMAX 100
@@ -10,7 +10,7 @@
 #define ID_WEG   22
 #define ID_LEER  23
 static HINST hi; static char kb[16], lst[24], z[ZL + 16]; static HMEM hm; static WORD n;
-static DWORD rest; static BYTE kaputt;            /* rest: hier beginnen nicht geladene Eintraege (ueber NMAX); kaputt: Lesefehler, nie zurueckschreiben */
+static BYTE mehr;                                 /* mehr als NMAX Eintraege: der Rest erscheint, wenn vorne etwas weg ist */
 
 static WORD slen(LPCSTR s) { WORD k = 0; while (s[k]) k++; return k; }
 static void scpy(char *d, LPCSTR s, WORD k) { while (--k && *s) *d++ = *s++; *d = 0; }
@@ -18,55 +18,25 @@ static char FAR *eintrag(WORD i) { char FAR *b = (char FAR *)MemLock(hm); return
 static void lesen(void)                           /* PAPIERK.LST -> Tabelle */
 {
     short f; WORD k = 0, r; char c; char FAR *e;
-    n = 0; rest = 0; kaputt = 0; if ((f = FileOpen(lst, FO_READ)) < 0) return;
-    if (!(e = eintrag(0))) { FileClose(f); kaputt = 1; return; }
-    SetLastError(0);
+    n = 0; mehr = 0; if ((f = FileOpen(lst, FO_READ)) < 0) return;
+    if (!(e = eintrag(0))) { FileClose(f); return; }
     while (n < NMAX && (r = FileRead(f, &c, 1)) == 1) {
-        rest++;
         if (c == '\r') continue;
         if (c == '\n') { e[n * ZL + k] = 0; if (k) n++; k = 0; continue; }
         if (k < ZL - 1) e[n * ZL + k++] = c;
     }
     if (k && n < NMAX) { e[n * ZL + k] = 0; n++; }
-    if (LastError()) kaputt = 1;                  /* Audit 24.11.: unvollstaendig gelesene Liste nie zurueckschreiben */
+    mehr = (BYTE)(n == NMAX);
     MemUnlock(hm); FileClose(f);
 }
-static void schreiben(void)
+static void teile(WORD i, char *name, char *orig)  /* name = Name im Muell, orig = Originalpfad */
 {
-    short f, a; WORD i, l, ok = 1, w = n; char FAR *e; char t[24], b[64];   /* erst PAPIERK.$$$, Rest ueber NMAX anhaengen, dann ersetzen */
-    if (kaputt) return;
-    scpy(t, lst, sizeof t); l = slen(t); t[l - 3] = t[l - 2] = t[l - 1] = '$';
-    if ((f = FileCreate(t, 0)) < 0) return;
-    if (!(e = eintrag(0))) { FileClose(f); FileDelete(t); return; }
-    for (i = 0; i < n && ok; i++) { l = slen(e + i * ZL); ok = FileWrite(f, e + i * ZL, l) == l && FileWrite(f, "\r\n", 2) == 2; }
-    MemUnlock(hm);
-    if (ok && (a = FileOpen(lst, FO_READ)) >= 0) {
-        SetLastError(0); FileSeek(a, (long)rest, 0);
-        while (ok && (l = FileRead(a, b, sizeof b)) != 0) { ok = FileWrite(f, b, l) == l; w |= l; }
-        if (LastError()) ok = 0;
-        FileClose(a);
-    }
-    if (FileClose(f)) ok = 0;
-    if (ok && !w) { FileDelete(t); FileDelete(lst); n = 0; rest = 0; return; }   /* leer: Liste loeschen wie bisher */
-    if (ok) { FileDelete(lst); ok = !FileRename(t, lst); }
-    if (!ok) FileDelete(t); else lesen();   /* neu laden: rest gilt fuer die neue Datei */
-}
-static void teile(WORD i, char *name, char *orig)  /* name = X:\PAPIERK\Name, orig = Originalpfad */
-{
-    char FAR *e = eintrag(i); WORD k = 0, j;
-    scpy(name, kb, 16); j = slen(name);
+    char FAR *e = eintrag(i); WORD k = 0, j = 0;
     if (!e) { name[0] = orig[0] = 0; return; }
-    while (e[k] && e[k] != '|' && j < 28) name[j++] = e[k++];
+    while (e[k] && e[k] != '|' && j < 12) name[j++] = e[k++];
     name[j] = 0; if (e[k] == '|') k++;
     for (j = 0; e[k] && j < ZL - 1; ) orig[j++] = e[k++];
     orig[j] = 0; MemUnlock(hm);
-}
-static void raus(WORD i)                          /* Eintrag i aus der Tabelle */
-{
-    char FAR *e = eintrag(0); WORD k;
-    if (!e) return;
-    for (k = (WORD)(i * ZL); k < (WORD)((n - 1) * ZL); k++) e[k] = e[k + ZL];
-    MemUnlock(hm); n--;
 }
 static void fuellen(HWND d)
 {
@@ -76,26 +46,36 @@ static void fuellen(HWND d)
     if (n) SendMessage(l, L_SETSEL, 0, 0);
     DbgHex("PAPIERK: Eintraege", n);
 }
+static BOOL auftrag(HWND d, WORD art, LPCSTR namen)
+{
+    FILEJOB a; a.groesse = sizeof a; a.art = art; a.flags = 0; a.ordner = kb; a.namen = namen; a.ziel[0] = 0;
+    return FileJob(d, &a);                        /* pflegt auch PAPIERK.LST */
+}
 static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
 {
-    WORD i, e; char nm[32];
+    WORD i; char nm[16];
     (void)p2;
     if (msg == M_INITDIALOG) { fuellen(d); SetFocus(DlgItem(d, ID_LISTE)); return TRUE; }
     if (msg != M_COMMAND) return FALSE;
     i = (WORD)SendMessage(DlgItem(d, ID_LISTE), L_GETSEL, 0, 0);
     if (p1 == ID_ZURUECK || p1 == ID_WEG) {
         if (i >= n) return TRUE;
-        teile(i, nm, z);
-        if (p1 == ID_ZURUECK) e = FileRename(nm, z);
-        else { FileAttr(nm, 0, 1); e = FileDelete(nm); }
-        if (e && p1 == ID_ZURUECK) { MsgBox(d, StrGet(hi, 2), StrGet(hi, 1), MB_OK | MB_WARN); return TRUE; }
-        DbgPrint(p1 == ID_ZURUECK ? "PAPIERK: zurueck" : "PAPIERK: geloescht"); DbgPrint(z);
-        raus(i); schreiben(); fuellen(d); return TRUE;
+        teile(i, nm, z); nm[slen(nm) + 1] = 0;
+        if (auftrag(d, p1 == ID_ZURUECK ? FJ_RESTORE : FJ_DELETE, nm)) { DbgPrint(p1 == ID_ZURUECK ? "PAPIERK: zurueck" : "PAPIERK: geloescht"); DbgPrint(z); }
+        lesen(); fuellen(d); if (i && n) SendMessage(DlgItem(d, ID_LISTE), L_SETSEL, i < n ? i : n - 1, 0);
+        return TRUE;
     }
     if (p1 == ID_LEER) {
+        HMEM h; char FAR *p; WORD k, j;
         if (!n || MsgBox(d, StrGet(hi, 3), StrGet(hi, 1), MB_YESNO | MB_WARN | MB_DEFNO) != ID_YES) return TRUE;
-        for (i = 0; i < n; i++) { teile(i, nm, z); FileAttr(nm, 0, 1); FileDelete(nm); }
-        n = 0; schreiben(); DbgPrint("PAPIERK: geleert"); fuellen(d); return TRUE;
+        do {                                      /* je Runde bis NMAX Eintraege */
+            if (!(h = MemAlloc((DWORD)n * 13 + 2, MEM_MOVABLE))) break;
+            p = (char FAR *)MemLock(h);
+            for (i = k = 0; i < n; i++) { teile(i, nm, z); for (j = 0; (p[k++] = nm[j]) != 0; j++) ; }
+            p[k] = 0; i = mehr; k = auftrag(d, FJ_DELETE, p);
+            MemUnlock(h); MemFree(h); lesen();
+        } while (k && i && n);
+        DbgPrint("PAPIERK: geleert"); fuellen(d); return TRUE;
     }
     return FALSE;
 }

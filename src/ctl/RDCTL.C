@@ -657,14 +657,16 @@ short RDEXPORT c_DialogRun(HINST inst, WORD id, HWND owner, DLGPROC proc, DWORD 
     return e;
 }
 short RDEXPORT c_DialogIndirect(HINST inst, const void FAR *v, HWND owner, DLGPROC proc, DWORD param) { return v ? lauf(inst, (const BYTE FAR *)v, owner, proc, param) : -1; }
-BOOL RDEXPORT c_FileDialog(HWND owner, FILEDLG FAR *fd)    /* steht in RDCTLX.MOD */
+static BOOL extern_(LPCSTR mod, HWND w, void FAR *x)   /* Export 2 eines Moduls rufen, das nur dafuer geladen wird */
 {
-    HMOD m = ModLoad("RDCTLX.MOD"); BOOL (__far __pascal *f)(HWND, FILEDLG FAR *); BOOL r = FALSE;
+    HMOD m = ModLoad(mod); BOOL (__far __pascal *f)(HWND, void FAR *); BOOL r = FALSE; WORD e;
     if (!m) return FALSE;
-    if ((f = (BOOL (__far __pascal *)(HWND, FILEDLG FAR *))ModProc(m, 2)) != 0) r = f(owner, fd);
-    ModFree(m);
+    if ((f = (BOOL (__far __pascal *)(HWND, void FAR *))ModProc(m, 2)) != 0) r = f(w, x);
+    e = LastError(); ModFree(m); SetLastError(e);
     return r;
 }
+BOOL RDEXPORT c_FileDialog(HWND owner, FILEDLG FAR *fd) { return extern_("RDCTLX.MOD", owner, fd); }
+BOOL RDEXPORT c_FileJob(HWND owner, FILEJOB FAR *a) { return extern_("RDKOPIE.MOD", owner, a); }
 void RDEXPORT c_DialogEnd(HWND dlg, short e) { SetWindowData(dlg, 2, DLG_ENDE | (WORD)e); }
 HWND RDEXPORT c_DlgItem(HWND dlg, WORD id)
 {
@@ -786,7 +788,7 @@ static void RDEXPORT c_ende(void) { }
 static struct { WORD n; FARPROC f[0x2A]; } ext = { 0x2A, {
     C(ende), C(DialogRun), C(DialogEnd), C(DlgItem), C(DlgSetText), C(DlgGetText), C(DlgSetInt), C(DlgGetInt),
     C(DlgCheck), C(DlgChecked), C(DialogIndirect), 0, 0, 0, 0, 0,
-    0, C(MsgBox), C(FileDialog), C(InputBox), 0, 0, 0, 0,
+    0, C(MsgBox), C(FileDialog), C(InputBox), 0, C(FileJob), 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0,
     C(CtlInit), C(Button), C(Check), C(Radio), C(Static), C(Group), C(Edit), C(Dialog), C(List), C(Progress),
 } };

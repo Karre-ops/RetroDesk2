@@ -21,6 +21,7 @@ RDGDIX.MOD       4608    4.5 S  Grafik-Zusatz: Ellipse, runde Rechtecke, Polygon
 RDCTL.MOD       16384   15.25 S  Steuerelemente und Dialoge (verwerfbar, bei Bedarf; 23.10.: 12 -> 14 KB fuer LIST, PROGRESS, InputBox)
 RDCTLX.MOD      12288   10   S  Dateidialog, TEXT, COMBO, SCROLL (verwerfbar)
 RDLISTE.MOD     16384   16   N  Listen-Steuerelemente TABELLE, BAUM, LEISTE (verwerfbar, nur wenn ein Programm sie anlegt; API 2.6, 17.12.2026)
+RDKOPIE.MOD     11264   14   S  FileJob: kopieren, verschieben, loeschen, Muell mit Ordnern, umbenennen (verwerfbar, nur waehrend des Vorgangs; API 2.6, 17.12.2026)
 RDUSER.MOD       28672 34   S  (09.12.2026: 28 KB Datei, 34 KB Speicher fuer Mausrad M_WHEEL und Lautsprecher/Uhr in der Leiste M_TRAY) (20.11.2026: 33,5 KB fuer Vollbild, PLAN_32BIT Schritt 2) Fenster, Menues, Schreibtisch-Anbindung der Shell (29.10.: 31,5 KB fuer 64 statt 40 Fenster, Optionen + Netzwerk + Dateiauswahl; 24.10.: 26 -> 27 KB fuer WS_DESKTOP, M_SYSMENU; 25.10.: 28 KB fuer Groesse, Minimieren, Alt+Tab, Variante B; 26.10.: 29 KB fuer Maximieren, Parkreihe, drei Titelfelder, Variante B; -oa -ol)
 RDSND.MOD        5120 5.25 S  (09.12.2026: 5,25 KB Speicher fuer [System] Lautstaerke) Sound-API, Treiber, Systemklaenge (Musik in RDMUS.MOD, Mischer in RDMIX.MOD); 24.11.2026: 5 KB fuer SndMix*
 RDMUS.MOD        3072    3   P  Musik-Spieler IMF/DRO, nur waehrend des Abspielens geladen (26.10.)
@@ -113,7 +114,7 @@ RDDISK.MOD       4096    4   P  Laufwerkszugriff fuer RDFORMAT/RD2SETUP: INT 13h
 RDFDISK.EXE     40960    0   P  Partitionieren (GPL v2, aus Free FDISK)
 RDFORMAT.EXE    73728    0   P  Formatieren Disketten und Festplatte: FreeDOS FORMAT 0.92a (GPL v2) mit RD2-Oberflaeche; englische FreeDOS-Texte bleiben fuers Protokoll (24.10., Karsten: Option 1, 72 KB)
 # Summen
-@SYSTEM_DISK   351232        360-KB-Systemdiskette: S-Dateien + DOS 5 (@DOS) hoechstens 343 KB (01.11.: +1 KB Lizenzzeile im Info-Fenster) (27.10. Karsten: 360 KB ausnutzen, Rest fuer RD2.INI/RD2.STA); vorher 302 KB (27.10.: +1 KB farbige Symbole, +1 KB RD2SETUP Mehrdisketten), Rest (>= 50 KB) fuer RD2.INI, RD2.STA, Daten
+@SYSTEM_DISK   355328        (17.12.2026: 347 KB fuer RDKOPIE.MOD, mit DOS 5 bleiben 7 KB fuer RD2.INI/RD2.STA) 360-KB-Systemdiskette: S-Dateien + DOS 5 (@DOS) hoechstens 343 KB (01.11.: +1 KB Lizenzzeile im Info-Fenster) (27.10. Karsten: 360 KB ausnutzen, Rest fuer RD2.INI/RD2.STA); vorher 302 KB (27.10.: +1 KB farbige Symbole, +1 KB RD2SETUP Mehrdisketten), Rest (>= 50 KB) fuer RD2.INI, RD2.STA, Daten
 @DOS            73728        DOS 5: IO.SYS + MSDOS.SYS (kein COMMAND.COM, SHELL=RD2.EXE), je auf 1-KB-Cluster gerundet (28.10.: CTMOUSE entfaellt, RDMAUS zaehlt als S-Datei)
 RDRC.EXE        26624    0   D  SDK: Ressourcen-Compiler und Linker (DOS-Fassung von rdrc.py + rd2link.py, byte-gleich, test/rdrc.sh) (28.10.); 29.10.: +2 KB fuer /PAS (Vorspann fuer Pascal-Programme)
 RD32MOD.EXE     22528    0   T  SDK32 (Diskette 5, Ordner SDK32): 32-Bit-Module unter DOS fertigstellen, mit MKM32.BAT (DOS-Fassung von rd32mod.py, test/rd32mod.sh)
@@ -130,6 +131,7 @@ JOYTEST.EXE      8192    0   T  Test Joystick (RD2.LIB)
 RESTEST.EXE      8192    0   T  Test Ressourcen, Texte, Uhrzeit
 WINTEST.EXE      8192    0   T  Test: Fenster
 MENUTEST.EXE     8192    0   T  Test: Menues, Rollbalken
+KOPTEST.EXE      8192    0   T  Test FileJob (RDKOPIE.MOD), test/kopie.sh
 LISTTEST.EXE    10240    0   T  Beispiel und Test: TABELLE, BAUM, LEISTE (RDLISTE.MOD), test/listen.sh
 ZEIGTEST.EXE     8192    0   T  Test: Mauszeiger-Formen
 DLGTEST.EXE      8192    0   T  Test: Steuerelemente und Dialoge

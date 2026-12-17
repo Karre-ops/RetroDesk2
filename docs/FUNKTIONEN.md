@@ -191,6 +191,7 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x104 | Dialoge | `BOOL FileDialog(HWND owner, FILEDLG FAR *fd)` |
 | 0x105 | Dialoge | `BOOL InputBox(HWND owner, LPCSTR frage, LPCSTR titel, LPSTR buf, WORD len)` |
 | 0x106 | Dialoge | `BOOL HelpShow(HWND owner, LPCSTR datei, WORD thema)` |
+| 0x107 | Dialoge | `BOOL FileJob(HWND owner, FILEJOB FAR *a)` |
 | 0x112 | Dialoge | `void CtlInit(LPCSTR klasse)` |
 | 0x11B | Sound | `WORD SndCaps(void)` |
 | 0x11C | Sound | `void SndBeep(WORD hz, WORD ms)` |

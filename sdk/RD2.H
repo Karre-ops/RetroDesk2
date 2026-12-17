@@ -200,6 +200,32 @@ typedef struct {
     WORD   len;
 } FILEDLG;
 
+/* FileJob (API 2.6, RDKOPIE.MOD): Dateien und Ordner samt Inhalt bearbeiten, mit Fragen, Fortschritt und Abbruch (docs/DATEIJOB.md) */
+#define FJ_COPY    1
+#define FJ_MOVE    2
+#define FJ_DELETE  3                              /* endgueltig */
+#define FJ_TRASH   4                              /* in den Muell; ohne Muell (Diskette, Netz) endgueltig, art wird FJ_DELETE */
+#define FJ_RESTORE 5                              /* aus dem Muell zurueck, ordner "X:\PAPIERK\" */
+#define FJ_RENAME  6                              /* namen = alter, ziel = neuer Name */
+#define FJ_MKDIR   7                              /* ziel = Name des neuen Ordners */
+#define FJ_ATTR    8                              /* Attribute setzen (attr) */
+#define FJF_FRAGE  0x0001                         /* Ziel bzw. Namen eingeben lassen (ziel = Vorgabe), vor dem Loeschen fragen */
+#define FJF_ALLE   0x0002                         /* Vorhandenes ohne Frage ersetzen (Systemdateien fragen trotzdem) */
+#define FJF_STILL  0x0004                         /* keine Fragen und Meldungen: Vorhandenes und Systemdateien bleiben */
+#define FJF_KOPIE  0x0008                         /* Kopieren in denselben Ordner: unter neuem Namen, sonst geschieht nichts */
+#define FJF_REST   0x8000                         /* Rueckgabe: etwas wurde uebersprungen */
+#define FJ_MELDUNG "RD2_DATEIEN"                  /* MsgRegister: p1 = Laufwerke (zwei Buchstaben), an alle anderen Programme nach jedem FileJob */
+typedef struct {
+    WORD   groesse;                               /* sizeof(FILEJOB) */
+    WORD   art;                                   /* FJ_* */
+    WORD   flags;                                 /* FJF_* */
+    LPCSTR ordner;                                /* Quelle "X:\ORDNER\" */
+    LPCSTR namen;                                 /* Namen darin, 0-getrennt, 00 am Ende */
+    char   ziel[80];                              /* Zielordner bzw. neuer Name, Ein/Aus */
+    WORD   attr;                                  /* FJ_ATTR: FA_RDONLY, FA_HIDDEN, FA_SYSTEM, FA_ARCH */
+    WORD   fertig;                                /* Rueckgabe: so viele von namen sind erledigt */
+} FILEJOB;
+
 typedef struct {
     BYTE mod[5], car[5];                          /* OPL: 20h,40h,60h,80h,E0h */
     BYTE feedback;                                /* C0h */

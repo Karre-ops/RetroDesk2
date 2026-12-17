@@ -65,7 +65,7 @@ typedef struct { HWND w; char pfad[68]; HMEM h; short n, sel, oben, spalten, zei
 static HINST inst; static HWND desk; static HMENU msys, mbar;
 static short W, H, mh, th, ih, zh;                /* Schirm, Menueleiste, Textzeile, Symbol, Zellenhoehe */
 static char lw[26], lt[26]; static short nlw, lsel;   /* Laufwerke: Buchstabe, Typ */
-static BYTE ue, un; static WORD musb, mst;            /* RDUSB.SYS: erstes Laufwerk (0 = A:), Anzahl; Nachricht "RD2_USB" von RDUSB.EXE */
+static BYTE ue, un; static WORD musb, mst, mdat;            /* RDUSB.SYS: erstes Laufwerk (0 = A:), Anzahl; Nachricht "RD2_USB" von RDUSB.EXE */
 extern DWORD u2f(WORD ax, WORD bx, void __far *p);   /* INT 2Fh AH=D5h; liefert DX:AX */
 #pragma aux u2f = "int 2Fh" parm [ax] [bx] [es di] value [dx ax] modify [cx];
 static void lwlesen(void)                         /* Laufwerke, nur Typ; USB-Laufwerke nur mit lesbarem Stick (RDUSB.SYS Info Byte 0) */
@@ -80,10 +80,9 @@ static void lwlesen(void)                         /* Laufwerke, nur Typ; USB-Lau
     lsel = 0;
 }
 static ORDNER od[MAXO];
-static char buf[200], qv[80], qn[80], qt[80];    /* Text; Quelle und Ziel beim Kopieren; qt Zwischendatei beim Ueberschreiben */
+static char buf[200], qv[80];                     /* Text; Pfad */
 static HWND letzt; static HMENU mlw, mps;
 static char prg[MAXP][68], prgn[MAXP][9]; static BYTE nprg, psy[MAXP], nps, pm[MAXP], npm, dm[MAXP], ndm;   /* psy: Programme auf dem Schreibtisch */   /* PROGRAMM.LST: Datei, Abschnitt */
-static char heim[66];                             /* RD2-Verzeichnis ohne \ am Ende, "" = Wurzel */
 static BYTE wl[26];                               /* Wechsel je Laufwerk: 1 = eben gelesen, 2 = Abfrage aus (kein Signal / keine Diskette) */
 static HWND zw; static short zx, zy; static BYTE zieht, liste;   /* liste: Listenansicht in allen Ordnern */   /* Ziehen: Quelle, Startpunkt, 1 = gedrueckt, 2 = zieht */
                                 /* zuletzt aktives Ordnerfenster vor dem jetzigen */
@@ -367,91 +366,7 @@ static void fehler(LPCSTR was, WORD e)
 {
     char t[8]; zahl(t, e == RD_ERR_NOMEM ? MemAvail(MEMA_KONV) >> 10 : e); fmt(buf, StrGet(inst, e == RD_ERR_NOMEM ? 20 : 6), was, t); MsgBox(GetActive(), buf, "RD", MB_OK | MB_ERROR);
 }
-static int praefix(LPCSTR a, LPCSTR b) { while (*a && (*a | 0x20) == (*b | 0x20)) a++, b++; return !*a && (*b == '\\' || !*b); }
-/* Systemdateien: Startdateien in der Wurzel, alles mit Attribut System, das RD2-Verzeichnis samt Inhalt
- * und die Ordner darueber. Loeschen, Ersetzen, Verschieben und Umbenennen fragen dann noch einmal (Nein vorgewaehlt). */
-static const char sysn[] = "CONFIG.SYS\0AUTOEXEC.BAT\0KERNEL.SYS\0IO.SYS\0MSDOS.SYS\0IBMBIO.COM\0IBMDOS.COM\0COMMAND.COM\0RD2.EXE\0RD2.INI\0";
 static int gleichi(LPCSTR a, LPCSTR b) { while (*a && (*a | 0x20) == (*b | 0x20)) a++, b++; return !*a && !*b; }
-static int wichtig(LPCSTR p, WORD attr)
-{
-    LPCSTR n, s;
-    if (attr & FA_SYSTEM) return 1;
-    if (heim[0] && (praefix(heim, p) || praefix(p, heim))) return 1;
-    for (n = p, s = p; *s; s++) if (*s == '\\') n = s + 1;
-    if (n != p + 3) return 0;                     /* nicht in der Wurzel */
-    for (s = sysn; *s; s += slen(s) + 1) if (gleichi(n, s)) return 1;
-    return 0;
-}
-static int sicher(LPCSTR p, WORD attr, WORD frage)   /* 1 = weitermachen */
-{
-    LPCSTR n, s;
-    if (!wichtig(p, attr)) return 1;
-    for (n = p, s = p; *s; s++) if (*s == '\\') n = s + 1;
-    dbg("Systemwarnung");
-    fmt(buf, StrGet(inst, 15), n, 0); scat(buf, StrGet(inst, frage), sizeof buf);
-    return MsgBox(GetActive(), buf, "RD", MB_YESNO | MB_WARN | MB_DEFNO) == ID_YES;
-}
-/* Esc waehrend Kopieren/Verschieben: 1 = abbrechen. Andere Eingaben (Tasten, Maus, Befehle) verfallen, damit
-   kein zweites Kopieren mitten in diesem startet; Zeichnen, Zeitgeber usw. laufen weiter */
-static int esc(void)
-{
-    MSG m;
-    while (PeekMessage(&m, 1)) {
-        if (m.msg == M_KEY && m.p1 == K_ESC) { dbg("Abbruch (Esc)"); return 1; }
-        if ((m.msg & 0xFF00) != M_KEY && m.msg != M_COMMAND && (m.msg < M_MOUSEMOVE || m.msg > M_DBLCLK)) DispatchMessage(&m);
-    }
-    return 0;
-}
-/* qv nach qn kopieren (Datei oder ganzer Ordner), bei weg danach Quelle loeschen. 0 = ok, 1 = Abbruch */
-static BYTE kalle;                                /* Ersetzen: Ja fuer alle */
-static WORD kop(BYTE attr, int weg)
-{
-    WORD e = 0, lv = slen(qv), ln = slen(qn), n; FINDDATA f; short a, b; HMEM hb; BYTE FAR *p; char *z = qn;
-    if (attr & FA_DIR) {
-        if (praefix(qv, qn)) return RD_ERR_FORMAT;      /* Ordner in sich selbst */
-        if (FileAttr(qn, 0, 0) == 0xFFFF && (e = DirMake(qn)) != 0) return e;
-        scat(qv, "\\*.*", sizeof qv);
-        if (!FileFindFirst(qv, FA_DIR | FA_HIDDEN | FA_SYSTEM, &f)) do {
-            if (f.name[0] == '.' || (f.attr & FA_LABEL)) continue;
-            qv[lv] = '\\'; scpy(qv + lv + 1, f.name, sizeof qv - lv - 1);
-            qn[ln] = '\\'; scpy(qn + ln + 1, f.name, sizeof qn - ln - 1);
-            e = kop(f.attr, weg);
-            qv[lv] = 0; qn[ln] = 0;
-            if (e) break;                         /* Suchzustand liegt in f, qv braucht kein Muster mehr */
-        } while (!FileFindNext(&f));
-        qv[lv] = 0;
-        if (!e && weg) e = DirRemove(qv);
-        return e;
-    }
-    if ((n = FileAttr(qn, 0, 0)) != 0xFFFF) {     /* Ziel gibt es schon */
-        fmt(buf, StrGet(inst, 12), qn, 0);
-        a = kalle ? ID_YES : MsgBox(GetActive(), buf, "RD", MB_YESALLNOCANCEL | MB_ASK);
-        if (a == ID_CANCEL) return 1;
-        if (a == ID_ALLE) { kalle = 1; a = ID_YES; }   /* Ja fuer alle: Rest dieses Vorgangs ohne Frage (Systemdateien fragen trotzdem) */
-        if (a != ID_YES || !sicher(qn, n, 17)) return 0;
-        FileAttr(qn, 0, 1);
-        { WORD i, j; scpy(qt, qn, sizeof qt - 4); for (i = j = slen(qt); j && qt[j - 1] != '.' && qt[j - 1] != '\\'; j--) ;
-          if (j && qt[j - 1] == '.') i = j - 1; scpy(qt + i, ".$$$", 5); z = qt; }   /* Audit: erst Zwischendatei, Ziel erst nach Erfolg ersetzen */
-    }
-    if (!(hb = MemAlloc(4096, MEM_MOVABLE))) return RD_ERR_NOMEM;
-    if ((a = FileOpen(qv, FO_READ)) < 0) { MemFree(hb); return LastError(); }
-    if ((b = FileCreate(z, 0)) < 0) { e = LastError(); FileClose(a); MemFree(hb); return e; }
-    p = (BYTE FAR *)MemLock(hb);
-    SetLastError(0);                              /* FileRead liefert auch bei Lesefehler 0: danach pruefen */
-    while ((SetLastError(0), n = FileRead(a, p, 4096)) > 0 && !LastError()) {   /* Fehler je Lesen: esc() darf ihn nicht verdecken */
-        if (FileWrite(b, p, n) != n) { e = RD_ERR_FULL; break; }
-        if (esc()) { e = 1; break; }              /* halbe Kopie wird unten geloescht, Quelle bleibt */
-    }
-    if (!e && LastError()) e = LastError();       /* Lesefehler: Kopie verwerfen, Quelle behalten */
-    MemUnlock(hb); MemFree(hb);
-    FileClose(a);
-    if (FileClose(b) && !e) e = LastError() ? LastError() : RD_ERR_DISK;
-    if (e) { FileDelete(z); return e; }           /* beim Ueberschreiben bleibt das alte Ziel stehen */
-    if (z != qn && ((e = FileDelete(qn)) != 0 || (e = FileRename(z, qn)) != 0)) { FileDelete(z); return e; }
-    if (attr & (FA_RDONLY | FA_HIDDEN | FA_SYSTEM)) FileAttr(qn, attr & 7, 1);
-    if (weg) { if (attr & FA_RDONLY) FileAttr(qv, 0, 1); e = FileDelete(qv); }
-    return e;
-}
 static void alle_neu(void) { short i; for (i = 0; i < MAXO; i++) if (od[i].w) einlesen(&od[i]); }
 static short anzahl(ORDNER *o, EINTRAG FAR *e)    /* markierte, sonst die Auswahl */
 {
@@ -460,109 +375,24 @@ static short anzahl(ORDNER *o, EINTRAG FAR *e)    /* markierte, sonst die Auswah
     return n ? n : (o->sel >= 0 && e[o->sel].name[0] != '.');
 }
 static int betrifft(ORDNER *o, EINTRAG FAR *e, short i, short n) { return e[i].name[0] != '.' && (n ? e[i].mark : i == o->sel); }
-static void kopieren(ORDNER *o, int weg, LPCSTR wohin)   /* wohin 0: fragen */
+/* Kopieren, Verschieben, Loeschen, Umbenennen, neuer Ordner: alles macht RD2 (FileJob, RDKOPIE.MOD), hier nur die Namen sammeln.
+ * ziel 0: RD2 fragt, Vorgabe ist das zuletzt benutzte andere Fenster bzw. der jetzige Name */
+static void auftrag(ORDNER *o, WORD art, LPCSTR ziel)
 {
-    EINTRAG FAR *e; short i, m, mk = 0; WORD r = 0; char ziel[80]; ORDNER *z = ord(letzt);
+    static const char * const was[] = { "", "kopiert", "verschoben", "geloescht", "Papierkorb", "", "umbenannt", "Ordner angelegt" };
+    FILEJOB a; EINTRAG FAR *e; HMEM h; char FAR *p; short i, mk = 0; WORD k = 0; LPCSTR s; ORDNER *z = ord(letzt);
     if (!o->h || !(e = (EINTRAG FAR *)MemLock(o->h))) return;
-    for (i = 0; i < o->n; i++) mk += e[i].mark;
-    if (!anzahl(o, e)) { MemUnlock(o->h); return; }
-    if (wohin) scpy(ziel, wohin, sizeof ziel);
-    else {
-        scpy(ziel, z && z != o ? z->pfad : o->pfad, sizeof ziel);
-        if (!InputBox(GetActive(), StrGet(inst, weg ? 11 : 10), "RD", ziel, sizeof ziel)) { MemUnlock(o->h); return; }
-    }
-    m = (short)slen(ziel); if (m && ziel[m - 1] != '\\') scat(ziel, "\\", sizeof ziel);
-    if (slen(ziel) > 66) { MemUnlock(o->h); MsgBox(GetActive(), ziel, "RD", MB_OK | MB_ERROR); return; }   /* Ziel + Name passt nicht (DOS 67 Zeichen) */
-    if (praefix(o->pfad, ziel) && slen(o->pfad) == slen(ziel)) { MemUnlock(o->h); return; }   /* derselbe Ordner */
-    if (weg) for (i = 0; i < o->n; i++) if (betrifft(o, e, i, mk)) {
-        scpy(qv, o->pfad, sizeof qv); scat(qv, e[i].name, sizeof qv);
-        if (!sicher(qv, e[i].attr, 18)) { MemUnlock(o->h); return; }
-    }
-    CursorBusy(TRUE); kalle = 0;
-    for (i = 0; i < o->n && !r; i++) if (betrifft(o, e, i, mk)) {
-        scpy(qv, o->pfad, sizeof qv); scat(qv, e[i].name, sizeof qv);
-        scpy(qn, ziel, sizeof qn); scat(qn, e[i].name, sizeof qn);
-        if (weg && (qv[0] | 0x20) == (qn[0] | 0x20) && !(e[i].attr & FA_DIR) && !FileRename(qv, qn)) continue;
-        DbgPrint(qn);
-        if ((r = kop(e[i].attr, weg)) > 1) fehler(e[i].name, r);
-    }
-    MemUnlock(o->h);
-    CursorBusy(FALSE);
-    DbgPrint(weg ? "SHELL: verschoben" : "SHELL: kopiert");
-    alle_neu();
-}
-static WORD loesche(BYTE attr)                    /* qv samt Inhalt */
-{
-    WORD e = 0, lv = slen(qv); FINDDATA f;
-    if (attr & FA_DIR) {
-        scat(qv, "\\*.*", sizeof qv);
-        if (!FileFindFirst(qv, FA_DIR | FA_HIDDEN | FA_SYSTEM, &f)) do {
-            if (f.name[0] == '.' || (f.attr & FA_LABEL)) continue;
-            qv[lv] = '\\'; scpy(qv + lv + 1, f.name, sizeof qv - lv - 1);
-            e = loesche(f.attr); qv[lv] = 0;
-            if (e) break;
-        } while (!FileFindNext(&f));
-        qv[lv] = 0;
-        return e ? e : DirRemove(qv);
-    }
-    if (attr & (FA_RDONLY | FA_HIDDEN | FA_SYSTEM)) FileAttr(qv, 0, 1);
-    return FileDelete(qv);
-}
-/* Papierkorb (nur Festplatte): Datei nach X:\PAPIERK\ umbenennen, PAPIERK.LST "Name|Originalpfad" anhaengen.
-   Ordner und Umschalt+Entf loeschen sofort. PAPIERK.EXE zeigt, stellt wieder her, leert. */
-static BYTE endg;
-static BYTE platte(char l) { short i; for (i = 0; i < nlw; i++) if (lw[i] == l) return lt[i] == DT_HARD; return 0; }
-static WORD papier(LPCSTR name)                   /* qv = Datei */
-{
-    char n[13]; short f, k; WORD r;
-    qn[0] = qv[0]; qn[1] = ':'; qn[2] = 0; scat(qn, "\\PAPIERK", sizeof qn); DirMake(qn); scat(qn, "\\", sizeof qn);
-    scpy(n, name, sizeof n); k = (short)slen(qn); scat(qn, n, sizeof qn);
-    for (f = 0; f < 36 && FileFindFirst(qn, FA_HIDDEN | FA_SYSTEM | FA_RDONLY | FA_ARCH, (FINDDATA *)buf) == 0; f++) qn[k] = (char)(f < 10 ? '0' + f : 'A' + f - 10);
-    scpy(buf, qn, sizeof buf); scpy(n, qn + k, sizeof n);   /* Audit: erst Eintrag in PAPIERK.LST (geprueft), dann verschieben */
-    qn[k] = 0; scat(qn, "PAPIERK.LST", sizeof qn);
-    if ((f = FileOpen(qn, FO_RW)) < 0 && (f = FileCreate(qn, 0)) < 0) return RD_ERR_DISK;
-    { long p = FileSeek(f, 0, 2); WORD l = slen(n), m = slen(qv);
-      r = FileWrite(f, n, l) != l || FileWrite(f, "|", 1) != 1 || FileWrite(f, qv, m) != m || FileWrite(f, "\r\n", 2) != 2 ? RD_ERR_FULL : 0;
-      if (!r) r = FileRename(qv, buf);
-      if (r && p >= 0) { FileSeek(f, p, 0); FileWrite(f, n, 0); }   /* misslungen: Eintrag wieder abschneiden */
-      if (FileClose(f) && !r) r = RD_ERR_DISK; }
-    return r;
-}
-static void loeschen(ORDNER *o)
-{
-    EINTRAG FAR *e; short i, n, mk = 0; WORD r = 0; char t[8]; BYTE pk = (BYTE)(!endg && platte(o->pfad[0]));
-    if (!o->h || !(e = (EINTRAG FAR *)MemLock(o->h))) return;
-    for (i = 0; i < o->n; i++) mk += e[i].mark;
-    if ((n = anzahl(o, e)) == 0) { MemUnlock(o->h); return; }
-    zahl(t, n); fmt(buf, StrGet(inst, pk ? 39 : 7), t, 0);
-    if (MsgBox(GetActive(), buf, "RD", MB_YESNO | MB_WARN) != ID_YES) { MemUnlock(o->h); return; }
-    for (i = 0; i < o->n; i++) if (betrifft(o, e, i, mk)) {
-        scpy(qv, o->pfad, sizeof qv); scat(qv, e[i].name, sizeof qv);
-        if (!sicher(qv, e[i].attr, 16)) { MemUnlock(o->h); return; }
-    }
-    CursorBusy(TRUE);
-    for (i = 0; i < o->n && !r; i++) if (betrifft(o, e, i, mk)) {
-        scpy(qv, o->pfad, sizeof qv); scat(qv, e[i].name, sizeof qv);
-        if ((r = (pk && !(e[i].attr & FA_DIR)) ? papier(e[i].name) : loesche(e[i].attr)) != 0) fehler(e[i].name, r);
-    }
-    MemUnlock(o->h);
-    CursorBusy(FALSE);
-    DbgPrint(pk ? "SHELL: Papierkorb" : "SHELL: geloescht");
-    alle_neu();
-}
-static void umbenennen(ORDNER *o)
-{
-    EINTRAG FAR *e; char n[13]; WORD r, at;
-    if (o->sel < 0 || !(e = (EINTRAG FAR *)MemLock(o->h))) return;
-    scpy(n, e[o->sel].name, sizeof n); at = e[o->sel].attr; MemUnlock(o->h);
-    if (n[0] == '.') return;
-    scpy(qv, o->pfad, sizeof qv); scat(qv, n, sizeof qv);
-    if (!sicher(qv, at, 19)) return;
-    if (!InputBox(GetActive(), StrGet(inst, 8), "RD", n, sizeof n) || !n[0]) return;
-    scpy(qn, o->pfad, sizeof qn); scat(qn, n, sizeof qn);
-    if ((r = FileRename(qv, qn)) != 0) fehler(n, r);
-    dbg("umbenannt");
-    alle_neu();
+    if (art != FJ_MKDIR && art != FJ_RENAME) for (i = 0; i < o->n; i++) mk += e[i].mark;
+    if ((art != FJ_MKDIR && !anzahl(o, e)) || (art == FJ_RENAME && (o->sel < 0 || e[o->sel].name[0] == '.')) || !(h = MemAlloc((DWORD)o->n * 13 + 2, MEM_MOVABLE))) { MemUnlock(o->h); return; }
+    p = (char FAR *)MemLock(h);
+    for (i = 0; i < o->n; i++) if (betrifft(o, e, i, mk)) { for (s = e[i].name; (p[k++] = *s) != 0; s++) ; }
+    p[k] = 0; MemUnlock(o->h);
+    a.groesse = sizeof a; a.art = art; a.flags = ziel ? 0 : FJF_FRAGE; a.ordner = o->pfad; a.namen = p; a.ziel[0] = 0;
+    if (ziel) scpy(a.ziel, ziel, sizeof a.ziel); else if (art <= FJ_MOVE) scpy(a.ziel, z && z != o ? z->pfad : o->pfad, sizeof a.ziel);
+    k = FileJob(GetActive(), &a) ? 0 : LastError();
+    MemUnlock(h); MemFree(h);
+    if (k == RD_ERR_NOTFOUND && !werkzeug(buf, "RDKOPIE.MOD")) fehler("RDKOPIE.MOD", k);
+    if (a.fertig || k != RD_ERR_ABORT || art <= FJ_MOVE) { dbg(was[a.art]); alle_neu(); }
 }
 /* ---- Datei-Eigenschaften: Name, Groesse, Datum/Zeit, Attribute (Schreibgeschuetzt, Versteckt, System, Archiv) ---- */
 /* Selten gebrauchte Teile (Info, Laufwerksinfo, Eigenschaften, Suchen) liegen in SHELLX.MOD (verwerfbar):
@@ -579,7 +409,7 @@ static WORD shx(WORD nr, LPSTR a, LPSTR b, WORD w)
 static BYTE rd2prg(LPCSTR p);
 static void eigenschaften(ORDNER *o)
 {
-    EINTRAG FAR *e; WORD r;
+    EINTRAG FAR *e; WORD r, k;
     if (o->sel < 0 || !(e = (EINTRAG FAR *)MemLock(o->h))) return;
     scpy(buf, e[o->sel].name, 13); MemUnlock(o->h);
     if (buf[0] == '.') return;
@@ -588,8 +418,9 @@ static void eigenschaften(ORDNER *o)
         werkzeug(n, "RD2.INI");                   /* Pfad auch ohne vorhandene RD2.INI (ProfileSetStr legt sie an) */
         if ((r = shx(3, qv, dosp ? (LPSTR)n : (LPSTR)0, dosp)) == 0xFFFF) return; }   /* DOS-Programm: Dialog mit Startart (PLAN_DOS 3); far 0, nicht DS:0 */   /* DOS-Programm: Dialog mit Startart (PLAN_DOS 3) */
     if ((r & 0xF000) == 0xF000) { fehler(buf, r & 0xFFF); return; }
-    if ((r & (FA_SYSTEM << 8)) && !sicher(qv, r >> 8, 19)) return;
-    if (FileAttr(qv, (WORD)(r & 0xFF & ~FA_DIR), 1) == 0xFFFF) {   /* liefert sonst die Attribute */ MsgBox(GetActive(), StrGet(inst, 35), "RD", MB_OK | MB_WARN); dbg("Attribut Fehler"); return; }
+    {   FILEJOB a; char n[14]; k = slen(buf); scpy(n, buf, 13); n[k + 1] = 0;
+        a.groesse = sizeof a; a.art = FJ_ATTR; a.flags = 0; a.ordner = o->pfad; a.namen = n; a.ziel[0] = 0; a.attr = (WORD)(r & 0xFF & ~FA_DIR);
+        if (!FileJob(GetActive(), &a)) { dbg("Attribut Fehler"); return; } }
     dbgh("Attribute", r & 0xFF);
     alle_neu();
 }
@@ -601,16 +432,6 @@ static void suchen(LPCSTR ab)                     /* ab: Ordner mit \ am Ende; S
     scpy(qv, ab, sizeof qv);
     if ((r = shx(4, qv, sm, 0)) == 1) ordner_auf(qv[0], qv, 0);
     else if ((r & 0xF000) == 0xF000 && r != 0xFFFF) fehler(sm, r & 0xFFF);
-}
-static void neuer_ordner(ORDNER *o)
-{
-    char n[13]; WORD r;
-    n[0] = 0;
-    if (!InputBox(GetActive(), StrGet(inst, 9), "RD", n, sizeof n) || !n[0]) return;
-    scpy(qn, o->pfad, sizeof qn); scat(qn, n, sizeof qn);
-    if ((r = DirMake(qn)) != 0) fehler(n, r);
-    dbg("Ordner angelegt");
-    alle_neu();
 }
 static short treffer(ORDNER *o, short px, short py)   /* Eintrag unter Client-Punkt, -1 = keiner */
 {
@@ -642,7 +463,7 @@ static void fallen(ORDNER *o, short x, short y, WORD ks)   /* Ziehen beendet bei
     weg = (ziel[0] | 0x20) == (o->pfad[0] | 0x20);
     if (ks & KS_CTRL) weg = 0; else if (ks & KS_SHIFT) weg = 1;
     DbgPrint(ziel);
-    kopieren(o, weg, ziel);
+    auftrag(o, weg ? FJ_MOVE : FJ_COPY, ziel);
 }
 static void markieren(ORDNER *o, short i)
 {
@@ -870,11 +691,11 @@ static DWORD RDCALLBACK ordproc(HWND w, WORD msg, WORD p1, DWORD p2)
             if (i) PostMessage(w, M_COMMAND, i, 0);
         }
         else if (p1 > ' ' && p1 < 0x100) springen(o, (char)p1);
-        else if (p1 == K_F5) kopieren(o, 0, 0);
-        else if (p1 == K_F6) kopieren(o, 1, 0);
-        else if (p1 == K_F2) umbenennen(o);
-        else if (p1 == K_F7) neuer_ordner(o);
-        else if (p1 == K_DEL || p1 == K_F8) { endg = (BYTE)((HIWORD(p2) & KS_SHIFT) != 0); loeschen(o); endg = 0; }   /* Umschalt+Entf: endgueltig */
+        else if (p1 == K_F5) auftrag(o, FJ_COPY, 0);
+        else if (p1 == K_F6) auftrag(o, FJ_MOVE, 0);
+        else if (p1 == K_F2) auftrag(o, FJ_RENAME, 0);
+        else if (p1 == K_F7) auftrag(o, FJ_MKDIR, 0);
+        else if (p1 == K_DEL || p1 == K_F8) auftrag(o, HIWORD(p2) & KS_SHIFT ? FJ_DELETE : FJ_TRASH, 0);   /* Umschalt+Entf: endgueltig */
         else return DefWindowProc(w, msg, p1, p2);
         if (y) setzen(o, o->sel, o->sel);
         return 0;
@@ -885,9 +706,9 @@ static DWORD RDCALLBACK ordproc(HWND w, WORD msg, WORD p1, DWORD p2)
         else if (p1 == CM_SYMB || p1 == CM_LISTE) ansicht(p1 == CM_LISTE);
         else if (p1 >= CM_SORT && p1 < CM_SORT + 4) sortwahl((BYTE)(p1 - CM_SORT));
         else if (p1 == CM_VERST) { verst ^= 1; MenuCheck(mbar, CM_VERST, verst); dbgh("versteckte", verst); alle_neu(); }
-        else if (p1 == CM_KOPIE) kopieren(o, 0, 0);
-        else if (p1 == CM_VERSCH) kopieren(o, 1, 0);
-        else if (p1 == CM_UMBEN) umbenennen(o);
+        else if (p1 == CM_KOPIE) auftrag(o, FJ_COPY, 0);
+        else if (p1 == CM_VERSCH) auftrag(o, FJ_MOVE, 0);
+        else if (p1 == CM_UMBEN) auftrag(o, FJ_RENAME, 0);
         else if (p1 == CM_FEIG) eigenschaften(o);
         else if (p1 == CM_SUCH) suchen(o->pfad);
         else if (p1 >= CM_ZIP && p1 <= CM_ZIP + 2) zip(o, (WORD)(p1 - CM_ZIP));
@@ -896,8 +717,8 @@ static DWORD RDCALLBACK ordproc(HWND w, WORD msg, WORD p1, DWORD p2)
             if (e) { d = (BYTE)(e[o->sel].attr & FA_DIR); scpy(buf, o->pfad, sizeof buf); scat(buf, e[o->sel].name, sizeof buf); MemUnlock(o->h); }
             if (!d && !((werkzeug(n, "RDEDIT.EXE") && TaskExec(n, buf, SW_SHOW)) || (werkzeug(n, "NOTIZ.EXE") && TaskExec(n, buf, SW_SHOW)))) SndSystem("FEHLER");
         }
-        else if (p1 == CM_MKDIR) neuer_ordner(o);
-        else if (p1 == CM_LOESCH) loeschen(o);
+        else if (p1 == CM_MKDIR) auftrag(o, FJ_MKDIR, 0);
+        else if (p1 == CM_LOESCH) auftrag(o, FJ_TRASH, 0);
         else if (p1 == CM_ANHEFT || p1 == CM_PDESK) anheften(o, p1 == CM_PDESK);
         else if (p1 == CM_ZU) PostMessage(w, M_CLOSE, 0, 0);
         else PostMessage(desk, M_COMMAND, p1, 0);   /* RD-Befehle */
@@ -1166,7 +987,6 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
     WNDCLASS wc; MSG m; HDC d; WORD k; BYTE fweiter = 0;
     (void)show;
     inst = i; if (cmd[0] == '/' && (cmd[1] | 0x20) == 'i') instneu = 1;   /* /I: Kern, RD2SETUP "I" von CD (keine RD2.INI) */
-    { SYSINFO si; KernInfo(&si); scpy(heim, si.home, sizeof heim); k = slen(heim); if (k && heim[k - 1] == '\\') heim[--k] = 0; if (k <= 2) heim[0] = 0; }
     d = GetDC(0); W = GetCaps(d, CAPS_W); H = GetCaps(d, CAPS_H); th = GetCaps(d, CAPS_TEXTH); if (W <= 320) ZB = 60;
     if (GetCaps(d, CAPS_FARBEN) > 2) {             /* Schreibtischfarbe: RD2.INI [Farben] Schreibtisch= 0..15 (Optionen), sonst tuerkis */
         static const COLOR f16[16] = { RGB(0,0,0), RGB(0,0,170), RGB(0,170,0), RGB(0,170,170), RGB(170,0,0), RGB(170,0,170), RGB(170,85,0), RGB(170,170,170),
@@ -1210,10 +1030,12 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
     mprg = MsgRegister("RD2_PROGRAMME");          /* RDSETUP: PROGRAMM.LST geaendert */
     if (un) musb = MsgRegister("RD2_USB");
     mst = MsgRegister("RD2_START");               /* Dateimanager: Datei oeffnen, p1 = HMEM mit dem Pfad */
+    mdat = MsgRegister(FJ_MELDUNG);               /* ein anderes Programm hat Dateien geaendert (FileJob): p1 = Laufwerke */
     while (GetMessage(&m)) {
         WORD __near *z = (WORD __near *)&stkbot, f;      /* nie benutzter Stapel (Startcode loescht ihn): neuer Tiefstwert -> COM1 */
         if (m.msg == mprg && mprg) { dbg("Programme neu"); prgladen(); continue; }
         if (m.msg == mst && mst) { char FAR *q = (char FAR *)MemLock(m.p1); if (q) { scpy(buf, q, 80); MemUnlock(m.p1); MemFree(m.p1); starten(buf); } continue; }
+        if (m.msg == mdat && mdat) { short i; for (i = 0; i < MAXO; i++) if (od[i].w && (od[i].pfad[0] == (char)m.p1 || od[i].pfad[0] == (char)(m.p1 >> 8))) einlesen(&od[i]); continue; }
         if (m.msg == musb && musb) { dbg("USB neu"); lwlesen(); InvalidateRect(desk, 0, FALSE); continue; }   /* RDUSB.EXE: gesucht/ausgeworfen */
         DispatchMessage(&m);
         for (f = 0; !z[f]; f++) ;

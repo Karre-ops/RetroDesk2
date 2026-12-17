@@ -45,7 +45,7 @@ for l in DE EN; do python3 tools/rdrc.py --lng src/lng/$l.RC $O/$l.LNG >/dev/nul
 # Module: Medium, -zu (laufen mit dem Stack des Aufrufers)
 modul() {   # $1 Quelle  $2 Datei  $3 Anzeigename  $4 Flags  [$5 Typ M/D  $6 Compiler-Optionen]
   wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk $6 -fo=obj/$2.obj $1
-  local lib=clibm.lib; case " $6 " in *" -mc "*) lib=clibc.lib;; esac   # kurze Aufrufe brauchen die passende Laufzeit (sonst Absturz bei 32-Bit-Multiplikation)
+  local lib=clibm.lib; case " $6 " in *" -mc "*) lib=clibc.lib;; *" -ms "*) lib=clibs.lib;; esac   # kurze Aufrufe brauchen die passende Laufzeit (sonst Absturz bei 32-Bit-Multiplikation)
   wlink option quiet format dos name $O/$2 file obj/rd2mod.obj,obj/$2.obj library $O/RD2.LIB,$WATCOM/lib286/dos/$lib option nodefaultlibs,stack=16,map=obj/$2.map disable 1172 >/dev/null
   mv $O/$2.exe $O/$2 2>/dev/null || true
   python3 tools/rd2link.py $O/$2 "$3" --type ${5:-M} --flags $4 >/dev/null
@@ -62,6 +62,7 @@ modul src/gdi/RDGDIX.C RDGDIX.MOD "RDGDI Zusatz" 0x0080 M -i=gdi
 modul src/ctl/RDCTL.C RDCTL.MOD "Steuerelemente" 0x0080 M "-ml -r"
 modul src/ctl/RDCTLX.C RDCTLX.MOD "Dateidialog" 0x0080 M "-ml -r -oa -ol"
 modul src/ctl/RDLISTE.C RDLISTE.MOD "Listen" 0x0080 M "-mc -r"   # TABELLE, BAUM, LEISTE (API 2.6)
+modul src/ctl/RDKOPIE.C RDKOPIE.MOD "Dateien" 0x0080 M "-ms -r"   # FileJob: kopieren, verschieben, loeschen, Muell (API 2.6)
 modul src/disk/RDDISK.C RDDISK.MOD "Laufwerke" 0x0080 M -i=disk
 modul src/drv/GFX1.C CGA.DRV "CGA" 0 D -dCGA
 modul src/drv/GFX1.C HGC.DRV "Hercules" 0 D -dHGC
@@ -98,7 +99,7 @@ wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/RDTCP.MOD.obj src/net/R
 wlink option quiet format dos name $O/RDTCP.MOD file obj/rd2mod.obj,obj/RDTCP.MOD.obj,obj/pkt.obj library $O/RD2.LIB,$WATCOM/lib286/dos/clibm.lib option nodefaultlibs,stack=16,map=obj/RDTCP.MOD.map disable 1172 >/dev/null
 mv $O/RDTCP.MOD.exe $O/RDTCP.MOD 2>/dev/null || true
 python3 tools/rd2link.py $O/RDTCP.MOD "TCP/IP" --type M --flags 0 >/dev/null
-for t in MODTEST FILETEST HAENGT STRESS GDITEST GFXWAHL TEXTTEST INPTEST RESTEST WINTEST JOYTEST MENUTEST ZEIGTEST DLGTEST LISTTEST DISKFRAG DOPPFMT SYSTEST VOLLTEST TAKTTEST VOLLMAUS; do app apps/test/$t.C $t.EXE "$t"; done
+for t in MODTEST FILETEST HAENGT STRESS GDITEST GFXWAHL TEXTTEST INPTEST RESTEST WINTEST JOYTEST MENUTEST ZEIGTEST DLGTEST LISTTEST DISKFRAG DOPPFMT SYSTEST VOLLTEST TAKTTEST VOLLMAUS KOPTEST; do app apps/test/$t.C $t.EXE "$t"; done
 modul src/shell/SHELLX.C SHELLX.MOD "Shell-Zusatz" 0x0080 M "-ml -r -oa -ol"   # Info, Laufwerksinfo, Eigenschaften, Suchen (verwerfbar)
 APPSTACK=3584 app src/shell/SHELL.C SHELL.EXE "Shell"   # Stack 3,5 KB (31.10.: desk.sh misst bis 2,7 KB belegt, COM1 "SHELL: Stapel frei")
 app apps/hilfe/HILFE.C HILFE.EXE "Hilfe"   # F1: HelpShow -> RDKX -> RDPRN.MOD Nr. 6 -> HILFE.EXE

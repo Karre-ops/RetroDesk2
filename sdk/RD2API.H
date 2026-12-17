@@ -238,6 +238,7 @@ RDF(0x103, short,   MsgBox,         (HWND owner, LPCSTR text, LPCSTR titel, WORD
 RDF(0x104, BOOL,    FileDialog,     (HWND owner, FILEDLG FAR *fd))
 RDF(0x105, BOOL,    InputBox,       (HWND owner, LPCSTR frage, LPCSTR titel, LPSTR buf, WORD len))
 RDF(0x106, BOOL,    HelpShow,       (HWND owner, LPCSTR datei, WORD thema)) /* F1-Hilfe */
+RDF(0x107, BOOL,    FileJob,        (HWND owner, FILEJOB FAR *a))  /* kopieren, verschieben, loeschen, Muell ... (API 2.6); FALSE: LastError, RD_ERR_ABORT = abgebrochen */
 RDF(0x112, void,    CtlInit,        (LPCSTR klasse))                       /* intern: Standardklassen anmelden (RDUSER) */
 
 /* ---- Sound (RDSND) -------------------------------------------------------- */

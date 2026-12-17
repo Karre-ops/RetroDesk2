@@ -119,6 +119,20 @@ BOOL RDAPI FileDialog(HWND owner, FILEDLG FAR *fd)
     rd32_unpin(b, 4); rd32_xp = s;
     return r;
 }
+BOOL RDAPI FileJob(HWND owner, FILEJOB FAR *a)
+{
+    WORD s = rd32_xp; BOOL r; FILEJOB k; PIN b[3]; unsigned n = 0;
+    k = *a;
+    if (a->namen) { while (a->namen[n]) n += rd32_slen(a->namen + n) + 1; n++; if (a->art == FJ_RENAME) n = rd32_slen(a->namen) + 1; }
+    k.ordner = (LPCSTR)rd32_pin(&b[0], a->ordner, a->ordner ? rd32_slen(a->ordner) + 1 : 0, 0);
+    k.namen = (LPCSTR)rd32_pin(&b[1], a->namen, n, 0);
+    rd32_w1(owner); rd32_w2(rd32_pin(&b[2], &k, sizeof k, 1));
+    r = (BOOL)rd32_ruf(0x107);
+    rd32_unpin(&b[2], 1); for (n = 0; n < sizeof k.ziel; n++) a->ziel[n] = k.ziel[n];
+    a->art = k.art; a->flags = k.flags; a->fertig = k.fertig;
+    rd32_unpin(b, 2); rd32_xp = s;
+    return r;
+}
 HDC RDAPI PrnOpen(HWND owner, PRNJOB FAR *job)
 {
     WORD s = rd32_xp; HDC r; PRNJOB k; PIN b[2];

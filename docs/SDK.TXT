@@ -77,6 +77,9 @@ nach den sichtbaren, text = Spalten durch Tabulator getrennt. Nachrichten
 TA_*, BA_*, LE_* in RD2.H, Beispiel \SDK\BEISPIEL\LISTTEST.C. Braucht
 RDLISTE.MOD (Netzdiskette).
 
+Dateien: FileJob kopiert, verschiebt, loescht (Muell) und benennt um, auch
+ganze Ordner, mit Fragen, Fortschritt und Esc. Struktur FILEJOB in RD2.H.
+
 
 3. Regeln
 ---------

@@ -2,8 +2,7 @@
 SPRACHE DE
 TEXTE
   1 "MÅll"
-  2 "Wiederherstellen ging nicht (Ordner fehlt oder Datei gibt es schon)."
-  3 "Papierkorb leeren? Die Dateien sind dann endgÅltig weg."
+  3 "MÅll leeren? Alles darin ist dann endgÅltig weg."
 ENDE
 DIALOG 10 "MÅll" 0 0 300 150
   LIST                  40   8   8 284 104 WS_VSCROLL
@@ -15,8 +14,7 @@ ENDE
 SPRACHE EN
 TEXTE
   1 "Trash"
-  2 "Could not restore (folder missing or file already exists)."
-  3 "Empty the trash? The files will be gone for good."
+  3 "Empty the trash? Everything in it will be gone for good."
 ENDE
 DIALOG 10 "Trash" 0 0 300 150
   LIST                  40   8   8 284 104 WS_VSCROLL
