@@ -34,6 +34,7 @@ TEXTE
  32 "Zu wenig Speicher. Bitte andere Programme beenden."
  33 "Ausgeschnitten. Im Zielordner einfgen mit Strg+V."
  34 "Kopiert. Im Zielordner einfgen mit Strg+V."
+ 35 "Mehr als vier Karten gehen nicht."
  40 "Kein FTP-Server eingetragen (RD > Netzwerk, Seite 4 Dienste)."
  41 "Verbinde mit "
  42 "Kein Netz (RD > Netzwerk)."
@@ -90,6 +91,10 @@ MENU 1
     ITEM "&Baum zeigen"              307
     ITEM "&Programmsymbole von Diskette" 311
     TRENNER
+    ITEM "Neue &Karte\tStrg+T"       312
+    ITEM "Karte &schlieáen\tStrg+W"  313
+    ITEM "N„&chste Karte\tStrg+Tab"  314
+    TRENNER
     ITEM "&Zurck\tAlt+Links"        308
     ITEM "V&orw„rts\tAlt+Rechts"     309
     ITEM "Ebene &h”her\tRcktaste"   310
@@ -104,6 +109,7 @@ ENDE
 MENU 2
   POPUP "Datei"
     ITEM "™&ffnen\tEingabe"          101
+    ITEM "&In neuer Karte\tStrg+Eingabe" 315
     ITEM "An&zeigen\tF3"             105
     ITEM "&Bearbeiten\tF4"           104
     TRENNER
@@ -155,6 +161,7 @@ TEXTE
  32 "Not enough memory. Please close other programs."
  33 "Cut. Paste into the target folder with Ctrl+V."
  34 "Copied. Paste into the target folder with Ctrl+V."
+ 35 "Four tabs are the limit."
  40 "No FTP server set (RD > Network, page 4 Services)."
  41 "Connecting to "
  42 "No network (RD > Network)."
@@ -211,6 +218,10 @@ MENU 1
     ITEM "Show t&ree"                307
     ITEM "&Program icons from floppy" 311
     TRENNER
+    ITEM "Ne&w tab\tCtrl+T"          312
+    ITEM "&Close tab\tCtrl+W"        313
+    ITEM "Ne&xt tab\tCtrl+Tab"       314
+    TRENNER
     ITEM "&Back\tAlt+Left"           308
     ITEM "&Forward\tAlt+Right"       309
     ITEM "&Up\tBackspace"            310
@@ -225,6 +236,7 @@ ENDE
 MENU 2
   POPUP "File"
     ITEM "&Open\tEnter"              101
+    ITEM "Open in new t&ab\tCtrl+Enter" 315
     ITEM "Vie&w\tF3"                105
     ITEM "&Edit\tF4"                104
     TRENNER

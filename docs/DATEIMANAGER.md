@@ -8,7 +8,8 @@ Die Ordnerfenster des Schreibtischs bleiben. Aussehen und Bedienung nach Karsten
 | 1 | Baum, Liste, Sortieren, Auswahl, Öffnen, Zurück/Vorwärts, FTP verbinden und ansehen | fertig (16.12.2026) |
 | 2 | Kopieren, Verschieben, Umbenennen, Löschen, FTP-Übertragung, Papierkorb mit Ordnern | fertig (17.12.2026) |
 | 3 | Eigenschaften, Anzeigen, Bearbeiten, Suchen | fertig (17.12.2026) |
-| 3 | Registerkarten, ZIP | in Arbeit |
+| 3 | Registerkarten | fertig (17.12.2026) |
+| 3 | ZIP | in Arbeit |
 | 4 | RDFTP entfernen, Menüpunkt umstellen, Hilfe, voller Testlauf | offen |
 
 ## Teile
@@ -28,6 +29,12 @@ F3 zeigt die Datei an (Bilder und Archive mit ihrem Programm, alles andere in RD
 RDEDIT. Alt+Eingabe öffnet die Eigenschaften der Auswahl, im Baum auch die eines Laufwerks. Strg+F sucht ab dem gezeigten
 Ordner; „Öffnen“ zeigt den Ordner des Treffers mit dem Cursor darauf. Eigenschaften und Suche sind RD2-Fenster (`FileJob` mit
 `FJ_PROPS` und `FJ_FIND`, `docs/DATEIJOB.md`). Auf dem Server gibt es diese Befehle nicht. Test: `test/dateiplus.sh`.
+
+## Registerkarten
+Strg+T öffnet den gezeigten Ordner in einer neuen Karte, Strg+Eingabe den Ordner unter dem Cursor, Strg+W schließt, Strg+Tab
+oder Alt+1 bis 4 wechselt. Die Leiste (Steuerelement `REGISTER`) erscheint erst ab der zweiten Karte, mehr als vier gibt es nicht.
+Jede Karte merkt sich Ordner, Cursor, Sortierung und Verlauf. Die Liste liegt nur einmal im Speicher und wird beim Wechsel neu
+gelesen, jede Karte kostet also nur 1,2 KB. Alle Karten teilen sich eine FTP-Verbindung. Test: `test/karten.sh`.
 
 ## Symbole
 Jede Datei zeigt ein Symbol nach ihrem Typ (`FileType`), RD2-Programme ihr eigenes, verkleinert. Diese kommen einzeln nach, sobald

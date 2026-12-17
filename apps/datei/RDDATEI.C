@@ -39,10 +39,15 @@
 #define CM_VOR     309
 #define CM_HOCH    310
 #define CM_DISKSYM 311
+#define CM_KNEU    312                            /* Registerkarten */
+#define CM_KZU     313
+#define CM_KWEITER 314
+#define CM_KORDNER 315                            /* Ordner unter dem Cursor in neuer Karte */
 #define CM_VERB    401
 #define CM_TRENN   402
 #define ID_BAUM    2                              /* Steuerelemente; die Leiste meldet CM_PFAD bei Klick ins Textfeld */
 #define ID_LISTE   3
+#define ID_REG     4
 #define M_MODWEG   (M_USER + 2)                   /* an uns selbst: DATFTP.MOD freigeben (nie aus dem Modul heraus) */
 
 #define PFL  128
@@ -65,6 +70,11 @@ static BYTE sortart, ab, verst; static DWORD frei, summe; static WORD nmark; sta
 static char sname[FN];                            /* Cursor nach dem Lesen auf diesen Namen */
 
 static char vl[8][PFL]; static BYTE vn, vp;       /* Verlauf: vn Eintraege, vp der jetzige */
+/* Registerkarten: hoechstens KMAX, die Leiste (REGISTER) erscheint erst ab der zweiten. Eine Karte merkt sich nur Pfad, Cursor,
+ * Sortierung und Verlauf; beim Wechsel wird der Ordner neu gelesen. Im Speicher liegt immer nur eine Liste. */
+#define KMAX 4
+typedef struct { char pf[PFL], s[FN]; BYTE art, ab, vn, vp; char vl[8][PFL]; } KARTE;
+static HMEM hk; static BYTE kn = 1, ka; static HWND wr; static short regh, regb;   /* kn Karten, ka die gezeigte; Hoehe und Breite der Leiste */
 static HMOD fm; static F_START fstart; static F_MSG fmsg; static F_ORDNER fordner; static F_ENDE fende; static F_AUFTRAG fauf; static F_ANTWORT fantw; static F_ABBRUCH fabbr;
 static WORD mdat; static BYTE farbeit; static char lwort;            /* RD2_DATEIEN; farbeit: Auftrag an den Server laeuft */
 static BYTE ftpda, ftpwart, vnicht; static char fziel[PFL], srvname[40];   /* ftpwart: Antwort gehoert in die Liste */
@@ -327,6 +337,7 @@ static void malen(void)
         SetBkColor(d, C_WHITE); SetBrush(d, C_BLACK, PAT_GRAY50); FillRect(d, &r); SetBrush(d, C_WHITE, PAT_SOLID);
         Line(d, bl, yl, bl, (short)(r.b - 1)); Line(d, (short)(r.r - 1), yl, (short)(r.r - 1), (short)(r.b - 1));
     }
+    if (wr && regb < cbr) { weiss(d, regb, kopfh, cbr, (short)(yl - 1)); Line(d, regb, (short)(yl - 1), (short)(cbr - 1), (short)(yl - 1)); }   /* neben den Karten */
     y = (short)(cho - th - 2);
     if (ps.neu.b > y - 2) {                       /* Statuszeile: deckend, mit Leerzeichen aufgefuellt */
         char z[24]; WORD k, m, q;
@@ -345,6 +356,22 @@ static void malen(void)
     }
     EndPaint(hw, &ps);
 }
+static void karten_text(void)                     /* Namen und Breite der Karten: letzter Ordner im Pfad */
+{
+    KARTE FAR *k; WORD i, m, l; LPCSTR p, q; char t[KMAX * 24]; short b;
+    if (!wr || !(k = (KARTE FAR *)MemLock(hk))) return;
+    b = (short)(cbr / kn); if (b > 22 * cw) b = (short)(22 * cw);
+    m = (WORD)(b / cw); m = m > 22 ? 20 : m > 5 ? m - 2 : 3;
+    for (l = i = 0; i < kn; i++) {
+        p = i == ka ? (LPCSTR)pf : (LPCSTR)k[i].pf; if (i) t[l++] = '|';
+        if (p[0] == '/') { scpy(t + l, "FTP ", 5); l += 4; }
+        for (q = p; *p; p++) if ((*p == '\\' || *p == '/') && p[1] && p[1] != '\\') q = p + 1;
+        if (slen(q) > m) { p = q + m - 1; for (; q < p; q++) t[l++] = (char)(*q == '|' ? '!' : *q); t[l++] = '~'; }
+        else for (; *q && !(*q == '\\' && !q[1] && q[-1] != ':'); q++) t[l++] = (char)(*q == '|' ? '!' : *q);
+    }
+    t[l] = 0; MemUnlock(hk); regb = (short)(b * kn);
+    SendMessage(wr, C_SETTEXT, 0, (DWORD)(LPCSTR)t); SendMessage(wr, L_SETSEL, ka, 0); MoveWindow(wr, 0, kopfh, regb, regh, TRUE);
+}
 static void groesse(void)                         /* Fenster oder Trenner geaendert */
 {
     RECT r; short u, x;
@@ -352,8 +379,9 @@ static void groesse(void)                         /* Fenster oder Trenner geaend
     if (cbr < 60 || cho < 40) return;
     if (bl > cbr - 120) bl = (short)(cbr - 120);
     if (bl < 60) bl = 60;
-    yl = kopfh; u = (short)(cho - th - 4); x = (short)(baum_an ? bl + SPB : 0);
+    yl = (short)(kopfh + regh); u = (short)(cho - th - 4); x = (short)(baum_an ? bl + SPB : 0);
     if (wk) MoveWindow(wk, 0, 0, cbr, kopfh, FALSE);
+    if (wr) { karten_text(); InvalidateRect(wr, 0, FALSE); }
     MoveWindow(wb, 0, yl, bl, (short)(u - yl), FALSE); ShowWindow(wb, baum_an ? SW_SHOW : SW_HIDE);
     MoveWindow(wl, x, yl, (short)(cbr - x), (short)(u - yl), FALSE);
     InvalidateRect(hw, 0, FALSE); InvalidateRect(wb, 0, FALSE); InvalidateRect(wl, 0, FALSE); if (wk) InvalidateRect(wk, 0, FALSE);
@@ -369,35 +397,36 @@ static void merken(void)                          /* pf in den Verlauf */
     if (vn == 8) { for (i = 1; i < 8; i++) scpy(vl[i - 1], vl[i], PFL); vn = 7; }
     scpy(vl[vn], pf, PFL); vp = vn++;
 }
-static void da(void) { merken(); platz(); liste_da(); titel_neu(); if (baum_an) baum_zeigen(); pr("Ordner ", pf); }
+static void da(void) { merken(); platz(); liste_da(); titel_neu(); karten_text(); if (baum_an) baum_zeigen(); pr("Ordner ", pf); }
 static void ini_datei(char *d, WORD m) { SYSINFO si; KernInfo(&si); scpy(d, si.home, m); if (d[0] && d[slen(d) - 1] != '\\') scat(d, "\\", m); scat(d, "RD2.INI", m); }
-static void ftp_hin(LPCSTR p)                     /* Server: verbinden, sonst Ordner wechseln; die Antwort kommt als FM_* */
+static BYTE ftp_hin(LPCSTR p)                     /* Server: verbinden, sonst Ordner wechseln; die Antwort kommt als FM_*; 0 = geht nicht */
 {
     char ini[80]; WORD r; static char z[PFL];
     scpy(z, p, sizeof z); ftpwart = 1;
     if (ftpda) {
         if ((r = fordner(z[0] ? (LPCSTR)z : (LPCSTR)"/")) == 1) { ftpwart = 0; vnicht = 0; sname[0] = 0; statz(9, ""); }
-        if (r != 2) return;
+        if (r != 2) return (BYTE)!r;
         ftpda = 0;
     }
     if (!fm) {
-        if (!(fm = ModLoad("DATFTP.MOD"))) { ftpwart = 0; vnicht = 0; statz(15, "DATFTP.MOD"); return; }
+        if (!(fm = ModLoad("DATFTP.MOD"))) { ftpwart = 0; vnicht = 0; statz(15, "DATFTP.MOD"); return 0; }
         fstart = (F_START)ModProc(fm, 1); fmsg = (F_MSG)ModProc(fm, 2); fordner = (F_ORDNER)ModProc(fm, 3); fende = (F_ENDE)ModProc(fm, 4);
         fauf = (F_AUFTRAG)ModProc(fm, 5); fantw = (F_ANTWORT)ModProc(fm, 6); fabbr = (F_ABBRUCH)ModProc(fm, 7);
-        if (!fstart || !fmsg || !fordner || !fende || !fauf || !fantw || !fabbr) { ModFree(fm); fm = 0; ftpwart = 0; vnicht = 0; statz(15, "DATFTP.MOD"); return; }
+        if (!fstart || !fmsg || !fordner || !fende || !fauf || !fantw || !fabbr) { ModFree(fm); fm = 0; ftpwart = 0; vnicht = 0; statz(15, "DATFTP.MOD"); return 0; }
     }
-    ini_datei(ini, sizeof ini); fstart(hw, ini, z, test);
+    ini_datei(ini, sizeof ini); fstart(hw, ini, z, test); return 1;
 }
-static void hin(LPCSTR p)                         /* Ordner anzeigen */
+static void pfeil(void);
+static BYTE hin(LPCSTR p)                         /* Ordner anzeigen; 0 = geht nicht, die alte Liste steht noch */
 {
     char t[PFL]; WORD r;
     scpy(t, p, sizeof t);
-    if (t[0] == '/') { ftp_hin(t); return; }
+    if (t[0] == '/') return ftp_hin(t);
     ftpwart = 0;                                  /* eine spaete Antwort des Servers gehoert nicht mehr in die Liste */
     if (t[0] >= 'a' && t[0] <= 'z') t[0] -= 32;
     r = slen(t); if (r && t[r - 1] != '\\') scat(t, "\\", sizeof t);
-    if ((r = lesen(t)) != 0) { vnicht = 0; sname[0] = 0; statz(16, t); prz("Lesefehler ", r); return; }
-    scpy(pf, t, sizeof pf); da();
+    if ((r = lesen(t)) != 0) { vnicht = 0; sname[0] = 0; statz(16, t); prz("Lesefehler ", r); return 0; }
+    scpy(pf, t, sizeof pf); da(); return 1;
 }
 static void hoch(void)
 {
@@ -411,6 +440,69 @@ static void hoch(void)
 }
 static void verlauf(short r) { if (r < 0 ? !vp : vp + 1 >= vn) return; vp = (BYTE)(vp + r); vnicht = 1; hin(vl[vp]); }
 static void neu_lesen(void) { WORD cur = cursor(); sperr(); if (cur < n) scpy(sname, N + L[cur].nm, sizeof sname); los(); vnicht = 1; hin(pf); }
+
+/* ---------------- Registerkarten ---------------- */
+static void fcpy(LPSTR d, LPCSTR s, WORD m) { while (--m && *s) *d++ = *s++; *d = 0; }
+static void kcopy(KARTE FAR *k, BYTE rein)        /* die gezeigte Karte sichern (rein) bzw. holen */
+{
+    WORD i, c = cursor();
+    if (rein) {
+        fcpy(k->pf, pf, PFL); k->art = sortart; k->ab = ab; k->vn = vn; k->vp = vp; for (i = 0; i < 8; i++) fcpy(k->vl[i], vl[i], PFL);
+        k->s[0] = 0; sperr(); if (c < n) fcpy(k->s, N + L[c].nm, FN); los();
+    } else {
+        scpy(pf, k->pf, sizeof pf); sortart = k->art; ab = k->ab; vn = k->vn; vp = k->vp; for (i = 0; i < 8; i++) scpy(vl[i], k->vl[i], PFL);
+        scpy(sname, k->s, sizeof sname);
+    }
+}
+static BYTE karte(BYTE neu)                       /* Karte neu zeigen; 0 = ihr Ordner ist nicht lesbar, alles bleibt */
+{
+    KARTE FAR *k; static char z[PFL]; BYTE alt = ka, r;
+    if (!hk || !(k = (KARTE FAR *)MemLock(hk))) return 0;
+    kcopy(&k[alt], 1); kcopy(&k[neu], 0); scpy(z, pf, sizeof z); ka = neu; vnicht = 1; pfeil();
+    if (z[0] == '/') { leeren(); li(TA_ANZAHL, 0, 0xFFFF); }
+    if (!(r = hin(z))) { static char st2[sizeof st]; scpy(st2, st, sizeof st2); kcopy(&k[alt], 0); ka = alt; vnicht = 1; pfeil(); if (z[0] == '/') hin(pf); sname[0] = 0; vnicht = 0; status(st2); }
+    MemUnlock(hk); karten_text(); prz("Karte ", (WORD)(ka + 1)); return r;
+}
+static void leiste_karten(void)                   /* REGISTER ab der zweiten Karte */
+{
+    if (kn > 1 && !wr) { regh = (short)(th + (klein ? 5 : 8)); wr = CreateWindow(CL_REGISTER, "", WS_CHILD | WS_VISIBLE, 0, kopfh, 100, regh, hw, ID_REG, hi); }
+    else if (kn < 2 && wr) { DestroyWindow(wr); wr = 0; }
+    if (!wr) regh = 0;
+    groesse(); SetFocus(inliste ? wl : wb);
+}
+static void karte_auf(LPCSTR p)                   /* neue Karte rechts daneben, zeigt Ordner p */
+{
+    KARTE FAR *k; WORD i, j; static char t[PFL];
+    if (kn >= KMAX) { statz(35, ""); return; }
+    if (!hk && !(hk = MemAlloc((DWORD)KMAX * sizeof(KARTE), MEM_MOVABLE))) { statz(32, ""); return; }
+    if (!(k = (KARTE FAR *)MemLock(hk))) return;
+    scpy(t, p, sizeof t);
+    for (i = kn; i > (WORD)ka + 1; i--) k[i] = k[i - 1];
+    kcopy(&k[ka + 1], 1); j = kn++; leiste_karten();
+    if (!wr) { kn = (BYTE)j; MemUnlock(hk); statz(15, "RDCTLX.MOD"); return; }
+    if (vgl(t, pf)) { fcpy(k[ka + 1].pf, t, PFL); fcpy(k[ka + 1].vl[0], t, PFL); k[ka + 1].vn = 1; k[ka + 1].vp = 0; k[ka + 1].s[0] = 0; }   /* anderer Ordner: eigener Verlauf */
+    MemUnlock(hk);
+    if (!karte((BYTE)(ka + 1))) { if ((k = (KARTE FAR *)MemLock(hk)) != 0) { for (i = ka + 1; i + 1 < kn; i++) k[i] = k[i + 1]; MemUnlock(hk); } kn--; leiste_karten(); }
+}
+static void karte_zu(void)                        /* die gezeigte schliessen, die linke daneben zeigen */
+{
+    KARTE FAR *k; WORD i, weg = ka;
+    if (kn < 2 || !karte((BYTE)(weg ? weg - 1 : 1)) || !(k = (KARTE FAR *)MemLock(hk))) return;
+    for (i = weg; i + 1 < kn; i++) k[i] = k[i + 1];
+    MemUnlock(hk); kn--; if (ka > weg) ka--; leiste_karten(); prz("Karten ", kn);
+}
+static void karte_ordner(void)                    /* Ordner unter dem Cursor bzw. im Baum in eine neue Karte */
+{
+    char t[PFL]; WORD cur = cursor();
+    if (!inliste) kpfad((WORD)ba(BA_GETSEL, 0, 0), t);
+    else {
+        if (cur >= n || slen(pf) + FN + 1 > PFL) return;
+        scpy(t, pf, sizeof t); if (istftp() && t[1]) scat(t, "/", sizeof t);
+        sperr(); cur = L[cur].attr & FA_DIR ? L[cur].nm : 0xFFFF; if (cur != 0xFFFF) scat(t, N + cur, sizeof t); los();
+        if (cur == 0xFFFF) return; if (!istftp()) scat(t, "\\", sizeof t);
+    }
+    if (t[0]) karte_auf(t);
+}
 
 /* Dateien startet die Shell: sie kennt Zuordnung, Startart, Bedarf und DOS-Programme. Ohne Shell nur RD2-Programme. */
 static void starten(LPCSTR p)
@@ -675,6 +767,8 @@ static void haken(void)
     an(CM_EIN, ClipGet(CF_FILES) != 0);
     i = cursor(); sperr(); da = (BYTE)(inliste && !istftp() && i < n && !(L[i].attr & FA_DIR)); los(); an(CM_EDIT, da); an(CM_ZEIG, da);
     an(CM_EIGEN, !istftp() && (!inliste || n)); MenuEnable(mn, CM_SUCH, !istftp());
+    MenuEnable(mn, CM_KNEU, kn < KMAX); MenuEnable(mn, CM_KZU, kn > 1); MenuEnable(mn, CM_KWEITER, kn > 1);
+    i = cursor(); sperr(); da = (BYTE)(!inliste || (i < n && (L[i].attr & FA_DIR))); los(); if (mk) MenuEnable(mk, CM_KORDNER, da && kn < KMAX);
     MenuEnable(mn, CM_ABBR, farbeit != 0);
     MenuEnable(mn, CM_OEFFNEN, n != 0); MenuEnable(mn, CM_ZURUECK, vp > 0); MenuEnable(mn, CM_VOR, vp + 1 < vn);
     MenuEnable(mn, CM_HOCH, istftp() ? pf[1] != 0 : pf[3] != 0); MenuEnable(mn, CM_VERB, !ftpda); MenuEnable(mn, CM_TRENN, fm != 0);
@@ -709,6 +803,10 @@ static void befehl(WORD id)
     case CM_VERST: verst = !verst; neu_lesen(); break;
     case CM_DISKSYM: { char ini[80]; disksym = !disksym; ini_datei(ini, sizeof ini); ProfileSetStr(ini, "Dateimanager", "DiskSymbole", disksym ? "1" : "0"); li(TA_NEU, 0xFFFF, 0); break; }
     case CM_BAUM: baum_an = !baum_an; groesse(); if (baum_an) baum_zeigen(); else fokus(1); break;
+    case CM_KNEU: karte_auf(pf); break;
+    case CM_KZU: karte_zu(); break;
+    case CM_KWEITER: if (kn > 1) karte((BYTE)((ka + 1) % kn)); break;
+    case CM_KORDNER: karte_ordner(); break;
     case CM_ZURUECK: verlauf(-1); break;
     case CM_VOR: verlauf(1); break;
     case CM_HOCH: hoch(); break;
@@ -721,7 +819,7 @@ static void befehl(WORD id)
 static void kontext(HWND w) { POINT p; DWORD o = SendMessage(w, C_GETPOS, 0, 0); p.x = (short)LOWORD(o); p.y = (short)HIWORD(o); ClientToScreen(w, &p); if (!mk && !(mk = MenuLoad(hi, 2))) return; haken(); befehl(MenuPopup(w, mk, 0, p.x, p.y)); }
 static BYTE taste(WORD k, WORD ks)                /* was Liste und Baum nicht brauchen; 1 = verbraucht */
 {
-    if (k == K_TAB) { fokus((BYTE)!inliste); return 1; }
+    if (k == K_TAB && !(ks & KS_CTRL)) { fokus((BYTE)!inliste); return 1; }
     if (k == K_BACK) { hoch(); return 1; }
     if (k == K_F5 || (k == 18 && (ks & KS_CTRL))) { neu_lesen(); return 1; }
     if (k == 0x19B || (k == K_LEFT && (ks & KS_ALT))) { verlauf(-1); return 1; }
@@ -729,6 +827,9 @@ static BYTE taste(WORD k, WORD ks)                /* was Liste und Baum nicht br
     if (k == K_F3 || k == K_F4) { ansehen((WORD)(k == K_F3 ? CM_ZEIG : CM_EDIT)); return 1; }
     if ((k == K_ENTER || k == 0x11C) && (ks & KS_ALT)) { eigenschaften(); return 1; }   /* 11C: erweitertes BIOS */
     if (k == 6 && (ks & KS_CTRL)) { suchen(); return 1; }
+    if (ks & KS_CTRL) { if (k == 20) { befehl(CM_KNEU); return 1; } if (k == 23) { befehl(CM_KZU); return 1; } if (k == 10) { karte_ordner(); return 1; } }   /* Strg+T, W, Eingabe */
+    if (k == 0x194 || (k == K_TAB && (ks & KS_CTRL))) { if (kn > 1) karte((BYTE)((ka + (ks & KS_SHIFT ? kn - 1 : 1)) % kn)); return 1; }
+    if ((ks & KS_ALT) && k >= 0x178 && k < (WORD)(0x178 + kn)) { if (k - 0x178 != ka) karte((BYTE)(k - 0x178)); return 1; }   /* Alt+1..4 */
     if (k == K_F2) { aktion(CM_NAME); return 1; }
     if (k == K_F7) { aktion(CM_ORDNER); return 1; }
     if (k == K_DEL) { aktion((WORD)(ks & KS_SHIFT ? CM_WEG : CM_LOESCH)); return 1; }
@@ -778,14 +879,16 @@ static DWORD RDCALLBACK proc(HWND w, WORD msg, WORD p1, DWORD p2)
     case M_ZEILE: lzeile((TABZEILE FAR *)p2); return 0;
     case M_ZEILEN: if (p2) sperr(); else los(); return 0;
     case M_SUCHE: return lsuche(LOWORD(p2), (char)HIWORD(p2));
-    case M_COMMAND: if (p1 == ID_LISTE) liste_meldet(HIWORD(p2)); else if (p1 == ID_BAUM) baum_meldet(HIWORD(p2)); else befehl(p1); return 0;
+    case M_COMMAND: if (p1 == ID_LISTE) liste_meldet(HIWORD(p2)); else if (p1 == ID_BAUM) baum_meldet(HIWORD(p2));
+        else if (p1 == ID_REG) { if (HIWORD(p2) == N_SELECT) { karte((BYTE)SendMessage(wr, L_GETSEL, 0, 0)); SetFocus(inliste ? wl : wb); } }
+         else befehl(p1); return 0;
     case M_KEY: if (taste(p1, HIWORD(p2))) return 0; break;
     case M_TIMER: if (p1 == U_BAUM) { baum_hin(); return 0; }   /* sonst: Uhr des FTP-Moduls */
     case M_NETSTATE: case M_NETRESOLVED: case M_NETCONNECT: case M_NETDATA: case M_NETSEND: case M_NETCLOSED: if (fm && fmsg) fmsg(w, msg, p1, p2); return 0;
     case M_FTP: ftp_meldung(p1, p2); return 0;
     case M_MODWEG: if (fm && !ftpda && !ftpwart) { ModFree(fm); fm = 0; } return 0;
     case M_CLOSE: DestroyWindow(w); return 0;
-    case M_DESTROY: wl = wb = wk = 0; if (fm) { scpy(pf, "C:\\", 4); fende(); } pr("Ende", ""); PostQuit(0); return 0;
+    case M_DESTROY: wl = wb = wk = wr = 0; if (fm) { scpy(pf, "C:\\", 4); fende(); } pr("Ende", ""); PostQuit(0); return 0;
     }
     return DefWindowProc(w, msg, p1, p2);
 }
@@ -837,6 +940,6 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     }
     if (fm) ModFree(fm);
     MenuFree(mn); if (mk) MenuFree(mk);
-    if (hl) MemFree(hl); if (hn) MemFree(hn);
+    if (hk) MemFree(hk); if (hl) MemFree(hl); if (hn) MemFree(hn);
     return 0;
 }
