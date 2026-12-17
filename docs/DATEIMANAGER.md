@@ -1,6 +1,6 @@
 # Dateimanager RDDATEI.EXE (Branch Dateimanager)
 
-Links Ordnerbaum, rechts Dateiliste, für Laufwerke und FTP-Server. Ersetzt am Ende RDFTP.EXE (RD > Dateimanager).
+Links Ordnerbaum, rechts Dateiliste, für Laufwerke und FTP-Server. Er hat am 17.12.2026 RDFTP.EXE ersetzt (RD > Dateimanager).
 Die Ordnerfenster des Schreibtischs bleiben. Aussehen und Bedienung nach Karstens DOS-Explorer, neu geschrieben.
 
 | Stufe | Inhalt | Stand |
@@ -10,7 +10,8 @@ Die Ordnerfenster des Schreibtischs bleiben. Aussehen und Bedienung nach Karsten
 | 3 | Eigenschaften, Anzeigen, Bearbeiten, Suchen | fertig (17.12.2026) |
 | 3 | Registerkarten | fertig (17.12.2026) |
 | 3 | ZIP packen und entpacken | fertig (17.12.2026) |
-| 4 | RDFTP entfernen, Menüpunkt umstellen, Hilfe, voller Testlauf | offen |
+| 4 | RDFTP entfernt, Menüpunkt, Hilfe (F1), Diskettensatz | fertig (17.12.2026) |
+| 5 | Ziehen mit der Maus (`docs/PLAN_SYMBOLE_ZIEHEN.md`, Teil B) | in Arbeit |
 
 ## Teile
 - `apps/datei/RDDATEI.C`: Fenster, Daten, Befehle. Liste, Baum und Knopfleiste sind Steuerelemente von RD2 (`RDLISTE.MOD`, `docs/LISTEN.md`).
@@ -45,7 +46,7 @@ keine Taste und keine Maus wartet, und nur für sichtbare Zeilen. Die Liste merk
 Ansicht > „Programmsymbole von Diskette“ (`RD2.INI [Dateimanager] DiskSymbole=1`), auf dem Server nie. Test: `test/symbole.sh`.
 
 ## Dateiaktionen
-F7 neuer Ordner, F2 umbenennen, Entf in den Müll (Umschalt+Entf endgültig), Strg+X/C/V ausschneiden, kopieren, einfügen,
+F7 neuer Ordner, „Neue Textdatei...“ (Menü Datei), F2 umbenennen, Entf in den Müll (Umschalt+Entf endgültig), Strg+X/C/V ausschneiden, kopieren, einfügen,
 „Kopieren nach...“ und „Verschieben nach...“ fragen nach dem Ziel. Dasselbe steht im Rechtsklickmenü. Im Baum gelten die
 Befehle für den gewählten Ordner. Die Zwischenablage benutzt das Format `CF_FILES` (`RD2.H`), andere Programme können mitmachen.
 Ändert ein anderes Programm Dateien (Nachricht `RD2_DATEIEN`), liest der Dateimanager den gezeigten Ordner neu.
@@ -60,8 +61,8 @@ Die Übertragung läuft im Hintergrund, die Statuszeile zeigt den Stand, Esc bri
 - Der Server hat keinen Müll (Löschen ist endgültig) und kann nicht selbst kopieren, nur verschieben.
 
 ## Platz
-RDDATEI.EXE und DATFTP.MOD stehen bis Stufe 4 in `tools/budget.txt` auf L (nicht im Diskettensatz). Auf die Netzdiskette
-passen sie erst, wenn RDFTP.EXE (19 KB) dort wegfällt, dann bleiben etwa 10 KB frei.
+RDDATEI.EXE, DATFTP.MOD, RDLISTE.MOD, RDSYMB.MOD, RDEIGEN.MOD und RDPACK.MOD liegen auf der Netzdiskette (Diskette 3). Damit das
+passt, ist RDUSB.SYS samt RDUSB.EXE auf Diskette 5 gezogen; den Treiber gibt es ohnehin erst ab 386. Frei bleiben 5 KB.
 
 ## Grenzen
 Ein FTP-Auftrag merkt sich bis 60000 Byte Namen; reicht das nicht oder ist ein Name zu lang, kommt am Ende ein Hinweis.

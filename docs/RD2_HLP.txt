@@ -7,6 +7,7 @@ Willkommen bei RetroDesk 2. Wählen Sie ein Thema:
 {Fenster|3}
 {Tastatur|4}
 {Dateien und Ordner|5}
+{Dateimanager|15}
 {Programme starten|6}
 {Zubehör|7}
 {DOS-Programme|8}
@@ -51,6 +52,7 @@ Siehe auch {Fenster|3} und {So benutzen Sie die Hilfe|13}.
 Ein Doppelklick auf ein Laufwerk oder einen Ordner öffnet ein Ordnerfenster. Dateien lassen sich kopieren, verschieben, umbenennen und löschen. Gibt es eine Datei am Ziel schon, fragt RD2 nach: "Alle" ersetzt ohne weitere Frage auch die übrigen Dateien dieses Vorgangs (Systemdateien fragen trotzdem).
 Beim Löschen, Überschreiben oder Verschieben wichtiger Systemdateien fragt RetroDesk 2 zusätzlich nach.
 Textdateien öffnet ein Doppelklick im Editor oder im Notizblock.
+Mit Ordnerbaum, Registerkarten und FTP-Server arbeitet der {Dateimanager|15}.
 @6 Programme starten
 RetroDesk-Programme und DOS-Programme starten mit einem Doppelklick im Ordnerfenster oder aus dem Programmmenü.
 Mit "Auf den Schreibtisch" legen Sie ein Programm als Symbol auf den {Schreibtisch|2}.
@@ -61,6 +63,7 @@ Uhr: große Anzeige, Uhrzeit stellen, auf Wunsch Netzzeit (siehe {Netzwerk|10});
 Notizblock: kurze Texte
 Rechner: Grundrechenarten
 Optionen: Klänge und weitere Einstellungen
+Dateimanager: siehe {Dateimanager|15}
 Netzwerk, FTP und IRC: siehe {Netzwerk|10}
 DOS-Fenster: DOS-Befehle wie DIR und CD
 @8 DOS-Programme
@@ -74,7 +77,7 @@ Unterstützt werden Epson-kompatible 9-Nadel-Drucker. Druck in eine Datei landet
 Ist der Drucker nicht bereit, fragt RetroDesk 2, ob es noch einmal versuchen soll.
 @10 Netzwerk
 RetroDesk 2 hat einen eigenen TCP/IP-Teil. Nötig ist ein Paketreiber für die Netzwerkkarte, der vor RetroDesk 2 geladen wird.
-Im Programm Netzwerk stellen Sie die Adresse ein (fest oder per DHCP). Danach gehen FTP, IRC und die Netzzeit der Uhr.
+Im Programm Netzwerk stellen Sie die Adresse ein (fest oder per DHCP). Danach gehen FTP (im {Dateimanager|15}), IRC und die Netzzeit der Uhr.
 Die Netzwerkprogramme liegen auf Diskette 3.
 @11 Disketten und Festplatte
 RetroDesk 2 kommt auf vier Disketten: 1 System (startfähig), 2 Programme, 3 Netz, 4 SDK.
@@ -98,4 +101,18 @@ Geben Sie den Zielordner an (Vorgabe C:\RD2). Fehlende Ordner werden angelegt.
 "Festplatte startfähig machen" überträgt den FreeDOS-Kern, wenn die Platte noch kein System hat. "CONFIG.SYS anpassen" trägt RetroDesk 2 als Shell ein; eine vorhandene CONFIG.SYS wird als CONFIG.RDA gesichert, und jedes Programm aus der AUTOEXEC.BAT wird einzeln abgefragt.
 Der Balken zeigt den Fortschritt über alle Disketten. Wenn eine Meldung danach fragt, legen Sie Diskette 2, 3 und zuletzt wieder Diskette 1 ein. Abbrechen lässt eine Diskette aus.
 Zum Schluss verlässt RetroDesk kurz die Grafik, um die Festplatte startfähig zu machen. Danach Diskette herausnehmen und neu starten.
+Zurück zum {Inhalt|0}.
+@15 Dateimanager
+Das Menü RD öffnet den Dateimanager: links der Ordnerbaum, rechts die Dateien. Er zeigt Laufwerke und den FTP-Server, der im {Netzwerk|10} unter Dienste eingetragen ist.
+Tab: zwischen Baum und Liste wechseln
+Eingabe: öffnen, Rückschritt: eine Ebene höher
+Alt+Links, Alt+Rechts: zurück und vorwärts
+Strg+L: Ordner eingeben, F5: neu lesen
+Leertaste, Strg+Klick: einzeln markieren, Umschalt+Pfeil: Bereich, Strg+A: alles
+Strg+X, Strg+C, Strg+V: ausschneiden, kopieren, einfügen
+F2: umbenennen, F7: neuer Ordner, Entf: in den Müll
+F3: anzeigen, F4: bearbeiten, Strg+F: suchen, Alt+Eingabe: Eigenschaften
+Strg+T: neue Karte, Strg+W: Karte schließen, Strg+Tab: nächste Karte
+Packen und Entpacken (ZIP) stehen im Menü Datei und im Menü der rechten Maustaste.
+Netz, "FTP verbinden" meldet sich beim Server an. Kopiert wird dort genauso, im Hintergrund; Esc bricht ab. Auf dem Server gelöschte Dateien kommen nicht in den Müll.
 Zurück zum {Inhalt|0}.

@@ -1,4 +1,4 @@
-# Kleiner FTP-Server fuer test/rdftp.sh: python3 test/ftpserver.py WURZEL PORT
+# Kleiner FTP-Server fuer test/datkopie.sh und test/ftpbench.sh: python3 test/ftpserver.py WURZEL PORT
 # Passiv mit Adresse 10.0.2.2 (QEMU-Benutzernetz), Unix-LIST, USER retro / PASS geheim.
 import socket, threading, os, sys, time
 wurzel, port = os.path.abspath(sys.argv[1]), int(sys.argv[2])

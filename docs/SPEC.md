@@ -383,8 +383,9 @@ Siehe `tools/budget.txt`. Ab Phase 1 prüft der Build jede Datei und rechnet jed
 |---|---|---|---|
 | 1 | `RD2SYSTEM` | bootfähig: FreeDOS-Kern (8086-Fassung, GPL) oder eigenes DOS per `SYS A:`, RDMAUS (eigener Maustreiber), RDKEYB, Kern, RDGDI/X, RDKX, RDUSER, RDCTL/X, RDSND, Grafiktreiber CGA/HGC/VGA, Lautsprecher, Schriften, Sprachen, RD2SETUP, SHELL (Desktop, Dateimanager), Start der Installation, `COPYING`, `LIZENZ.TXT` | höchstens 300 KB, damit ≥ 50 KB für `RD2.INI`, `RD2.STA` und Daten frei bleiben |
 | 2 | `RD2 PROG` | Werkzeuge (RDFDISK, RDFORMAT, RDDISK.MOD), Zubehör (Uhr, Notizblock, Rechner), RDCALC, RDEDIT, weitere Treiber (AdLib, Drucker), `COPYING` | 354 KB |
-| 3 | `RD2 NETZ` | RDNET, FTP, IRC, SNTP, weiteres | 354 KB |
+| 3 | `RD2 NETZ` | RDNET, IRC, SNTP, Dateimanager mit FTP und seinen Modulen, ZIP, FreeCOM | 354 KB |
 | 4 | `RD2 EXTRA` | SDK (Kopfdateien, RD2.LIB, Werkzeuge), Quelltext der GPL-Teile, weiteres | 354 KB |
+| 5 | `RD2 32` | 1,44 MB, ab 386: RD2/32, 32-Bit-SDK, USB-Treiber (RDUSB.SYS, RDUSB.EXE) | 1424 KB |
 
 Treiber, die zum Starten nötig sind (Grafik, Lautsprecher), bleiben auf Diskette 1. Lizenzen: [LIZENZ.md](LIZENZ.md).
 

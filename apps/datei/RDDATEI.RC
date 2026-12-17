@@ -35,6 +35,8 @@ TEXTE
  33 "Ausgeschnitten. Im Zielordner einfgen mit Strg+V."
  34 "Kopiert. Im Zielordner einfgen mit Strg+V."
  35 "Mehr als vier Karten gehen nicht."
+ 36 "Name der neuen Textdatei:"
+ 37 "Kann nicht anlegen: "
  40 "Kein FTP-Server eingetragen (RD > Netzwerk, Seite 4 Dienste)."
  41 "Verbinde mit "
  42 "Kein Netz (RD > Netzwerk)."
@@ -62,6 +64,7 @@ MENU 1
     ITEM "&Aktualisieren\tF5"        102
     TRENNER
     ITEM "Neuer O&rdner...\tF7"      110
+    ITEM "Neue &Textdatei..."        117
     ITEM "&Umbenennen...\tF2"        111
     ITEM "&L”schen\tEntf"            112
     TRENNER
@@ -124,6 +127,7 @@ MENU 2
     ITEM "&L”schen\tEntf"            112
     ITEM "&Umbenennen...\tF2"        111
     ITEM "Neuer O&rdner...\tF7"      110
+    ITEM "Neue &Textdatei..."        117
     TRENNER
     ITEM "&Packen (ZIP)..."          115
     ITEM "Entp&acken..."             116
@@ -166,6 +170,8 @@ TEXTE
  33 "Cut. Paste into the target folder with Ctrl+V."
  34 "Copied. Paste into the target folder with Ctrl+V."
  35 "Four tabs are the limit."
+ 36 "Name of the new text file:"
+ 37 "Cannot create: "
  40 "No FTP server set (RD > Network, page 4 Services)."
  41 "Connecting to "
  42 "No network (RD > Network)."
@@ -193,6 +199,7 @@ MENU 1
     ITEM "&Refresh\tF5"              102
     TRENNER
     ITEM "&New folder...\tF7"        110
+    ITEM "New text f&ile..."         117
     ITEM "Rena&me...\tF2"            111
     ITEM "&Delete\tDel"              112
     TRENNER
@@ -255,6 +262,7 @@ MENU 2
     ITEM "&Delete\tDel"              112
     ITEM "Rena&me...\tF2"            111
     ITEM "&New folder...\tF7"        110
+    ITEM "New text f&ile..."         117
     TRENNER
     ITEM "Pac&k (ZIP)..."            115
     ITEM "E&xtract..."               116

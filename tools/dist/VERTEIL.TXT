@@ -7,7 +7,7 @@ passt. Installation immer: starten, im Setup "I" waehlen.
 1_XT_360KB     PC XT, 8088/V20, 286 (16 Bit), 360-KB-Laufwerk
   RD2_1.IMG    Diskette 1 RD2SYSTEM: bootfaehig, FreeDOS-Kern, RD2, Setup
   RD2_2.IMG    Diskette 2 RD2 PROG: Programme, FDISK, FORMAT, Treiber
-  RD2_3.IMG    Diskette 3 RD2 NETZ: Netzwerk, FTP, IRC, FreeCOM
+  RD2_3.IMG    Diskette 3 RD2 NETZ: Netzwerk, Dateimanager, ZIP, IRC, FreeCOM
   RD2_4.IMG    Diskette 4 RD2 EXTRA: SDK fuer C und Pascal
 
 2_386_144MB    386, 486, Pentium (16 und 32 Bit), 1,44-MB-Laufwerk

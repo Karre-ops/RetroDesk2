@@ -523,7 +523,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     scpy(cs, ord, sizeof cs); scat(cs, "CONFIG.SYS", sizeof cs);
     hm = MemAlloc(2L * CMAX, MEM_MOVABLE);
     laden();
-    if (cmd && cmd[0] == 'L') { lstill = (BYTE)(cmd[1] == 'S'); if (tlad() != 1 && hm) MemFree(hm); return 0; }   /* RDFTP: nur Treiber laden */
+    if (cmd && cmd[0] == 'L') { lstill = (BYTE)(cmd[1] == 'S'); if (tlad() != 1 && hm) MemFree(hm); return 0; }   /* NetStart (RDTCP.MOD): nur Treiber laden */
     pr("bereit", "");
     for (;;) {
         r = DialogRun(inst, 20, 0, sproc, 0);

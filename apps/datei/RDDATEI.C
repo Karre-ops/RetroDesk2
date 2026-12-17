@@ -1,4 +1,4 @@
-/* RDDATEI.C - Dateimanager: links Ordnerbaum, rechts Dateiliste, fuer Laufwerke und FTP-Server (ersetzt spaeter RDFTP.EXE).
+/* RDDATEI.C - Dateimanager: links Ordnerbaum, rechts Dateiliste, fuer Laufwerke und FTP-Server (RD > Dateimanager).
  * Stufe 1 (16.12.2026): Baum, Liste, Sortieren, Auswahl, Oeffnen, Zurueck/Vorwaerts, FTP verbinden und ansehen.
  * Stufe 2 (17.12.2026): Dateiaktionen. Auf Laufwerken macht alles FileJob (RD2), mit dem Server DATFTP.MOD (FtpAuftrag).
  * Aussehen und Bedienung nach Karstens DOS-Explorer, neu geschrieben.
@@ -25,6 +25,7 @@
 #define CM_EIGEN   114
 #define CM_ZIP     115                            /* Auswahl packen, Datei.ZIP unter dem Cursor entpacken (FileJob, RDPACK.MOD) */
 #define CM_UNZIP   116
+#define CM_TEXT    117                            /* neue, leere Textdatei */
 #define CM_ALLE    201
 #define CM_UMKEHR  202
 #define CM_AUS     203
@@ -648,6 +649,19 @@ static void zip(WORD id)
     if ((p = (LPCSTR)MemLock(h)) != 0) { p += 2; fuehre_aus(FJ_ZIP, p, namen(p), "", FJF_FRAGE); MemUnlock(h); }
     MemFree(h);
 }
+static void neutext(void)                         /* leere Datei anlegen, Cursor darauf; vorhandene bleiben unberuehrt */
+{
+    char t[PFL]; short f; WORD i; if (istftp()) { statz(18, ""); return; }
+    buf[0] = 0; if (!InputBox(hw, StrGet(hi, 36), StrGet(hi, 1), buf, 12) || !buf[0]) return;
+    for (i = 0; buf[i]; i++) { buf[i] = gr(buf[i]); if (buf[i] == '\\' || buf[i] == ':' || buf[i] == ' ' || buf[i] == '*' || buf[i] == '?' || (buf[i] == '.' && i > 8)) break; }
+    if (buf[i]) { scpy(t, buf, sizeof t); statz(28, t); return; }
+    for (i = 0; buf[i] && buf[i] != '.'; i++) ;
+    if (!buf[i]) { buf[i > 8 ? 8 : i] = 0; scat(buf, ".TXT", sizeof buf); }
+    scpy(t, pf, sizeof t); scat(t, buf, sizeof t);
+    if (FileAttr(t, 0, 0) == 0xFFFF) { if ((f = FileCreate(t, 0)) < 0) { statz(37, t); return; } FileClose(f); }
+    for (i = slen(t); t[i - 1] != '\\'; i--) ;
+    scpy(sname, t + i, sizeof sname); auffrischen();
+}
 static void eigenschaften(void)                   /* Auswahl, Ordner im Baum oder Laufwerk */
 {
     static FILEJOB a; HMEM h = 0; LPCSTR p = 0; char t[PFL];
@@ -789,7 +803,7 @@ static void haken(void)
     { static const WORD br[] = { CM_NAME, CM_LOESCH, CM_AUS, CM_KOPIE, CM_NACHK, CM_NACHV }; for (i = 0; i < 6; i++) an(br[i], da); }
     an(CM_EIN, ClipGet(CF_FILES) != 0);
     i = cursor(); sperr(); da = (BYTE)(inliste && !istftp() && i < n && !(L[i].attr & FA_DIR)); los(); an(CM_EDIT, da); an(CM_ZEIG, da);
-    an(CM_EIGEN, !istftp() && (!inliste || n)); an(CM_ZIP, !istftp() && (!inliste || n)); an(CM_UNZIP, istzip()); MenuEnable(mn, CM_SUCH, !istftp());
+    an(CM_EIGEN, !istftp() && (!inliste || n)); an(CM_ZIP, !istftp() && (!inliste || n)); an(CM_UNZIP, istzip()); an(CM_TEXT, !istftp()); MenuEnable(mn, CM_SUCH, !istftp());
     MenuEnable(mn, CM_KNEU, kn < KMAX); MenuEnable(mn, CM_KZU, kn > 1); MenuEnable(mn, CM_KWEITER, kn > 1);
     i = cursor(); sperr(); da = (BYTE)(!inliste || (i < n && (L[i].attr & FA_DIR))); los(); if (mk) MenuEnable(mk, CM_KORDNER, da && kn < KMAX);
     MenuEnable(mn, CM_ABBR, farbeit != 0);
@@ -819,6 +833,7 @@ static void befehl(WORD id)
     case CM_SUCH: suchen(); break;
     case CM_EIGEN: eigenschaften(); break;
     case CM_ZIP: case CM_UNZIP: zip(id); break;
+    case CM_TEXT: neutext(); break;
     case CM_ENDE: DestroyWindow(hw); break;
     case CM_ALLE: alle(1); break;
     case CM_UMKEHR: alle(2); break;
@@ -848,6 +863,7 @@ static BYTE taste(WORD k, WORD ks)                /* was Liste und Baum nicht br
     if (k == K_F5 || (k == 18 && (ks & KS_CTRL))) { neu_lesen(); return 1; }
     if (k == 0x19B || (k == K_LEFT && (ks & KS_ALT))) { verlauf(-1); return 1; }
     if (k == 0x19D || (k == K_RIGHT && (ks & KS_ALT))) { verlauf(1); return 1; }
+    if (k == K_F1) { HelpShow(hw, "RD2.HLP", 15); return 1; }
     if (k == K_F3 || k == K_F4) { ansehen((WORD)(k == K_F3 ? CM_ZEIG : CM_EDIT)); return 1; }
     if ((k == K_ENTER || k == 0x11C) && (ks & KS_ALT)) { eigenschaften(); return 1; }   /* 11C: erweitertes BIOS */
     if (k == 6 && (ks & KS_CTRL)) { suchen(); return 1; }

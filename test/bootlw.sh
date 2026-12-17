@@ -1,6 +1,6 @@
 #!/bin/bash
 # Startlaufwerk (SYSINFO.bootlw, 29.10.2026): RD2 von C: gestartet, ohne Diskette. OPTIONEN.EXE (Testmodus ohne Ordner)
-# muss C:\CONFIG.SYS lesen ("Start an"), nicht A:. Vorher war bootlw fest 1 (A:): Optionen, RDNET, RDFTP, RDSHELL
+# muss C:\CONFIG.SYS lesen ("Start an"), nicht A:. Vorher war bootlw fest 1 (A:): Optionen, RDNET, RDDATEI, RDSHELL
 # wollten auf einer Festplatteninstallation die Diskette. Braucht obj/inst_hd.img aus test/install.sh (FALL=1).
 cd "$(dirname "$0")/.."
 S=/tmp/qmon_blw.sock; SER=obj/com1_blw.txt; export QMON=$S; F=0

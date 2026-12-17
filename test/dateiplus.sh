@@ -1,5 +1,5 @@
 #!/bin/bash
-# Dateimanager RDDATEI.EXE: Eigenschaften (RDEIGEN.MOD), Anzeigen (F3), Bearbeiten (F4), Suchen (Strg+F). QEMU, Rechner mit 1 MB, Testdiskette 1,44 MB.
+# Dateimanager RDDATEI.EXE: Eigenschaften (RDEIGEN.MOD), Anzeigen (F3), Bearbeiten (F4), Suchen (Strg+F), neue Textdatei, Hilfe (F1). QEMU, Rechner mit 1 MB, Testdiskette 1,44 MB.
 # Laeufe: vga, cga (deutsch) und en (VGA, englisch). Ohne Argument alle. Bilder obj/dplus_<lauf>_*.ppm, geprueft werden Protokoll und Diskette.
 cd "$(dirname "$0")/.."
 LAEUFE=${*:-vga cga en}; export PATH="$PATH:/usr/sbin"; D=obj/dplus; F=0
@@ -31,13 +31,15 @@ lauf() {
   nach "DATEI: anzeigen" f3 || return 1; sleep 4; t x; sleep 0.5; Q "screendump obj/dplus_${L}_6.ppm"; t esc; sleep 1.5
   nach "DATEI: bearbeiten" f4 || return 1; sleep 4; t x; sleep 0.5; Q "screendump obj/dplus_${L}_7.ppm"; t ctrl-s; sleep 2; t esc; sleep 1.5
   nach "EIGEN: Laufwerk" tab home alt-ret || return 1; Q "screendump obj/dplus_${L}_8.ppm"; t ret tab
+  t shift-f10; Q "screendump obj/dplus_${L}_9.ppm"; t $NT; nach "DATEI: Eintraege" l i e s ret || return 1; Q "screendump obj/dplus_${L}_10.ppm"
+  nach "HILFE: Start" f1 || return 1; sleep 2; Q "screendump obj/dplus_${L}_11.ppm"; t esc; sleep 2
   t alt-x
 }
 for L in $LAEUFE; do
-  IMG=obj/dplus_$L.img; SER=obj/dplus_$L.txt; SOCK=/tmp/qmon_dplus_$L.sock; G=VGA; RO=s; VE=v; AN=a; VZ=v; [ $L = cga ] && G=CGA; [ $L = en ] && { RO=r; VE=h; AN=v; VZ=h; }
-  printf '@echo off\nrem RDEIGEN.MOD RDKOPIE.MOD RDEDIT.EXE\nA:\\RD2\\RD2.EXE /NOMAUS /%s A:\\RD2\\RDDATEI.EXE T A:\\Q\\\nA:\\FDAPM.COM POWEROFF\n' $G > $D/ae.txt
+  IMG=obj/dplus_$L.img; SER=obj/dplus_$L.txt; SOCK=/tmp/qmon_dplus_$L.sock; G=VGA; RO=s; VE=v; AN=a; VZ=v; NT=t; [ $L = cga ] && G=CGA; [ $L = en ] && { RO=r; VE=h; AN=v; VZ=h; NT=i; }
+  printf '@echo off\nrem RDEIGEN.MOD RDKOPIE.MOD RDEDIT.EXE HILFE.EXE RDPRN.MOD\nA:\\RD2\\RD2.EXE /NOMAUS /%s A:\\RD2\\RDDATEI.EXE T A:\\Q\\\nA:\\FDAPM.COM POWEROFF\n' $G > $D/ae.txt
   FMT=1440 bash tools/mkdisk.sh $IMG $D/ae.txt >/dev/null || exit 1
-  mcopy -m -s -i $IMG $D/Q ::/; printf '[System]\r\nSprache=%s\r\n' $([ $L = en ] && echo EN || echo DE) > $D/RD2.INI; mcopy -o -i $IMG $D/RD2.INI ::/RD2/RD2.INI
+  mcopy -m -s -i $IMG $D/Q ::/; mcopy -o -i $IMG out/RD2.HLP ::/RD2/; printf '[System]\r\nSprache=%s\r\n' $([ $L = en ] && echo EN || echo DE) > $D/RD2.INI; mcopy -o -i $IMG $D/RD2.INI ::/RD2/RD2.INI
   rm -f $SER $SOCK obj/dplus_${L}_*.ppm; touch $SER
   timeout 300 qemu-system-i386 -m 1 -display none -no-reboot -rtc base=2026-10-28T12:00:00,clock=vm -drive file=$IMG,format=raw,if=floppy,index=0 -boot a -serial file:$SER -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 & QP=$!
   lauf || { wait $QP; continue; }
@@ -48,6 +50,7 @@ for L in $LAEUFE; do
   ok "Auswahl: 6 Dateien, 3 Ordner, 8.791 Bytes" "grep -qE ' 6 (Dateien|files), 3 (Ordner|folders), 8.791 ' $P"
   ok "BRIEF.TXT: schreibgeschuetzt und versteckt, ALT.TXT nur versteckt" "mattrib -i $IMG ::/Q/BRIEF.TXT | grep -q 'A *HR' && mattrib -i $IMG ::/Q/ALT.TXT | grep -q 'A *H ' "
   ok "Suche brie: 3 Treffer" "grep -qE 'EIGEN: Suche 3 (Treffer|matches) in A:.Q' $P"
+  ok "neue Textdatei LIES.TXT, leer" "mdir -i $IMG ::/Q/SUB/TIEF/LIES.TXT | grep -qE 'LIES +TXT +0 '"
   ok "Bearbeiten aendert die Datei, Anzeigen nicht" "[ \$(mtype -i $IMG ::/Q/SUB/TIEF/MEINBRIE.TXT | wc -c) = 51 ]"
 done
 exit $F

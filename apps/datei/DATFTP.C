@@ -1,5 +1,5 @@
 /* DATFTP.C - FTP-Teil des Dateimanagers als Modul (DATFTP.MOD), geladen erst beim Verbinden.
- * Aus apps/net/RDFTP.C uebernommen: RDTCP, Steuerverbindung zeilenweise, Daten passiv (PASV, immer an die Adresse
+ * Aus dem frueheren RDFTP.EXE uebernommen: RDTCP, Steuerverbindung zeilenweise, Daten passiv (PASV, immer an die Adresse
  * der Steuerverbindung). Server, Port, Benutzer, Kennwort aus RD2.INI [FTP].
  * Nicht verwerfbar (Flag 0): der Zustand der Verbindung liegt in den Daten des Moduls.
  * Auftraege (FtpAuftrag, Stufe 2): Laden, Senden, Loeschen, Umhaengen samt Ordnern. Warteschlange J aus Saetzen

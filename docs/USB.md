@@ -10,7 +10,7 @@ Stand 16.12.2026. Alles 16 Bit (Real Mode), Treiber ab 386.
 
 ## Einrichten
 
-1. `RDUSB.SYS` und `RDUSB.EXE` in den RD2-Ordner kopieren (z. B. `C:\RD2`).
+1. `RDUSB.SYS` und `RDUSB.EXE` in den RD2-Ordner kopieren (z. B. `C:\RD2`). Sie liegen auf Diskette 5 (RD2 32).
 2. In `CONFIG.SYS` eintragen und neu starten:
 
    ```
