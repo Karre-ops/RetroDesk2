@@ -3,6 +3,8 @@
 import socket, threading, os, sys, time
 wurzel, port = os.path.abspath(sys.argv[1]), int(sys.argv[2])
 def log(*a): print('host:', *a, flush=True)
+ZEIT = os.environ.get('ZEIT')                     # test/ftpbench.sh: Dauer je Datei
+def zeit(art, n, t0): s = time.time() - t0; log('ZEIT %s %d Bytes %.2f s %.1f KB/s' % (art, n, s, n / 1024 / s))
 def sitzung(c):
     f = c.makefile('rb'); cwd = '/'; pas = None; user = ''
     def tx(s): c.sendall((s + '\r\n').encode('latin-1'))
@@ -32,7 +34,7 @@ def sitzung(c):
             if not pas: tx('425 erst PASV'); continue
             p = pfad(a) if a else wurzel + cwd
             if k == 'RETR' and not os.path.isfile(p): tx('550 fehlt'); pas.close(); pas = None; continue
-            tx('150 Daten kommen'); d, _ = pas.accept(); pas.close(); pas = None
+            tx('150 Daten kommen'); d, _ = pas.accept(); pas.close(); pas = None; t0 = time.time()
             if k == 'LIST':
                 for n in sorted(os.listdir(p)):
                     q = os.path.join(p, n); dz = os.path.isdir(q)
@@ -43,6 +45,7 @@ def sitzung(c):
                     if 'langsam' in a:            # Abbruch mitten im Laden (test/datkopie.sh)
                         for i in range(0, len(b), 2000): d.sendall(b[i:i + 2000]); time.sleep(0.2)
                     else: d.sendall(b)
+                    if ZEIT: d.shutdown(socket.SHUT_WR); d.recv(1); zeit('laden', len(b), t0)   # bis der Rechner schliesst
                 except OSError: d.close(); tx('426 abgebrochen'); continue
             else:
                 b = b''
@@ -50,6 +53,7 @@ def sitzung(c):
                     x = d.recv(4096)
                     if not x: break
                     b += x
+                if ZEIT: zeit('senden', len(b), t0)
                 open(p, 'wb').write(b); log('STOR', a, len(b))
             d.close(); tx('226 fertig')
         elif k == 'SIZE' and not os.environ.get('OHNE_SIZE'):
