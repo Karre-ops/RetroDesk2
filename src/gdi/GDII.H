@@ -8,7 +8,7 @@
 /* Geraetekontexte: RDUSER setzt bei Fenster-DCs ox/oy, clip/nclip und danach *kclip = 1
    (Export 0x3C + 7 = DC-Tabelle, 0x3C + 8 = kclip). HDC n = dcs[n - 1]. */
 #define MAXDC   24
-#define MAXCLIP 16
+#define MAXCLIP 40
 typedef struct {
     BYTE  used, typ;                              /* typ 0 = Schirm, 1 = Bitmap */
     HBMP  bmp;
