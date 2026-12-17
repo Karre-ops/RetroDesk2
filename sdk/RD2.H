@@ -211,10 +211,13 @@ typedef struct {
 #define FJ_ATTR    8                              /* Attribute setzen (attr) */
 #define FJ_PROPS   9                              /* Eigenschaften zeigen, Attribute aendern; namen leer = Laufwerk. Macht RDEIGEN.MOD */
 #define FJ_FIND    10                             /* Dateien suchen: ab ordner, namen = Vorgabe fuer das Muster oder leer; ziel = gewaehlter Treffer (voller Pfad) */
+#define FJ_ZIP     11                             /* namen aus ordner in das Archiv ziel packen (RDPACK.MOD); gibt es das Archiv, kommen sie dazu */
+#define FJ_UNZIP   12                             /* namen = Archiv, weitere Namen = nur diese Eintraege ("ORDNER/" = alles darin); ziel = Ordner, leer = wie das Archiv */
 #define FJF_FRAGE  0x0001                         /* Ziel bzw. Namen eingeben lassen (ziel = Vorgabe), vor dem Loeschen fragen */
 #define FJF_ALLE   0x0002                         /* Vorhandenes ohne Frage ersetzen (Systemdateien fragen trotzdem) */
 #define FJF_STILL  0x0004                         /* keine Fragen und Meldungen: Vorhandenes und Systemdateien bleiben */
 #define FJF_KOPIE  0x0008                         /* Kopieren in denselben Ordner: unter neuem Namen, sonst geschieht nichts */
+#define FJF_PRUEF  0x0010                         /* FJ_UNZIP: nur pruefen, nichts schreiben */
 #define FJF_REST   0x8000                         /* Rueckgabe: etwas wurde uebersprungen */
 #define FJ_MELDUNG "RD2_DATEIEN"                  /* MsgRegister: p1 = Laufwerke (zwei Buchstaben), an alle anderen Programme nach jedem FileJob */
 typedef struct {

@@ -128,7 +128,7 @@ WORD Inflate(ZLESEN l, ZSCHREIB s, void *u, BYTE FAR *fenster, BYTE FAR *ein, WO
             if ((r = block()) != 0) break;
         } else if (typ == 2) {                    /* eigene Codes */
             WORD nl = bits(5) + 257, nd = bits(5) + 1, nc = bits(4) + 4;
-            BYTE cl[19];
+            static BYTE cl[19];                   /* static: auch im Modul (SS != DS) */
             if (nl > 286 || nd > 30) { r = ZE_DATEN; break; }
             for (i = 0; i < 19; i++) cl[i] = 0;
             for (i = 0; i < nc; i++) cl[ord[i]] = (BYTE)bits(3);

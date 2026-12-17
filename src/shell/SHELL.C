@@ -32,7 +32,7 @@
 #define CM_PDESK  112                             /* Ordner: Programm auf den Schreibtisch */
 #define CM_FEIG   113                             /* Datei-Eigenschaften (Alt+Eingabe) */
 #define CM_SUCH   114                             /* Dateien suchen ab dem Ordner (Strg+F) */
-#define CM_ZIP    115                             /* 115 hier entpacken, 116 entpacken nach, 117 packen (RDZIP.EXE) */
+#define CM_ZIP    115                             /* 115 hier entpacken, 116 entpacken nach, 117 packen (FileJob, RDPACK.MOD) */
 #define CM_LSUCH  304                             /* Dateien suchen auf dem Laufwerk */
 #define CM_DKOP   305                             /* Diskette kopieren (DKOPIE.EXE) */
 #define CM_PRUEF  306                             /* Datentraeger pruefen (DPRUEF.EXE X:) */
@@ -329,19 +329,6 @@ static void oeffnen(ORDNER *o)
     scpy(buf, o->pfad, sizeof buf); scat(buf, n, sizeof buf);
     starten(buf);
 }
-static void zip(ORDNER *o, WORD art)              /* RDZIP: 0 hier entpacken, 1 entpacken nach (fragt RDZIP), 2 Auswahl packen */
-{
-    EINTRAG FAR *e; char n[80], c[128]; short i, mk = 0;
-    if (o->sel < 0 || !werkzeug(n, "RDZIP.EXE") || !(e = (EINTRAG FAR *)MemLock(o->h))) return;
-    scpy(c, art == 2 ? "/N " : "/X ", sizeof c); scat(c, o->pfad, sizeof c);
-    if (art == 2) {
-        for (i = 0; i < o->n; i++) mk |= e[i].mark;
-        for (i = 0; i < o->n; i++) if ((mk ? e[i].mark : i == o->sel) && e[i].name[0] != '.') { scat(c, " ", sizeof c); scat(c, e[i].name, sizeof c); }
-    } else if (endung(e[o->sel].name, "ZIP")) { scat(c, e[o->sel].name, sizeof c); if (!art) { scat(c, " ", sizeof c); scat(c, o->pfad, sizeof c); } }
-    else c[0] = 0;
-    MemUnlock(o->h);
-    if (c[0]) TaskExec(n, c, SW_SHOW);
-}
 static void hoch(ORDNER *o)
 {
     short i = (short)slen(o->pfad) - 1;
@@ -381,10 +368,10 @@ static int betrifft(ORDNER *o, EINTRAG FAR *e, short i, short n) { return e[i].n
  * ziel 0: RD2 fragt, Vorgabe ist das zuletzt benutzte andere Fenster bzw. der jetzige Name */
 static void auftrag(ORDNER *o, WORD art, LPCSTR ziel)
 {
-    static const char * const was[] = { "", "kopiert", "verschoben", "geloescht", "Papierkorb", "", "umbenannt", "Ordner angelegt", "Attribute", "Attribute" };
+    static const char * const was[] = { "", "kopiert", "verschoben", "geloescht", "Papierkorb", "", "umbenannt", "Ordner angelegt", "Attribute", "Attribute", "", "gepackt", "entpackt" };
     FILEJOB a; EINTRAG FAR *e; HMEM h; char FAR *p; short i, mk = 0; WORD k = 0; LPCSTR s; ORDNER *z = ord(letzt);
     if (!o->h || !(e = (EINTRAG FAR *)MemLock(o->h))) return;
-    if (art != FJ_MKDIR && art != FJ_RENAME) for (i = 0; i < o->n; i++) mk += e[i].mark;
+    if (art != FJ_MKDIR && art != FJ_RENAME && art != FJ_UNZIP) for (i = 0; i < o->n; i++) mk += e[i].mark;
     if ((art != FJ_MKDIR && !anzahl(o, e)) || (art == FJ_RENAME && (o->sel < 0 || e[o->sel].name[0] == '.')) || !(h = MemAlloc((DWORD)o->n * 13 + 2, MEM_MOVABLE))) { MemUnlock(o->h); return; }
     p = (char FAR *)MemLock(h);
     for (i = 0; i < o->n; i++) if (betrifft(o, e, i, mk)) { for (s = e[i].name; (p[k++] = *s) != 0; s++) ; }
@@ -393,7 +380,7 @@ static void auftrag(ORDNER *o, WORD art, LPCSTR ziel)
     if (ziel) scpy(a.ziel, ziel, sizeof a.ziel); else if (art <= FJ_MOVE) scpy(a.ziel, z && z != o ? z->pfad : o->pfad, sizeof a.ziel);
     k = FileJob(GetActive(), &a) ? 0 : LastError();
     MemUnlock(h); MemFree(h);
-    { LPCSTR m = art == FJ_PROPS ? "RDEIGEN.MOD" : "RDKOPIE.MOD"; if (k == RD_ERR_NOTFOUND && !werkzeug(buf, m)) fehler(m, k); }
+    { LPCSTR m = art >= FJ_ZIP ? "RDPACK.MOD" : art == FJ_PROPS ? "RDEIGEN.MOD" : "RDKOPIE.MOD"; if (k == RD_ERR_NOTFOUND && !werkzeug(buf, m)) fehler(m, k); }
     if (a.fertig || (k != RD_ERR_ABORT && art != FJ_PROPS) || art <= FJ_MOVE) { dbg(was[a.art]); alle_neu(); }
 }
 /* ---- Datei-Eigenschaften: Name, Groesse, Datum/Zeit, Attribute (Schreibgeschuetzt, Versteckt, System, Archiv) ---- */
@@ -407,6 +394,13 @@ static WORD shx(WORD nr, LPSTR a, LPSTR b, WORD w)
     else r = f(inst, a, b, w);
     if (m) ModFree(m);
     return r;
+}
+static void zip(ORDNER *o, WORD art)              /* 0 hier entpacken, 1 entpacken nach (fragt), 2 Auswahl packen (fragt) */
+{
+    EINTRAG FAR *e; BYTE z;
+    if (o->sel < 0 || !(e = (EINTRAG FAR *)MemLock(o->h))) return;
+    z = (BYTE)endung(e[o->sel].name, "ZIP"); MemUnlock(o->h);
+    if (art == 2) auftrag(o, FJ_ZIP, 0); else if (z) auftrag(o, FJ_UNZIP, art ? 0 : (LPCSTR)o->pfad);
 }
 static void eigenschaften(ORDNER *o) { auftrag(o, FJ_PROPS, ""); }   /* Name, Groesse, Inhalt, Datum, Attribute, Startart: RDEIGEN.MOD */
 static ORDNER *ordner_auf(char l, LPCSTR pfad, RECT *wr);

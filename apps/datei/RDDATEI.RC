@@ -65,6 +65,8 @@ MENU 1
     ITEM "&Umbenennen...\tF2"        111
     ITEM "&L”schen\tEntf"            112
     TRENNER
+    ITEM "&Packen (ZIP)..."          115
+    ITEM "E&ntpacken..."             116
     ITEM "Eigens&chaften...\tAlt+Eingabe" 114
     TRENNER
     ITEM "Be&enden\tAlt+X"           109
@@ -123,6 +125,8 @@ MENU 2
     ITEM "&Umbenennen...\tF2"        111
     ITEM "Neuer O&rdner...\tF7"      110
     TRENNER
+    ITEM "&Packen (ZIP)..."          115
+    ITEM "Entp&acken..."             116
     ITEM "Eigens&chaften...\tAlt+Eingabe" 114
   ENDE
 ENDE
@@ -192,6 +196,8 @@ MENU 1
     ITEM "Rena&me...\tF2"            111
     ITEM "&Delete\tDel"              112
     TRENNER
+    ITEM "Pac&k (ZIP)..."            115
+    ITEM "Extrac&t..."               116
     ITEM "&Properties...\tAlt+Enter" 114
     TRENNER
     ITEM "E&xit\tAlt+X"              109
@@ -250,6 +256,8 @@ MENU 2
     ITEM "Rena&me...\tF2"            111
     ITEM "&New folder...\tF7"        110
     TRENNER
+    ITEM "Pac&k (ZIP)..."            115
+    ITEM "E&xtract..."               116
     ITEM "P&roperties...\tAlt+Enter" 114
   ENDE
 ENDE

@@ -23,6 +23,8 @@
 #define CM_LOESCH  112
 #define CM_WEG     113                            /* Umschalt+Entf: ohne Muell */
 #define CM_EIGEN   114
+#define CM_ZIP     115                            /* Auswahl packen, Datei.ZIP unter dem Cursor entpacken (FileJob, RDPACK.MOD) */
+#define CM_UNZIP   116
 #define CM_ALLE    201
 #define CM_UMKEHR  202
 #define CM_AUS     203
@@ -623,7 +625,28 @@ static void fuehre_aus(WORD art, LPCSTR o, LPCSTR nam, LPCSTR ziel, WORD fl)   /
     a.groesse = sizeof a; a.art = art; a.flags = fl; a.ordner = o; a.namen = nam; scpy(a.ziel, ziel, sizeof a.ziel); a.attr = 0;
     FileJob(hw, &a); if (!a.fertig) sname[0] = 0;   /* nichts geloescht: der Cursor bleibt */
     if (art == FJ_RENAME || art == FJ_MKDIR) { if (!LastError()) scpy(sname, a.ziel, sizeof sname); }
+    if (art >= FJ_ZIP && a.fertig) {              /* Cursor auf das neue Archiv bzw. den neuen Ordner, wenn er hier liegt */
+        WORD i = slen(a.ziel), k = slen(pf); if (i && a.ziel[i - 1] == '\\') a.ziel[--i] = 0;
+        while (i && a.ziel[i - 1] != '\\') i--;
+        if (i == k && k < sizeof a.ziel) { char c = a.ziel[i]; a.ziel[i] = 0; k = vgl(a.ziel, pf); a.ziel[i] = c; if (!k) scpy(sname, a.ziel + i, sizeof sname); }
+    } else if (art >= FJ_ZIP && LastError() == RD_ERR_NOTFOUND && FileAttr(o, 0, 0) != 0xFFFF) statz(15, "RDPACK.MOD");
     auffrischen(); baum_frisch(o); if (art <= FJ_MOVE) baum_frisch(a.ziel);
+}
+static BYTE istzip(void)                          /* liegt der Cursor auf einem lokalen Archiv? */
+{
+    WORD i = cursor(), l; BYTE r = 0; LPCSTR s; if (!inliste || istftp() || i >= n) return 0;
+    sperr(); s = N + L[i].nm; l = slen(s); r = (BYTE)(!(L[i].attr & FA_DIR) && l > 4 && !vgl(s + l - 4, ".ZIP")); los(); return r;
+}
+static void zip(WORD id)
+{
+    HMEM h; LPCSTR p; WORD i = cursor(); static char a[16]; if (istftp()) { statz(18, ""); return; }
+    if (id == CM_UNZIP) {
+        if (!istzip()) return;
+        sperr(); scpy(a, N + L[i].nm, 14); los(); a[slen(a) + 1] = 0; fuehre_aus(FJ_UNZIP, pf, a, "", FJF_FRAGE); return;
+    }
+    if (!(h = sammeln(FJ_COPY))) return;
+    if ((p = (LPCSTR)MemLock(h)) != 0) { p += 2; fuehre_aus(FJ_ZIP, p, namen(p), "", FJF_FRAGE); MemUnlock(h); }
+    MemFree(h);
 }
 static void eigenschaften(void)                   /* Auswahl, Ordner im Baum oder Laufwerk */
 {
@@ -766,7 +789,7 @@ static void haken(void)
     { static const WORD br[] = { CM_NAME, CM_LOESCH, CM_AUS, CM_KOPIE, CM_NACHK, CM_NACHV }; for (i = 0; i < 6; i++) an(br[i], da); }
     an(CM_EIN, ClipGet(CF_FILES) != 0);
     i = cursor(); sperr(); da = (BYTE)(inliste && !istftp() && i < n && !(L[i].attr & FA_DIR)); los(); an(CM_EDIT, da); an(CM_ZEIG, da);
-    an(CM_EIGEN, !istftp() && (!inliste || n)); MenuEnable(mn, CM_SUCH, !istftp());
+    an(CM_EIGEN, !istftp() && (!inliste || n)); an(CM_ZIP, !istftp() && (!inliste || n)); an(CM_UNZIP, istzip()); MenuEnable(mn, CM_SUCH, !istftp());
     MenuEnable(mn, CM_KNEU, kn < KMAX); MenuEnable(mn, CM_KZU, kn > 1); MenuEnable(mn, CM_KWEITER, kn > 1);
     i = cursor(); sperr(); da = (BYTE)(!inliste || (i < n && (L[i].attr & FA_DIR))); los(); if (mk) MenuEnable(mk, CM_KORDNER, da && kn < KMAX);
     MenuEnable(mn, CM_ABBR, farbeit != 0);
@@ -795,6 +818,7 @@ static void befehl(WORD id)
     case CM_EDIT: case CM_ZEIG: ansehen(id); break;
     case CM_SUCH: suchen(); break;
     case CM_EIGEN: eigenschaften(); break;
+    case CM_ZIP: case CM_UNZIP: zip(id); break;
     case CM_ENDE: DestroyWindow(hw); break;
     case CM_ALLE: alle(1); break;
     case CM_UMKEHR: alle(2); break;

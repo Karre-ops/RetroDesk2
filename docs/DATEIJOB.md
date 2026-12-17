@@ -16,6 +16,8 @@ Code: `src/ctl/RDKOPIE.C` (`RDKOPIE.MOD`, Systemdiskette). RDCTL lädt das Modul
 | `FJ_ATTR` | Attribute `attr` setzen | Einträge | – |
 | `FJ_PROPS` | Eigenschaften zeigen und ändern | Einträge, leer = Laufwerk | – |
 | `FJ_FIND` | Dateien suchen, ab `ordner` | leer oder Vorgabe für das Muster | Rückgabe: voller Pfad des gewählten Treffers |
+| `FJ_ZIP` | in ein ZIP-Archiv packen, Ordner samt Inhalt | Einträge in `ordner` | Archiv; gibt es das schon, kommen die Dateien dazu |
+| `FJ_UNZIP` | Archiv entpacken oder prüfen | Archiv in `ordner`, dahinter auf Wunsch einzelne Einträge (`ORDNER/` = alles darin) | Zielordner, leer = Ordner mit dem Namen des Archivs |
 
 `ordner` endet mit `\`. `namen` ist eine Liste `"A.TXT\0BILDER\0"` mit einer zusätzlichen 0 am Ende.
 
@@ -25,6 +27,7 @@ Code: `src/ctl/RDKOPIE.C` (`RDKOPIE.MOD`, Systemdiskette). RDCTL lädt das Modul
 | `FJF_ALLE` | Vorhandenes ohne Frage ersetzen |
 | `FJF_STILL` | keine Fragen und Meldungen; Vorhandenes und Systemdateien bleiben |
 | `FJF_KOPIE` | Kopieren in denselben Ordner legt `BRIEF1.TXT` an, sonst geschieht nichts |
+| `FJF_PRUEF` | `FJ_UNZIP` prüft nur die Prüfsummen und schreibt nichts |
 | `FJF_REST` | Rückgabe: etwas wurde übersprungen |
 
 Rückgabe `FALSE`: `LastError()` ist `RD_ERR_ABORT` (abgebrochen), ein anderes `RD_ERR_*` oder 100 bis 104 (Pfad zu lang,
@@ -47,11 +50,25 @@ benutzen dieselben Fenster.
 - `FJ_FIND`: Muster wie `*.TXT` oder `RD?.EXE`; ein Wort ohne `*`, `?` und Punkt passt irgendwo im Namen. Höchstens 1000
   Treffer, die Liste braucht `RDLISTE.MOD`. Esc bricht ab und zeigt, was bis dahin gefunden ist.
 
+## ZIP
+Macht `src/ctl/RDPACK.C` (`RDPACK.MOD`) mit dem Kern aus `apps/zip` (Deflate, Inflate, CRC). Das Modul belegt 36 KB, dazu 36 KB
+beim Entpacken und 71 KB beim Packen, nur für den Vorgang. Schreibtisch, Dateimanager und `RDZIP.EXE` benutzen es gemeinsam.
+
+- Entpacken: beliebig viele Einträge, lange Namen werden 8.3, Datum und Zeit kommen aus dem Archiv. Vorhandenes fragt (Ja, Alle, Nein,
+  Abbruch) und verschwindet erst nach vollständigem Entpacken mit richtiger Prüfsumme. `..` und Laufwerke im Archiv haben keine Wirkung.
+- Packen: Fenster 8 KB. Was nicht kleiner wird, liegt ungepackt im Archiv. Beim Hinzufügen bleiben lange Namen und Zusatzfelder der
+  alten Einträge erhalten, gleiche Namen werden ersetzt (der alte Inhalt bleibt als Lücke in der Datei). Das Inhaltsverzeichnis darf
+  60000 Bytes groß sein. Abbruch löscht ein neues Archiv; ein vorhandenes behält, was schon fertig gepackt ist. Leere Ordner kommen nicht mit.
+- Fehler zusätzlich zu `RD_ERR_*`: 110 Prüfsumme, 111 kein Archiv, 112 zu viele Einträge, 113 Pfad zu lang, 114 verschlüsselt oder
+  unbekannte Packart.
+
+Test: `test/datzip.sh`, `test/shellzip.sh`, `test/rdzip.sh`.
+
 ## Sicherheit
 - Das Alte verschwindet erst, wenn das Neue vollständig da ist. Beim Ersetzen entsteht zuerst `NAME.$$$`.
 - Halbe Kopien werden gelöscht, beim Verschieben bleibt die Quelle dann stehen. Kopien behalten Datum und Attribute.
 - Startdateien, Dateien mit Attribut System und der RD2-Ordner fragen immer noch einmal nach, Nein ist vorgewählt.
-- Es läuft immer nur ein Vorgang, ein zweites Programm wartet.
+- Es läuft je Modul immer nur ein Vorgang, ein zweites Programm wartet.
 
 ## Müll
 `X:\PAPIERK\Name` und je Eintrag eine Zeile `Name|alter Pfad` in `X:\PAPIERK\PAPIERK.LST`, nur auf Festplatten. DOS kann

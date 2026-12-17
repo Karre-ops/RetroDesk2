@@ -42,7 +42,7 @@ static void putflush(void)
 static WORD hw[2 * 286], hp[2 * 286], hs[286]; static BYTE hdp[2 * 286];
 static void laengen(const WORD *f, WORD n, BYTE *len, BYTE mx)
 {
-    WORD m, i, j, k, a, b, t, fx[286]; BYTE ok;
+    WORD m, i, j, k, a, b, t; BYTE ok; static WORD fx[286];   /* static: kleine Stapel */
     for (i = 0; i < n; i++) fx[i] = f[i];
     for (;;) {
         for (m = 0, i = 0; i < n; i++) { len[i] = 0; if (fx[i]) hs[m++] = i; }

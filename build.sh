@@ -46,7 +46,7 @@ for l in DE EN; do python3 tools/rdrc.py --lng src/lng/$l.RC $O/$l.LNG >/dev/nul
 modul() {   # $1 Quelle  $2 Datei  $3 Anzeigename  $4 Flags  [$5 Typ M/D  $6 Compiler-Optionen]
   wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk $6 -fo=obj/$2.obj $1
   local lib=clibm.lib; case " $6 " in *" -mc "*) lib=clibc.lib;; *" -ms "*) lib=clibs.lib;; esac   # kurze Aufrufe brauchen die passende Laufzeit (sonst Absturz bei 32-Bit-Multiplikation)
-  wlink option quiet format dos name $O/$2 file obj/rd2mod.obj,obj/$2.obj library $O/RD2.LIB,$WATCOM/lib286/dos/$lib option nodefaultlibs,stack=16,map=obj/$2.map disable 1172 >/dev/null
+  wlink option quiet format dos name $O/$2 file obj/rd2mod.obj,obj/$2.obj$MODOBJ library $O/RD2.LIB,$WATCOM/lib286/dos/$lib option nodefaultlibs,stack=16,map=obj/$2.map disable 1172 >/dev/null
   mv $O/$2.exe $O/$2 2>/dev/null || true
   python3 tools/rd2link.py $O/$2 "$3" --type ${5:-M} --flags $4 >/dev/null
 }
@@ -66,6 +66,8 @@ python3 tools/mksymb.py src/ctl/SYMBOLE.TXT obj/SYMBOLE.H || exit 1
 modul src/ctl/RDSYMB.C RDSYMB.MOD "Symbole" 0x0080 M "-ms -r -i=obj"   # kleine Symbole der Listen: Dateitypen, Programme (API 2.6)
 modul src/ctl/RDKOPIE.C RDKOPIE.MOD "Dateien" 0x0080 M "-ms -r"   # FileJob: kopieren, verschieben, loeschen, Muell (API 2.6)
 modul src/ctl/RDEIGEN.C RDEIGEN.MOD "Eigenschaften" 0x0080 M "-mc -r"   # FileJob: Eigenschaften, Suchen (API 2.6)
+for z in INFLATE DEFLATE CRC; do wcc -0 -mc -zu -os -s -zq -w4 -bt=dos -zl -r -i=sdk -fo=obj/zm_$z.obj apps/zip/$z.C || exit 1; done   # ZIP-Kern fuer das Modul
+MODOBJ=",obj/zm_INFLATE.obj,obj/zm_DEFLATE.obj,obj/zm_CRC.obj" modul src/ctl/RDPACK.C RDPACK.MOD "ZIP" 0x0080 M "-mc -r -i=apps/zip"   # FileJob: ZIP packen, entpacken, pruefen (API 2.6)
 modul src/disk/RDDISK.C RDDISK.MOD "Laufwerke" 0x0080 M -i=disk
 modul src/drv/GFX1.C CGA.DRV "CGA" 0 D -dCGA
 modul src/drv/GFX1.C HGC.DRV "Hercules" 0 D -dHGC
@@ -129,7 +131,7 @@ app apps/usb/RDUSB.C RDUSB.EXE "USB-Sticks"   # USB-Sticks suchen/auswerfen, Geg
 app apps/schoner/SCHONER.C SCHONER.EXE "Bildschirmschoner"
 app apps/edit/RDEDIT.C RDEDIT.EXE "Editor"
 for z in INFLATE DEFLATE CRC; do wcc -0 -mm -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/zk_$z.obj apps/zip/$z.C || exit 1; done   # ZIP-Kern (auch test/zip_kern.c)
-APPOBJ=",obj/zk_INFLATE.obj,obj/zk_DEFLATE.obj,obj/zk_CRC.obj" app apps/zip/RDZIP.C RDZIP.EXE "ZIP"
+app apps/zip/RDZIP.C RDZIP.EXE "ZIP"
 APPFLAGS="-i=apps/zip" APPOBJ=",obj/zk_INFLATE.obj,obj/zk_CRC.obj" app apps/averw/RD2AVERW.C RD2AVERW.EXE "Softwareverwaltung"   # RDP-Pakete (08.12.2026), Entpacken mit dem ZIP-Kern
 rm -rf obj/gruss && cp -r apps/averw/beispiel obj/gruss && cp $O/HALLO.EXE obj/gruss/GRUSS.EXE && python3 tools/mkrdp.py $O/GRUSS.RDP obj/gruss >/dev/null || exit 1   # Beispielpaket (HALLO als GRUSS)
 # RDFORMAT: RD2-Oberflaeche + FreeDOS FORMAT 0.92a (GPL v2); FreeDOS-Dateien mit src/disk/fdshim.h (DOS ueber RDDISK.MOD)

@@ -9,7 +9,7 @@ Die Ordnerfenster des Schreibtischs bleiben. Aussehen und Bedienung nach Karsten
 | 2 | Kopieren, Verschieben, Umbenennen, Löschen, FTP-Übertragung, Papierkorb mit Ordnern | fertig (17.12.2026) |
 | 3 | Eigenschaften, Anzeigen, Bearbeiten, Suchen | fertig (17.12.2026) |
 | 3 | Registerkarten | fertig (17.12.2026) |
-| 3 | ZIP | in Arbeit |
+| 3 | ZIP packen und entpacken | fertig (17.12.2026) |
 | 4 | RDFTP entfernen, Menüpunkt umstellen, Hilfe, voller Testlauf | offen |
 
 ## Teile
@@ -29,6 +29,9 @@ F3 zeigt die Datei an (Bilder und Archive mit ihrem Programm, alles andere in RD
 RDEDIT. Alt+Eingabe öffnet die Eigenschaften der Auswahl, im Baum auch die eines Laufwerks. Strg+F sucht ab dem gezeigten
 Ordner; „Öffnen“ zeigt den Ordner des Treffers mit dem Cursor darauf. Eigenschaften und Suche sind RD2-Fenster (`FileJob` mit
 `FJ_PROPS` und `FJ_FIND`, `docs/DATEIJOB.md`). Auf dem Server gibt es diese Befehle nicht. Test: `test/dateiplus.sh`.
+
+Datei > „Packen (ZIP)...“ packt die Auswahl, „Entpacken...“ das Archiv unter dem Cursor; beide fragen nach dem Ziel und stehen auch
+im Rechtsklickmenü (`FJ_ZIP`, `FJ_UNZIP`). Öffnen zeigt den Inhalt in RDZIP. Test: `test/datzip.sh`.
 
 ## Registerkarten
 Strg+T öffnet den gezeigten Ordner in einer neuen Karte, Strg+Eingabe den Ordner unter dem Cursor, Strg+W schließt, Strg+Tab
