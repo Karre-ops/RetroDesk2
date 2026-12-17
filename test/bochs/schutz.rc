@@ -1,7 +1,7 @@
 # Bochs fuer test/schutz32.sh: prueft Segmentgrenzen (QEMU nicht). DISK und LOG ersetzt das Skript.
 megs: 16
 cpu: model=pentium, ips=40000000
-romimage: file=/usr/share/bochs/BIOS-bochs-latest
+romimage: file=/usr/share/bochs/BIOS-bochs-legacy
 vgaromimage: file=/usr/share/vgabios/vgabios.bin
 floppya: 1_44=DISK, status=inserted
 boot: floppy
