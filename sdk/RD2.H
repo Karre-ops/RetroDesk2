@@ -742,7 +742,7 @@ typedef struct { WORD id, symbol; } LEISTENKNOPF;
 /* Zwischenablage */
 #define CF_TEXT 1
 #define CF_BITMAP 2
-#define CF_FILES 3
+#define CF_FILES 3                               /* WORD FJ_COPY oder FJ_MOVE, dann "X:\ORDNER\", Namen, je mit 0, am Ende 00 (wie FILEJOB); "/pfad" = FTP-Server */
 
 /* Ressourcentypen */
 #define RT_MENU 1

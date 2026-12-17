@@ -1,5 +1,6 @@
 /* RDDATEI.C - Dateimanager: links Ordnerbaum, rechts Dateiliste, fuer Laufwerke und FTP-Server (ersetzt spaeter RDFTP.EXE).
  * Stufe 1 (16.12.2026): Baum, Liste, Sortieren, Auswahl, Oeffnen, Zurueck/Vorwaerts, FTP verbinden und ansehen.
+ * Stufe 2 (17.12.2026): Dateiaktionen. Auf Laufwerken macht alles FileJob (RD2), mit dem Server DATFTP.MOD (FtpAuftrag).
  * Aussehen und Bedienung nach Karstens DOS-Explorer, neu geschrieben.
  *
  * Pfad pf: Laufwerk "C:\ORDNER\" (immer mit \ am Ende), Server "/pub" (ohne / am Ende). Das erste Zeichen '/' heisst FTP.
@@ -14,8 +15,18 @@
 #define CM_NEU     102
 #define CM_PFAD    103
 #define CM_ENDE    109
+#define CM_ORDNER  110
+#define CM_NAME    111
+#define CM_LOESCH  112
+#define CM_WEG     113                            /* Umschalt+Entf: ohne Muell */
 #define CM_ALLE    201
 #define CM_UMKEHR  202
+#define CM_AUS     203
+#define CM_KOPIE   204
+#define CM_EIN     205
+#define CM_NACHK   206
+#define CM_NACHV   207
+#define CM_ABBR    403
 #define CM_SORT    301                            /* 301..304 Name, Typ, Groesse, Datum */
 #define CM_AB      305
 #define CM_VERST   306
@@ -37,7 +48,7 @@
 typedef struct { WORD nm, dat, zeit; BYTE attr, mk; DWORD gr; } ENT;
 #define K_FTP  0x10                               /* eigene Bits im Baumknoten (BF_NUTZER) */
 #define K_DISK 0x20
-static HINST hi; static HWND hw, wb, wl, wk; static HMENU mn;
+static HINST hi; static HWND hw, wb, wl, wk; static HMENU mn, mk;   /* mk Rechtsklick */
 static short cw, th, cbr, cho;                    /* Zeichen, Fenster innen; wk Knopfleiste, wb Baum, wl Liste */
 static short yl, bl, kopfh;                       /* Oberkante Kopfzeile, Breite des Baums, Hoehe der Knopfzeile (0 = keine) */
 static BYTE test, mess, klein, baum_an = 1, zieht, inliste = 1; static short zx;
@@ -49,7 +60,8 @@ static BYTE sortart, ab, verst; static DWORD frei, summe; static WORD nmark; sta
 static char sname[FN];                            /* Cursor nach dem Lesen auf diesen Namen */
 
 static char vl[8][PFL]; static BYTE vn, vp;       /* Verlauf: vn Eintraege, vp der jetzige */
-static HMOD fm; static F_START fstart; static F_MSG fmsg; static F_ORDNER fordner; static F_ENDE fende;
+static HMOD fm; static F_START fstart; static F_MSG fmsg; static F_ORDNER fordner; static F_ENDE fende; static F_AUFTRAG fauf; static F_ANTWORT fantw; static F_ABBRUCH fabbr;
+static WORD mdat; static BYTE farbeit; static char lwort;            /* RD2_DATEIEN; farbeit: Auftrag an den Server laeuft */
 static BYTE ftpda, ftpwart, vnicht; static char fziel[PFL], srvname[40];   /* ftpwart: Antwort gehoert in die Liste */
 
 /* ---------------- Hilfen ---------------- */
@@ -331,7 +343,8 @@ static void ftp_hin(LPCSTR p)                     /* Server: verbinden, sonst Or
     if (!fm) {
         if (!(fm = ModLoad("DATFTP.MOD"))) { ftpwart = 0; vnicht = 0; statz(15, "DATFTP.MOD"); return; }
         fstart = (F_START)ModProc(fm, 1); fmsg = (F_MSG)ModProc(fm, 2); fordner = (F_ORDNER)ModProc(fm, 3); fende = (F_ENDE)ModProc(fm, 4);
-        if (!fstart || !fmsg || !fordner || !fende) { ModFree(fm); fm = 0; ftpwart = 0; vnicht = 0; statz(15, "DATFTP.MOD"); return; }
+        fauf = (F_AUFTRAG)ModProc(fm, 5); fantw = (F_ANTWORT)ModProc(fm, 6); fabbr = (F_ABBRUCH)ModProc(fm, 7);
+        if (!fstart || !fmsg || !fordner || !fende || !fauf || !fantw || !fabbr) { ModFree(fm); fm = 0; ftpwart = 0; vnicht = 0; statz(15, "DATFTP.MOD"); return; }
     }
     ini_datei(ini, sizeof ini); fstart(hw, ini, z, test);
 }
@@ -396,18 +409,180 @@ static void klappen(WORD i)                       /* N_AUF; Server: Unterordner 
 static void verbinden(void) { if (ftpda) return; ftp_hin(""); }
 static void trennen(void) { if (fm && fende) fende(); }
 
+/* ---------------- Dateiaktionen ---------------- */
+static void auffrischen(void)                     /* nach einem Vorgang; den Ordner selbst gibt es vielleicht nicht mehr */
+{
+    char t[PFL]; WORD l;
+    if (!sname[0]) { WORD c = cursor(); sperr(); if (c < n) scpy(sname, N + L[c].nm, sizeof sname); los(); }
+    scpy(t, pf, sizeof t);
+    if (!istftp()) while (t[3]) {
+        l = slen(t) - 1; t[l] = 0; if (FileAttr(t, 0, 0) != 0xFFFF) { t[l] = '\\'; break; }
+        while (t[l - 1] != '\\') l--;
+        t[l] = 0;
+    }
+    vnicht = 1; hin(t);
+}
+static void baum_frisch(LPCSTR p)                 /* aufgeklappten Ordner p im Baum neu lesen, wenn er nicht der gezeigte ist */
+{
+    WORD i, j; char s[FN]; LPCSTR q;
+    if (p[0] == '/' || !vgl(p, pf) || (i = kwurzel(0, gr(p[0]))) == 0xFFFF) return;
+    for (q = p + 3; *q && i != 0xFFFF; ) { for (j = 0; *q && *q != '\\'; q++) if (j < FN - 1) s[j++] = *q; s[j] = 0; if (*q) q++; i = (WORD)ba(BA_FIND, i, (DWORD)(LPCSTR)s); }
+    if (i != 0xFFFF && (kflags(i) & BF_AUF)) { kauf(i); baum_zeigen(); }
+}
+/* Auswahl als Block im Format CF_FILES: WORD art, Ordner, Namen. Im Baum der gewaehlte Ordner selbst. Serverordner mit / hinten. */
+static HMEM sammeln(WORD art)
+{
+    static char o[PFL]; HMEM h; char FAR *p, FAR *q; LPCSTR s; WORD i, c, l; DWORD g; BYTE ftp;
+    c = cursor(); scpy(o, pf, sizeof o); ftp = istftp();
+    if (!inliste) {
+        if ((i = (WORD)ba(BA_GETSEL, 0, 0)) == 0xFFFF || !ktiefe(i)) return 0;
+        kpfad(i, o); ftp = (BYTE)(o[0] == '/'); l = slen(o); if (!ftp) o[--l] = 0;
+        for (i = l; o[i - 1] != '\\' && o[i - 1] != '/'; i--) ;
+        if (!(h = MemAlloc(2 + l + 4, MEM_MOVABLE | MEM_SHARE)) || !(p = (char FAR *)MemLock(h))) { statz(32, ""); return 0; }
+        *(WORD FAR *)p = art; q = p + 2; for (c = 0; c < i; c++) *q++ = o[c];
+        if (ftp && i > 1) q--;                    /* "/pub", nicht "/pub/" */
+        *q++ = 0; while (o[c]) *q++ = o[c++]; if (ftp) *q++ = '/'; *q++ = 0; *q = 0;
+        MemUnlock(h); return h;
+    }
+    if (c >= n) return 0;
+    summen(); g = 2 + slen(o) + 2; sperr();
+    for (i = 0; i < n; i++) { if (nmark) { if ((i = (WORD)li(TA_NEXTWAHL, i, 0)) >= n) break; } else i = c; g += slen(N + L[i].nm) + 2; if (!nmark) break; }
+    los();
+    if (g > 65000UL || !(h = MemAlloc(g, MEM_MOVABLE | MEM_SHARE)) || !(p = (char FAR *)MemLock(h))) { statz(32, ""); return 0; }
+    *(WORD FAR *)p = art; q = p + 2; for (s = o; *s; ) *q++ = *s++; *q++ = 0; sperr();
+    for (i = 0; i < n; i++) {
+        if (nmark) { if ((i = (WORD)li(TA_NEXTWAHL, i, 0)) >= n) break; } else i = c;
+        for (s = N + L[i].nm; *s; ) *q++ = *s++;
+        if (ftp && (L[i].attr & FA_DIR)) *q++ = '/';
+        *q++ = 0; if (!nmark) break;
+    }
+    *q = 0; los(); MemUnlock(h); return h;
+}
+static void danach(void)                          /* Cursor nach dem Loeschen: naechster nicht markierter Eintrag, sonst der davor */
+{
+    WORD i, c = cursor(); sname[0] = 0; if (!inliste || c >= n) return;
+    for (i = c; i < n && (i == c || li(TA_GETWAHL, i, 0)); i++) ;
+    if (i >= n) for (i = c; i && (i == c || li(TA_GETWAHL, i, 0)); i--) ;
+    sperr(); scpy(sname, N + L[i].nm, sizeof sname); los();
+}
+static LPCSTR namen(LPCSTR o) { return o + slen(o) + 1; }
+static BYTE auftrag(WORD art, LPCSTR lokal, LPCSTR server, LPCSTR nam, LPCSTR neu)   /* an das FTP-Modul; 1 = laeuft */
+{
+    WORD r = ftpda && fm ? fauf(art, lokal, server, nam, neu) : 2;
+    if (r) { sname[0] = 0; statz(r == 1 ? 9 : r == 3 ? 32 : T_KEINEV, ""); return 0; }
+    farbeit = (BYTE)art; lwort = gr((art & 0x7F) <= FA_SENDEN ? lokal[0] : 0); return 1;
+}
+static void fuehre_aus(WORD art, LPCSTR o, LPCSTR nam, LPCSTR ziel, WORD fl)   /* FileJob und danach alles neu zeigen */
+{
+    static FILEJOB a;
+    a.groesse = sizeof a; a.art = art; a.flags = fl; a.ordner = o; a.namen = nam; scpy(a.ziel, ziel, sizeof a.ziel); a.attr = 0;
+    FileJob(hw, &a); if (!a.fertig) sname[0] = 0;   /* nichts geloescht: der Cursor bleibt */
+    if (art == FJ_RENAME || art == FJ_MKDIR) { if (!LastError()) scpy(sname, a.ziel, sizeof sname); }
+    auffrischen(); baum_frisch(o); if (art <= FJ_MOVE) baum_frisch(a.ziel);
+}
+static void uebertrage(WORD art, LPCSTR o, LPCSTR ziel)   /* kopieren oder verschieben, o = Ordner und Namen aus sammeln() */
+{
+    char z[PFL]; WORD l; BYTE v = (BYTE)(art == FJ_MOVE ? FA_WEG : 0);
+    scpy(z, ziel, sizeof z); l = slen(z);
+    if (o[0] != '/' && z[0] != '/') { fuehre_aus(art, o, namen(o), z, FJF_KOPIE); return; }
+    if (z[0] == '/') { if (l > 1 && z[l - 1] == '/') z[l - 1] = 0; }
+    else {
+        if (z[1] != ':' || z[2] != '\\') { statz(16, z); return; }
+        if (l > 3) { if (z[l - 1] == '\\') z[l - 1] = 0; l = FileAttr(z, 0, 0); if (l == 0xFFFF || !(l & FA_DIR)) { statz(16, z); return; } scat(z, "\\", sizeof z); }
+    }
+    if (o[0] != '/') auftrag(FA_SENDEN | v, o, z, namen(o), "");
+    else if (z[0] != '/') auftrag(FA_LADEN | v, z, o, namen(o), "");
+    else if (art == FJ_COPY) statz(30, "");
+    else if (vgl(o, z)) auftrag(FA_UM, z, o, namen(o), "");
+}
+static void aktion(WORD id)
+{
+    HMEM h; LPCSTR p; char t[PFL]; WORD i, c = 0; BYTE ftp;
+    if (id == CM_ORDNER) {
+        if (!istftp()) { fuehre_aus(FJ_MKDIR, pf, "", "", FJF_FRAGE); return; }
+        t[0] = 0; if (!InputBox(hw, StrGet(hi, 27), StrGet(hi, 1), t, FN - 1) || !t[0]) return;
+        for (i = 0; t[i]; i++) if (t[i] == '/' || t[i] == '\\') { statz(28, t); return; }
+        scpy(sname, t, sizeof sname); auftrag(FA_NEU, "", pf, t, ""); return;
+    }
+    if (id == CM_EIN) {
+        if (!(h = ClipGet(CF_FILES)) || !(p = (LPCSTR)MemLock(h))) return;
+        i = *(const WORD FAR *)p; uebertrage(i, p + 2, pf); MemUnlock(h);
+        if (i == FJ_MOVE && ClipOpen(hw)) { ClipEmpty(); ClipClose(); }   /* nur einmal einfuegen */
+        return;
+    }
+    if (!(h = sammeln((WORD)(id == CM_AUS ? FJ_MOVE : FJ_COPY)))) return;
+    if (id == CM_AUS || id == CM_KOPIE) {
+        if (ClipOpen(hw)) { ClipEmpty(); ClipSet(CF_FILES, h); ClipClose(); h = 0; statz(id == CM_AUS ? 33 : 34, ""); }
+        if (h) MemFree(h);
+        return;
+    }
+    p = (LPCSTR)MemLock(h) + 2; ftp = (BYTE)(p[0] == '/');
+    switch (id) {
+    case CM_NACHK: case CM_NACHV:
+        for (i = vn; i; i--) if (vgl(vl[i - 1], pf)) break;   /* Vorgabe: der zuletzt gezeigte andere Ordner */
+        scpy(t, i ? vl[i - 1] : pf, sizeof t);
+        if (InputBox(hw, StrGet(hi, id == CM_NACHK ? 22 : 23), StrGet(hi, 1), t, 80) && t[0]) uebertrage((WORD)(id == CM_NACHK ? FJ_COPY : FJ_MOVE), p, t);
+        break;
+    case CM_LOESCH: case CM_WEG:
+        danach();
+        if (!ftp) { fuehre_aus((WORD)(id == CM_WEG ? FJ_DELETE : FJ_TRASH), p, namen(p), "", FJF_FRAGE); break; }
+        for (p = namen(p); *p; p = namen(p)) c++;
+        p = (LPCSTR)MemLock(h) + 2; MemUnlock(h);
+        if (c > 1) { zahl(buf, c); scat(buf, StrGet(hi, 5), sizeof buf); } else { scpy(buf, namen(p), sizeof buf); if (buf[slen(buf) - 1] == '/') buf[slen(buf) - 1] = 0; }
+        scat(buf, StrGet(hi, 25), sizeof buf);
+        if (MsgBox(hw, buf, StrGet(hi, 1), MB_YESNO | MB_WARN) == ID_YES) auftrag(FA_LOESCH, "", p, namen(p), ""); else sname[0] = 0;
+        break;
+    case CM_NAME:
+        scpy(buf, namen(p), PFL); buf[slen(buf) + 1] = 0;   /* nur der erste (Cursor bzw. Auswahl) */
+        if (inliste) { i = cursor(); sperr(); scpy(buf, N + L[i].nm, PFL); if (ftp && (L[i].attr & FA_DIR)) scat(buf, "/", PFL); los(); buf[slen(buf) + 1] = 0; }
+        if (!ftp) { scpy(t, buf, sizeof t); t[slen(t) + 1] = 0; fuehre_aus(FJ_RENAME, p, t, t, FJF_FRAGE); break; }
+        { static char alt[FN + 2]; scpy(alt, buf, FN + 1); alt[slen(alt) + 1] = 0; scpy(t, alt, sizeof t); if (t[0] && t[slen(t) - 1] == '/') t[slen(t) - 1] = 0;
+          if (!InputBox(hw, StrGet(hi, 26), StrGet(hi, 1), t, FN - 1) || !t[0]) break;
+          for (i = 0; t[i]; i++) if (t[i] == '/' || t[i] == '\\') break;
+          if (t[i]) { statz(28, t); break; }
+          for (i = 0; t[i] && t[i] == alt[i]; i++) ;
+          if (!t[i] && (!alt[i] || alt[i] == '/')) break;   /* unveraendert */
+          scpy(sname, t, sizeof sname); auftrag(FA_UM, p, p, alt, t); }
+        break;
+    }
+    MemUnlock(h); MemFree(h);
+}
+static void andere(void)                          /* nach dem Laden vom Server: andere Programme lesen neu, wie nach FileJob */
+{
+    TASKINFO ti; HTASK k, ich = TaskSelf();
+    for (k = TaskFirst(&ti); k; k = TaskNext(k, &ti)) if (k != ich) PostTask(k, mdat, (WORD)((BYTE)lwort | (BYTE)lwort << 8), 0);
+}
+
 /* ---------------- Nachrichten des FTP-Moduls ---------------- */
 static void ftp_meldung(WORD art, DWORD p2)
 {
     FSTAND FAR *s = (FSTAND FAR *)p2; FDATEI FAR *f = (FDATEI FAR *)p2; WORD i;
+    if (!wl) { if (art == FM_WEG) ftpda = 0; return; }   /* das Fenster schliesst gerade: Baum und Liste gibt es nicht mehr */
     switch (art) {
     case FM_STAND: statz(s->nr, s->text); break;
     case FM_ANFANG: ftpda = 1; if (!ftpwart) break; leeren(); scpy(pf, (LPCSTR)p2, sizeof pf); li(TA_ANZAHL, 0, 0xFFFF); statz(T_LISTE, pf); break;
     case FM_DATEI: if (ftpwart) rein(f->name, f->attr, f->dat, f->zeit, f->gr); break;
     case FM_LISTE: if (!ftpwart) break; ftpwart = 0; da(); break;
+    case FM_LAUF: {
+        FLAUF FAR *u = (FLAUF FAR *)p2; char z[24];
+        scpy(buf, StrGet(hi, u->nr ? u->nr : 29), sizeof buf); scat(buf, u->name, sizeof buf);
+        if (u->nr) { scat(buf, "  ", sizeof buf); zahl(z, u->ist); scat(buf, z, sizeof buf); if (u->soll != 0xFFFFFFFFUL) { scat(buf, " / ", sizeof buf); zahl(z, u->soll); scat(buf, z, sizeof buf); } scat(buf, " Bytes", sizeof buf); }
+        scat(buf, "  (", sizeof buf); zahl(z, (DWORD)u->zahl + 1); scat(buf, z, sizeof buf); scat(buf, ")  Esc", sizeof buf); status(buf); UpdateWindow(hw); break; }
+    case FM_FRAGE: {
+        char t[PFL + 60]; short a; LPCSTR q = (LPCSTR)p2; if (!fm) break;
+        scpy(t, q, sizeof t); pr("Frage ", t); scat(t, StrGet(hi, 24), sizeof t); a = MsgBox(hw, t, StrGet(hi, 1), MB_YESALLNOCANCEL | MB_ASK);
+        if (fm) fantw((WORD)a);                   /* waehrend der Frage kann die Verbindung weg sein */
+        break; }
+    case FM_FERTIG:
+        if (!farbeit) break;
+        i = farbeit; farbeit = 0; scpy(buf, s->nr ? StrGet(hi, s->nr) : (LPCSTR)"", sizeof buf); if (s->nr) scat(buf, s->text, sizeof buf);
+        pr("Auftrag fertig ", buf); if (s->nr) sname[0] = 0;
+        { char t[sizeof buf]; scpy(t, buf, sizeof t); auffrischen(); if ((i & 0x7F) == FA_LADEN || (i & FA_WEG)) andere();
+          if (t[0]) { if (s->nr == T_ABBR) status(t); else MsgBox(hw, t, StrGet(hi, 1), MB_OK | MB_ERROR); } }
+        break;
     case FM_FEHLER: ftpda = 1; ftpwart = 0; vnicht = 0; sname[0] = 0; statz(s->nr, s->text); break;
     case FM_WEG:
-        ftpda = 0; ftpwart = 0; vnicht = 0; PostMessage(hw, M_MODWEG, 0, 0);
+        ftpda = 0; ftpwart = 0; farbeit = 0; vnicht = 0; PostMessage(hw, M_MODWEG, 0, 0);
         if ((i = kwurzel(1, 0)) != 0xFFFF) { ba(BA_LEER, i, 0); kleer(i, 0); }
         if (istftp()) { scpy(fziel, "", 2); for (i = vn; i; i--) if (vl[i - 1][0] != '/') { scpy(fziel, vl[i - 1], sizeof fziel); break; }
             if (!fziel[0]) { SYSINFO si; KernInfo(&si); fziel[0] = (char)('@' + (si.bootlw ? si.bootlw : 3)); fziel[1] = ':'; fziel[2] = '\\'; fziel[3] = 0; }
@@ -419,10 +594,13 @@ static void ftp_meldung(WORD art, DWORD p2)
 
 /* ---------------- Befehle ---------------- */
 static void pfeil(void) { li(TA_SORT, sortart == 2 ? 1 : sortart == 3 ? 2 : 0, ab); }   /* Typ steht im Namen */
+static void an(WORD id, BYTE a) { MenuEnable(mn, id, a); if (mk) MenuEnable(mk, id, a); }
 static void haken(void)
 {
-    WORD i; for (i = 0; i < 4; i++) MenuCheck(mn, (WORD)(CM_SORT + i), i == sortart);
+    WORD i; BYTE da = (BYTE)(inliste ? n != 0 : ktiefe((WORD)ba(BA_GETSEL, 0, 0)) != 0); for (i = 0; i < 4; i++) MenuCheck(mn, (WORD)(CM_SORT + i), i == sortart);
     MenuCheck(mn, CM_AB, ab); MenuCheck(mn, CM_VERST, verst); MenuCheck(mn, CM_BAUM, baum_an);
+    { static const WORD br[] = { CM_NAME, CM_LOESCH, CM_AUS, CM_KOPIE, CM_NACHK, CM_NACHV }; for (i = 0; i < 6; i++) an(br[i], da); }
+    an(CM_EIN, (BYTE)(ClipGet(CF_FILES) != 0)); MenuEnable(mn, CM_ABBR, farbeit != 0);
     MenuEnable(mn, CM_OEFFNEN, n != 0); MenuEnable(mn, CM_ZURUECK, vp > 0); MenuEnable(mn, CM_VOR, vp + 1 < vn);
     MenuEnable(mn, CM_HOCH, istftp() ? pf[1] != 0 : pf[3] != 0); MenuEnable(mn, CM_VERB, !ftpda); MenuEnable(mn, CM_TRENN, fm != 0);
 }
@@ -457,9 +635,11 @@ static void befehl(WORD id)
     case CM_HOCH: hoch(); break;
     case CM_VERB: verbinden(); break;
     case CM_TRENN: trennen(); break;
+    case CM_ABBR: if (farbeit && fm) fabbr(); break;
+    case CM_ORDNER: case CM_NAME: case CM_LOESCH: case CM_WEG: case CM_AUS: case CM_KOPIE: case CM_EIN: case CM_NACHK: case CM_NACHV: aktion(id); break;
     }
 }
-static void kontext(HWND w) { POINT p; DWORD o = SendMessage(w, C_GETPOS, 0, 0); p.x = (short)LOWORD(o); p.y = (short)HIWORD(o); ClientToScreen(w, &p); befehl(MenuPopup(w, mn, 0, p.x, p.y)); }
+static void kontext(HWND w) { POINT p; DWORD o = SendMessage(w, C_GETPOS, 0, 0); p.x = (short)LOWORD(o); p.y = (short)HIWORD(o); ClientToScreen(w, &p); if (!mk && !(mk = MenuLoad(hi, 2))) return; haken(); befehl(MenuPopup(w, mk, 0, p.x, p.y)); }
 static BYTE taste(WORD k, WORD ks)                /* was Liste und Baum nicht brauchen; 1 = verbraucht */
 {
     if (k == K_TAB) { fokus((BYTE)!inliste); return 1; }
@@ -467,6 +647,11 @@ static BYTE taste(WORD k, WORD ks)                /* was Liste und Baum nicht br
     if (k == K_F5 || (k == 18 && (ks & KS_CTRL))) { neu_lesen(); return 1; }
     if (k == 0x19B || (k == K_LEFT && (ks & KS_ALT))) { verlauf(-1); return 1; }
     if (k == 0x19D || (k == K_RIGHT && (ks & KS_ALT))) { verlauf(1); return 1; }
+    if (k == K_F2) { aktion(CM_NAME); return 1; }
+    if (k == K_F7) { aktion(CM_ORDNER); return 1; }
+    if (k == K_DEL) { aktion((WORD)(ks & KS_SHIFT ? CM_WEG : CM_LOESCH)); return 1; }
+    if (k == K_ESC && farbeit) { befehl(CM_ABBR); return 1; }
+    if (ks & KS_CTRL) { if (k == 24) { aktion(CM_AUS); return 1; } if (k == 3) { aktion(CM_KOPIE); return 1; } if (k == 22) { aktion(CM_EIN); return 1; } }
     if (k == 12 && (ks & KS_CTRL)) { befehl(CM_PFAD); return 1; }   /* Strg+L */
     if (k == 0x12D && (ks & KS_ALT)) { DestroyWindow(hw); return 1; }   /* Alt+X */
     return 0;
@@ -536,7 +721,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     if (cmd && *cmd) scpy(start, cmd, sizeof start); else DirGet(0, start);
     if (start[1] != ':') { SYSINFO si; KernInfo(&si); start[0] = (char)('@' + (si.bootlw ? si.bootlw : 3)); start[1] = ':'; start[2] = '\\'; start[3] = 0; }
     ini_datei(ini, sizeof ini); ProfileGetStr(ini, "FTP", "Server", "", srvname, sizeof srvname);
-    klasse("RdDatei", proc);
+    mdat = MsgRegister(FJ_MELDUNG); klasse("RdDatei", proc);
     d = GetDC(0); W = GetCaps(d, CAPS_W); H = GetCaps(d, CAPS_H); th = GetCaps(d, CAPS_TEXTH); cw = TextWidth(d, "M", 1); ReleaseDC(0, d);
     klein = (BYTE)(H < 300); if (W < 500) baum_an = 0;   /* CGA: keine Knopfzeile, der Pfad steht im Titel */
     bl = (short)(W / 100 * 27 + 10);
@@ -559,9 +744,15 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     }
     pr("bereit", "");
     if (autov) verbinden();
-    while (GetMessage(&m)) DispatchMessage(&m);
+    while (GetMessage(&m)) {
+        if (!m.w && m.msg == mdat && mdat) {      /* ein anderes Programm hat Dateien geaendert */
+            if (!istftp() && !ftpwart && ((char)(m.p1 & 0xFF) == pf[0] || (char)(m.p1 >> 8) == pf[0])) { pr("Neu wegen ", pf); sname[0] = 0; auffrischen(); }
+            continue;
+        }
+        DispatchMessage(&m);
+    }
     if (fm) ModFree(fm);
-    MenuFree(mn);
+    MenuFree(mn); if (mk) MenuFree(mk);
     if (hl) MemFree(hl); if (hn) MemFree(hn);
     return 0;
 }

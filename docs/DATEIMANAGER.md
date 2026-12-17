@@ -6,13 +6,14 @@ Die Ordnerfenster des Schreibtischs bleiben. Aussehen und Bedienung nach Karsten
 | Stufe | Inhalt | Stand |
 |---|---|---|
 | 1 | Baum, Liste, Sortieren, Auswahl, Öffnen, Zurück/Vorwärts, FTP verbinden und ansehen | fertig (16.12.2026) |
-| 2 | Kopieren, Verschieben, Umbenennen, Löschen, FTP-Übertragung, Papierkorb mit Ordnern | offen |
+| 2 | Kopieren, Verschieben, Umbenennen, Löschen, FTP-Übertragung, Papierkorb mit Ordnern | fertig (17.12.2026) |
 | 3 | ZIP, Bearbeiten, Anzeigen, Suchen, Eigenschaften, Register | offen |
 | 4 | RDFTP entfernen, Menüpunkt umstellen, Hilfe, voller Testlauf | offen |
 
 ## Teile
 - `apps/datei/RDDATEI.C`: Fenster, Daten, Befehle. Liste, Baum und Knopfleiste sind Steuerelemente von RD2 (`RDLISTE.MOD`, `docs/LISTEN.md`).
 - `apps/datei/DATFTP.C` (DATFTP.MOD): FTP, nur während einer Verbindung geladen. Meldet über `M_FTP` (`DATEI.H`).
+- `FileJob` (RD2, `docs/DATEIJOB.md`): alle Aktionen auf Laufwerken, samt Fragen, Fortschritt und Müll.
 - `src/shell/SHELL.C`: Nachricht `RD2_START` (p1 = HMEM mit Pfad). Dateien öffnet die Shell, weil sie Zuordnung,
   Startart, Bedarf und DOS-Programme kennt.
 
@@ -22,7 +23,27 @@ eingeben, F5 neu lesen, Buchstabe springt. Umschalt+Pfeil oder Umschalt+Klick w�
 Strg+Klick einzeln, Strg+A alles. Klick auf den Spaltenkopf ordnet, noch einmal andersherum. Trenner mit der Maus ziehen.
 Im Baum liest eine Pfeiltaste den Ordner erst nach einer halben Sekunde Ruhe, Diskette und Server nur mit Eingabe.
 
+## Dateiaktionen
+F7 neuer Ordner, F2 umbenennen, Entf in den Müll (Umschalt+Entf endgültig), Strg+X/C/V ausschneiden, kopieren, einfügen,
+„Kopieren nach...“ und „Verschieben nach...“ fragen nach dem Ziel. Dasselbe steht im Rechtsklickmenü. Im Baum gelten die
+Befehle für den gewählten Ordner. Die Zwischenablage benutzt das Format `CF_FILES` (`RD2.H`), andere Programme können mitmachen.
+Ändert ein anderes Programm Dateien (Nachricht `RD2_DATEIEN`), liest der Dateimanager den gezeigten Ordner neu.
+
+Mit dem Server geht alles genauso, auch mit ganzen Ordnern: laden, senden, verschieben, umbenennen, löschen, neuer Ordner.
+Die Übertragung läuft im Hintergrund, die Statuszeile zeigt den Stand, Esc bricht ab.
+- Laden schreibt nach `RD2FTP.$$$` und benennt erst nach vollständigem Empfang um. Verschieben löscht die Quelle erst danach.
+- Lange Servernamen werden auf 8.3 gekürzt. Ein gekürzter Name ersetzt nie etwas, er bekommt eine Nummer (`EINSEHR1.TXT`).
+- Vor dem Senden fragt das Modul den Server mit `SIZE`, ob es die Datei gibt. Kennt er `SIZE` nicht, kommt die Frage
+  „Ersetzen?“ vorsichtshalber immer.
+- Wird das Senden abgebrochen, löscht es die halbe Datei auf dem Server. Eine ersetzte alte Fassung ist dort dann weg.
+- Der Server hat keinen Müll (Löschen ist endgültig) und kann nicht selbst kopieren, nur verschieben.
+
+## Platz
+RDDATEI.EXE und DATFTP.MOD stehen bis Stufe 4 in `tools/budget.txt` auf L (nicht im Diskettensatz). Auf die Netzdiskette
+passen sie erst, wenn RDFTP.EXE (19 KB) dort wegfällt, dann bleiben etwa 10 KB frei.
+
 ## Grenzen
+Ein FTP-Auftrag merkt sich bis 60000 Byte Namen; reicht das nicht oder ist ein Name zu lang, kommt am Ende ein Hinweis.
 4000 Einträge bzw. 60000 Byte Namen je Ordner, danach Hinweis in der Statuszeile. Servernamen bis 47 Zeichen.
 
 ## Tempo
@@ -40,3 +61,5 @@ ScrollWindow ist langsam, weil RDGDI Schirm -> Schirm zeilenweise über einen Pu
 ist vorgesehen, aber in keinem Treiber vorhanden. Die Liste zeichnet deshalb nur die geänderten Zeichen.
 
 Test: `test/rddatei.sh` (A Tastatur und FTP mit 512 KB, B Maus und Shell, C Flackern mit gebremster CPU).
+
+Tests: `test/rddatei.sh` (Anzeige), `test/datkopie.sh` (Dateiaktionen: A Diskette und FTP mit 512 KB, B Festplatte, Müll, Schreibtisch).
