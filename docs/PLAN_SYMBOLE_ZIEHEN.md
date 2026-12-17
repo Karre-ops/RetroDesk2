@@ -1,7 +1,13 @@
 # Plan: Dateisymbole und Ziehen mit der Maus (Stufe 2b, vor Stufe 3)
 
-Stand 17.12.2026, noch nicht freigegeben, nichts davon ist programmiert. Beides wird Teil von RD2 (API 2.6) und gilt für
-Schreibtisch und Dateimanager gleich.
+**Umgesetzt am 17.12.2026.** Beides ist Teil von RD2 (API 2.6) und gilt für Schreibtisch und Dateimanager gleich. Dieser Text ist
+der ursprüngliche Plan und bleibt als Begründung stehen, „heute“ meint den Stand davor. Wie es jetzt ist, steht in `docs/LISTEN.md`
+(Symbole) und `docs/ZIEHEN.md` (Ziehen).
+
+Anders als geplant: `RDZIEH.MOD` hat knapp 10 KB statt 3 und liegt auf der Netzdiskette. `RDBILD` gibt es nicht, deshalb ist es kein Ziel.
+PAPIERK ist als Ziel dazugekommen. Zeichnet ein anderes Programm unter das wandernde Bild, kann ein Rest bleiben.
+
+Offen: Feld für `Ziehen=` in den Optionen, Prüfung auf echter Hardware, `test/ziehen.sh` für ein Ziel, das beim Ziehen geschlossen wird.
 
 ## Ausgangslage
 - Schreibtisch: zieht nur zwischen eigenen Fenstern (`SHELL.C`, `fallen()`), der Zeiger wird zur Hand. Programme zeigen ihr
