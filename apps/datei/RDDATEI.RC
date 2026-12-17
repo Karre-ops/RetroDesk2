@@ -53,14 +53,20 @@ ENDE
 MENU 1
   POPUP "&Datei"
     ITEM "™&ffnen\tEingabe"          101
+    ITEM "An&zeigen\tF3"             105
+    ITEM "&Bearbeiten\tF4"           104
+    TRENNER
     ITEM "&Gehe zu Ordner...\tStrg+L" 103
+    ITEM "&Suchen...\tStrg+F"        106
     ITEM "&Aktualisieren\tF5"        102
     TRENNER
     ITEM "Neuer O&rdner...\tF7"      110
     ITEM "&Umbenennen...\tF2"        111
     ITEM "&L”schen\tEntf"            112
     TRENNER
-    ITEM "&Beenden\tAlt+X"           109
+    ITEM "Eigens&chaften...\tAlt+Eingabe" 114
+    TRENNER
+    ITEM "Be&enden\tAlt+X"           109
   ENDE
   POPUP "&Bearbeiten"
     ITEM "Aus&schneiden\tStrg+X"     203
@@ -98,6 +104,8 @@ ENDE
 MENU 2
   POPUP "Datei"
     ITEM "™&ffnen\tEingabe"          101
+    ITEM "An&zeigen\tF3"             105
+    ITEM "&Bearbeiten\tF4"           104
     TRENNER
     ITEM "Aus&schneiden\tStrg+X"     203
     ITEM "&Kopieren\tStrg+C"         204
@@ -108,6 +116,8 @@ MENU 2
     ITEM "&L”schen\tEntf"            112
     ITEM "&Umbenennen...\tF2"        111
     ITEM "Neuer O&rdner...\tF7"      110
+    TRENNER
+    ITEM "Eigens&chaften...\tAlt+Eingabe" 114
   ENDE
 ENDE
 SPRACHE EN
@@ -164,12 +174,18 @@ ENDE
 MENU 1
   POPUP "&File"
     ITEM "&Open\tEnter"              101
+    ITEM "Vie&w\tF3"                105
+    ITEM "&Edit\tF4"                104
+    TRENNER
     ITEM "&Go to folder...\tCtrl+L"  103
+    ITEM "&Search...\tCtrl+F"       106
     ITEM "&Refresh\tF5"              102
     TRENNER
     ITEM "&New folder...\tF7"        110
     ITEM "Rena&me...\tF2"            111
     ITEM "&Delete\tDel"              112
+    TRENNER
+    ITEM "&Properties...\tAlt+Enter" 114
     TRENNER
     ITEM "E&xit\tAlt+X"              109
   ENDE
@@ -193,6 +209,7 @@ MENU 1
     TRENNER
     ITEM "Show &hidden"              306
     ITEM "Show t&ree"                307
+    ITEM "&Program icons from floppy" 311
     TRENNER
     ITEM "&Back\tAlt+Left"           308
     ITEM "&Forward\tAlt+Right"       309
@@ -208,6 +225,8 @@ ENDE
 MENU 2
   POPUP "File"
     ITEM "&Open\tEnter"              101
+    ITEM "Vie&w\tF3"                105
+    ITEM "&Edit\tF4"                104
     TRENNER
     ITEM "Cu&t\tCtrl+X"              203
     ITEM "&Copy\tCtrl+C"             204
@@ -218,6 +237,8 @@ MENU 2
     ITEM "&Delete\tDel"              112
     ITEM "Rena&me...\tF2"            111
     ITEM "&New folder...\tF7"        110
+    TRENNER
+    ITEM "P&roperties...\tAlt+Enter" 114
   ENDE
 ENDE
 SPRACHE ALLE

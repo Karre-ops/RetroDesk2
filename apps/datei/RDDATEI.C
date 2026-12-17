@@ -14,11 +14,15 @@
 #define CM_OEFFNEN 101
 #define CM_NEU     102
 #define CM_PFAD    103
+#define CM_EDIT    104
+#define CM_ZEIG    105                            /* RDBILD, RDZIP ..., sonst RDEDIT nur zum Lesen */
+#define CM_SUCH    106
 #define CM_ENDE    109
 #define CM_ORDNER  110
 #define CM_NAME    111
 #define CM_LOESCH  112
 #define CM_WEG     113                            /* Umschalt+Entf: ohne Muell */
+#define CM_EIGEN   114
 #define CM_ALLE    201
 #define CM_UMKEHR  202
 #define CM_AUS     203
@@ -430,6 +434,19 @@ static void oeffnen(void)
     scpy(t, pf, sizeof t); if (istftp() && t[1]) scat(t, "/", sizeof t); scat(t, s, sizeof t);
     if (o) hin(t); else if (istftp()) statz(18, ""); else starten(t);
 }
+static void ansehen(WORD id)                      /* Anzeigen und Bearbeiten: die Datei unter dem Cursor */
+{
+    char t[PFL], prog[80], c[PFL + 4]; SYSINFO si; WORD cur = cursor(), typ;
+    if (istftp()) { statz(18, ""); return; }
+    if (!inliste || cur >= n) return;
+    sperr(); typ = L[cur].attr & FA_DIR; scpy(t, pf, sizeof t); scat(t, N + L[cur].nm, sizeof t); los(); if (typ) return;
+    typ = FileType(t, 0, prog, sizeof prog); c[0] = 0;
+    if (id == CM_EDIT || !prog[0] || typ == SYM_TEXT) {
+        KernInfo(&si); scpy(prog, si.home, sizeof prog); if (prog[0] && prog[slen(prog) - 1] != '\\') scat(prog, "\\", sizeof prog); scat(prog, "RDEDIT.EXE", sizeof prog);
+        if (id == CM_ZEIG) scpy(c, "/L ", sizeof c);
+    }
+    scat(c, t, sizeof c); pr(id == CM_EDIT ? "bearbeiten " : "anzeigen ", t); if (!TaskExec(prog, c, SW_SHOW)) statz(15, prog);
+}
 static void baum_hin(void)                        /* gewaehlten Knoten oeffnen */
 {
     char t[PFL]; WORD i = (WORD)ba(BA_GETSEL, 0, 0); if (i == 0xFFFF) return;
@@ -515,6 +532,25 @@ static void fuehre_aus(WORD art, LPCSTR o, LPCSTR nam, LPCSTR ziel, WORD fl)   /
     FileJob(hw, &a); if (!a.fertig) sname[0] = 0;   /* nichts geloescht: der Cursor bleibt */
     if (art == FJ_RENAME || art == FJ_MKDIR) { if (!LastError()) scpy(sname, a.ziel, sizeof sname); }
     auffrischen(); baum_frisch(o); if (art <= FJ_MOVE) baum_frisch(a.ziel);
+}
+static void eigenschaften(void)                   /* Auswahl, Ordner im Baum oder Laufwerk */
+{
+    static FILEJOB a; HMEM h = 0; LPCSTR p = 0; char t[PFL];
+    if (istftp()) { statz(18, ""); return; }
+    kpfad((WORD)ba(BA_GETSEL, 0, 0), t); if (!inliste && t[0] == '/') return;
+    if (inliste || t[3]) { if (!(h = sammeln(FJ_COPY)) || !(p = (LPCSTR)MemLock(h))) { if (h) MemFree(h); return; } p += 2; }
+    a.groesse = sizeof a; a.art = FJ_PROPS; a.flags = 0; a.ordner = p ? p : (LPCSTR)t; a.namen = p ? namen(p) : (LPCSTR)""; a.ziel[0] = 0;
+    if (!FileJob(hw, &a) && LastError() == RD_ERR_NOTFOUND && !a.fertig) pr("Eigenschaften ", "Fehler");
+    if (a.fertig) { auffrischen(); if (p) baum_frisch(p); }
+    if (p) MemUnlock(h); if (h) MemFree(h);
+}
+static void suchen(void)                          /* ab dem gezeigten Ordner; zeigt den Ordner des Treffers, Cursor darauf */
+{
+    static FILEJOB a; WORD i; if (istftp()) return;
+    a.groesse = sizeof a; a.art = FJ_FIND; a.flags = 0; a.ordner = pf; a.namen = ""; a.ziel[0] = 0;
+    if (!FileJob(hw, &a)) { if (LastError() != RD_ERR_ABORT) statz(15, "RDEIGEN.MOD"); return; }
+    for (i = slen(a.ziel); i && a.ziel[i - 1] != '\\'; i--) ;
+    scpy(sname, a.ziel + i, sizeof sname); a.ziel[i] = 0; inliste = 1; hin(a.ziel);
 }
 static void uebertrage(WORD art, LPCSTR o, LPCSTR ziel)   /* kopieren oder verschieben, o = Ordner und Namen aus sammeln() */
 {
@@ -630,13 +666,16 @@ static void ftp_meldung(WORD art, DWORD p2)
 
 /* ---------------- Befehle ---------------- */
 static void pfeil(void) { li(TA_SORT, sortart == 2 ? 1 : sortart == 3 ? 2 : 0, ab); }   /* Typ steht im Namen */
-static void an(WORD id, BYTE a) { MenuEnable(mn, id, a); if (mk) MenuEnable(mk, id, a); }
+static void an(WORD id, WORD a) { MenuEnable(mn, id, a); if (mk) MenuEnable(mk, id, a); }
 static void haken(void)
 {
     WORD i; BYTE da = (BYTE)(inliste ? n != 0 : ktiefe((WORD)ba(BA_GETSEL, 0, 0)) != 0); for (i = 0; i < 4; i++) MenuCheck(mn, (WORD)(CM_SORT + i), i == sortart);
     MenuCheck(mn, CM_AB, ab); MenuCheck(mn, CM_VERST, verst); MenuCheck(mn, CM_BAUM, baum_an); MenuCheck(mn, CM_DISKSYM, disksym);
     { static const WORD br[] = { CM_NAME, CM_LOESCH, CM_AUS, CM_KOPIE, CM_NACHK, CM_NACHV }; for (i = 0; i < 6; i++) an(br[i], da); }
-    an(CM_EIN, (BYTE)(ClipGet(CF_FILES) != 0)); MenuEnable(mn, CM_ABBR, farbeit != 0);
+    an(CM_EIN, ClipGet(CF_FILES) != 0);
+    i = cursor(); sperr(); da = (BYTE)(inliste && !istftp() && i < n && !(L[i].attr & FA_DIR)); los(); an(CM_EDIT, da); an(CM_ZEIG, da);
+    an(CM_EIGEN, !istftp() && (!inliste || n)); MenuEnable(mn, CM_SUCH, !istftp());
+    MenuEnable(mn, CM_ABBR, farbeit != 0);
     MenuEnable(mn, CM_OEFFNEN, n != 0); MenuEnable(mn, CM_ZURUECK, vp > 0); MenuEnable(mn, CM_VOR, vp + 1 < vn);
     MenuEnable(mn, CM_HOCH, istftp() ? pf[1] != 0 : pf[3] != 0); MenuEnable(mn, CM_VERB, !ftpda); MenuEnable(mn, CM_TRENN, fm != 0);
 }
@@ -659,6 +698,9 @@ static void befehl(WORD id)
     case CM_OEFFNEN: if (inliste) oeffnen(); else baum_hin(); break;
     case CM_NEU: neu_lesen(); break;
     case CM_PFAD: { char t[PFL]; scpy(t, pf, sizeof t); if (InputBox(hw, StrGet(hi, 20), StrGet(hi, 1), t, 80) && t[0]) { if (t[0] != '/' && t[1] != ':') statz(16, t); else hin(t); } break; }
+    case CM_EDIT: case CM_ZEIG: ansehen(id); break;
+    case CM_SUCH: suchen(); break;
+    case CM_EIGEN: eigenschaften(); break;
     case CM_ENDE: DestroyWindow(hw); break;
     case CM_ALLE: alle(1); break;
     case CM_UMKEHR: alle(2); break;
@@ -684,6 +726,9 @@ static BYTE taste(WORD k, WORD ks)                /* was Liste und Baum nicht br
     if (k == K_F5 || (k == 18 && (ks & KS_CTRL))) { neu_lesen(); return 1; }
     if (k == 0x19B || (k == K_LEFT && (ks & KS_ALT))) { verlauf(-1); return 1; }
     if (k == 0x19D || (k == K_RIGHT && (ks & KS_ALT))) { verlauf(1); return 1; }
+    if (k == K_F3 || k == K_F4) { ansehen((WORD)(k == K_F3 ? CM_ZEIG : CM_EDIT)); return 1; }
+    if ((k == K_ENTER || k == 0x11C) && (ks & KS_ALT)) { eigenschaften(); return 1; }   /* 11C: erweitertes BIOS */
+    if (k == 6 && (ks & KS_CTRL)) { suchen(); return 1; }
     if (k == K_F2) { aktion(CM_NAME); return 1; }
     if (k == K_F7) { aktion(CM_ORDNER); return 1; }
     if (k == K_DEL) { aktion((WORD)(ks & KS_SHIFT ? CM_WEG : CM_LOESCH)); return 1; }

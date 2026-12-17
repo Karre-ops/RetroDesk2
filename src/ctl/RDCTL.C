@@ -768,7 +768,7 @@ static BOOL extern_(LPCSTR mod, HWND w, void FAR *x)   /* Export 2 eines Moduls 
     return r;
 }
 BOOL RDEXPORT c_FileDialog(HWND owner, FILEDLG FAR *fd) { return extern_("RDCTLX.MOD", owner, fd); }
-BOOL RDEXPORT c_FileJob(HWND owner, FILEJOB FAR *a) { return extern_("RDKOPIE.MOD", owner, a); }
+BOOL RDEXPORT c_FileJob(HWND owner, FILEJOB FAR *a) { return extern_(a && a->art >= FJ_PROPS ? "RDEIGEN.MOD" : "RDKOPIE.MOD", owner, a); }
 void RDEXPORT c_DialogEnd(HWND dlg, short e) { SetWindowData(dlg, 2, DLG_ENDE | (WORD)e); }
 HWND RDEXPORT c_DlgItem(HWND dlg, WORD id)
 {

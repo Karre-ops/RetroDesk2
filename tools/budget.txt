@@ -18,11 +18,12 @@ RDKX.MOD         8192 8.25   S  (17.12.2026: Dateitypen, farbige Symbole aus Pro
 RDINFO.MOD       2048    2   S  SysInfo und BedarfCheck (API 2.3), verwerfbar: nur im Speicher, solange gebraucht (20.11.2026)
 RDAUSL.MOD       3072    3.5 S  Auslagern bei Speichermangel nach XMS oder RD2.SWP (nur Festplatte), bleibt geladen, nur wenn es ein Ziel gibt (25.10.)
 RDGDIX.MOD       4608    4.5 S  Grafik-Zusatz: Ellipse, runde Rechtecke, Polygone, Fuellen (verwerfbar, bei Bedarf); 28.10.: 4,5 KB fuer Grafikwahl (Liste/Auswahl aus RDGDI)
-RDCTL.MOD       17408   16.5 S  (17.12.: 17 KB Datei, 16,5 KB Speicher: zeichnet nur Geaendertes, Seitenwechsel DM_SEITE)  Steuerelemente und Dialoge (verwerfbar, bei Bedarf; 23.10.: 12 -> 14 KB fuer LIST, PROGRESS, InputBox)
+RDCTL.MOD       17664   16.5 S  (17.12.: 17 KB Datei, 16,5 KB Speicher: zeichnet nur Geaendertes, Seitenwechsel DM_SEITE)  Steuerelemente und Dialoge (verwerfbar, bei Bedarf; 23.10.: 12 -> 14 KB fuer LIST, PROGRESS, InputBox)
 RDCTLX.MOD      12288   11.75   S  (17.12.: 11,75 KB Speicher fuer REGISTER und COMBO nach oben)  Dateidialog, TEXT, COMBO, SCROLL (verwerfbar)
 RDLISTE.MOD     16384   16   N  Listen-Steuerelemente TABELLE, BAUM, LEISTE (verwerfbar, nur wenn ein Programm sie anlegt; API 2.6, 17.12.2026)
 RDSYMB.MOD       6144    7   N  kleine Symbole der Listen: Dateitypen, RD2-Programme verkleinert (verwerfbar, nur beim Anlegen einer Liste und je neuem Symbol; API 2.6, 17.12.2026)
 RDKOPIE.MOD     11264   14   S  FileJob: kopieren, verschieben, loeschen, Muell mit Ordnern, umbenennen (verwerfbar, nur waehrend des Vorgangs; API 2.6, 17.12.2026)
+RDEIGEN.MOD     13312   14   N  FileJob: Eigenschaften (mit Ordnerinhalt, Startart, Laufwerk) und Dateisuche fuer alle Programme (verwerfbar, nur waehrend des Dialogs; API 2.6, 17.12.2026); ersetzt die Teile in SHELLX.MOD. Auf Diskette 3 neben RDLISTE.MOD, die Systemdiskette ist voll
 RDUSER.MOD       28672 35.75   S  (17.12.: 35,75 KB Speicher fuer Cliplisten mit 40 statt 16 Rechtecken (Gruppenrahmen mit vielen Elementen) und schnelleres Aufdecken und Verschieben)  (09.12.2026: 28 KB Datei, 34 KB Speicher fuer Mausrad M_WHEEL und Lautsprecher/Uhr in der Leiste M_TRAY) (20.11.2026: 33,5 KB fuer Vollbild, PLAN_32BIT Schritt 2) Fenster, Menues, Schreibtisch-Anbindung der Shell (29.10.: 31,5 KB fuer 64 statt 40 Fenster, Optionen + Netzwerk + Dateiauswahl; 24.10.: 26 -> 27 KB fuer WS_DESKTOP, M_SYSMENU; 25.10.: 28 KB fuer Groesse, Minimieren, Alt+Tab, Variante B; 26.10.: 29 KB fuer Maximieren, Parkreihe, drei Titelfelder, Variante B; -oa -ol)
 RDSND.MOD        5120 5.25 S  (09.12.2026: 5,25 KB Speicher fuer [System] Lautstaerke) Sound-API, Treiber, Systemklaenge (Musik in RDMUS.MOD, Mischer in RDMIX.MOD); 24.11.2026: 5 KB fuer SndMix*
 RDMUS.MOD        3072    3   P  Musik-Spieler IMF/DRO, nur waehrend des Abspielens geladen (26.10.)
@@ -55,7 +56,7 @@ SYS16.FNT        4608    0   S
 DE.LNG           4096    2   S
 EN.LNG           4096    0   S
 SHELL.EXE        40960 32.25 S  (09.12.2026: 32 KB fuer den Lautsprecher in der Menueleiste, 32,25 KB fuer USB-Laufwerke und Menue "USB-Sticks suchen") Desktop, Dateimanager (Teile verwerfbar) (29.10.: 31 KB fuer Sortieren, Programme-Zuordnung, Editor im RD-Menue; 08.12.2026: 31,5 KB fuer Menue RD2-Programme und RDP-Zuordnung der Softwareverwaltung)
-SHELLX.MOD       8192    7   S  Info, Laufwerksinfo, Eigenschaften (mit Startart, 22.11.), Suchen fuer SHELL (verwerfbar, 30.10.)
+SHELLX.MOD       3072    3   S  Info-Fenster der SHELL (verwerfbar, 30.10.); Eigenschaften und Suchen seit 17.12.2026 in RDEIGEN.MOD
 LAUT.EXE         4096    7   P  Lautstaerkeregler: die Shell startet ihn per Klick auf den Lautsprecher in der Menueleiste (09.12.2026)
 UHR.EXE          9216 12   P  Zubehoer (4 KB Stapel: Nachladen laeuft darauf), Netzzeit per SNTP (Datumsrechnung mit long: +2,6 KB); 12.11.2026: eigenes Symbol
 NOTIZ.EXE       10240   10   P  Zubehoer

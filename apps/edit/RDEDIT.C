@@ -6,7 +6,7 @@
  * Text in Bloecken zu hoechstens 4 KB (MemAlloc beweglich, also auslagerbar), je Block ganze Zeilen mit \n.
  * Datei = Zeilen mit \r\n getrennt (ohne Zeilenende nach der letzten), Laden und Speichern verlustfrei.
  * Zu grosse Dateien oder zu lange Zeilen: nur lesen (nichts geht verloren).
- * Befehlszeile: [T] [Datei]. "T": Meldungen fuer test/edit.sh. */
+ * Befehlszeile: [T] [/L] [Datei]. "/L" nur lesen (Dateimanager, Anzeigen), "T": Meldungen fuer test/edit.sh. */
 #include "RD2.H"
 #include <string.h>
 
@@ -38,7 +38,7 @@ static BLOCK bl[MAXB];
 static WORD nb, nz, cb, cbz;                      /* Bloecke, Zeilen; Merker: Block cb beginnt mit Zeile cbz */
 static WORD kz = 0xFFFF, kb, ka;                  /* Lesemerker: Zeile kz kopiert, naechste ab Block kb Stelle ka */
 static HINST hi; static HWND fe; static HMENU mn;
-static BYTE test, geaendert, nurlesen, ueber, bak, ziehen, sel;
+static BYTE ansehen, test, geaendert, nurlesen, ueber, bak, ziehen, sel;
 static char pfad[80], titel[100], meld[48], such_s[41], ers_s[41];
 static char lb[LMAX + 1], tb[LMAX + 1], io[2048];
 static WORD ll, lz = 0xFFFF;                      /* aktuelle Zeile lz in lb, Laenge ll */
@@ -221,7 +221,7 @@ static void malen(void)
         scat(t, " ", sizeof t); scat(t, StrGet(hi, 26), sizeof t); scat(t, " ", sizeof t); szahl(t, nz, sizeof t);
         scat(t, "   ", sizeof t); scat(t, StrGet(hi, 10), sizeof t); scat(t, " ", sizeof t);
         zholen(cy); szahl(t, spalte(lb, ll, cx) + 1, sizeof t);
-        scat(t, "   ", sizeof t); scat(t, StrGet(hi, ueber ? 12 : 11), sizeof t);
+        scat(t, "   ", sizeof t); scat(t, StrGet(hi, nurlesen ? 2 : ueber ? 12 : 11), sizeof t);
         if (meld[0]) { scat(t, "   ", sizeof t); scat(t, meld, sizeof t); }
         TextOut(d, RAND, (short)(y + 3), t, -1);
     }
@@ -273,10 +273,11 @@ static void laden(void)
     if (!ok) nurlesen = 1;
     else if (!anh()) nurlesen = 1;                /* letzte Zeile (auch leer) */
     if (!nz) { ll = 0; anh(); }
+    n = nurlesen; if (ansehen) { nurlesen = 1; ansehen = 0; }   /* nur die erste Datei */
     lz = kz = 0xFFFF;
     MenuEnable(mn, CM_SPEICHERN, !nurlesen);
     kopf(); balken(); neu_a();
-    if (nurlesen) melden(13);
+    if (n) melden(13);
     if (test) { DbgHex(nurlesen ? "RDEDIT: geladen, nur lesen" : "RDEDIT: geladen", nz); DbgPrint(pfad); }
 }
 static BYTE raus(short f) { WORD n = iop; iop = 0; return FileWrite(f, io, n) == n; }
@@ -697,6 +698,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     (void)show; hi = inst;
     if (cmd && cmd[0] == 'T' && (cmd[1] == ' ' || !cmd[1])) { test = 1; cmd += cmd[1] ? 2 : 1; }
     while (cmd && *cmd == ' ') cmd++;
+    if (cmd && cmd[0] == '/' && (cmd[1] | 0x20) == 'l' && cmd[2] == ' ') { ansehen = 1; for (cmd += 3; *cmd == ' '; cmd++) ; }
     if (cmd && *cmd) scpy(pfad, cmd, sizeof pfad);
     wc.name = "RdEdit"; wc.proc = proc; wc.stil = 0; wc.daten = 0; wc.inst = inst; wc.symbol = 0; wc.hinter = RD_DEFAULT;
     RegisterClass(&wc);

@@ -6,7 +6,7 @@
 # 3. Eigenschaften (Alt+Eingabe) zeigen die Startart, Automatisch waehlen -> Eintrag leer
 cd "$(dirname "$0")/.."
 IMG=obj/res.img; HD=obj/res_hd.img; SER=obj/res_com1.txt; S=/tmp/qmon_res.sock; export QMON=$S; F=0; P=$HD@@32256
-printf '@echo off\nC:\\RD2\\RD2.EXE /NOMAUS /VGA C:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_res.txt
+printf '@echo off\nrem RDEIGEN.MOD\nC:\\RD2\\RD2.EXE /NOMAUS /VGA C:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_res.txt
 bash tools/mkdisk.sh $IMG obj/ae_res.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }; bash tools/mkhd.sh $HD >/dev/null
 python3 -c "import shutil; shutil.rmtree('obj/res_rd2', True)"; mkdir -p obj/res_rd2
 mcopy -n -i $IMG "::/RD2/*" obj/res_rd2/ && mmd -i $P ::/RD2 && mcopy -i $P obj/res_rd2/* ::/RD2/ && mcopy -i $P out/TSRTEST.EXE ::/ && printf '[System]\r\n' > obj/res_rd2.ini && mcopy -o -i $P obj/res_rd2.ini ::/RD2/RD2.INI || { echo "FEHLER Festplatte"; exit 1; }
@@ -30,9 +30,9 @@ ok "SHELL: bereit" "zweiter Start: RD2 endet, TSRTEST laeuft allein, RD2 startet
 ini | grep -qi '^C:\\TSRTEST.EXE=Voll' && echo "ok     RD2.INI [Startart] (vor dem Start geschrieben) C:\\TSRTEST.EXE=Voll" || { echo "FEHLER RD2.INI ohne Startart"; ini | grep -i -A2 startart | sed 's/^/       /'; F=1; }
 [ "$(tr -d '\r' < $SER | grep -c 'SHELL: resident')" = 1 ] && echo "ok     allein: TSR durfte bleiben, keine zweite Rueckfrage" || { echo "FEHLER zweite Rueckfrage"; F=1; }
 Q "sendkey t"; sleep 0.5; Q "sendkey alt-ret"
-ok "SHELL: Eigenschaften" "Eigenschaften von TSRTEST.EXE" 1 50
+ok "EIGEN: Eigenschaften" "Eigenschaften von TSRTEST.EXE" 1 50
 sleep 2; Q "screendump obj/res2.ppm"; Q "sendkey alt-t"; sleep 0.5; Q "sendkey ret"
-ok "SHELL: Startart Auto" "Eigenschaften: Startart Automatisch gewaehlt" 1 50
+ok "EIGEN: Startart Auto" "Eigenschaften: Startart Automatisch gewaehlt" 1 50
 sleep 1; Q "sendkey alt-f4"; sleep 1; Q "sendkey alt-f4"; sleep 1; Q "sendkey j"; waitn "RD2: Speicher" 1 100; sleep 2
 ini | grep -qi '^C:\\TSRTEST.EXE=$' && echo "ok     RD2.INI: Eintrag wieder leer (automatisch)" || { echo "FEHLER RD2.INI nach Eigenschaften"; ini | grep -i -A2 startart | sed 's/^/       /'; F=1; }
 kill $QP 2>/dev/null; wait $QP 2>/dev/null

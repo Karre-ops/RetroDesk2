@@ -209,6 +209,8 @@ typedef struct {
 #define FJ_RENAME  6                              /* namen = alter, ziel = neuer Name */
 #define FJ_MKDIR   7                              /* ziel = Name des neuen Ordners */
 #define FJ_ATTR    8                              /* Attribute setzen (attr) */
+#define FJ_PROPS   9                              /* Eigenschaften zeigen, Attribute aendern; namen leer = Laufwerk. Macht RDEIGEN.MOD */
+#define FJ_FIND    10                             /* Dateien suchen: ab ordner, namen = Vorgabe fuer das Muster oder leer; ziel = gewaehlter Treffer (voller Pfad) */
 #define FJF_FRAGE  0x0001                         /* Ziel bzw. Namen eingeben lassen (ziel = Vorgabe), vor dem Loeschen fragen */
 #define FJF_ALLE   0x0002                         /* Vorhandenes ohne Frage ersetzen (Systemdateien fragen trotzdem) */
 #define FJF_STILL  0x0004                         /* keine Fragen und Meldungen: Vorhandenes und Systemdateien bleiben */

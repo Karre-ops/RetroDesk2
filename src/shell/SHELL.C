@@ -381,7 +381,7 @@ static int betrifft(ORDNER *o, EINTRAG FAR *e, short i, short n) { return e[i].n
  * ziel 0: RD2 fragt, Vorgabe ist das zuletzt benutzte andere Fenster bzw. der jetzige Name */
 static void auftrag(ORDNER *o, WORD art, LPCSTR ziel)
 {
-    static const char * const was[] = { "", "kopiert", "verschoben", "geloescht", "Papierkorb", "", "umbenannt", "Ordner angelegt" };
+    static const char * const was[] = { "", "kopiert", "verschoben", "geloescht", "Papierkorb", "", "umbenannt", "Ordner angelegt", "Attribute", "Attribute" };
     FILEJOB a; EINTRAG FAR *e; HMEM h; char FAR *p; short i, mk = 0; WORD k = 0; LPCSTR s; ORDNER *z = ord(letzt);
     if (!o->h || !(e = (EINTRAG FAR *)MemLock(o->h))) return;
     if (art != FJ_MKDIR && art != FJ_RENAME) for (i = 0; i < o->n; i++) mk += e[i].mark;
@@ -393,11 +393,11 @@ static void auftrag(ORDNER *o, WORD art, LPCSTR ziel)
     if (ziel) scpy(a.ziel, ziel, sizeof a.ziel); else if (art <= FJ_MOVE) scpy(a.ziel, z && z != o ? z->pfad : o->pfad, sizeof a.ziel);
     k = FileJob(GetActive(), &a) ? 0 : LastError();
     MemUnlock(h); MemFree(h);
-    if (k == RD_ERR_NOTFOUND && !werkzeug(buf, "RDKOPIE.MOD")) fehler("RDKOPIE.MOD", k);
-    if (a.fertig || k != RD_ERR_ABORT || art <= FJ_MOVE) { dbg(was[a.art]); alle_neu(); }
+    { LPCSTR m = art == FJ_PROPS ? "RDEIGEN.MOD" : "RDKOPIE.MOD"; if (k == RD_ERR_NOTFOUND && !werkzeug(buf, m)) fehler(m, k); }
+    if (a.fertig || (k != RD_ERR_ABORT && art != FJ_PROPS) || art <= FJ_MOVE) { dbg(was[a.art]); alle_neu(); }
 }
 /* ---- Datei-Eigenschaften: Name, Groesse, Datum/Zeit, Attribute (Schreibgeschuetzt, Versteckt, System, Archiv) ---- */
-/* Selten gebrauchte Teile (Info, Laufwerksinfo, Eigenschaften, Suchen) liegen in SHELLX.MOD (verwerfbar):
+/* Das Info-Fenster liegt in SHELLX.MOD (verwerfbar):
    bei Bedarf laden, eine Funktion rufen, gleich wieder freigeben (spart RAM in SHELL.EXE) */
 typedef WORD (RDAPI *SHXF)(HINST, LPSTR, LPSTR, WORD);
 static WORD shx(WORD nr, LPSTR a, LPSTR b, WORD w)
@@ -408,32 +408,21 @@ static WORD shx(WORD nr, LPSTR a, LPSTR b, WORD w)
     if (m) ModFree(m);
     return r;
 }
-static BYTE rd2prg(LPCSTR p);
-static void eigenschaften(ORDNER *o)
-{
-    EINTRAG FAR *e; WORD r, k;
-    if (o->sel < 0 || !(e = (EINTRAG FAR *)MemLock(o->h))) return;
-    scpy(buf, e[o->sel].name, 13); MemUnlock(o->h);
-    if (buf[0] == '.') return;
-    scpy(qv, o->pfad, sizeof qv); scat(qv, buf, sizeof qv);
-    {   static char n[80]; BYTE dosp = endung(qv, "COM") || endung(qv, "BAT") || (endung(qv, "EXE") && !rd2prg(qv));
-        werkzeug(n, "RD2.INI");                   /* Pfad auch ohne vorhandene RD2.INI (ProfileSetStr legt sie an) */
-        if ((r = shx(3, qv, dosp ? (LPSTR)n : (LPSTR)0, dosp)) == 0xFFFF) return; }   /* DOS-Programm: Dialog mit Startart (PLAN_DOS 3); far 0, nicht DS:0 */   /* DOS-Programm: Dialog mit Startart (PLAN_DOS 3) */
-    if ((r & 0xF000) == 0xF000) { fehler(buf, r & 0xFFF); return; }
-    {   FILEJOB a; char n[14]; k = slen(buf); scpy(n, buf, 13); n[k + 1] = 0;
-        a.groesse = sizeof a; a.art = FJ_ATTR; a.flags = 0; a.ordner = o->pfad; a.namen = n; a.ziel[0] = 0; a.attr = (WORD)(r & 0xFF & ~FA_DIR);
-        if (!FileJob(GetActive(), &a)) { dbg("Attribut Fehler"); return; } }
-    dbgh("Attribute", r & 0xFF);
-    alle_neu();
-}
+static void eigenschaften(ORDNER *o) { auftrag(o, FJ_PROPS, ""); }   /* Name, Groesse, Inhalt, Datum, Attribute, Startart: RDEIGEN.MOD */
 static ORDNER *ordner_auf(char l, LPCSTR pfad, RECT *wr);
-static char sm[13];                               /* letztes Suchmuster */
-static void suchen(LPCSTR ab)                     /* ab: Ordner mit \ am Ende; Suche in SHELLX.MOD */
+static WORD eigen(WORD art, FILEJOB *a, LPCSTR ab)   /* FJ_PROPS fuer ein Laufwerk, FJ_FIND ab Ordner */
 {
-    WORD r;
-    scpy(qv, ab, sizeof qv);
-    if ((r = shx(4, qv, sm, 0)) == 1) ordner_auf(qv[0], qv, 0);
-    else if ((r & 0xF000) == 0xF000 && r != 0xFFFF) fehler(sm, r & 0xFFF);
+    WORD k; a->groesse = sizeof *a; a->art = art; a->flags = 0; a->ordner = ab; a->namen = ""; a->ziel[0] = 0;
+    k = FileJob(GetActive(), a) ? 0 : LastError();
+    if (k == RD_ERR_NOTFOUND && !werkzeug(buf, "RDEIGEN.MOD")) fehler("RDEIGEN.MOD", k);
+    return k;
+}
+static void suchen(LPCSTR ab)                     /* ab: Ordner mit \ am Ende; oeffnet den Ordner des gewaehlten Treffers */
+{
+    FILEJOB a; WORD i;
+    if (eigen(FJ_FIND, &a, ab)) return;
+    for (i = slen(a.ziel); i && a.ziel[i - 1] != '\\'; i--) ;
+    a.ziel[i] = 0; scpy(qv, a.ziel, sizeof qv); ordner_auf(qv[0], qv, 0);
 }
 static short treffer(ORDNER *o, short px, short py)   /* Eintrag unter Client-Punkt, -1 = keiner */
 {
@@ -851,7 +840,7 @@ static void formatieren(void)                     /* Laufwerksmenue: Formatieren
     c[0] = lw[lsel]; c[1] = ':'; c[2] = 0;
     if (!TaskExec(p, c, SW_SHOW)) { fmt(buf, StrGet(inst, 3), p, 0); MsgBox(0, buf, "RD", MB_OK | MB_ERROR); }
 }
-static void lwinfo(void) { shx(2, 0, 0, (WORD)lw[lsel]); }
+static void lwinfo(void) { FILEJOB a; char o[4]; o[0] = lw[lsel]; o[1] = ':'; o[2] = '\\'; o[3] = 0; eigen(FJ_PROPS, &a, o); }
 static void info(void) { short wh[2]; wh[0] = W; wh[1] = H; shx(1, (LPSTR)wh, 0, 0); }   /* Prozessor, Takt, Speicher, DOS, Grafik, Sound */
 /* ---- Lautstaerke (09.12.2026): Lautsprecher links neben der Uhr, Klick startet den Schieberegler LAUT.EXE.
    RD2.INI [System] Lautstaerke= 0..100 (Prozent); RDSND liest sie beim Laden. LAUT meldet Aenderungen mit M_TRAY 1. */

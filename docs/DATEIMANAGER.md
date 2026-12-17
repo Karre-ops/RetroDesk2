@@ -7,7 +7,8 @@ Die Ordnerfenster des Schreibtischs bleiben. Aussehen und Bedienung nach Karsten
 |---|---|---|
 | 1 | Baum, Liste, Sortieren, Auswahl, Öffnen, Zurück/Vorwärts, FTP verbinden und ansehen | fertig (16.12.2026) |
 | 2 | Kopieren, Verschieben, Umbenennen, Löschen, FTP-Übertragung, Papierkorb mit Ordnern | fertig (17.12.2026) |
-| 3 | ZIP, Bearbeiten, Anzeigen, Suchen, Eigenschaften, Register | offen |
+| 3 | Eigenschaften, Anzeigen, Bearbeiten, Suchen | fertig (17.12.2026) |
+| 3 | Registerkarten, ZIP | in Arbeit |
 | 4 | RDFTP entfernen, Menüpunkt umstellen, Hilfe, voller Testlauf | offen |
 
 ## Teile
@@ -22,6 +23,11 @@ Tab wechselt Baum/Liste. Eingabe öffnet, Rücktaste eine Ebene höher, Alt+Link
 eingeben, F5 neu lesen, Buchstabe springt. Umschalt+Pfeil oder Umschalt+Klick wählt einen Bereich, Leertaste oder
 Strg+Klick einzeln, Strg+A alles. Klick auf den Spaltenkopf ordnet, noch einmal andersherum. Trenner mit der Maus ziehen.
 Im Baum liest eine Pfeiltaste den Ordner erst nach einer halben Sekunde Ruhe, Diskette und Server nur mit Eingabe.
+
+F3 zeigt die Datei an (Bilder und Archive mit ihrem Programm, alles andere in RDEDIT nur zum Lesen), F4 bearbeitet sie in
+RDEDIT. Alt+Eingabe öffnet die Eigenschaften der Auswahl, im Baum auch die eines Laufwerks. Strg+F sucht ab dem gezeigten
+Ordner; „Öffnen“ zeigt den Ordner des Treffers mit dem Cursor darauf. Eigenschaften und Suche sind RD2-Fenster (`FileJob` mit
+`FJ_PROPS` und `FJ_FIND`, `docs/DATEIJOB.md`). Auf dem Server gibt es diese Befehle nicht. Test: `test/dateiplus.sh`.
 
 ## Symbole
 Jede Datei zeigt ein Symbol nach ihrem Typ (`FileType`), RD2-Programme ihr eigenes, verkleinert. Diese kommen einzeln nach, sobald

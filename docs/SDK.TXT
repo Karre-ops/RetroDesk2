@@ -108,6 +108,7 @@ Schirmen wird der Bereich neu gezeichnet).
 
 Dateien: FileJob kopiert, verschiebt, loescht (Muell) und benennt um, auch
 ganze Ordner, mit Fragen, Fortschritt und Esc. Struktur FILEJOB in RD2.H.
+FJ_PROPS zeigt die Eigenschaften, FJ_FIND sucht Dateien (ziel = Treffer).
 FileType nennt den Typ einer Datei nach ihrer Endung (SYM_TEXT, SYM_BILD ...)
 und das Programm, das sie oeffnet. Eigene Zuordnungen: RD2.INI [Dateitypen]
 MOD=MUSIK.EXE (ohne Pfad im RD2-Verzeichnis, mehrere durch Komma getrennt).

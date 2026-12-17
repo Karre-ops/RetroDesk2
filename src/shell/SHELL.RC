@@ -116,40 +116,6 @@ MENU 4
     ITEM "Vom Schreibtisch &entfernen" 111
   ENDE
 ENDE
-DIALOG 21 "Suchen" 0 0 280 150
-  STATIC   ""            41   8   6 264 10
-  LIST                   40   8  18 264 102 WS_VSCROLL
-  BUTTON   "Ordner &îffnen" 1  60 128  80 14 STANDARD
-  BUTTON   "Schlie·en"    2 150 128  70 14
-ENDE
-DIALOG 22 "Eigenschaften" 0 0 224 172
-  STATIC   ""            41   8   8 208 10
-  STATIC   ""            42   8  20 208 10
-  STATIC   ""            43   8  32 208 10
-  GROUP    "Attribute"   -1   8  46 140 58
-  CHECK    "&SchreibgeschÅtzt" 31 14  56 126 10
-  CHECK    "&Versteckt"  32  14  68 126 10
-  CHECK    "S&ystem"     33  14  80 126 10
-  CHECK    "&Archiv"     34  14  92 126 10
-  GROUP    "Startart (DOS-Programm)" -1 8 108 208 56
-  RADIO    "Au&tomatisch" 51 14 118 196 10
-  RADIO    "S&chnell (RD2 wartet im Hintergrund)" 52 14 132 196 10
-  RADIO    "A&llein (RD2 beendet sich, Neustart)" 53 14 146 196 10
-  BUTTON   "OK"           1 160  52  56 14 STANDARD
-  BUTTON   "Abbruch"      2 160  72  56 14
-ENDE
-DIALOG 20 "Eigenschaften" 0 0 224 112
-  STATIC   ""            41   8   8 208 10
-  STATIC   ""            42   8  20 208 10
-  STATIC   ""            43   8  32 208 10
-  GROUP    "Attribute"   -1   8  46 140 58
-  CHECK    "&SchreibgeschÅtzt" 31 14  56 126 10
-  CHECK    "&Versteckt"  32  14  68 126 10
-  CHECK    "S&ystem"     33  14  80 126 10
-  CHECK    "&Archiv"     34  14  92 126 10
-  BUTTON   "OK"           1 160  52  56 14 STANDARD
-  BUTTON   "Abbruch"      2 160  72  56 14
-ENDE
 TEXTE
   1 "RetroDesk 2.4, API %s"
   2 "RetroDesk 2 beenden?"
@@ -159,8 +125,6 @@ TEXTE
   4 "Laufwerk %s ist nicht bereit."
   5 "Info"
   6 "Fehler bei %s (Code %s)"
-  13 "Laufwerk %s\nGesamt: %s\nFrei: "
-  14 "Eigenschaften"
   20 "Zu wenig Speicher fÅr %s.\nFrei: %s KB. Bitte andere Programme beenden."
   21 "\nProzessor: "
   22 "\nKoprozessor: "
@@ -172,13 +136,6 @@ TEXTE
   28 "(leer)"
   29 "Es kînnen hîchstens 12 Programme\nangeheftet sein."
   30 "im Prozessor"
-  31 "Ordner"
-  32 "Name: "
-  33 "Grî·e: "
-  34 "GeÑndert: "
-  36 "Suchen in %s nach (z. B. *.BAS):"
-  37 "%s Treffer in %s"
-  38 "Nichts gefunden."
   40 "MÅll"
   41 "%s braucht, was hier fehlt:\n%s"
   42 "einen schnelleren Prozessor"
@@ -309,40 +266,6 @@ MENU 4
     ITEM "&Remove from desktop" 111
   ENDE
 ENDE
-DIALOG 21 "Search" 0 0 280 150
-  STATIC   ""            41   8   6 264 10
-  LIST                   40   8  18 264 102 WS_VSCROLL
-  BUTTON   "&Open folder" 1  60 128  80 14 STANDARD
-  BUTTON   "Close"    2 150 128  70 14
-ENDE
-DIALOG 22 "Properties" 0 0 224 172
-  STATIC   ""            41   8   8 208 10
-  STATIC   ""            42   8  20 208 10
-  STATIC   ""            43   8  32 208 10
-  GROUP    "Attributes"  -1   8  46 140 58
-  CHECK    "&Read-only"  31  14  56 126 10
-  CHECK    "&Hidden"     32  14  68 126 10
-  CHECK    "S&ystem"     33  14  80 126 10
-  CHECK    "&Archive"    34  14  92 126 10
-  GROUP    "Start mode (DOS program)" -1 8 108 208 56
-  RADIO    "Au&tomatic"  51  14 118 196 10
-  RADIO    "&Fast (RD2 waits in the background)" 52 14 132 196 10
-  RADIO    "A&lone (RD2 exits, then restarts)" 53 14 146 196 10
-  BUTTON   "OK"           1 160  52  56 14 STANDARD
-  BUTTON   "Cancel"       2 160  72  56 14
-ENDE
-DIALOG 20 "Properties" 0 0 224 112
-  STATIC   ""            41   8   8 208 10
-  STATIC   ""            42   8  20 208 10
-  STATIC   ""            43   8  32 208 10
-  GROUP    "Attributes"   -1   8  46 140 58
-  CHECK    "&Read-only" 31 14  56 126 10
-  CHECK    "&Hidden"  32  14  68 126 10
-  CHECK    "S&ystem"     33  14  80 126 10
-  CHECK    "&Archiv"     34  14  92 126 10
-  BUTTON   "OK"           1 160  52  56 14 STANDARD
-  BUTTON   "Cancel"      2 160  72  56 14
-ENDE
 TEXTE
   1 "RetroDesk 2.4, API %s"
   2 "Exit RetroDesk 2?"
@@ -352,8 +275,6 @@ TEXTE
   4 "Drive %s is not ready."
   5 "About"
   6 "Error with %s (code %s)"
-  13 "Drive %s\nTotal: %s\nFree: "
-  14 "Properties"
   20 "Not enough memory for %s.\nFree: %s KB. Please close other programs."
   21 "\nProcessor: "
   22 "\nCoprocessor: "
@@ -365,13 +286,6 @@ TEXTE
   28 "(empty)"
   29 "At most 12 programs\ncan be pinned."
   30 "built into CPU"
-  31 "Folder"
-  32 "Name: "
-  33 "Size: "
-  34 "Modified: "
-  36 "Search %s for (e.g. *.BAS):"
-  37 "%s matches in %s"
-  38 "Nothing found."
   40 "Trash"
   41 "%s needs what is missing here:\n%s"
   42 "a faster processor"
