@@ -1,0 +1,73 @@
+; FENBENCH: zwei Karten wie in OPTIONEN
+SPRACHE DE
+DIALOG 11 "Optionen" 0 0 300 150
+  BUTTON   "Grafik" 91 8 4 39 14
+  BUTTON   "Klang" 92 49 4 39 14
+  BUTTON   "Maus" 93 90 4 39 14
+  BUTTON   "Tastatur" 94 131 4 39 14
+  BUTTON   "Schoner" 95 172 4 39 14
+  BUTTON   "System" 96 213 4 39 14
+  BUTTON   "Drucker" 97 254 4 39 14
+  BUTTON   "OK"  1 172 130 56 14 STANDARD
+  BUTTON   "Abbrechen"  2 236 130 56 14
+  STATIC   "&Grafikart:"  -1  12  28  60 10
+  GROUP    "Profil"  -1   8  44 252 26
+  RADIO    "&automatisch"  102  14  55  70 10
+  RADIO    "&Schnell (1 Bit)"  103  88  55  80 10
+  RADIO    "&Komfort (Farbe)"  104 172  55  84 10
+  STATIC   ""  106  12  90 244 10
+  COMBO                  101  76  26 150 70
+  STATIC   "&Farbe (CGA):"  -1  12 102 62 10
+  COMBO                  107  76 100 90 60
+  STATIC   "Schreib&tisch:"  -1  12 116 62 10
+  COMBO                  108  76 114 90 60
+ENDE
+DIALOG 12 "Optionen" 0 0 300 150
+  BUTTON   "Grafik" 91 8 4 39 14
+  BUTTON   "Klang" 92 49 4 39 14
+  BUTTON   "Maus" 93 90 4 39 14
+  BUTTON   "Tastatur" 94 131 4 39 14
+  BUTTON   "Schoner" 95 172 4 39 14
+  BUTTON   "System" 96 213 4 39 14
+  BUTTON   "Drucker" 97 254 4 39 14
+  BUTTON   "OK"  1 172 130 56 14 STANDARD
+  BUTTON   "Abbrechen"  2 236 130 56 14
+  GROUP    "Ger„t"  -1   8  24 252 40
+  RADIO    "&PC-Lautsprecher"  121  14  35  80 10
+  RADIO    "&AdLib"  122 100  35  60 10
+  RADIO    "Sound &Blaster"  123 166  35  86 10
+  RADIO    "&Covox (LPT1)"  124  14  48  80 10
+  CHECK    "System&kl„nge"  126   8  70 120 10
+  STATIC   "Ger„t und Sound Blaster gelten ab dem n„chsten Start von RD2."  -1   8 104 252 10
+  STATIC   "S&B-Einstellung:"  -1   8  86  70 10
+  COMBO                  127  82  84 120 40
+ENDE
+DIALOG 20 "Optionen" 0 0 300 150
+  REGISTER "Grafik|Klang|Maus|Tastatur|Schoner|System|Drucker" 90 8 4 284 14
+  BUTTON   "OK"  1 172 130 56 14 STANDARD
+  BUTTON   "Abbrechen"  2 236 130 56 14
+ENDE
+DIALOG 21 "Optionen" 0 0 300 150
+  STATIC   "&Grafikart:"  -1  12  28  60 10
+  GROUP    "Profil"  -1   8  44 252 26
+  RADIO    "&automatisch"  102  14  55  70 10
+  RADIO    "&Schnell (1 Bit)"  103  88  55  80 10
+  RADIO    "&Komfort (Farbe)"  104 172  55  84 10
+  STATIC   ""  106  12  90 244 10
+  COMBO                  101  76  26 150 70
+  STATIC   "&Farbe (CGA):"  -1  12 102 62 10
+  COMBO                  107  76 100 90 60
+  STATIC   "Schreib&tisch:"  -1  12 116 62 10
+  COMBO                  108  76 114 90 60
+ENDE
+DIALOG 22 "Optionen" 0 0 300 150
+  GROUP    "Ger„t"  -1   8  24 252 40
+  RADIO    "&PC-Lautsprecher"  121  14  35  80 10
+  RADIO    "&AdLib"  122 100  35  60 10
+  RADIO    "Sound &Blaster"  123 166  35  86 10
+  RADIO    "&Covox (LPT1)"  124  14  48  80 10
+  CHECK    "System&kl„nge"  126   8  70 120 10
+  STATIC   "Ger„t und Sound Blaster gelten ab dem n„chsten Start von RD2."  -1   8 104 252 10
+  STATIC   "S&B-Einstellung:"  -1   8  86  70 10
+  COMBO                  127  82  84 120 40
+ENDE
