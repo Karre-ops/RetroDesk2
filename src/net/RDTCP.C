@@ -38,7 +38,7 @@ extern void __cdecl __far pk_recv(void);
 extern FARPROC FAR *_rd2api;
 
 typedef struct {
-    BYTE st, udp, wfin, rfin, tries, dups, gem, zu, lis, mfin, ackn, swill;   /* ackn: unbestaetigte Pakete, swill: M_NETSEND gewuenscht */
+    BYTE st, udp, wfin, rfin, tries, dups, gem, zu, lis, mfin, mcon, ackn, swill;   /* mcon: M_NETCONNECT steht noch aus, ackn: unbestaetigte Pakete, swill: M_NETSEND gewuenscht */
     HWND w;
     WORD lport, rport, rmss, rwin, rto, tsent, rh, rt;
     BYTE rip[4], rmac[6];
@@ -429,6 +429,7 @@ static SOCK *neu(HWND w, BYTE udp)                /* NO_GROSS: 8 KB Empfang, NO_
     return c;
 }
 static WORD hnd(SOCK *c) { return (WORD)(c - so) + 1; }
+static void offen_melden(SOCK *c) { c->mcon = (BYTE)!post(c->w, M_NETCONNECT, hnd(c), 0); }   /* Warteschlange voll: takt holt es nach */
 static void schliessen_melden(SOCK *c, WORD e) { if (!c->mfin && post(c->w, M_NETCLOSED, hnd(c), e)) c->mfin = 1; }   /* nicht angekommen: Takt versucht es wieder */
 static void fehl(SOCK *c, WORD e)
 {
@@ -439,7 +440,7 @@ static void fehl(SOCK *c, WORD e)
 }
 static void verbunden(SOCK *c)
 {
-    if (c->udp) { c->st = S_UDP; post(c->w, M_NETCONNECT, hnd(c), 0); return; }
+    if (c->udp) { c->st = S_UDP; offen_melden(c); return; }
     c->iss = ((DWORD)ticks() << 16) | c->lport; c->una = c->iss; c->nxt = c->end = c->iss + 1;
     c->st = S_SYN; c->tries = 0; wiederholen(c);
 }
@@ -450,7 +451,7 @@ static void rx_rein(SOCK *c, const BYTE *d, WORD k)
     else _fmemcpy(c->rx + i, d, k);
     c->rh += k;
 }
-static void melde_daten(SOCK *c) { if (!c->gem && c->rh != c->rt && post(c->w, M_NETDATA, hnd(c), (DWORD)(WORD)(c->rh - c->rt))) c->gem = 1; }
+static void melde_daten(SOCK *c) { if (!c->gem && !c->mcon && c->rh != c->rt && post(c->w, M_NETDATA, hnd(c), (DWORD)(WORD)(c->rh - c->rt))) c->gem = 1; }
 static void melde_platz(SOCK *c)                  /* NetSend nahm nicht alles: wieder mindestens halb leer */
 {
     WORD a = c->txb - (WORD)(c->end - c->una);
@@ -488,7 +489,7 @@ static void tcp_in(const BYTE *f, const BYTE *ih, const BYTE *t, WORD n)
         c->rcv = c->adv = seq + 1; c->una = ack; c->rwin = get16(t + 14);
         c->st = S_OPEN; c->tries = 0; c->rto = (ticks() - c->tsent) * 2 + 4;
         tcp_out(c, F_ACK, 0, c->nxt);
-        post(c->w, M_NETCONNECT, hnd(c), 0);
+        offen_melden(c);
         senden(c); return;
     }
     if (c->st == S_SYNR) {
@@ -617,6 +618,7 @@ static void takt(void)
             c->w = 0; c->zu = 1;
             if (c->st == S_OPEN) { c->wfin = 1; senden(c); } else if (c->st != S_FIN) { frei(c); continue; }
         }
+        if (c->mcon) offen_melden(c);
         if (c->w) { melde_daten(c); melde_platz(c); if (!c->mfin && (c->rfin || c->st == S_ERR)) schliessen_melden(c, c->rfin ? 0 : RD_ERR_NET); }   /* verlorene Meldungen nachholen */
         if (c->st == S_FIN && c->una == c->end + 1) {   /* FIN bestaetigt: hoechstens 10 s auf das der Gegenseite warten */
             if (ticks() - c->tsent > 182) { c->st = S_DONE; if (c->zu) frei(c); }
@@ -760,7 +762,7 @@ static WORD RDEXPORT n_NetRecv(HSOCK s, void FAR *buf, WORD n)
         i = c->rt & (RXB - 1); k = c->rx[i] | (c->rx[(i + 1) & (RXB - 1)] << 8); c->rt += 2;   /* UDP: immer 4 KB */
         for (j = 0; j < k; j++) { if (j < n) ((BYTE FAR *)buf)[j] = c->rx[(c->rt + j) & (RXB - 1)]; }
         c->rt += k; if (k > n) k = n;
-        melde_daten(c); frei_s(); return k;
+        frei_s(); return k;
     }
     k = c->rh - c->rt; if (k > n) k = n;
     i = c->rt & (c->rxb - 1);
@@ -771,8 +773,7 @@ static WORD RDEXPORT n_NetRecv(HSOCK s, void FAR *buf, WORD n)
         i = offen(c); j = rfrei(c) - i;
         if (j >= c->rxb >> 1 || (i < 2 * mss && j >= stueck(c))) bestaetigen(c);
     }
-    melde_daten(c);
-    frei_s(); return k;
+    frei_s(); return k;                           /* liegt noch etwas da, meldet es takt: sonst fuellt eine Leseschleife die Warteschlange */
 }
 static WORD RDEXPORT n_NetClose(HSOCK s)
 {
