@@ -96,6 +96,11 @@ viermal so schnell wie ein neuer Dialog). Danach die Felder fuellen. Karte
 lesen/setzen: L_GETSEL, L_SETSEL (meldet nichts), C_CLICK p1 = Karte ab 1.
 Tastatur: Pfeile links/rechts im Register, Alt+Ziffer ueberall im Dialog.
 
+Netz, Senden (17.12.2026, API 2.6): Nimmt NetSend weniger an als verlangt,
+meldet RD2 mit M_NETSEND (p1 = HSOCK, p2 = Bytes frei), sobald wieder Platz
+ist. Dort weitersenden, nicht im Takt nachfragen. NetOpen mit NO_SENDEN gibt
+einen Sendepuffer von 4 KB (sonst 2), mit NO_GROSS 8 KB Empfang (sonst 4).
+
 Zeichnen: Nur neu zeichnen, was sich aendert: InvalidateRect mit Rechteck und
 FALSE, bei M_PAINT PAINT.neu beachten. ScrollWindow kopiert auf CGA, Hercules,
 EGA und VGA s/w im Bildspeicher, wenn dx ein Vielfaches von 8 ist (auf bunten

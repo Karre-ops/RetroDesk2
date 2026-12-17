@@ -222,6 +222,7 @@ static void fertig_op(void)                       /* Datenuebertragung vorbei (2
 }
 static void datenende(void) { if (z226 && dzu) fertig_op(); }
 static void daten_lesen(void);
+static void pumpe(void);
 static void daten_zu(void) { daten_lesen(); if (!hd) return; if (op == O_LIST && rzl) { rzeile[rzl] = 0; listzeile(rzeile); rzl = 0; } NetClose(hd); hd = 0; dzu = 1; datenende(); }
 static void antwort(WORD code, char *z)
 {
@@ -252,10 +253,10 @@ static void antwort(WORD code, char *z)
         for (p = z + 4; *p && (*p < '0' || *p > '9'); p++) ;
         for (i = 0; i < 6; i++) { v[i] = 0; while (*p >= '0' && *p <= '9') v[i] = (WORD)(v[i] * 10 + *p++ - '0'); if (*p == ',') p++; }
         z226 = 0; dzu = 0; xbytes = 0; rzl = 0;
-        if (!(hd = NetOpen(dl, sip, (WORD)((v[4] << 8) | v[5]), op == O_RETR ? NO_GROSS : NO_TCP))) { trennen(10, ""); return; }   /* Laden: 8 KB Fenster */   /* Datei zu, Auftraege weg */
+        if (!(hd = NetOpen(dl, sip, (WORD)((v[4] << 8) | v[5]), op == O_RETR ? NO_GROSS : op == O_STOR ? NO_SENDEN : NO_TCP))) { trennen(10, ""); return; }   /* Laden: 8 KB Fenster */   /* Datei zu, Auftraege weg */
         phase = F_DATEN; return;
     case F_DATEN: case F_XFER:
-        if (code == 150 || code == 125) { if (op == O_STOR) { pumpen = 1; TimerSet(dl, 1, 55); } return; }
+        if (code == 150 || code == 125) { if (op == O_STOR) { pumpen = 1; TimerSet(dl, 1, 250); pumpe(); } return; }   /* M_NETSEND fuellt nach, der Zeitgeber ist nur Reserve */
         if (code == 226 || code == 250) { z226 = 1; datenende(); return; }
         if (code / 100 == 4 || code / 100 == 5) {
             if (hd) { NetClose(hd); hd = 0; }
@@ -321,9 +322,8 @@ static void pumpe(void)                           /* STOR: Datei in den Sendepuf
         }
         k = NetSend(hd, xb + xo, (WORD)(xn - xo));
         if (k == 0xFFFF) { trennen(10, ""); return; }
-        if (!k) return;                           /* Puffer voll: beim naechsten Takt weiter */
-        xo += k; xbytes += k; nw = 0;
-        fortschritt(13);
+        if (k) { xo += k; xbytes += k; nw = 0; fortschritt(13); }
+        if (xo < xn) return;                      /* Puffer voll: M_NETSEND */
     }
 }
 
@@ -681,6 +681,7 @@ static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
     case M_NETDATA:
         if (p1 == hc && hc) steuer_daten(); else if (p1 == hd && hd) daten_lesen();
         return TRUE;
+    case M_NETSEND: if (p1 == hd) pumpe(); return TRUE;
     case M_NETCLOSED:
         if (p1 == hc && hc) { steuer_daten(); hc = 0; trennen(23, ""); return TRUE; }
         if (p1 == hd && hd) daten_zu();

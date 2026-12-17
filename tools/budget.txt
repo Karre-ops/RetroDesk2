@@ -93,7 +93,7 @@ TEXTTEST.EXE     8192    0   T  Testbild Schriften
 INPTEST.EXE      4096    0   T  Testprogramm Tastatur und Maus
 TESTMOD.MOD      2048    0   T
 TESTMOD2.MOD     2048    0   T
-RDTCP.MOD       20480   22   N  TCP/IP, DHCP, DNS (Punkt 8; RDKX laedt es beim ersten NetStart; 18 -> 22 KB: Empfangsring 4 x 1518 Bytes fuer den Paketreiber)
+RDTCP.MOD       20480   25   N  (17.12.2026: 25 KB, Empfangsring 9 KB statt 6 KB, fasst ein volles 8-KB-Fenster) TCP/IP, DHCP, DNS (Punkt 8; RDKX laedt es beim ersten NetStart; 18 -> 22 KB: Empfangsring 4 x 1518 Bytes fuer den Paketreiber)
 RDNET.EXE       24576   20   N  Netzwerk-Einstellungen: Karte, Adresse, Zeit, Dienste, Netztest (Punkt 8)
 COMMAND.COM     99328    0   N  FreeCOM 0.85a deutsch (GPL v2), unveraendert; INSTALL kopiert es nach C:\RD2, RD2.EXE startet es beim Beenden (31.10.: fehlte auf frisch eingerichteten Platten)
 CWSDPMI.EXE     21504    0   N  CWSDPMI r7 (GPL, unveraendert), DPMI-Host fuer DJGPP-Programme; INSTALL/RD2SETUP nur ab 386 (20.11.2026)

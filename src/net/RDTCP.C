@@ -1,7 +1,7 @@
 /* RDTCP.C - TCP/IP fuer RD2 (Checkliste Punkt 8), aus RetroDesk 1.x mod/tcp.c, ohne mTCP.
  * Laeuft direkt auf dem Paketreiber: ARP, IPv4 (ohne Fragmente), ICMP-Echo, TCP (Client und Lauschen),
  * UDP, DHCP, DNS. Alle API-Funktionen kehren sofort zurueck, Ergebnisse kommen als Nachricht
- * (M_NETSTATE, M_NETRESOLVED, M_NETCONNECT, M_NETDATA, M_NETCLOSED, M_NETACCEPT).
+ * (M_NETSTATE, M_NETRESOLVED, M_NETCONNECT, M_NETDATA, M_NETSEND, M_NETCLOSED, M_NETACCEPT).
  * Geladen von RDKX beim ersten NetStart; RdModInit traegt die Exporte in die API-Tabelle ein und
  * haengt sich ueber rd_api[RDO_NETHAKEN] in den Kern: 2 = Pakete bearbeiten (input_poll), 0 = Paketreiber
  * frei (RunDos, Ende von RD), 1 = wieder an. Je Verbindung 4 KB Empfang, 2 KB Senden (MemAlloc, fest).
@@ -16,7 +16,8 @@
 #include "RD2.H"
 #include "RD2ORD.H"
 
-#define NSLOT 4
+#define NPAK  32                                  /* wie PKT.ASM: hoechstens so viele Pakete ... */
+#define RING  9216                                /* ... in so viel Platz (volles 8-KB-Fenster: 8 x 1078 oder 16 x 590 Bytes) */
 #define SLOT  1518
 #define NS    8
 #define RXB   4096
@@ -29,20 +30,20 @@
 #define F_ACK 16
 enum { S_FREE, S_ARP, S_SYN, S_OPEN, S_FIN, S_DONE, S_ERR, S_LISTEN, S_SYNR, S_UDP };
 
-unsigned char __cdecl rx_buf[NSLOT * SLOT];      /* von PKT.ASM gefuellt */
-volatile unsigned __cdecl rx_len[NSLOT];
-unsigned __cdecl rx_plen, __cdecl rx_drop;
+unsigned char __cdecl rx_buf[RING];              /* von PKT.ASM gefuellt, Pakete liegen dicht hintereinander */
+volatile unsigned __cdecl rx_len[NPAK], __cdecl rx_tail;
+unsigned __cdecl rx_off[NPAK], __cdecl rx_pos, __cdecl rx_plen, __cdecl rx_drop;
 unsigned char __cdecl rx_head;
 extern void __cdecl __far pk_recv(void);
 extern FARPROC FAR *_rd2api;
 
 typedef struct {
-    BYTE st, udp, wfin, rfin, tries, dups, gem, zu, wnull, lis, mfin;
+    BYTE st, udp, wfin, rfin, tries, dups, gem, zu, lis, mfin, ackn, swill;   /* ackn: unbestaetigte Pakete, swill: M_NETSEND gewuenscht */
     HWND w;
     WORD lport, rport, rmss, rwin, rto, tsent, rh, rt;
     BYTE rip[4], rmac[6];
-    DWORD una, nxt, end, rcv, iss;
-    HMEM hm; BYTE FAR *rx; BYTE FAR *tb; WORD rxb;   /* rxb: Empfangspuffer 4 oder 8 KB (NO_GROSS) */
+    DWORD una, nxt, end, rcv, iss, adv;           /* adv: bis hierher ist das Fenster gemeldet */
+    HMEM hm; BYTE FAR *rx; BYTE FAR *tb; WORD rxb, txb;   /* Empfang 4 oder 8 KB (NO_GROSS), Senden 2 oder 4 KB (NO_SENDEN) */
 } SOCK;
 static SOCK so[NS];
 static struct { BYTE ip[4], mac[6]; } arpc[8];
@@ -50,7 +51,7 @@ static WORD arpn, arpw;
 static struct { HWND w; WORD id, tries, t0; BYTE st; char name[64]; } dq[NDNS];
 static BYTE my_ip[4], mask[4], gw[4], dns[4], my_mac[6], dh_srv[4], dh_ntp[4], lease[20];
 static BYTE up, startet, pausiert, busy, dh_st, dh_tries, use_dhcp, dh_type;
-static WORD nrx, pvec, h_ip = 0xFFFF, h_arp = 0xFFFF, rx_tail, nport, mss = 1024, fehler = RD_ERR_NOTSUP, dh_t0, ipid, dnsid;
+static WORD nrx, ntx, nwied, pvec, h_ip = 0xFFFF, h_arp = 0xFFFF, nport, mss = 1024, fehler = RD_ERR_NOTSUP, dh_t0, ipid, dnsid;
 static DWORD dh_xid;
 static HWND warte[4];
 static BYTE tx[SLOT], dhb[16];
@@ -166,7 +167,7 @@ static void pk_release(WORD h) { if (h == 0xFFFF) return; ra = 0x0300; rb = h; p
 static void pk_send(WORD n)
 {
     if (n < 60) { memset(tx + n, 0, 60 - n); n = 60; }
-    ra = 0x0400; rsi = (unsigned)tx; rc = n; pk();
+    ntx++; ra = 0x0400; rsi = (unsigned)tx; rc = n; pk();
 }
 static WORD find_pkt(WORD want)
 {
@@ -350,25 +351,32 @@ static void dhcp_takt(void)                       /* 1 DISCOVER gesendet, 2 REQU
 
 /* ---------------- TCP ---------------- */
 static WORD rfrei(SOCK *c) { return c->rxb - (c->rh - c->rt); }
-static WORD rwin(SOCK *c) { WORD f = rfrei(c); return f < (mss >> 1) ? 0 : f; }   /* halbes Segment frei: schon melden (FTP, 01.11.2026) */
+static WORD offen(SOCK *c) { long r = (long)(c->adv - c->rcv); return r > 0 ? (WORD)r : 0; }   /* gemeldetes Fenster, noch nicht belegt */
+static WORD stueck(SOCK *c) { return mss < (c->rxb >> 1) ? mss : c->rxb >> 1; }
+static WORD rwin(SOCK *c)                         /* Fenster nur in ganzen Schritten groesser melden (RFC 1122, 17.12.2026), nie kleiner */
+{
+    WORD f = rfrei(c), o = offen(c);
+    return f > o && f - o >= stueck(c) ? f : o;
+}
 static void tcp_out(SOCK *c, BYTE fl, WORD n, DWORD seq)   /* n Bytes ab seq aus dem Sendepuffer */
 {
     BYTE *t = tx + 34; WORD hl = (fl & F_SYN) ? 24 : 20, i, w; DWORD s;
     put16(t, c->lport); put16(t + 2, c->rport); put32(t + 4, seq);
     put32(t + 8, (fl & F_ACK) ? c->rcv : 0);
     t[12] = (BYTE)((hl / 4) << 4); t[13] = fl;
-    w = c->udp ? 0 : rwin(c); c->wnull = w == 0;
+    w = c->udp ? 0 : rwin(c); c->adv = c->rcv + w; c->ackn = 0;
     put16(t + 14, w); t[16] = t[17] = t[18] = t[19] = 0;
     if (fl & F_SYN) { t[20] = 2; t[21] = 4; put16(t + 22, mss); }
     if (n) {
-        i = (WORD)seq & (TXB - 1);
-        if (n > TXB - i) { _fmemcpy(t + hl, c->tb + i, TXB - i); _fmemcpy(t + hl + (TXB - i), c->tb, n - (TXB - i)); }
+        i = (WORD)seq & (c->txb - 1); w = c->txb - i;
+        if (n > w) { _fmemcpy(t + hl, c->tb + i, w); _fmemcpy(t + hl + w, c->tb, n - w); }
         else _fmemcpy(t + hl, c->tb + i, n);
     }
     s = cadd(cadd(0, my_ip, 4), c->rip, 4) + 6 + hl + n;
     put16(t + 16, cfin(cadd(s, t, hl + n)));
     ip_out(c->rip, c->rmac, 6, hl + n);
 }
+static void bestaetigen(SOCK *c) { tcp_out(c, F_ACK, 0, c->st == S_FIN ? c->end + 1 : c->nxt); }
 static void senden(SOCK *c)                       /* was das Fenster erlaubt; danach ggf. FIN */
 {
     WORD n;
@@ -379,6 +387,7 @@ static void senden(SOCK *c)                       /* was das Fenster erlaubt; da
         n = (WORD)(c->end - c->nxt);
         if (n > c->rmss) n = c->rmss;
         if (n > c->rwin - fl) n = (WORD)(c->rwin - fl);
+        if (n < c->rmss && fl && !c->wfin) break; /* Rest erst mit der naechsten Bestaetigung: keine winzigen Pakete (Nagle) */
         if (c->una == c->nxt) c->tsent = ticks();
         tcp_out(c, F_ACK | F_PSH, n, c->nxt); c->nxt += n;
     }
@@ -389,7 +398,7 @@ static void senden(SOCK *c)                       /* was das Fenster erlaubt; da
 }
 static void wiederholen(SOCK *c)
 {
-    c->tsent = ticks();
+    c->tsent = ticks(); nwied++;
     if (c->st == S_SYN) tcp_out(c, F_SYN, 0, c->iss);
     else if (c->st == S_SYNR) tcp_out(c, F_SYN | F_ACK, 0, c->iss);
     else if (c->st == S_OPEN && c->una != c->nxt) { c->nxt = c->una; senden(c); }
@@ -405,15 +414,16 @@ static void frei(SOCK *c)
     if (c->hm) { MemUnlock(c->hm); MemFree(c->hm); }
     memset(c, 0, sizeof *c);
 }
-static SOCK *neu(HWND w, BYTE udp)                /* udp Bit 1 (NO_GROSS): 8 KB Empfang, wenn der Speicher reicht */
+static SOCK *neu(HWND w, BYTE udp)                /* NO_GROSS: 8 KB Empfang, NO_SENDEN: 4 KB Senden, wenn der Speicher reicht */
 {
-    WORD i, b = RXB; SOCK *c; HMEM h = 0;
+    WORD i, b = udp & 2 ? 2 * RXB : RXB, s = udp & 4 ? 2 * TXB : TXB; SOCK *c; HMEM h = 0;
     for (i = 0; i < NS && so[i].st != S_FREE; i++) ;
     if (i == NS) { SetLastError(RD_ERR_BUSY); return 0; }
-    if ((udp & 2) && (h = MemAlloc(2 * RXB + TXB, MEM_FIXED | MEM_SHARE)) != 0) b = 2 * RXB;
-    if (!h && !(h = MemAlloc(RXB + TXB, MEM_FIXED | MEM_SHARE))) { SetLastError(RD_ERR_NOMEM); return 0; }
+    if (udp & 6) h = MemAlloc(b + s, MEM_FIXED | MEM_SHARE);
+    if (!h) { b = RXB; s = TXB; h = MemAlloc(RXB + TXB, MEM_FIXED | MEM_SHARE); }
+    if (!h) { SetLastError(RD_ERR_NOMEM); return 0; }
     c = &so[i]; memset(c, 0, sizeof *c);
-    c->hm = h; c->rx = (BYTE FAR *)MemLock(h); c->rxb = b; c->tb = c->rx + b; c->w = w; c->udp = (BYTE)(udp & 1);
+    c->hm = h; c->rx = (BYTE FAR *)MemLock(h); c->rxb = b; c->txb = s; c->tb = c->rx + b; c->w = w; c->udp = (BYTE)(udp & 1);
     if (++nport < 1024 || nport > 60000U) nport = 1024;
     c->lport = nport; c->rmss = 536; c->rto = 18; c->rwin = 0;
     return c;
@@ -441,9 +451,14 @@ static void rx_rein(SOCK *c, const BYTE *d, WORD k)
     c->rh += k;
 }
 static void melde_daten(SOCK *c) { if (!c->gem && c->rh != c->rt && post(c->w, M_NETDATA, hnd(c), (DWORD)(WORD)(c->rh - c->rt))) c->gem = 1; }
+static void melde_platz(SOCK *c)                  /* NetSend nahm nicht alles: wieder mindestens halb leer */
+{
+    WORD a = c->txb - (WORD)(c->end - c->una);
+    if (c->swill && c->st == S_OPEN && !c->wfin && a >= c->txb >> 1 && post(c->w, M_NETSEND, hnd(c), a)) c->swill = 0;
+}
 static void tcp_in(const BYTE *f, const BYTE *ih, const BYTE *t, WORD n)
 {
-    DWORD s, seq, ack; WORD hl, dl, i, k; BYTE fl; SOCK *c, *l = 0; const BYTE *d;
+    DWORD s, seq, ack; WORD hl, dl, i, k; BYTE fl, sofort = 1; SOCK *c, *l = 0; const BYTE *d;
     if (n < 20) return;
     s = cadd(0, ih + 12, 8) + 6 + n;
     if (cfin(cadd(s, t, n))) return;
@@ -458,7 +473,7 @@ static void tcp_in(const BYTE *f, const BYTE *ih, const BYTE *t, WORD n)
     if (i == NS) {                                /* neue Verbindung an einen Lauscher */
         if (!l || (fl & (F_SYN | F_ACK | F_RST)) != F_SYN || !(c = neu(l->w, 0))) return;
         memcpy(c->rip, ih + 12, 4); memcpy(c->rmac, f + 6, 6); c->rport = get16(t); c->lport = l->lport;
-        c->lis = (BYTE)hnd(l); c->rcv = seq + 1; c->rwin = get16(t + 14);
+        c->lis = (BYTE)hnd(l); c->rcv = c->adv = seq + 1; c->rwin = get16(t + 14);
         for (k = 20; k + 3 < hl; ) { if (!t[k]) break; if (t[k] == 1) { k++; continue; } if (t[k] == 2 && t[k + 1] == 4) c->rmss = get16(t + k + 2); if (t[k + 1] < 2) break; k += t[k + 1]; }
         if (c->rmss < 64) c->rmss = 536; if (c->rmss > mss) c->rmss = mss;   /* MSS 0 vom Gegenueber haengte den Versand */
         c->iss = ((DWORD)ticks() << 16) ^ seq; c->una = c->iss; c->nxt = c->end = c->iss + 1;
@@ -470,7 +485,7 @@ static void tcp_in(const BYTE *f, const BYTE *ih, const BYTE *t, WORD n)
         if ((fl & (F_SYN | F_ACK)) != (F_SYN | F_ACK) || ack != c->nxt) return;
         for (k = 20; k + 3 < hl; ) { if (!t[k]) break; if (t[k] == 1) { k++; continue; } if (t[k] == 2 && t[k + 1] == 4) c->rmss = get16(t + k + 2); if (t[k + 1] < 2) break; k += t[k + 1]; }
         if (c->rmss < 64) c->rmss = 536; if (c->rmss > mss) c->rmss = mss;   /* MSS 0 vom Gegenueber haengte den Versand */
-        c->rcv = seq + 1; c->una = ack; c->rwin = get16(t + 14);
+        c->rcv = c->adv = seq + 1; c->una = ack; c->rwin = get16(t + 14);
         c->st = S_OPEN; c->tries = 0; c->rto = (ticks() - c->tsent) * 2 + 4;
         tcp_out(c, F_ACK, 0, c->nxt);
         post(c->w, M_NETCONNECT, hnd(c), 0);
@@ -486,7 +501,7 @@ static void tcp_in(const BYTE *f, const BYTE *ih, const BYTE *t, WORD n)
             BYTE rec = c->tries;
             if (!rec) c->rto = (ticks() - c->tsent) * 2 + 4;
             if (c->rto > 128) c->rto = 128;
-            c->una = ack; c->tries = 0; c->dups = 0; c->tsent = ticks();
+            c->una = ack; c->tries = 0; c->dups = 0; c->tsent = ticks(); melde_platz(c);
         } else if (ack == c->una && !dl && c->una != c->nxt && c->st == S_OPEN && ++c->dups == 3) wiederholen(c);
         c->rwin = get16(t + 14);
     }
@@ -496,9 +511,10 @@ static void tcp_in(const BYTE *f, const BYTE *ih, const BYTE *t, WORD n)
         if (seq == c->rcv && !c->rfin) {
             k = dl < rfrei(c) ? dl : rfrei(c);
             if (k) { rx_rein(c, d, k); c->rcv += k; melde_daten(c); }
+            if (k && k == dl && !(fl & F_FIN)) sofort = (BYTE)(++c->ackn >= 4);   /* der Reihe nach: takt bestaetigt gesammelt */
             if ((fl & F_FIN) && k == dl) { c->rcv++; c->rfin = 1; schliessen_melden(c, 0); }
         }
-        tcp_out(c, F_ACK, 0, c->st == S_FIN ? c->end + 1 : c->nxt);
+        if (sofort) bestaetigen(c);
     }
     if (c->st == S_FIN && c->una == c->end + 1 && c->rfin) { c->st = S_DONE; if (c->zu) frei(c); }
     else senden(c);
@@ -585,11 +601,12 @@ static void takt(void)
 {
     WORD n, i; SOCK *c;
     while ((n = rx_len[rx_tail]) != 0) {
-        BYTE *f = rx_buf + rx_tail * SLOT; WORD typ = get16(f + 12);
+        BYTE *f = rx_buf + rx_off[rx_tail]; WORD typ = get16(f + 12);
         if (typ == 0x0806 && n >= 42) arp_in(f + 14);
         else if (typ == 0x0800) ip_in(f, n);
-        rx_len[rx_tail] = 0; rx_tail = (rx_tail + 1) % NSLOT; nrx++;
+        i = rx_tail; rx_tail = (i + 1) & (NPAK - 1); rx_len[i] = 0; nrx++;   /* Reihenfolge: PKT.ASM liest rx_tail im Interrupt */
     }
+    for (c = so; c < so + NS; c++) if (c->ackn) bestaetigen(c);   /* eine Bestaetigung fuer alles Abgeholte */
     if (dh_st) { dhcp_takt(); return; }
     if (!up) return;
     dns_takt();
@@ -600,7 +617,7 @@ static void takt(void)
             c->w = 0; c->zu = 1;
             if (c->st == S_OPEN) { c->wfin = 1; senden(c); } else if (c->st != S_FIN) { frei(c); continue; }
         }
-        if (c->w) { melde_daten(c); if (!c->mfin && (c->rfin || c->st == S_ERR)) schliessen_melden(c, c->rfin ? 0 : RD_ERR_NET); }   /* verlorene Meldungen nachholen */
+        if (c->w) { melde_daten(c); melde_platz(c); if (!c->mfin && (c->rfin || c->st == S_ERR)) schliessen_melden(c, c->rfin ? 0 : RD_ERR_NET); }   /* verlorene Meldungen nachholen */
         if (c->st == S_FIN && c->una == c->end + 1) {   /* FIN bestaetigt: hoechstens 10 s auf das der Gegenseite warten */
             if (ticks() - c->tsent > 182) { c->st = S_DONE; if (c->zu) frei(c); }
             continue;
@@ -723,10 +740,10 @@ static WORD RDEXPORT n_NetSend(HSOCK s, const void FAR *buf, WORD n)
         frei_s(); return n;
     }
     if (c->st != S_OPEN || c->wfin) { frei_s(); return 0; }
-    a = TXB - 1 - (WORD)(c->end - c->una);         /* frei im Sendepuffer */
-    k = n < a ? n : a;
-    i = (WORD)c->end & (TXB - 1);
-    if (k > TXB - i) { _fmemcpy(c->tb + i, buf, TXB - i); _fmemcpy(c->tb, (const BYTE FAR *)buf + (TXB - i), k - (TXB - i)); }
+    a = c->txb - (WORD)(c->end - c->una);         /* frei im Sendepuffer */
+    k = n; if (a < n) { k = a; c->swill = 1; }    /* Rest: M_NETSEND meldet, wenn wieder Platz ist */
+    i = (WORD)c->end & (c->txb - 1); a = c->txb - i;
+    if (k > a) { _fmemcpy(c->tb + i, buf, a); _fmemcpy(c->tb, (const BYTE FAR *)buf + a, k - a); }
     else _fmemcpy(c->tb + i, buf, k);
     c->end += k;
     senden(c);
@@ -734,7 +751,7 @@ static WORD RDEXPORT n_NetSend(HSOCK s, const void FAR *buf, WORD n)
 }
 static WORD RDEXPORT n_NetRecv(HSOCK s, void FAR *buf, WORD n)
 {
-    SOCK *c = sock(s); WORD k, i, j; BYTE w0;
+    SOCK *c = sock(s); WORD k, i, j;
     if (!c) { SetLastError(RD_ERR_HANDLE); return 0; }
     sperre();
     c->gem = 0;
@@ -749,8 +766,11 @@ static WORD RDEXPORT n_NetRecv(HSOCK s, void FAR *buf, WORD n)
     i = c->rt & (c->rxb - 1);
     if (k > c->rxb - i) { _fmemcpy(buf, c->rx + i, c->rxb - i); _fmemcpy((BYTE FAR *)buf + (c->rxb - i), c->rx, k - (c->rxb - i)); }
     else _fmemcpy(buf, c->rx + i, k);
-    w0 = c->wnull; c->rt += k;
-    if (w0 && rwin(c) && (c->st == S_OPEN || c->st == S_FIN)) tcp_out(c, F_ACK, 0, c->st == S_FIN ? c->end + 1 : c->nxt);   /* Fenster wieder auf */
+    c->rt += k;
+    if ((c->st == S_OPEN || c->st == S_FIN) && !c->rfin) {   /* Platz melden, bevor dem Sender das Fenster ausgeht (sonst wartet er bis 5 s) */
+        i = offen(c); j = rfrei(c) - i;
+        if (j >= c->rxb >> 1 || (i < 2 * mss && j >= stueck(c))) bestaetigen(c);
+    }
     melde_daten(c);
     frei_s(); return k;
 }
@@ -779,7 +799,11 @@ static WORD RDEXPORT n_NetState(HSOCK s)
     return NS_OPEN;
 }
 static DWORD RDEXPORT n_NetLocalIP(void) { return up ? ipd(my_ip) : 0; }
-static void RDEXPORT n_Ende(void) { WORD i; for (i = 0; i < NS; i++) if (so[i].st) frei(&so[i]); pk_aus(); }
+static void RDEXPORT n_Ende(void)
+{
+    WORD i; for (i = 0; i < NS; i++) if (so[i].st) frei(&so[i]); pk_aus();
+    DbgHex("RDTCP: empfangen", nrx); DbgHex("RDTCP: gesendet", ntx); DbgHex("RDTCP: verworfen", rx_drop); DbgHex("RDTCP: wiederholt", nwied);   /* test/ftpbench.sh */
+}
 
 static struct { WORD n; FARPROC f[12]; } ext = { 12, {
     (FARPROC)n_Ende, (FARPROC)n_NetCaps, (FARPROC)n_NetStart, (FARPROC)n_NetResolve, (FARPROC)n_NetOpen,

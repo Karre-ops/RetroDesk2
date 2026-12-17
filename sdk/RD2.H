@@ -404,6 +404,7 @@ typedef struct {
 #define M_NETDATA     0x0313                      /* p1 = HSOCK, p2 = Bytes bereit */
 #define M_NETCLOSED   0x0314
 #define M_NETACCEPT   0x0315                      /* p1 = neuer HSOCK */
+#define M_NETSEND     0x0316                      /* ab API 2.6: NetSend nahm nicht alles, jetzt ist wieder Platz; p1 = HSOCK, p2 = Bytes frei */
 #define M_DISKCHANGE  0x0320                      /* p1 = Laufwerk 1 = A: */
 #define M_SETTINGS    0x0321                      /* Einstellungen geaendert (Farben, Sprache) */
 #define M_INITDIALOG  0x0330
@@ -744,6 +745,7 @@ typedef struct { WORD id, symbol; } LEISTENKNOPF;
 #define NO_TCP 0
 #define NO_UDP 1
 #define NO_GROSS 2                                /* TCP mit 8 KB Empfangsfenster (Datenkanal), sonst 4 KB */
+#define NO_SENDEN 4                               /* ab API 2.6: TCP mit 4 KB Sendepuffer, sonst 2 KB */
 #define NS_CLOSED 0
 #define NS_CONNECTING 1
 #define NS_OPEN 2

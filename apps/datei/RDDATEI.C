@@ -736,7 +736,7 @@ static DWORD RDCALLBACK proc(HWND w, WORD msg, WORD p1, DWORD p2)
     case M_COMMAND: if (p1 == ID_LISTE) liste_meldet(HIWORD(p2)); else if (p1 == ID_BAUM) baum_meldet(HIWORD(p2)); else befehl(p1); return 0;
     case M_KEY: if (taste(p1, HIWORD(p2))) return 0; break;
     case M_TIMER: if (p1 == U_BAUM) { baum_hin(); return 0; }   /* sonst: Uhr des FTP-Moduls */
-    case M_NETSTATE: case M_NETRESOLVED: case M_NETCONNECT: case M_NETDATA: case M_NETCLOSED: if (fm && fmsg) fmsg(w, msg, p1, p2); return 0;
+    case M_NETSTATE: case M_NETRESOLVED: case M_NETCONNECT: case M_NETDATA: case M_NETSEND: case M_NETCLOSED: if (fm && fmsg) fmsg(w, msg, p1, p2); return 0;
     case M_FTP: ftp_meldung(p1, p2); return 0;
     case M_MODWEG: if (fm && !ftpda && !ftpwart) { ModFree(fm); fm = 0; } return 0;
     case M_CLOSE: DestroyWindow(w); return 0;

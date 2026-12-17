@@ -291,14 +291,14 @@ static void pumpe(void)                           /* STOR: Datei in den Sendepuf
     while (pumpt && hd) {
         if (wo >= wn) {
             if (ende_f) { TimerKill(hw, FT_PUMPE); pumpt = 0; NetClose(hd); hd = 0; dzu = 1; return; }   /* jetzt fehlt nur noch die 226 */
-            SetLastError(0); wn = FileRead(fh, wb, 1024); wo = 0;
+            SetLastError(0); wn = FileRead(fh, wb, 4096); wo = 0;
             if (wn == 0xFFFF || (!wn && LastError())) { stopp(T_LOKAL, fl); return; }
             if (!wn) { ende_f = 1; continue; }
         }
         k = NetSend(hd, wb + wo, (WORD)(wn - wo));
         if (k == 0xFFFF) { stopp(T_UNVOLL, fr); return; }
-        if (!k) return;                           /* Puffer voll: beim naechsten Takt weiter */
-        wo += k; ist += k; nw = 0; lauf(0);
+        if (k) { wo += k; ist += k; nw = 0; lauf(0); }
+        if (wo < wn) return;                      /* Puffer voll: M_NETSEND, der Zeitgeber ist nur Reserve */
     }
 }
 
@@ -375,10 +375,10 @@ static void antwort(WORD code, LPSTR z)
         for (p = z + 4; *p && (*p < '0' || *p > '9'); p++) ;
         for (i = 0; i < 6; i++) { v[i] = 0; while (*p >= '0' && *p <= '9') v[i] = (WORD)(v[i] * 10 + *p++ - '0'); if (*p == ',') p++; }
         z226 = 0; dzu = 0;
-        if (!(hd = NetOpen(hw, sip, (WORD)((v[4] << 8) | v[5]), op == O_RETR ? NO_GROSS : NO_TCP))) { trennen(T_KEINEV, ""); return; }
+        if (!(hd = NetOpen(hw, sip, (WORD)((v[4] << 8) | v[5]), op == O_RETR ? NO_GROSS : op == O_STOR ? NO_SENDEN : NO_TCP))) { trennen(T_KEINEV, ""); return; }
         phase = F_DATEN; return;
     case F_DATEN: case F_XFER:
-        if (code == 150 || code == 125) { if (op == O_STOR && !pumpt && !dzu) { pumpt = 1; TimerSet(hw, FT_PUMPE, 55); pumpe(); } return; }
+        if (code == 150 || code == 125) { if (op == O_STOR && !pumpt && !dzu) { pumpt = 1; TimerSet(hw, FT_PUMPE, 250); pumpe(); } return; }
         if (code == 226 || code == 250) { z226 = 1; datenende(); return; }
         if (code >= 400) abgelehnt(z);
         return;
@@ -460,6 +460,7 @@ WORD RDEXPORT FtpMsg(HWND w, WORD msg, WORD p1, DWORD p2)
     case M_NETDATA:
         if (hc && p1 == hc) steuer_daten(); else if (hd && p1 == hd) daten_lesen();
         return 1;
+    case M_NETSEND: if (p1 == hd) pumpe(); return 1;
     case M_NETCLOSED:
         if (hc && p1 == hc) { steuer_daten(); if (hc) { NetClose(hc); hc = 0; trennen(T_SRVWEG, ""); } }
         else if (hd && p1 == hd) daten_zu();

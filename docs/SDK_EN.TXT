@@ -93,6 +93,11 @@ dialog on an 8088). Fill the fields afterwards. Read or set the page with
 L_GETSEL, L_SETSEL (no notification), C_CLICK p1 = page from 1. Keyboard:
 left/right arrows in the tab control, Alt+digit anywhere in the dialog.
 
+Network, sending (2026-12-17, API 2.6): if NetSend accepts less than you asked
+for, RD2 posts M_NETSEND (p1 = HSOCK, p2 = bytes free) once there is room
+again. Continue sending there instead of polling with a timer. NetOpen with
+NO_SENDEN gives a 4 KB send buffer (default 2), NO_GROSS 8 KB receive (4).
+
 Painting: repaint only what changes: InvalidateRect with a rectangle and
 FALSE, and honour PAINT.neu on M_PAINT. ScrollWindow copies inside video
 memory on CGA, Hercules, EGA and VGA mono if dx is a multiple of 8 (colour
