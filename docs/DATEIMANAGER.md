@@ -23,6 +23,11 @@ eingeben, F5 neu lesen, Buchstabe springt. Umschalt+Pfeil oder Umschalt+Klick w�
 Strg+Klick einzeln, Strg+A alles. Klick auf den Spaltenkopf ordnet, noch einmal andersherum. Trenner mit der Maus ziehen.
 Im Baum liest eine Pfeiltaste den Ordner erst nach einer halben Sekunde Ruhe, Diskette und Server nur mit Eingabe.
 
+## Symbole
+Jede Datei zeigt ein Symbol nach ihrem Typ (`FileType`), RD2-Programme ihr eigenes, verkleinert. Diese kommen einzeln nach, sobald
+keine Taste und keine Maus wartet, und nur für sichtbare Zeilen. Die Liste merkt sich 64 Stück. Auf Disketten erst mit
+Ansicht > „Programmsymbole von Diskette“ (`RD2.INI [Dateimanager] DiskSymbole=1`), auf dem Server nie. Test: `test/symbole.sh`.
+
 ## Dateiaktionen
 F7 neuer Ordner, F2 umbenennen, Entf in den Müll (Umschalt+Entf endgültig), Strg+X/C/V ausschneiden, kopieren, einfügen,
 „Kopieren nach...“ und „Verschieben nach...“ fragen nach dem Ziel. Dasselbe steht im Rechtsklickmenü. Im Baum gelten die
@@ -54,7 +59,7 @@ DOSBox, 620 Dateien, Befehlszeile `M Ordner`. 315 Takte/ms entsprechen ungefähr
 | Ordner lesen | 1,8 s | 0,5 s | 0,2 s |
 | Liste ganz zeichnen | 0,78 s | 0,22 s | 0,11 s |
 | Cursor eine Zeile | 0,09 s | 0,03 s | 0,01 s |
-| eine Zeile blättern | 0,50 s | 0,15 s | 0,07 s |
+| eine Zeile blättern (mit Symbolen nach Typ 0,55 s) | 0,50 s | 0,15 s | 0,07 s |
 | dasselbe mit ScrollWindow | 1,24 s | 0,37 s | 0,25 s |
 
 ScrollWindow ist langsam, weil RDGDI Schirm -> Schirm zeilenweise über einen Puffer kopiert; die Treiberfunktion `copy`

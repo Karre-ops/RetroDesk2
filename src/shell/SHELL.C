@@ -116,6 +116,8 @@ extern char stkbot;
 #pragma aux stkbot "*"
 static WORD stkmin = 0xFFFF;
 static ORDNER *ord(HWND w) { short i; for (i = 0; i < MAXO; i++) if (od[i].w == w) return &od[i]; return 0; }
+static HMOD symm;                                 /* RDSYMB.MOD (Dateisymbole): beim ersten Ordner, bleibt geladen; fehlt es, alles wie ohne */
+static void symlad(void) { static BYTE da; if (!da) { da = 1; symm = ModLoad("RDSYMB.MOD"); } }
 static WORD symbol(const EINTRAG FAR *e)
 {
     if (e->attr & FA_DIR) return IC_ORDNER;
@@ -126,6 +128,7 @@ static void symmal(HDC d, short x, short y, LPCSTR p, LPCSTR n, WORD id)
 {
     char t[80];
     if (id == IC_PROG && endung(n, "EXE")) { scpy(t, p ? p : "", sizeof t); scat(t, n, sizeof t); if (IconDrawFile(d, x, y, t, 1)) return; }
+    if (id == IC_DOK && symm && FileIcon(d, x, y, n, 0, 0)) return;
     IconDraw(d, x, y, inst, id);
 }
 /* Beschriftung mittig unter dem Symbol, gewaehlt invertiert */
@@ -164,12 +167,13 @@ static int vor(LPCSTR a, LPCSTR b)                /* a vor b, ohne Gross/Klein *
 }
 static void zeile(HDC d, short y, short b, const EINTRAG FAR *e, int gew)   /* Listenansicht */
 {
-    RECT r; char t[12], *p; short w;
-    r.l = 0; r.r = b; r.t = y; r.b = y + th + 2;
+    RECT r; char t[12], *p; short w, sx = 0;
+    if (symm && FileIcon(d, 2, (short)(y + 1), e->name, e->attr, FI_KLEIN)) sx = 18;
+    r.l = sx; r.r = b; r.t = y; r.b = y + th + 2;
     SetBrush(d, gew ? C_BLACK : C_WHITE, PAT_SOLID); FillRect(d, &r);
     SetBkMode(d, BK_TRANSPARENT); SetTextColor(d, gew ? C_WHITE : C_BLACK);
     { char n[16]; short i; n[0] = e->mark ? '*' : ' '; for (i = 0; i < 13; i++) n[i + 1] = e->name[i];
-      if (e->attr & FA_DIR) scat(n, "\\", sizeof n); TextOut(d, 2, y + 1, n, -1); }
+      if (e->attr & FA_DIR) scat(n, "\\", sizeof n); TextOut(d, (short)(sx ? sx : 2), y + 1, n, -1); }
     if (!(e->attr & FA_DIR)) { zahl(t, e->gr); w = TextWidth(d, t, -1); TextOut(d, 196 - w, y + 1, t, -1); }
     if (e->name[0] == '.') return;
     p = zahl(t, 100 + (e->dat & 31)); t[0] = '.';   /* TT.MM.JJJJ aus dem DOS-Datum */
@@ -265,12 +269,10 @@ static void starten(LPCSTR p)
     dbg("Start"); DbgPrint(p);
     {   char n[80], c[84]; WORD l = slen(p);   /* RDSETUP.LST im Paketordner: Paket entfernen (PLAN_32BIT) */
         if (l >= 11 && gleichi(p + l - 11, "RDSETUP.LST") && werkzeug(n, "RDSETUP.EXE")) { scpy(c, "/D ", sizeof c); scat(c, p, sizeof c); if (TaskExec(n, c, SW_SHOW)) return; } }
-    {   static const char tx[] = "TXT\0INI\0DOC\0NFO\0DIZ\0LOG\0";   /* Textdateien: RDEDIT (Programmdiskette), sonst Notizblock */
-        char n[80]; WORD i;
-        for (i = 0; i < sizeof tx - 1; i += 4) if (endung(p, tx + i) && ((werkzeug(n, "RDEDIT.EXE") && TaskExec(n, p, SW_SHOW)) || (werkzeug(n, "NOTIZ.EXE") && TaskExec(n, p, SW_SHOW)))) return; }
-    {   static const char zu[] = "RDPRD2AVERW.EXE\0ZIPRDZIP.EXE\0BMPRDBILD.EXE\0PCXRDBILD.EXE\0GIFRDBILD.EXE\0JPGRDBILD.EXE\0INFRDSETUP.EXE\0";   /* Dateizuordnung: Endung, Programm (RDP: Paket der Softwareverwaltung) */
-        char n[80]; WORD i;
-        for (i = 0; i < sizeof zu - 1; i += slen(zu + i) + 1) if (endung(p, zu + i) && werkzeug(n, zu + i + 3) && TaskExec(n, p, SW_SHOW)) return; }
+    {   char n[80];                                /* Dokument: RD2 kennt das Programm dazu (FileType, RD2.INI [Dateitypen]) */
+        WORD t = FileType(p, 0, n, sizeof n);
+        if (n[0]) { dbg("Programm"); DbgPrint(n); if (TaskExec(n, p, SW_SHOW)) return; }
+        if (t == SYM_TEXT && werkzeug(n, "NOTIZ.EXE") && TaskExec(n, p, SW_SHOW)) return; }   /* Speicher reicht nicht fuer RDEDIT */
     if (endung(p, "EXE") && bedarf(p)) return;
     if (endung(p, "EXE") && TaskExec(p, "", SW_SHOW)) return;
     dos = !endung(p, "EXE") || LastError() == RD_ERR_FORMAT;   /* merken: sta_schreiben aendert LastError */
@@ -600,7 +602,7 @@ static DWORD RDCALLBACK ordproc(HWND w, WORD msg, WORD p1, DWORD p2)
     switch (msg) {
     case M_SIZE: dbgh("Groesse", p2); if (p1 != SIZE_MIN) masse(o, (short)LOWORD(p2), (short)HIWORD(p2)); return 0;
     case M_PAINT:
-        d = BeginPaint(w, &ps); GetClientRect(w, &r);
+        symlad(); d = BeginPaint(w, &ps); GetClientRect(w, &r);
         SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &ps.neu);   /* nur der ungueltige Teil */
         if (ps.neu.t < LB) { char t[3]; RECT q; t[1] = ':'; t[2] = 0;   /* Laufwerksleiste, aktuelles invers */
             for (i = 0; i < nlw; i++) { t[0] = lw[i]; schild(d, (short)(i * (ZB / 3)), 2, ZB / 3, t, lw[i] == o->pfad[0]); }
@@ -1041,6 +1043,7 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
         for (f = 0; !z[f]; f++) ;
         if (f < stkmin) { stkmin = f; dbgh("Stapel frei", (DWORD)f * 2); }
     }
+    if (symm) ModFree(symm);
     dbg("Ende");
     return 0;
 }

@@ -16,7 +16,7 @@
  * (Vorgabe 256, 0 = aus). Reicht der Block nicht, wird wie ohne XMS nachgeladen. */
 #include "KERN.H"
 
-#define MAXMOD 12
+#define MAXMOD 16                                 /* 17.12.2026: 12 reichten nicht fuer Dateimanager mit Symbolen und Netz */
 #define MAXEXP 250                                /* Nummer passt in ein Byte des Sprungstuecks */
 #define MAXTHUNK 160
 #define PF_DISCARD 0x0080

@@ -383,6 +383,66 @@ static WORD RDEXPORT x_IconDrawFile(HDC dc, short x, short y, LPCSTR d, WORD id)
     return x_IconDraw(dc, x, y, XFILE, id);
 }
 
+/* ---- Dateitypen (FileType): je Satz Typ SYM_*, Programme (mit Komma, das erste vorhandene gilt), Endungen zu je 3 Zeichen.
+ * Eigene Zuordnung: RD2.INI [Dateitypen] MOD=MUSIK.EXE (ohne Pfad: RD2-Verzeichnis), geht vor. ---- */
+static const char typen[] =
+    "\x0E" "RDEDIT.EXE,NOTIZ.EXE\0" "TXTINIDOCNFODIZLOG\0"
+    "\x0F" "RDBILD.EXE\0" "BMPPCXGIFJPG\0"
+    "\x10" "RDZIP.EXE\0" "ZIP\0"
+    "\x10" "RD2AVERW.EXE\0" "RDP\0"
+    "\x13" "RDSETUP.EXE\0" "INF\0"
+    "\x11" "\0" "WAVIMFDRO\0"
+    "\x12" "\0" "HLP\0"
+    "\x13" "\0" "SYSMODDRV\0"
+    "\x14" "\0" "BAT\0"
+    "\x03" "\0" "EXECOM\0";
+static WORD prgda(LPCSTR s, LPSTR d, WORD len)    /* erstes vorhandenes Programm der Liste s, voller Pfad nach d */
+{
+    SYSINFO si; FINDDATA f; WORD n, k;
+    KernInfo(&si);
+    while (*s) {
+        for (k = 0; s[k] && s[k] != ','; k++) if (s[k] == ':' || s[k] == '\\') break;
+        n = 0;
+        if (s[k] != ':' && s[k] != '\\') { for (; n + 2 < len && si.home[n]; n++) d[n] = si.home[n]; if (n && d[n - 1] != '\\') d[n++] = '\\'; }
+        while (*s && *s != ',') { if (n + 1 < len) d[n++] = *s; s++; }
+        d[n] = 0; if (*s) s++;
+        if (!FileFindFirst(d, 0, &f)) return 1;
+    }
+    d[0] = 0; return 0;
+}
+static WORD RDEXPORT k_FileType(LPCSTR name, WORD attr, LPSTR prog, WORD len)
+{
+    char e[4], w[80]; WORD k = 0, typ = SYM_DATEI; LPCSTR p, q = 0, s;
+    if (prog && len) prog[0] = 0;
+    if (attr & FA_DIR) return SYM_ORDNER;
+    for (p = name; *p; p++) if (*p == '.') q = p + 1; else if (*p == '\\' || *p == '/' || *p == ':') q = 0;
+    if (q) for (; k < 4 && q[k]; k++) if (k < 3) e[k] = (char)(q[k] >= 'a' && q[k] <= 'z' ? q[k] - 32 : q[k]);
+    if (!k || k > 3) return typ;                  /* keine Endung oder laenger (Server) */
+    e[k] = 0;
+    for (s = typen; *s; s = p + 1) {
+        q = s + 1; for (p = q; *p; p++) ;
+        for (p++; *p; p += 3) if (k == 3 && p[0] == e[0] && p[1] == e[1] && p[2] == e[2]) goto da;
+    }
+    q = "";
+da: if (*s) typ = (BYTE)*s;
+    if (prog && len && typ != SYM_PROG && typ != SYM_STAPEL) {
+        ProfileGetStr("RD2.INI", "Dateitypen", e, "", w, sizeof w);
+        if (!w[0] || !prgda(w, prog, len)) prgda(q, prog, len);
+    }
+    return typ;
+}
+
+/* Nur fuer RDSYMB.MOD (Export 21): Symbol id der Programmdatei als Bitmaps wie in x_IconDraw, gehoeren dem Aufrufer; 0 = keins */
+static WORD RDEXPORT x_symlesen(LPCSTR d, WORD bpp, WORD cga, HBMP FAR *a, HBMP FAR *b)
+{
+    xf = d; return farbsym(XFILE, 1, bpp, cga, a, b) || fromres(XFILE, RT_ICON, 1, cga, a, b);
+}
+static WORD RDEXPORT k_FileIcon(HDC dc, short x, short y, LPCSTR d, WORD attr, WORD fl)   /* macht RDSYMB.MOD Nr. 4 */
+{
+    HMOD m = ModLoad("RDSYMB.MOD"); FARPROC f; WORD r = 0;
+    if (m) { if ((f = ModProc(m, 4)) != 0) r = ((WORD (RDAPI *)(HDC, short, short, LPCSTR, WORD, WORD))f)(dc, x, y, d, attr, fl); ModFree(m); }
+    return r;
+}
 static void RDEXPORT k_ende(void) { }
 /* ---- Netz: erst beim ersten NetStart RDTCP.MOD laden; es traegt sich selbst in die API-Tabelle ein ---- */
 extern FARPROC FAR *_rd2api;
@@ -408,9 +468,9 @@ static void RDEXPORT k_PrnAbort(HDC dc) { prn(5, dc, 0); }
 /* F1-Hilfe: RDPRN.MOD Nr. 6 startet HILFE.EXE (eigenes Modul passte nicht mehr in RDKX). pascal: t liegt vor d auf
  * dem Stapel, &t zeigt also auf { WORD t; LPCSTR d; } (HARG in RDPRN) */
 static BOOL RDEXPORT k_HelpShow(HWND w, LPCSTR d, WORD t) { (void)d; return (BOOL)prn(6, w, (PRNJOB FAR *)&t); }
-static struct { WORD n; FARPROC f[19]; } ext = { 19, {
+static struct { WORD n; FARPROC f[22]; } ext = { 22, {
     (FARPROC)k_ende, (FARPROC)k_TimeGet, (FARPROC)k_TimeSet, (FARPROC)k_LangGet, (FARPROC)k_ResLoad,
     (FARPROC)k_ResFree, (FARPROC)k_StrLoad, (FARPROC)k_StrGet, (FARPROC)k_DbgBreak,
     (FARPROC)x_BmpLoad, (FARPROC)x_BmpLoadFile, (FARPROC)x_IconDraw, (FARPROC)k_NetStart,
-    (FARPROC)k_PrnOpen, (FARPROC)k_PrnPage, (FARPROC)k_PrnClose, (FARPROC)k_PrnAbort, (FARPROC)k_HelpShow, (FARPROC)x_IconDrawFile } };
+    (FARPROC)k_PrnOpen, (FARPROC)k_PrnPage, (FARPROC)k_PrnClose, (FARPROC)k_PrnAbort, (FARPROC)k_HelpShow, (FARPROC)x_IconDrawFile, (FARPROC)k_FileType, (FARPROC)x_symlesen, (FARPROC)k_FileIcon } };
 void FAR * RDAPI RdModInit(void) { return &ext; }

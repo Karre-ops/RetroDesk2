@@ -24,6 +24,19 @@ static DWORD ta(WORD m, WORD p1, DWORD p2) { return SendMessage(wt, m, p1, p2); 
 static DWORD ba(WORD m, WORD p1, DWORD p2) { return SendMessage(wb, m, p1, p2); }
 static WORD knoten(WORD e, LPCSTR t, WORD fl) { BAUMKNOTEN k; WORD i; for (i = 0; (k.text[i] = t[i]) != 0; i++) ; k.symbol = SYM_ORDNER; k.flags = fl; k.tiefe = 0; return (WORD)ba(BA_ADD, e, (DWORD)(BAUMKNOTEN FAR *)&k); }
 static void ok(LPCSTR was, BYTE gut) { if (gut) return; fehler++; DbgPrint(was); }
+static BYTE typ(LPCSTR n, WORD t) { return (BYTE)(FileType(n, 0, 0, 0) == t); }
+static void typen(void)                           /* FileType: Endungen, eigene Zuordnung in RD2.INI */
+{
+    char p[80]; WORD i; LPCSTR e = "\\LISTTEST.EXE";
+    ok("LISTTEST: FEHLER Dateityp", typ("C:\\A.TXT\\BRIEF", SYM_DATEI) && typ("brief.txt", SYM_TEXT) && typ("/a/b.c/x.Gif", SYM_BILD) && typ("A.ZIP", SYM_ARCHIV) && typ("A.IMF", SYM_KLANG) && typ("A.HLP", SYM_HILFE)
+        && typ("A.SYS", SYM_SYSTEM) && typ("A.BAT", SYM_STAPEL) && typ("A.COM", SYM_PROG) && typ("seite.jpeg", SYM_DATEI) && typ("A.C", SYM_DATEI) && typ("A.", SYM_DATEI) && typ("", SYM_DATEI) && FileType("A.TXT", FA_DIR, 0, 0) == SYM_ORDNER);
+    ProfileSetStr("RD2.INI", "Dateitypen", "QQ", "NIXDA.EXE,LISTTEST.EXE");
+    ok("LISTTEST: FEHLER eigener Typ", FileType("A:\\X.QQ", 0, p, sizeof p) == SYM_DATEI);
+    for (i = 0; p[i]; i++) ; while (i && p[i - 1] != '\\') i--; ok("LISTTEST: FEHLER eigenes Programm", i > 3);
+    for (; p[i] && p[i] == e[1]; i++) e++; ok("LISTTEST: FEHLER Programmname", !p[i] && !e[1]);
+    FileType("A:\\X.EXE", 0, p, sizeof p); ok("LISTTEST: FEHLER Programm ohne Programm", !p[0]);
+    ProfileSetStr("RD2.INI", "Dateitypen", "QQ", 0);
+}
 static void pruefen(void)
 {
     BYTE b[40]; WORD i, n, a, c; BAUMKNOTEN k;
@@ -49,6 +62,7 @@ static void pruefen(void)
     for (i = 0; knoten(a, "VIELE", 0) != 0xFFFF; i++) ; ok("LISTTEST: FEHLER Baum voll", i == 1200 - n - 1);
     ba(BA_LEER, 0xFFFF, 0); ok("LISTTEST: FEHLER Baum leer", ba(BA_COUNT, 0, 0) == 0 && ba(BA_GETSEL, 0, 0) == 0xFFFF);
     ba(C_ZEICHNEN, 1, 0);
+    typen();
     DbgHex("LISTTEST: geprueft, Fehler", fehler);
 }
 static void fuellen(void) { WORD a = knoten(0xFFFF, "Obst", 0); knoten(a, "Apfel", BF_LEER); knoten(a, "Birne", BF_LEER); knoten(0xFFFF, "Gemuese", 0); ba(BA_SETSEL, 0, 0); }

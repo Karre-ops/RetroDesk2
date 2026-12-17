@@ -3,7 +3,8 @@
 Drei Standardklassen für alle Programme, in `RDLISTE.MOD` (`src/ctl/RDLISTE.C`). Das Modul ist verwerfbar und wird erst
 geladen, wenn ein Programm eine der Klassen mit `CreateWindow` anlegt. Es liegt auf der Netzdiskette; fehlt es oder
 reicht der Speicher nicht, liefert `CreateWindow` 0. Konstanten und Strukturen: `sdk/RD2.H`. Beispiel: `apps/test/LISTTEST.C`.
-Für RD2/32-Programme nicht erprobt (die Strukturen enthalten 16-Bit-Zeiger).
+Die Symbole der Dateitypen kommen aus `RDSYMB.MOD` (Netzdiskette, Bilder in `src/ctl/SYMBOLE.TXT`), auf bunten Schirmen farbig.
+Fehlt es, zeichnen die Listen nur Ordner, Blatt und Programm. Für RD2/32-Programme nicht erprobt (die Strukturen enthalten 16-Bit-Zeiger).
 
 Meldungen kommen wie bei den anderen Steuerelementen als `M_COMMAND` (p1 = ID, p2 = `MAKELONG(HWND, N_*)`). Tasten, die ein
 Element nicht braucht (Tab, Esc, F-Tasten, Alt+...), gehen als `M_KEY` an die Eltern, in Dialogen auch die Eingabetaste.
@@ -24,6 +25,9 @@ SendMessage(wt, TA_ANZAHL, n, 0);                 /* n Zeilen, Cursor auf Zeile 
 - Auswahl: ein Bit je Zeile in der Tabelle (`TA_NEXTWAHL`, `TA_GETBITS`). Wer umordnet, holt die Bits vorher und setzt
   sie danach mit `TA_SETBITS`. `TAS_EINZELN`: nur eine Zeile wählbar.
 - Meldungen: `N_SELECT`, `N_DBLCLK` (auch Eingabe), `N_RCLICK` (Ort: `C_GETPOS`), `N_KOPF` (Spalte: `TA_KOPF`), `N_FOKUS`.
+- Symbole: `SYM_*` nennt `FileType(name, attr, 0, 0)` gleich für jede Datei. Eigene Symbole von RD2-Programmen lädt
+  `TA_SYMBOL` (p1 = Platz 0 bis 63, p2 = Pfad der Programmdatei), in der Zeile heißen sie `SYM_EIGEN` + Platz. Danach `TA_NEU`.
+  Laden liest die Datei, also erst nach dem Zeichnen und einzeln, wenn keine Nachricht wartet (Beispiel: `symnach()` in `RDDATEI.C`).
 - Getippter Buchstabe: `M_SUCHE` an das Programm; wer 0 liefert, überlässt die Suche der Tabelle (langsam bei vielen Zeilen).
 - Grenzen: 65534 Zeilen, 8 Spalten, 126 Zeichen je Zeile.
 

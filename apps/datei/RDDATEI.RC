@@ -82,6 +82,7 @@ MENU 1
     TRENNER
     ITEM "&Versteckte zeigen"        306
     ITEM "&Baum zeigen"              307
+    ITEM "&Programmsymbole von Diskette" 311
     TRENNER
     ITEM "&ZurÅck\tAlt+Links"        308
     ITEM "V&orwÑrts\tAlt+Rechts"     309

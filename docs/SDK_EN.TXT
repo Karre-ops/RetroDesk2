@@ -77,6 +77,10 @@ text = columns separated by tabs. Messages TA_*, BA_*, LE_* in RD2.H, example
 
 Files: FileJob copies, moves, deletes (trash) and renames, whole folders too,
 with prompts, progress and Esc. See struct FILEJOB in RD2.H.
+FileType returns the type of a file by its extension (SYM_TEXT, SYM_BILD ...)
+and the program that opens it. Your own associations: RD2.INI [Dateitypen]
+MOD=MUSIK.EXE (no path = RD2 directory, several separated by commas).
+FileIcon draws the matching icon, large or small (FI_KLEIN); 0 = none.
 
 
 3. Rules

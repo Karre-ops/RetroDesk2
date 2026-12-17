@@ -464,6 +464,7 @@ typedef struct {
 #define TA_NEU      0x036E                        /* Zeile p1 hat sich geaendert, 0xFFFF = alle */
 #define TA_SORT     0x036F                        /* Pfeil im Kopf: p1 = Spalte (0xFFFF = keiner), p2 = 1 absteigend */
 #define TA_KOPF     0x0370                        /* zuletzt angeklickte Spalte */
+#define TA_SYMBOL   0x0371                        /* Symbol der Programmdatei p2 (Pfad) als SYM_EIGEN + p1 (0..63) laden; 0 = die Datei hat keins */
 #define TAS_SYMBOL  0x00200000UL                  /* Stil: Symbol vor jeder Zeile */
 #define TAS_EINZELN 0x00400000UL                  /* Stil: nur eine Zeile waehlbar */
 #define TW_WAHL 0                                 /* nur diese Zeile waehlen */
@@ -519,7 +520,21 @@ typedef struct { WORD id, symbol; } LEISTENKNOPF;
 #define SYM_HOCH   11
 #define SYM_AUF    12
 #define SYM_AB     13
-#define SYM_ZAHL   13
+#define SYM_ZAHL   13                             /* bis hier immer da */
+#define SYM_TEXT   14                             /* ab hier Dateitypen (FileType); ohne RDSYMB.MOD zeichnen die Listen SYM_DATEI */
+#define SYM_BILD   15
+#define SYM_ARCHIV 16
+#define SYM_KLANG  17
+#define SYM_HILFE  18
+#define SYM_SYSTEM 19
+#define SYM_STAPEL 20
+#define SYM_ALLE   20
+#define SYM_EIGEN  32                             /* 32..95: vom Programm mit TA_SYMBOL geladen */
+#define SYM_PLATZ  64
+/* FileIcon: ohne Merker 32 x 32 (CGA 32 x 16), Ordner, Text, unbekannte und Programme ohne eigenes Symbol liefern 0. FI_KLEIN: 16 Punkte breit,
+ * eine Textzeile hoch, deckend auf Weiss, Programme mit Pfad bekommen ihr eigenes (liest die Datei jedes Mal: in Listen TA_SYMBOL nehmen).
+ * Wer viele zeichnet, haelt RDSYMB.MOD mit ModLoad geladen; fehlt es, liefert FileIcon immer 0 */
+#define FI_KLEIN 1
 
 /* Fensterstile */
 #define WS_TITLE    0x00000001UL

@@ -1070,7 +1070,7 @@ static void tzeile(short x, short y, LPCSTR s, WORD n)
         if (dv->glyphs && nec == 1 && x >= ec[0].l && (short)(x + tw) <= ec[0].r && y >= ec[0].t && (short)(y + fh) <= ec[0].b
             && (cd->bkmode == BK_TRANSPARENT ? rop == ROP_MASK || rop == ROP_XOR : rop == ROP_COPY && fg != bg)) {
             ex(x, y, (short)(x + tw), (short)(y + fh));   /* ganz sichtbar: Treiber liest die Schrift selbst */
-            dv->glyphs(x, y, (const WORD FAR *)go, FP_SEG(fd), fh, n, fg, 0, rop);
+            dv->glyphs(x, y, (const WORD FAR *)go, FP_SEG(fd), fh, n, fg, bg, rop);   /* bunt: deckend braucht die Hintergrundfarbe */
             return;
         }
         zb = ((RB * TBZ) / nb) & ~1;         /* so viele Zeilen passen in tb (kurze Texte: alle), gerade */

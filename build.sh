@@ -62,6 +62,8 @@ modul src/gdi/RDGDIX.C RDGDIX.MOD "RDGDI Zusatz" 0x0080 M -i=gdi
 modul src/ctl/RDCTL.C RDCTL.MOD "Steuerelemente" 0x0080 M "-ml -r"
 modul src/ctl/RDCTLX.C RDCTLX.MOD "Dateidialog" 0x0080 M "-ml -r -oa -ol"
 modul src/ctl/RDLISTE.C RDLISTE.MOD "Listen" 0x0080 M "-mc -r"   # TABELLE, BAUM, LEISTE (API 2.6)
+python3 tools/mksymb.py src/ctl/SYMBOLE.TXT obj/SYMBOLE.H || exit 1
+modul src/ctl/RDSYMB.C RDSYMB.MOD "Symbole" 0x0080 M "-ms -r -i=obj"   # kleine Symbole der Listen: Dateitypen, Programme (API 2.6)
 modul src/ctl/RDKOPIE.C RDKOPIE.MOD "Dateien" 0x0080 M "-ms -r"   # FileJob: kopieren, verschieben, loeschen, Muell (API 2.6)
 modul src/disk/RDDISK.C RDDISK.MOD "Laufwerke" 0x0080 M -i=disk
 modul src/drv/GFX1.C CGA.DRV "CGA" 0 D -dCGA

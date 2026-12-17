@@ -128,6 +128,8 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x09F | Grafik | `WORD GfxList(GFXINFO FAR *l, WORD max)` |
 | 0x0A0 | Grafik | `WORD GfxSelect(WORD typ)` |
 | 0x0A1 | Grafik | `WORD IconDrawFile(HDC dc, short x, short y, LPCSTR datei, WORD id)` |
+| 0x0A2 | Grafik | `WORD FileType(LPCSTR name, WORD attr, LPSTR prog, WORD len)` |
+| 0x0A3 | Grafik | `WORD FileIcon(HDC dc, short x, short y, LPCSTR datei, WORD attr, WORD flags)` |
 | 0x0A9 | Oberflaeche | `WORD RegisterClass(const WNDCLASS FAR *wc)` |
 | 0x0AA | Oberflaeche | `HWND CreateWindow(LPCSTR klasse, LPCSTR titel, DWORD stil, short x, short y, short w, short h, HWND eltern, WORD id, HINST i)` |
 | 0x0AB | Oberflaeche | `BOOL DestroyWindow(HWND w)` |

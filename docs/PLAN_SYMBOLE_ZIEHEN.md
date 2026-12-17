@@ -40,6 +40,10 @@ groß 32 x 32, klein 16 x 16, CGA 32 x 16 und 16 x 8. Fehlt das Modul, bleibt al
 **A4 Einbau.** `TABELLE` und `BAUM` bekommen neben `SYM_*` eigene Symbole über eine Nachricht `M_SYMBOL` an das Programm.
 Danach Dateimanager, Symbolansicht und Listenansicht des Schreibtischs umstellen.
 
+**Stand 17.12.2026:** Teil A ist umgesetzt. Abweichungen: `FileType` liefert direkt `SYM_*` und das Programm statt einer Struktur.
+Statt `M_SYMBOL` gibt es `TA_SYMBOL`, die Tabelle hält die Bilder selbst. Die Listenansicht des Schreibtischs zeigt Typsymbole,
+keine eigenen Programmsymbole (sonst liefe beim Zeichnen das Laufwerk).
+
 ## Teil B: Ziehen
 
 **B1 RD2-Funktion.** `DragFiles(HWND quelle, HMEM dateien, WORD symbol)` in neuem Modul `RDZIEH.MOD` (verwerfbar, nur während des

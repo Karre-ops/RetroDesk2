@@ -171,6 +171,8 @@ RDF(0x09E, WORD,    PaletteSet,     (HDC dc, WORD first, WORD n, const COLOR FAR
 RDF(0x09F, WORD,    GfxList,        (GFXINFO FAR *l, WORD max))   /* Grafikarten, die diese Hardware kann */
 RDF(0x0A0, WORD,    GfxSelect,      (WORD typ))                   /* GFX_*, 0 = automatisch; gilt ab naechstem Start */
 RDF(0x0A1, WORD,    IconDrawFile,   (HDC dc, short x, short y, LPCSTR datei, WORD id)) /* Symbol aus einer RD2-Programmdatei, 0 = keins, API 2.2 */
+RDF(0x0A2, WORD,    FileType,       (LPCSTR name, WORD attr, LPSTR prog, WORD len)) /* Dateityp SYM_* nach der Endung; prog (oder 0): Programm zum Oeffnen mit Pfad, "" = keins; API 2.6 */
+RDF(0x0A3, WORD,    FileIcon,       (HDC dc, short x, short y, LPCSTR datei, WORD attr, WORD flags)) /* Symbol nach Dateityp, FI_*; 0 = keins, dann eigenes allgemeines zeichnen; API 2.6 */
 
 /* ---- Oberflaeche (RDUSER) ---------------------------------------------- */
 RDF(0x0A9, WORD,    RegisterClass,  (const WNDCLASS FAR *wc))

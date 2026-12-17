@@ -17,7 +17,7 @@
 #define LEMAX 12
 #define NIX  0xFFFF
 
-typedef struct { HBMP bm; HDC dc; short cw, th; BYTE fok; } GEM;   /* Anfang aller drei Bloecke */
+typedef struct { HBMP bm, fb, eb; HMOD sm; HDC dc; short cw, th; BYTE fok, bunt; } GEM;   /* Anfang aller drei Bloecke; bm eigene Symbole (1 Bit), fb Dateitypen aus RDSYMB.MOD, eb TA_SYMBOL */
 
 extern void leere(char FAR *d, WORD n);            /* n Leerzeichen */
 #pragma aux leere = "mov al,32" "cld" "rep stosb" parm [es di] [cx] modify [ax cx di];
@@ -86,22 +86,30 @@ static void symbole(GEM FAR *g)
         for (x = 0; x < 16; x++) if (m & (0x8000u >> x)) { a = x; while (x < 15 && (m & (0x8000u >> (x + 1)))) x++; Line(d, (short)(s * SYB + a), (short)(y + o), (short)(s * SYB + x), (short)(y + o)); }
     }
 }
+static FARPROC symbmod(GEM FAR *g, WORD nr) { if (!g->sm) g->sm = ModLoad("RDSYMB.MOD"); return g->sm ? ModProc(g->sm, nr) : 0; }   /* bleibt bis zum Schliessen geladen, RD2 darf es verwerfen */
 static void symb(GEM FAR *g, HDC d, short x, short y, WORD s)
 {
+    HBMP b = 0; WORD p = s - 1; HDC q;
+    if (s >= SYM_EIGEN) { p = s - SYM_EIGEN; if (p < SYM_PLATZ) b = g->eb; s = SYM_PROG; }
+    else if (s > SYM_ZAHL) { b = g->fb; s = s == SYM_STAPEL ? SYM_PROG : SYM_DATEI; }
+    else if (s && s <= SYM_NETZ && g->bunt) b = g->fb;
+    if (b && (q = BmpDC(b)) != 0) { BitBlt(d, x, y, SYB, g->th, q, (short)(p * SYB), 0, ROP_COPY); DCFree(q); return; }
     if (s && s <= SYM_ZAHL && g->dc) BitBlt(d, x, y, SYB, g->th, g->dc, (short)((s - 1) * SYB), 0, ROP_COPY); else weiss(d, x, y, (short)(x + SYB), (short)(y + g->th));
 }
-static HMEM anlegen(HWND h, WORD gross)           /* Block eines Fensters, mit Schriftmass und Symbolen */
+static HMEM anlegen(HWND h, WORD gross, BYTE typen)   /* Block eines Fensters, mit Schriftmass und Symbolen; typen: auch die aus RDSYMB.MOD */
 {
-    HMEM m = MemAlloc(gross, MEM_MOVABLE | MEM_ZEROINIT); GEM FAR *g; HDC d;
+    HMEM m = MemAlloc(gross, MEM_MOVABLE | MEM_ZEROINIT); GEM FAR *g; HDC d; FARPROC f;
     if (!m) return 0;
     if (!(g = (GEM FAR *)MemLock(m))) { MemFree(m); return 0; }
     SetWindowData(h, 0, m);
-    if ((d = GetDC(h)) != 0) { g->th = GetCaps(d, CAPS_TEXTH); g->cw = TextWidth(d, "M", 1); ReleaseDC(h, d); }
+    if ((d = GetDC(h)) != 0) { g->th = GetCaps(d, CAPS_TEXTH); g->cw = TextWidth(d, "M", 1); g->bunt = (BYTE)(GetCaps(d, CAPS_BPP) > 1); ReleaseDC(h, d); }
     if (g->th < 1) g->th = 8; if (g->cw < 1) g->cw = 8;
-    symbole(g); MemUnlock(m); return m;
+    symbole(g);
+    if (typen && (f = symbmod(g, 2)) != 0) g->fb = ((HBMP (RDAPI *)(short))f)(g->th);
+    MemUnlock(m); return m;
 }
 static void frei(HMEM m) { if (m) MemFree(m); }
-static void abbauen(HWND h, GEM FAR *g) { if (g->dc) DCFree(g->dc); if (g->bm) BmpFree(g->bm); g->dc = 0; g->bm = 0; SetWindowData(h, 0, 0); }
+static void abbauen(HWND h, GEM FAR *g) { if (g->dc) DCFree(g->dc); if (g->bm) BmpFree(g->bm); if (g->fb) BmpFree(g->fb); if (g->eb) BmpFree(g->eb); if (g->sm) ModFree(g->sm); g->sm = 0; g->dc = 0; g->bm = g->fb = g->eb = 0; SetWindowData(h, 0, 0); }
 static BYTE wachse(HMEM FAR *h, DWORD g)          /* Block vergroessern, waehrend er nicht gesperrt ist; 1 = ok */
 {
     HMEM x = *h ? MemRealloc(*h, g, MEM_MOVABLE) : MemAlloc(g, MEM_MOVABLE | MEM_ZEROINIT);
@@ -271,7 +279,7 @@ DWORD RDEXPORT l_Tabelle(HWND h, WORD msg, WORD p1, DWORD p2)
 {
     HMEM hb = (HMEM)GetWindowData(h, 0); TAB FAR *T; DWORD rc = 0; WORD mel = NIX, i, k, k0, ks = HIWORD(p2); short x = (short)LOWORD(p2), y = (short)HIWORD(p2); BYTE FAR *b;
     if (msg == M_CREATE) {
-        if (!(hb = anlegen(h, sizeof(TAB)))) return 0xFFFFFFFFUL;
+        if (!(hb = anlegen(h, sizeof(TAB), (BYTE)((GetWindowData(h, WD_STIL) & TAS_SYMBOL) != 0)))) return 0xFFFFFFFFUL;
         T = (TAB FAR *)MemLock(hb); T->ns = 1; T->sort = NIX; T->eltern = GetParent(h); T->id = (WORD)GetWindowData(h, WD_ID); spalten(h, T); if (!tanzahl(T, 0)) mel = 0; MemUnlock(hb);
         return mel ? 0 : 0xFFFFFFFFUL;
     }
@@ -324,6 +332,12 @@ DWORD RDEXPORT l_Tabelle(HWND h, WORD msg, WORD p1, DWORD p2)
     case TA_NEU: if (p1 == NIX) InvalidateRect(h, 0, FALSE); else tneu(h, T, p1); break;
     case TA_SORT: T->sort = p1; T->ab = (BYTE)p2; if (T->kh) { RECT r; GetClientRect(h, &r); r.b = T->kh; InvalidateRect(h, &r, FALSE); } break;
     case TA_KOPF: rc = T->kopf; break;
+    case TA_SYMBOL: {
+        FARPROC f; SZEILE FAR *s;
+        if (p1 >= SYM_PLATZ || !p2 || !(T->g.eb || (T->g.eb = BmpCreate(SYM_PLATZ * SYB, (WORD)T->g.th, 0)) != 0) || !(f = symbmod(&T->g, 3))) break;
+        rc = ((WORD (RDAPI *)(HBMP, WORD, LPCSTR))f)(T->g.eb, p1, (LPCSTR)p2);
+        if (T->hs && (s = (SZEILE FAR *)MemLock(T->hs)) != 0) { for (i = 0; i < T->scap; i++) if (s[i].sym == SYM_EIGEN + p1) s[i].sym = 0xFF; MemUnlock(T->hs); }   /* Platz neu belegt */
+        break; }
     case M_BUTTONDOWN: case M_DBLCLK:
         T->px = x; T->py = y;
         if (y < T->kh) {                          /* Spaltenkopf */
@@ -449,7 +463,7 @@ DWORD RDEXPORT l_Baum(HWND h, WORD msg, WORD p1, DWORD p2)
 {
     HMEM hb = (HMEM)GetWindowData(h, 0); BAU FAR *B; KNOTEN FAR *K = 0; DWORD rc = 0; WORD mel = NIX, i, j; short x = (short)LOWORD(p2), y = (short)HIWORD(p2), x0; BYTE t, klapp = 0;
     if (msg == M_CREATE) {
-        if (!(hb = anlegen(h, sizeof(BAU)))) return 0xFFFFFFFFUL;
+        if (!(hb = anlegen(h, sizeof(BAU), 1))) return 0xFFFFFFFFUL;
         B = (BAU FAR *)MemLock(hb); B->cur = NIX; bmass(h, B); if (wachse(&B->hk, 40UL * sizeof(KNOTEN))) B->cap = 40; i = B->cap; MemUnlock(hb);
         return i ? 0 : 0xFFFFFFFFUL;
     }
@@ -556,7 +570,7 @@ static WORD ltreffer(LEI FAR *L, short x) { WORD i; for (i = 0; i < L->n; i++) i
 DWORD RDEXPORT l_Leiste(HWND h, WORD msg, WORD p1, DWORD p2)
 {
     HMEM hb = (HMEM)GetWindowData(h, 0); LEI FAR *L; DWORD rc = 0; WORD i, id = 0; short x = (short)LOWORD(p2), y = (short)HIWORD(p2);
-    if (msg == M_CREATE) return anlegen(h, sizeof(LEI)) ? 0 : 0xFFFFFFFFUL;
+    if (msg == M_CREATE) return anlegen(h, sizeof(LEI), 0) ? 0 : 0xFFFFFFFFUL;
     if (!hb || !(L = (LEI FAR *)MemLock(hb))) return DefWindowProc(h, msg, p1, p2);
     switch (msg) {
     case M_DESTROY: abbauen(h, &L->g); MemUnlock(hb); MemFree(hb); return 0;

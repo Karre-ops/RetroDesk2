@@ -34,6 +34,7 @@
 #define CM_ZURUECK 308
 #define CM_VOR     309
 #define CM_HOCH    310
+#define CM_DISKSYM 311
 #define CM_VERB    401
 #define CM_TRENN   402
 #define ID_BAUM    2                              /* Steuerelemente; die Leiste meldet CM_PFAD bei Klick ins Textfeld */
@@ -101,6 +102,41 @@ static void schwarz(HDC d, BYTE inv) { SetBkMode(d, BK_OPAQUE); SetTextColor(d, 
 
 static BYTE bit[LMAX / 8 + 1];                    /* Auswahl, ein Bit je Eintrag: nur beim Ordnen und Zusammenzaehlen */
 static void zwei(char FAR *d, WORD v) { d[0] = (char)('0' + v / 10 % 10); d[1] = (char)('0' + v % 10); }
+/* Symbole der RD2-Programme: 64 Plaetze in der Tabelle (TA_SYMBOL). Eine Zeile bekommt erst das allgemeine, symnach() laedt
+ * das eigene nach, sobald keine Nachricht wartet. Gemerkt nach Pfad, Groesse und Datum, auch Dateien ohne Symbol. */
+static struct { DWORD kenn; WORD zuletzt; BYTE da; } es[SYM_PLATZ]; static WORD euhr; static BYTE offen, disk, disksym;
+static DWORD kennung(LPCSTR s, const ENT FAR *e)
+{
+    DWORD k = e->gr ^ ((DWORD)e->dat << 16 | e->zeit); LPCSTR p;
+    for (p = pf; *p; p++) k = (k << 5 | k >> 27) ^ (BYTE)gr(*p);
+    for (; *s; s++) k = (k << 5 | k >> 27) ^ (BYTE)gr(*s);
+    return k ? k : 1;
+}
+static WORD eigen(LPCSTR s, const ENT FAR *e)     /* Symbol fuer eine .EXE: eigenes, sonst SYM_PROG und vormerken */
+{
+    DWORD k; WORD i;
+    if (istftp() || (disk && !disksym)) return SYM_PROG;
+    k = kennung(s, e);
+    for (i = 0; i < SYM_PLATZ; i++) if (es[i].kenn == k) { es[i].zuletzt = euhr; return es[i].da ? SYM_EIGEN + i : SYM_PROG; }
+    offen = 1; return SYM_PROG;
+}
+static void symnach(void)                         /* das naechste fehlende Symbol der sichtbaren Zeilen laden */
+{
+    WORD z = (WORD)li(TA_GETTOP, 0, 0), e = z + (WORD)li(TA_ZEILEN, 0, 0), i, j; DWORD k; char t[PFL + FN];
+    offen = 0; if (istftp() || (disk && !disksym)) return;
+    for (; z < e && z < n; z++) {
+        sperr(); t[0] = 0; i = SYM_PLATZ;
+        if (!(L[z].attr & FA_DIR) && !vgl(endung(N + L[z].nm), "EXE")) {
+            k = kennung(N + L[z].nm, &L[z]); for (i = 0; i < SYM_PLATZ && es[i].kenn != k; i++) ;
+            if (i == SYM_PLATZ) { scpy(t, pf, sizeof t); scat(t, N + L[z].nm, sizeof t); }
+        }
+        los(); if (!t[0]) continue;
+        for (i = 0, j = 1; j < SYM_PLATZ; j++) if ((WORD)(euhr - es[j].zuletzt) > (WORD)(euhr - es[i].zuletzt) || (es[i].kenn && !es[j].kenn)) i = j;   /* freier oder am laengsten unbenutzter Platz */
+        es[i].kenn = k; es[i].zuletzt = ++euhr; es[i].da = (BYTE)li(TA_SYMBOL, i, (DWORD)(LPCSTR)t);
+        if (es[i].da) { pr("Symbol ", t); li(TA_NEU, z, 0); }
+        offen = 1; return;                        /* eins je Aufruf */
+    }
+}
 static void lzeile(TABZEILE FAR *z)               /* M_ZEILE: Name, Groesse, Datum, Zeit, Attribute */
 {
     ENT FAR *e; LPCSTR s; char FAR *q = z->text; WORD l;
@@ -113,8 +149,8 @@ static void lzeile(TABZEILE FAR *z)               /* M_ZEILE: Name, Groesse, Dat
     if (e->dat) { zwei(q, e->zeit >> 11); q[2] = ':'; zwei(q + 3, (e->zeit >> 5) & 63); q += 5; }
     *q++ = '\t';
     if (!istftp()) { *q++ = (char)(e->attr & FA_RDONLY ? 'R' : '-'); *q++ = (char)(e->attr & FA_HIDDEN ? 'H' : '-'); *q++ = (char)(e->attr & FA_SYSTEM ? 'S' : '-'); *q++ = (char)(e->attr & FA_ARCH ? 'A' : '-'); }
-    *q = 0; s = endung(s);
-    z->symbol = e->attr & FA_DIR ? SYM_ORDNER : !vgl(s, "EXE") || !vgl(s, "COM") || !vgl(s, "BAT") ? SYM_PROG : SYM_DATEI;
+    *q = 0; z->symbol = FileType(s, e->attr, 0, 0);
+    if (z->symbol == SYM_PROG && !vgl(endung(s), "EXE")) z->symbol = eigen(s, e);
     los();
 }
 static WORD lsuche(WORD i, char c)                /* M_SUCHE: naechster Name mit diesem Buchstaben, + 1; 0xFFFF = keiner */
@@ -170,8 +206,8 @@ static WORD sortieren(WORD c)                     /* Shellsort; c = Eintrag, des
 }
 static void platz(void)
 {
-    DRIVEINFO di; freida = 0;
-    if (!istftp() && !DriveInfo((WORD)(pf[0] - '@'), &di)) { frei = di.frei; freida = 1; }
+    DRIVEINFO di; freida = 0; disk = 1;
+    if (!istftp() && !DriveInfo((WORD)(pf[0] - '@'), &di)) { frei = di.frei; freida = 1; disk = (BYTE)(di.typ == DT_FLOPPY); }
 }
 static void liste_da(void)                        /* frisch gelesen: ordnen, Cursor, anzeigen */
 {
@@ -598,7 +634,7 @@ static void an(WORD id, BYTE a) { MenuEnable(mn, id, a); if (mk) MenuEnable(mk, 
 static void haken(void)
 {
     WORD i; BYTE da = (BYTE)(inliste ? n != 0 : ktiefe((WORD)ba(BA_GETSEL, 0, 0)) != 0); for (i = 0; i < 4; i++) MenuCheck(mn, (WORD)(CM_SORT + i), i == sortart);
-    MenuCheck(mn, CM_AB, ab); MenuCheck(mn, CM_VERST, verst); MenuCheck(mn, CM_BAUM, baum_an);
+    MenuCheck(mn, CM_AB, ab); MenuCheck(mn, CM_VERST, verst); MenuCheck(mn, CM_BAUM, baum_an); MenuCheck(mn, CM_DISKSYM, disksym);
     { static const WORD br[] = { CM_NAME, CM_LOESCH, CM_AUS, CM_KOPIE, CM_NACHK, CM_NACHV }; for (i = 0; i < 6; i++) an(br[i], da); }
     an(CM_EIN, (BYTE)(ClipGet(CF_FILES) != 0)); MenuEnable(mn, CM_ABBR, farbeit != 0);
     MenuEnable(mn, CM_OEFFNEN, n != 0); MenuEnable(mn, CM_ZURUECK, vp > 0); MenuEnable(mn, CM_VOR, vp + 1 < vn);
@@ -629,6 +665,7 @@ static void befehl(WORD id)
     case CM_SORT: case CM_SORT + 1: case CM_SORT + 2: case CM_SORT + 3: if ((BYTE)(id - CM_SORT) != sortart) ordnen((BYTE)(id - CM_SORT)); break;
     case CM_AB: ordnen(9); break;
     case CM_VERST: verst = !verst; neu_lesen(); break;
+    case CM_DISKSYM: { char ini[80]; disksym = !disksym; ini_datei(ini, sizeof ini); ProfileSetStr(ini, "Dateimanager", "DiskSymbole", disksym ? "1" : "0"); li(TA_NEU, 0xFFFF, 0); break; }
     case CM_BAUM: baum_an = !baum_an; groesse(); if (baum_an) baum_zeigen(); else fokus(1); break;
     case CM_ZURUECK: verlauf(-1); break;
     case CM_VOR: verlauf(1); break;
@@ -720,7 +757,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     if (cmd && cmd[0] == 'M' && (BYTE)cmd[1] <= ' ') { test = mess = 1; cmd++; while (*cmd == ' ') cmd++; }
     if (cmd && *cmd) scpy(start, cmd, sizeof start); else DirGet(0, start);
     if (start[1] != ':') { SYSINFO si; KernInfo(&si); start[0] = (char)('@' + (si.bootlw ? si.bootlw : 3)); start[1] = ':'; start[2] = '\\'; start[3] = 0; }
-    ini_datei(ini, sizeof ini); ProfileGetStr(ini, "FTP", "Server", "", srvname, sizeof srvname);
+    ini_datei(ini, sizeof ini); ProfileGetStr(ini, "FTP", "Server", "", srvname, sizeof srvname); disksym = (BYTE)ProfileGetInt(ini, "Dateimanager", "DiskSymbole", 0);
     mdat = MsgRegister(FJ_MELDUNG); klasse("RdDatei", proc);
     d = GetDC(0); W = GetCaps(d, CAPS_W); H = GetCaps(d, CAPS_H); th = GetCaps(d, CAPS_TEXTH); cw = TextWidth(d, "M", 1); ReleaseDC(0, d);
     klein = (BYTE)(H < 300); if (W < 500) baum_an = 0;   /* CGA: keine Knopfzeile, der Pfad steht im Titel */
@@ -744,7 +781,9 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     }
     pr("bereit", "");
     if (autov) verbinden();
-    while (GetMessage(&m)) {
+    for (;;) {
+        while (offen && !PeekMessage(&m, 0)) symnach();   /* nichts zu tun: fehlende Programmsymbole einzeln nachladen */
+        if (!GetMessage(&m)) break;
         if (!m.w && m.msg == mdat && mdat) {      /* ein anderes Programm hat Dateien geaendert */
             if (!istftp() && !ftpwart && ((char)(m.p1 & 0xFF) == pf[0] || (char)(m.p1 >> 8) == pf[0])) { pr("Neu wegen ", pf); sname[0] = 0; auffrischen(); }
             continue;
