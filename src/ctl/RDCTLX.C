@@ -190,7 +190,7 @@ static void punkte(HDC d, short l, short t, short r, short b)
     q.l = l; q.r = r; q.t = t; q.b = t + 1; FillRect(d, &q); q.t = b - 1; q.b = b; FillRect(d, &q);
     q.t = t; q.r = l + 1; FillRect(d, &q); q.l = r - 1; q.r = r; FillRect(d, &q);
 }
-static short zh(HWND h) { HDC d = GetDC(h); short z = 8; if (d) { z = GetCaps(d, CAPS_TEXTH); ReleaseDC(h, d); } return z; }
+static short zh(void) { HDC d = GetDC(0); short z = 8; if (d) { z = GetCaps(d, CAPS_TEXTH); ReleaseDC(0, d); } return z; }
 
 /* ---- TEXT: mehrzeilig. data 0 = Speicher, 1 = Schreibmarke | oberste Zeile << 16,
    2 = Zeichengrenze | Spalten << 16 | Zeilen << 24 (0 = frei). C_SETLIMIT p1 Zeichen (bis TMAX, Puffer waechst),
@@ -210,7 +210,7 @@ static WORD zaehl(LPCSTR b, WORD pos, WORD *zc, WORD *len)
 }
 static WORD zanf(LPCSTR b, WORD z) { WORD i = 0; while (z && b[i]) { if (b[i++] == '\n') z--; } return i; }
 static WORD zlen(LPCSTR b, WORD a) { WORD n = 0; while (b[a + n] && b[a + n] != '\n') n++; return n; }
-static short tsicht(HWND h) { RECT r; short z; GetClientRect(h, &r); z = (short)((r.b - 4) / zh(h)); return z > 0 ? z : 1; }
+static short tsicht(HWND h) { RECT r; short z; GetClientRect(h, &r); z = (short)((r.b - 4) / zh()); return z > 0 ? z : 1; }
 static void tset(HWND h, WORD cur, WORD top)      /* Schreibmarke sichtbar halten, Balken setzen */
 {
     LPSTR b = tb(h); WORD z, n, l; short v = tsicht(h);
@@ -227,7 +227,7 @@ static void tpaint(HWND h)
 {
     PAINT ps; RECT r, q; HDC d; LPSTR b; WORD cur = LOWORD(GetWindowData(h, 1)), top = HIWORD(GetWindowData(h, 1)), a, n, z; short hh, y, x;
     d = BeginPaint(h, &ps); GetClientRect(h, &r); weiss(d, &r); SetPen(d, C_BLACK); Frame(d, &r);
-    hh = zh(h); q.l = 2; q.t = 1; q.r = (short)(r.r - 1); q.b = (short)(r.b - 1); SetClip(d, &q);
+    hh = zh(); q.l = 2; q.t = 1; q.r = (short)(r.r - 1); q.b = (short)(r.b - 1); SetClip(d, &q);
     if ((b = tb(h)) != 0) {
         SetBkMode(d, BK_TRANSPARENT); SetTextColor(d, C_BLACK);
         a = zanf(b, top);
@@ -336,17 +336,27 @@ static DWORD RDEXPORT x_Text(HWND h, WORD msg, WORD p1, DWORD p2)
     return DefWindowProc(h, msg, p1, p2);
 }
 
-/* ---- COMBO: Klappliste. data 0 = Liste (Kind), 1 = volle Hoehe, 2 = Bit 0 offen, Bit 1 Taste weitergereicht.
-   Offen waechst das Fenster nach unten; darunter sollte im Dialog nichts liegen (letztes Element). */
+/* ---- COMBO: Klappliste. data 0 = Liste (Kind), 1 = volle Hoehe, 2 = Bit 0 offen, Bit 1 Taste weitergereicht, Bit 2 nach oben offen.
+   Offen waechst das Fenster um ganze Zeilen nach unten; reicht der Platz im Elternfenster nicht, nach oben (17.12.2026). */
 static void kauf(HWND h, int auf)
 {
-    RECT a; POINT pt; HWND l = (HWND)GetWindowData(h, 0); short bh = (short)(zh(h) + 4);
-    if (((GetWindowData(h, 2) & 1) != 0) == (auf != 0)) return;
-    GetWindowRect(h, &a); pt.x = a.l; pt.y = a.t; ScreenToClient(GetParent(h), &pt);
-    if (auf) SetWindowData(h, 2, 1 | (SetWindowData(h, WD_ZORDER, 0) << 16));   /* 30.10.: offen ueber allen Geschwistern, alter Platz im oberen Wort */
-    MoveWindow(h, pt.x, pt.y, (short)(a.r - a.l), auf ? (short)GetWindowData(h, 1) : bh, TRUE);
-    if (auf) { MoveWindow(l, 0, bh, (short)(a.r - a.l), (short)((short)GetWindowData(h, 1) - bh), FALSE); ShowWindow(l, SW_SHOW); }
-    else { ShowWindow(l, SW_HIDE); SetWindowData(h, WD_ZORDER, GetWindowData(h, 2) >> 16); SetWindowData(h, 2, 0); }   /* Tab-Reihenfolge wie vorher */
+    RECT a, p; POINT pt; HWND l = (HWND)GetWindowData(h, 0); short hh = zh(), bh = (short)(hh + 4), z, n, u; DWORD f = GetWindowData(h, 2);
+    if (((f & 1) != 0) == (auf != 0)) return;
+    GetWindowRect(h, &a); pt.x = a.l; pt.y = a.t; ScreenToClient(GetParent(h), &pt); a.r -= a.l;
+    if (auf) {
+        z = (short)(((short)GetWindowData(h, 1) - bh - 2) / hh); n = (short)SendMessage(l, L_COUNT, 0, 0); if (z > n) z = n;
+        GetClientRect(GetParent(h), &p); u = (short)(p.b - pt.y - bh); p.t = 0;
+        if (z * hh + 2 > u && pt.y > u) { u = pt.y; p.t = 4; }
+        if (z * hh + 2 > u) z = (short)((u - 2) / hh);
+        if (z < 1) z = 1;
+        z = (short)(z * hh + 2);
+        SetWindowData(h, 2, 1 | p.t | (SetWindowData(h, WD_ZORDER, 0) << 16));   /* 30.10.: offen ueber allen Geschwistern, alter Platz im oberen Wort */
+        MoveWindow(h, pt.x, p.t ? (short)(pt.y - z) : pt.y, a.r, (short)(bh + z), TRUE);
+        MoveWindow(l, 0, p.t ? 0 : bh, a.r, z, FALSE); ShowWindow(l, SW_SHOW);
+    } else {
+        ShowWindow(l, SW_STILL); SetWindowData(h, WD_ZORDER, f >> 16); SetWindowData(h, 2, 0);   /* Tab-Reihenfolge wie vorher */
+        MoveWindow(h, pt.x, (f & 4) ? (short)(pt.y + (a.b - a.t) - bh) : pt.y, a.r, bh, TRUE);
+    }
     neu(h);
 }
 static DWORD RDEXPORT x_Combo(HWND h, WORD msg, WORD p1, DWORD p2)
@@ -355,23 +365,24 @@ static DWORD RDEXPORT x_Combo(HWND h, WORD msg, WORD p1, DWORD p2)
     switch (msg) {
     case M_CREATE:
         SetWindowData(h, 3, MAGIC | T_COMBO);
-        GetClientRect(h, &r); bh = (short)(zh(h) + 4);
+        GetClientRect(h, &r); bh = (short)(zh() + 4);
         SetWindowData(h, 1, r.b > bh * 2 ? r.b : bh * 5); SetWindowData(h, 2, 0);
         if (!(l = CreateWindow(CL_LIST, "", WS_CHILD | WS_VSCROLL, 0, bh, r.r, (short)(GetWindowData(h, 1) - bh), h, 1, 0))) return 0xFFFFFFFFUL;
         SetWindowData(h, 0, l);
         { RECT a; POINT pt; GetWindowRect(h, &a); pt.x = a.l; pt.y = a.t; ScreenToClient(GetParent(h), &pt); MoveWindow(h, pt.x, pt.y, r.r, bh, FALSE); }
         return 0;
     case M_PAINT:
-        d = BeginPaint(h, &ps); GetClientRect(h, &r); bh = (short)(zh(h) + 4); r.b = bh;
+        d = BeginPaint(h, &ps); GetClientRect(h, &r); bh = (short)(zh() + 4);
+        i = (GetWindowData(h, 2) & 4) ? (short)(r.b - bh) : 0; r.t = i; r.b = (short)(i + bh);
         weiss(d, &r); SetPen(d, C_BLACK); Frame(d, &r);
         q = r; q.l = (short)(r.r - bh); Frame(d, &q);
-        x = (short)(q.l + bh / 2); y = (short)(bh / 2 - 1);
+        x = (short)(q.l + bh / 2); y = (short)(r.t + bh / 2 - 1);
         for (i = 0; i < 4; i++) Line(d, (short)(x - 3 + i), (short)(y - 1 + i), (short)(x + 3 - i), (short)(y - 1 + i));
         SendMessage(l, C_GETTEXT, sizeof t, (DWORD)(LPSTR)t);
         SetBkMode(d, BK_TRANSPARENT); SetTextColor(d, C_BLACK);
-        q.l = 2; q.t = 1; q.r = (short)(r.r - bh); q.b = (short)(bh - 1); SetClip(d, &q);
-        TextOut(d, 4, 2, t, -1); SetClip(d, 0);
-        if (GetFocus() == h) punkte(d, 2, 2, (short)(r.r - bh - 1), (short)(bh - 2));
+        q.l = 2; q.t = (short)(r.t + 1); q.r = (short)(r.r - bh); q.b = (short)(r.b - 1); SetClip(d, &q);
+        TextOut(d, 4, (short)(r.t + 2), t, -1); SetClip(d, 0);
+        if (GetFocus() == h) { y = bh < 16 ? 1 : 2; punkte(d, 2, (short)(r.t + y), (short)(r.r - bh - 1), (short)(r.b - y)); }   /* CGA: nicht durch den Text */
         if (gesperrt(h)) grau(d, &r);
         EndPaint(h, &ps); return 0;
     case M_SETFOCUS: case M_ENABLE: neu(h); return 0;
@@ -402,6 +413,76 @@ static DWORD RDEXPORT x_Combo(HWND h, WORD msg, WORD p1, DWORD p2)
     case M_BUTTONDOWN:
         if (gesperrt(h)) return 0;
         SetFocus(h); kauf(h, !(GetWindowData(h, 2) & 1)); return 0;
+    }
+    return DefWindowProc(h, msg, p1, p2);
+}
+
+/* ---- REGISTER: Karteikarten. data 0 = Text "Eins|Zwei|.." (Speicher), 1 = gewaehlte Karte, 2 = Anzahl. Alle Karten gleich breit; die
+   gewaehlte ist unten offen. Pfeile und Klick waehlen, der Dialog auch mit Alt+Ziffer; den Inhalt wechselt das Programm mit DM_SEITE. */
+#define T_REG 13
+static void rtext(HWND h, LPCSTR s)
+{
+    HMEM m = (HMEM)GetWindowData(h, 0); WORD n = 1, i; LPSTR b;
+    if (m) MemFree(m);
+    m = MemAlloc((DWORD)slen(s) + 1, MEM_MOVABLE);
+    if (m && (b = (LPSTR)MemLock(m)) != 0) { scpy(b, s, 0xFFFF); MemUnlock(m); }
+    for (i = 0; s[i]; i++) if (s[i] == '|') n++;
+    SetWindowData(h, 0, m); SetWindowData(h, 2, n); neu(h);
+}
+static void rrect(HWND h, WORD i, RECT *q)        /* Karte i */
+{
+    short n = (short)GetWindowData(h, 2), b; GetClientRect(h, q); b = q->r;
+    q->l = (short)((long)b * i / n); q->r = (short)((long)b * (i + 1) / n - (i + 1 < (WORD)n ? 2 : 0));
+}
+static void rwahl(HWND h, WORD i, int melden)
+{
+    WORD alt = (WORD)GetWindowData(h, 1); RECT q;
+    if (i >= (WORD)GetWindowData(h, 2) || i == alt) return;
+    SetWindowData(h, 1, i); rrect(h, alt, &q); InvalidateRect(h, &q, FALSE); rrect(h, i, &q); InvalidateRect(h, &q, FALSE);
+    if (melden) { UpdateWindow(h); melde(h, N_SELECT); }   /* der Reiter antwortet sofort */
+}
+static DWORD RDEXPORT x_Register(HWND h, WORD msg, WORD p1, DWORD p2)
+{
+    PAINT ps; RECT r, q; HDC d; char t[33]; WORD i, n = (WORD)GetWindowData(h, 2), sel = (WORD)GetWindowData(h, 1); short x, y, w, hh; LPCSTR s; HMEM m = (HMEM)GetWindowData(h, 0);
+    switch (msg) {
+    case M_CREATE: SetWindowData(h, 3, MAGIC | T_REG); GetWindowText(h, t, sizeof t); rtext(h, t); return 0;
+    case M_DESTROY: if (m) { MemFree(m); SetWindowData(h, 0, 0); } return 0;
+    case C_SETTEXT: rtext(h, (LPCSTR)p2); return 0;
+    case C_MNEMO: return 0;
+    case L_COUNT: return n;
+    case L_GETSEL: return sel;
+    case C_CLICK: p1--; if (gesperrt(h)) return 0;
+    case L_SETSEL: rwahl(h, p1, msg == C_CLICK); return 0;
+    case M_SETFOCUS: case M_KILLFOCUS: rrect(h, sel, &q); InvalidateRect(h, &q, FALSE); return 0;
+    case M_ENABLE: neu(h); return 0;
+    case M_PAINT:
+        d = BeginPaint(h, &ps); GetClientRect(h, &r); weiss(d, &r); SetPen(d, C_BLACK); hh = GetCaps(d, CAPS_TEXTH);
+        Line(d, 0, (short)(r.b - 1), (short)(r.r - 1), (short)(r.b - 1));
+        SetBkMode(d, BK_TRANSPARENT); SetTextColor(d, C_BLACK);
+        if (m && (s = (LPCSTR)MemLock(m)) != 0) {
+            for (i = 0; i < n; i++) {
+                rrect(h, i, &q);
+                if (q.r <= ps.neu.l) continue;
+                y = i == sel ? 0 : hh < 12 ? 1 : 2;
+                Line(d, (short)(q.l + 1), y, (short)(q.r - 2), y); Line(d, q.l, (short)(y + 1), q.l, (short)(r.b - 1)); Line(d, (short)(q.r - 1), (short)(y + 1), (short)(q.r - 1), (short)(r.b - 1));
+                if (i == sel) { SetPen(d, C_WHITE); Line(d, (short)(q.l + 1), (short)(r.b - 1), (short)(q.r - 2), (short)(r.b - 1)); SetPen(d, C_BLACK); }
+                t[0] = 0; fteil(s, i, t, sizeof t);
+                w = TextWidth(d, t, -1); x = (short)((q.l + q.r - w) / 2); if (x < q.l + 2) x = (short)(q.l + 2);
+                y = (short)((r.b - hh + y) / 2); TextOut(d, x, y, t, -1);
+                if (i == sel && GetFocus() == h) punkte(d, (short)(x - 2), (short)(y - 1), (short)(x + w + 2), (short)(y + hh + 1));
+            }
+            MemUnlock(m);
+        }
+        if (gesperrt(h)) grau(d, &r);
+        EndPaint(h, &ps); return 0;
+    case M_KEY:
+        if (p1 == K_LEFT || p1 == K_RIGHT) { rwahl(h, (WORD)(p1 == K_LEFT ? sel - 1 : sel + 1), 1); return 0; }   /* 0 - 1 = 0xFFFF: rwahl lehnt ab */
+        if (weiter(h, p1, p2)) return 0;
+        if ((p1 == K_ENTER || p1 == K_UP || p1 == K_DOWN) && istdlg(GetParent(h))) { SendMessage(GetParent(h), M_KEY, p1, p2); return 0; }
+        break;
+    case M_BUTTONDOWN:
+        if (gesperrt(h)) return 0;
+        SetFocus(h); GetClientRect(h, &r); rwahl(h, (WORD)((long)(short)LOWORD(p2) * n / r.r), 1); return 0;
     }
     return DefWindowProc(h, msg, p1, p2);
 }
@@ -456,5 +537,5 @@ static DWORD RDEXPORT x_Scroll(HWND h, WORD msg, WORD p1, DWORD p2)
 }
 
 static void RDEXPORT x_ende(void) { }
-static struct { WORD n; FARPROC f[5]; } ext = { 5, { (FARPROC)x_ende, (FARPROC)x_FileDialog, (FARPROC)x_Text, (FARPROC)x_Combo, (FARPROC)x_Scroll } };
+static struct { WORD n; FARPROC f[6]; } ext = { 6, { (FARPROC)x_ende, (FARPROC)x_FileDialog, (FARPROC)x_Text, (FARPROC)x_Combo, (FARPROC)x_Scroll, (FARPROC)x_Register } };
 void FAR * RDAPI RdModInit(void) { return &ext; }

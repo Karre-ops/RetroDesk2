@@ -16,34 +16,42 @@ static WORD isqrt(DWORD v)
     return (WORD)r;
 }
 
-/* Ellipse im Rechteck l..r-1, t..b-1: halbe Breite je Zeile in doppelten Einheiten */
+/* Ellipse im Rechteck l..r-1, t..b-1: erster Punkt der Zeile y. Punktmitten innerhalb der Ellipse, deshalb sind auch
+   oberste und unterste Zeile breit (17.12.2026: sie fehlten, ebenso die flachen Stuecke des Randes). */
+static WORD wurzel(WORD v)                        /* 16 Bit: Kreise bis 60 Zeilen, also alle Optionsfelder */
+{
+    WORD r = 0, b = 0x4000;
+    while (b > v) b >>= 2;
+    while (b) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; }
+    return r;
+}
 static short ex0(short y, short l, short r, short t, short b)
 {
-    long RX = r - l - 1, RY = b - t - 1, DY = 2L * y - (t + b - 1);
-    long hx;
-    if (RY <= 0) return l;
-    if (DY < 0) DY = -DY;
-    if (DY > RY) return 0x7FFF;
-    hx = RX * (long)isqrt((DWORD)(RY * RY - DY * DY)) / RY;
-    return (short)((l + r - 1 - hx + 1) >> 1);
+    WORD RX = r - l, RY = b - t, hx; short dy = (short)(2 * y - (t + b - 1));
+    if (dy < 0) dy = -dy;
+    if ((WORD)dy >= RY) return 0x7FFF;
+    if (RY <= 60) hx = (WORD)((DWORD)RX * wurzel((WORD)(RY + dy) * (WORD)(RY - dy) << 4) / (RY << 2));
+    else hx = (WORD)((DWORD)RX * isqrt((DWORD)(RY + dy) * (WORD)(RY - dy)) / RY);
+    return (short)((l + r - (short)hx) >> 1);
 }
 void RDEXPORT x_Ellipse(GI FAR *g, HDC h, const RECT FAR *rp, WORD fl, WORD frei)
 {
-    short l, t, r, b, y, x0, x1, n0, cx2;
+    short l, t, r, b, y, x0, n0, vor, cx2, i, z;
     (void)frei;
     if (!rp || !g->begin(h, &s)) return;
     l = (short)(rp->l + s.ox); r = (short)(rp->r + s.ox); t = (short)(rp->t + s.oy); b = (short)(rp->b + s.oy);
     if (l >= r || t >= b) { g->end(); return; }
-    cx2 = (short)(l + r - 1);
-    for (y = t; y < b; y++) {
-        x0 = ex0(y, l, r, t, b); x1 = (short)(cx2 - x0);
-        if (x0 > x1) continue;
-        if (fl && !s.brnone) g->span(y, x0, x1, 1);
-        if (y == t || y == b - 1) { g->span(y, x0, x1, 0); continue; }
-        n0 = (short)(ex0((short)(2 * y < t + b - 1 ? y + 1 : y - 1), l, r, t, b) - 1);   /* Nachbarzeile zur Mitte hin */
+    cx2 = (short)(l + r - 1); vor = 0x7FFF;
+    for (y = t; y <= (t + b - 1) >> 1; y++) {     /* obere Haelfte, die untere gespiegelt */
+        x0 = ex0(y, l, r, t, b); if (x0 > cx2 >> 1) x0 = cx2 >> 1;
+        n0 = (short)(vor - 1); vor = x0;          /* Rand bis an die Nachbarzeile nach aussen */
         if (n0 < x0) n0 = x0;
-        g->span(y, x0, n0, 0);
-        g->span(y, (short)(cx2 - n0), x1, 0);
+        for (i = 0, z = y; i < 2; i++, z = (short)(t + b - 1 - y)) {
+            if (i && z == y) break;
+            if (fl && !s.brnone) g->span(z, x0, (short)(cx2 - x0), 1);
+            if (n0 >= cx2 - n0 - 1) { g->span(z, x0, (short)(cx2 - x0), 0); continue; }
+            g->span(z, x0, n0, 0); g->span(z, (short)(cx2 - n0), (short)(cx2 - x0), 0);
+        }
     }
     g->end();
 }

@@ -63,7 +63,8 @@ DOSBox, 620 Dateien, Befehlszeile `M Ordner`. 315 Takte/ms entsprechen ungefähr
 | dasselbe mit ScrollWindow | 1,24 s | 0,37 s | 0,25 s |
 
 ScrollWindow ist langsam, weil RDGDI Schirm -> Schirm zeilenweise über einen Puffer kopiert; die Treiberfunktion `copy`
-ist vorgesehen, aber in keinem Treiber vorhanden. Die Liste zeichnet deshalb nur die geänderten Zeichen.
+war bis zum 17.12.2026 in keinem Treiber vorhanden. Die Liste zeichnet deshalb nur die geänderten Zeichen. Seitdem kopieren
+die 1-Bit-Treiber im Bildspeicher (Fenster verschieben, Rollen der `LIST`); für die TABELLE ist das noch nicht nachgemessen.
 
 Test: `test/rddatei.sh` (A Tastatur und FTP mit 512 KB, B Maus und Shell, C Flackern mit gebremster CPU).
 

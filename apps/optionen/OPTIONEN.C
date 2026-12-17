@@ -20,7 +20,7 @@
 #include "RD2.H"
 
 #define MKFP(s, o) ((BYTE FAR *)(((DWORD)(s) << 16) | (WORD)(o)))
-#define ID_S1   91                                /* Reiter 91..96 */
+#define ID_REG  90                                /* REGISTER; Seiten = Dialoge DLG(0..6) */
 #define NS      7                                 /* Karte 7 (Drucker) ist Dialog 18 */
 #define DLG(k)  ((WORD)((k) < 6 ? 11 + (k) : 18))
 #define CMAX    8192
@@ -400,16 +400,17 @@ static void starte(HWND d, LPCSTR n, LPCSTR a, BYTE dos)    /* Programm aus dem 
     if (!gibts(p)) { MsgBox(d, StrGet(hi, 17), StrGet(hi, 1), MB_OK | MB_WARN); return; }
     if (dos) RunDos(p, a, RD_DOS_KEEP); else TaskExec(p, a, SW_SHOW);
 }
+static void zeige(HWND d)                         /* Karte seite in den stehenden Dialog */
+{
+    SendMessage(d, DM_SEITE, DLG(seite), 0); fuellen(d);
+    if (test) { char t[24]; scpy(t, "OPTIONEN: Karte ", sizeof t); t[16] = (char)('1' + seite); t[17] = 0; DbgPrint(t); }
+}
 static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
 {
     WORD e;
-    if (msg == M_INITDIALOG) {
-        en(d, (WORD)(ID_S1 + seite), 0); fuellen(d);
-        if (test) { char t[24]; scpy(t, "OPTIONEN: Karte ", sizeof t); t[16] = (char)('1' + seite); t[17] = 0; DbgPrint(t); }
-        return FALSE;
-    }
+    if (msg == M_INITDIALOG) { SendMessage(DlgItem(d, ID_REG), L_SETSEL, seite, 0); zeige(d); return FALSE; }
     if (msg != M_COMMAND) return FALSE;
-    if (p1 >= ID_S1 && p1 < ID_S1 + NS) { holen(d); DialogEnd(d, (short)p1); return TRUE; }
+    if (p1 == ID_REG) { holen(d); seite = (BYTE)SendMessage(DlgItem(d, ID_REG), L_GETSEL, 0, 0); zeige(d); return TRUE; }
     if (p1 == ID_OK) {
         holen(d);
         e = speichern();
@@ -436,7 +437,7 @@ static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
     }
     if (seite == 5 && p1 == 211) { swap_en(d); return TRUE; }
     if (seite == 5 && p1 == 204) { starte(d, "RDNET.EXE", "", 0); return TRUE; }
-    if (seite == 5 && p1 == 205) { holen(d); starte(d, "RD2SETUP.EXE", "", 1); laden(); DialogEnd(d, (short)(ID_S1 + 5)); return TRUE; }
+    if (seite == 5 && p1 == 205) { holen(d); starte(d, "RD2SETUP.EXE", "", 1); laden(); zeige(d); return TRUE; }
     (void)p2;
     return FALSE;
 }
@@ -466,7 +467,6 @@ static void behalten(void)
 }
 short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
 {
-    short r;
     (void)show; hi = inst;
     KernInfo(&si); scpy(home, si.home, sizeof home); if (slen(home) && home[slen(home) - 1] != '\\') scat(home, "\\", sizeof home);
     scpy(ini, home, sizeof ini); scat(ini, "RD2.INI", sizeof ini);   /* im RD2-Verzeichnis wie RD2SETUP */
@@ -484,11 +484,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     scpy(cs, ord, sizeof cs); scat(cs, "CONFIG.SYS", sizeof cs); nein = lesen(cs, ein);
     laden();
     if (test) DbgPrint(start ? "OPTIONEN: bereit, Start an" : "OPTIONEN: bereit, Start aus");
-    for (;;) {
-        r = DialogRun(inst, DLG(seite), 0, dproc, 0);
-        if (r >= ID_S1 && r < ID_S1 + NS) { seite = (BYTE)(r - ID_S1); continue; }
-        break;
-    }
+    DialogRun(inst, 20, 0, dproc, 0);
     MemUnlock(hm); MemFree(hm);
     if (gneu) neustart();                          /* neue Grafik gilt sofort (beim OK bestaetigt): RD2 neu starten, danach "Behalten?" */
     return 0;

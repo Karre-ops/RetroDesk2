@@ -404,6 +404,21 @@ static void RDEXPORT d_cursor(short x, short y, const BYTE FAR *mb)
 void m_mov(BYTE __far *d, const BYTE __far *s, WORD n);
 #pragma aux m_mov = "push ds" "mov ds,dx" "rep movsb" "pop ds" parm [es di] [dx si] [cx] modify [cx si di]
 
+/* Schirm -> Schirm (Fenster verschieben, Rollen): sx und dx gleich versetzt, in derselben Zeile nur nach links (RDGDI prueft) */
+static void RDEXPORT d_copy(short sx, short sy, short w, short h, short dx, short dy)
+{
+    WORD n = ((dx & 7) + w + 7) >> 3, z; BYTE lm = (BYTE)(0xFF >> (dx & 7)), rm = (BYTE)(0xFF << (7 - ((dx + w - 1) & 7))), a, b;
+    short st = 1; BYTE __far *d; const BYTE __far *s;
+    if (n == 1) lm &= rm;
+    if (dy > sy) { st = -1; sy += h - 1; dy += h - 1; }
+    for (z = h; z; z--, sy += st, dy += st) {
+        s = VP(sx, sy); d = VP(dx, dy); a = s[0]; b = s[n - 1];   /* Randbytes vorher merken */
+        if (n > 2) m_mov(d + 1, s + 1, n - 2);
+        d[0] ^= (d[0] ^ a) & lm;
+        if (n > 1) { d += n - 1; *d ^= (*d ^ b) & rm; }
+    }
+}
+
 /* ausgerichtete Bloecke: n Zeilen zu k Bytes zwischen Schirm (Zeilen weiterzaehlen) und
    Speicher (Abstand st). hin = 1: Speicher -> Schirm. */
 static WORD k_row, k_k, k_n, k_st, k_off, k_seg; static BYTE k_hin;
@@ -736,15 +751,14 @@ static void RDEXPORT d_vrfrei(WORD n) { if (n >= 1 && n <= NVS) vs[n - 1].h = 0;
 static WORD RDEXPORT d_rohgr(short x, short w) { return (WORD)(((x & 7) + w + 7) >> 3); }
 static void RDEXPORT d_rohget(short x, short y, short w, short h, BYTE FAR *z, WORD bpr)
 {
-    WORD r, k, ps = ((x & 7) + w + 7) >> 3; VS *s = VSL(bpr); volatile BYTE l;
+    WORD r, ps = ((x & 7) + w + 7) >> 3; VS *s = VSL(bpr);
     if (!s) { for (r = 0; r < (WORD)h; r++, z += bpr) _fmemcpy(z, VP(x, y + r), ps); return; }
     s->x = x; s->y = y; s->ps = ps;
 #if defined(HGC)
-    (void)k; (void)l;
     for (r = 0; r < (WORD)h; r++) _fmemcpy(MK_FP(VRSEG, s->off + r * ps), VP(x, y + r), ps);
 #else
     GC(5, 1);
-    for (r = 0; r < (WORD)h; r++) { BYTE __far *p = VP(x, y + r), __far *q = (BYTE __far *)MK_FP(VRSEG, s->off + r * ps); for (k = 0; k < ps; k++) { l = p[k]; q[k] = l; } }
+    for (r = 0; r < (WORD)h; r++) { BYTE __far *p = VP(x, y + r), __far *q = (BYTE __far *)MK_FP(VRSEG, s->off + r * ps); m_mov(q, p, ps); }
     GC(5, 0);
 #endif
 }
@@ -759,7 +773,7 @@ static void RDEXPORT d_rohput(short qx, short qy, short qw, short qh, const BYTE
 #if defined(HGC)
         if (nb > 2) _fmemcpy(p + 1, q + 1, nb - 2);
 #else
-        if (nb > 2) { if (s) { GC(5, 1); for (k = 1; k < nb - 1; k++) { l = q[k]; p[k] = l; } GC(5, 0); } else _fmemcpy(p + 1, q + 1, nb - 2); }
+        if (nb > 2) { if (s) { GC(5, 1); m_mov(p + 1, q + 1, nb - 2); GC(5, 0); } else _fmemcpy(p + 1, q + 1, nb - 2); }
 #endif
         for (j = 0; j < 2 && j < nb; j++) { k = j ? nb - 1 : 0; m = j ? rm : lm; l = q[k]; p[k] = (BYTE)((p[k] & ~m) | (l & m)); }
     }
@@ -785,7 +799,7 @@ static GFXDRVV tab = { { { {
     { { 'R', 'D', 'R', 'V' }, DRV_GFX, 0x0100, sizeof(GFXDRVV), NAME, d_init, d_done },
     d_modes, d_setmode, d_textmode,
     d_span, d_pixel, d_getpixel, d_put, d_get,
-    0, 0, 0, d_glyphs, 0, d_cursor, d_cursorhide, 0, d_box }, 0, 0 },
+    0, 0, d_copy, d_glyphs, 0, d_cursor, d_cursorhide, 0, d_box }, 0, 0 },
     d_rohgr, d_rohget, d_rohput, 0 }, d_vrneu, d_vrfrei
 };
 #else
@@ -793,7 +807,7 @@ static GFXDRV tab = {
     { { 'R', 'D', 'R', 'V' }, DRV_GFX, 0x0100, sizeof(GFXDRV), NAME, d_init, d_done },
     d_modes, d_setmode, d_textmode,
     d_span, d_pixel, d_getpixel, d_put, d_get,
-    0, 0, 0, d_glyphs, 0, d_cursor, d_cursorhide, 0, d_box
+    0, 0, d_copy, d_glyphs, 0, d_cursor, d_cursorhide, 0, d_box
 };
 #endif
 

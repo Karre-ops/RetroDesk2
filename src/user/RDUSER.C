@@ -90,12 +90,14 @@ static WORD idx(HWND h)
 static HWND hw(WORD i) { return i ? (HWND)(((WORD)w_[i].gen << 8) | i) : 0; }
 static WORD fehl(WORD e) { SetLastError(e); return 0; }
 static WORD bad(void) { return fehl(RD_ERR_HANDLE); }
-static void isect(RECT *a, const RECT *b)
+static int leer(const RECT *a) { return a->l >= a->r || a->t >= a->b; }
+static int isect(RECT *a, const RECT *b)          /* Schnitt; 1 = leer */
 {
     if (b->l > a->l) a->l = b->l; if (b->t > a->t) a->t = b->t;
     if (b->r < a->r) a->r = b->r; if (b->b < a->b) a->b = b->b;
+    return leer(a);
 }
-static int leer(const RECT *a) { return a->l >= a->r || a->t >= a->b; }
+static void schieb(HWND h, const RECT *r, BOOL neu) { u_MoveWindow(h, r->l, r->t, r->r - r->l, r->b - r->t, neu); }
 static void rnull(RECT *a) { a->l = a->r = a->t = a->b = 0; }
 static void off(RECT *a, short x, short y) { a->l += x; a->r += x; a->t += y; a->b += y; }
 static void scpy(char *d, LPCSTR s, WORD n) { while (--n && s && *s) *d++ = *s++; *d = 0; }
@@ -126,8 +128,8 @@ static WORD felder(WORD i, BYTE *f)               /* Felder im Titel von rechts 
 }
 static void feldrect(WORD i, WORD k, RECT *c)     /* Feld k (0 = ganz rechts), Fensterkoordinaten */
 {
-    short b = rand_(i), t = th, wd = w_[i].r.r - w_[i].r.l;
-    c->r = wd - b - 3 - (short)k * (t - 2); c->l = c->r - t + 5; c->t = b + 2; c->b = b + t - 3;
+    short b = rand_(i), t = th, wd = w_[i].r.r - w_[i].r.l, f = t < 14, w = f ? 15 : t - 5;   /* f: CGA, Punkte 2,4-mal so hoch wie breit */
+    c->r = wd - b - 3 - (short)k * (w + 3); c->l = c->r - w; c->t = b + 2 - f; c->b = b + t - 3 + f;
 }
 static short titel(WORD i) { return (w_[i].stil & WS_TITLE) ? th : 0; }
 static void org(WORD i, short *x, short *y)       /* Client-Ursprung in Bildschirmkoordinaten */
@@ -148,6 +150,7 @@ static void crect(WORD i, RECT *r)                /* Client, Bildschirm */
     if (w_[i].stil & WS_VSCROLL) r->r -= 16;       /* SBW */
     if (w_[i].stil & WS_HSCROLL) r->b -= th;
 }
+static void innen(WORD i, RECT *c) { crect(i, c); off(c, (short)-c->l, (short)-c->t); }   /* Client ab 0, 0 */
 static WORD top(WORD i) { while (i && w_[i].parent) i = w_[i].parent; return i; }
 static int sichtbar(WORD i) { for (; i; i = w_[i].parent) if (!w_[i].vis) return 0; return 1; }
 
@@ -172,10 +175,21 @@ static WORD minus(RECT *v, WORD n, const RECT *b)  /* b aus der Liste schneiden 
     for (i = 0; i < k; i++) v[i] = vt[i];
     return k;
 }
+static WORD abzug(RECT *v, WORD n, const RECT *b, WORD p, WORD bis)   /* sichtbare Kinder von p ueber bis abziehen; Ursprung nur einmal rechnen (17.12.2026) */
+{
+    short x, y, l, t, r, u; WND *w; RECT c; WORD j;
+    org(p, &x, &y); l = b->l - x; t = b->t - y; r = b->r - x; u = b->b - y;
+    for (j = w_[p].child; j && j != bis; j = w->next) {
+        w = &w_[j];
+        if (!w->vis || w->r.l >= r || w->r.r <= l || w->r.t >= u || w->r.b <= t) continue;
+        c = w->r; off(&c, x, y); if (!(n = minus(v, n, &c))) break;
+    }
+    return n;
+}
 /* client = 1: nur Client ohne eigene Kinder. i = 0: Schreibtisch */
 static WORD vis(WORD i, int client, RECT *v)
 {
-    RECT b, c; WORD n = 1, j, p;
+    RECT b, c; WORD n = 1, p;
     if (!i) { b.l = 0; b.t = mh; b.r = sw; b.b = sh; }
     else {
         if (!sichtbar(i)) return 0;
@@ -183,20 +197,13 @@ static WORD vis(WORD i, int client, RECT *v)
         for (p = w_[i].parent; p; p = w_[p].parent) { crect(p, &c); isect(&b, &c); }
         c.l = 0; c.t = mh; c.r = sw; c.b = sh; isect(&b, &c);
     }
-    if (limon) isect(&b, &lim);
-    if (leer(&b)) return 0;
+    if (limon) if (isect(&b, &lim)) return 0;
     v[0] = b;
     if (i) for (p = i; ; p = w_[p].parent) {      /* Geschwister darueber, auf jeder Ebene */
-        for (j = w_[w_[p].parent].child; j && j != p; j = w_[j].next)
-            if (w_[j].vis) { wrect(j, &c); if (!(n = minus(v, n, &c))) return 0; }
+        if (!(n = abzug(v, n, &b, w_[p].parent, p))) return 0;
         if (!w_[p].parent) break;
     }
-    if (!i || client) {
-        kmod = 1;
-        for (j = w_[i].child; j; j = w_[j].next)
-            if (w_[j].vis) { wrect(j, &c); if (!(n = minus(v, n, &c))) break; }
-        kmod = 0;
-    }
+    if (!i || client) { kmod = 1; n = abzug(v, n, &b, i, 0); kmod = 0; }
     return n;
 }
 
@@ -249,8 +256,7 @@ static HDC ndc(WORD i, int client, const RECT *nur)   /* nur: zusaetzlich begren
     if (!(h = gdc(0))) return 0;
     n = vis(i, client, sl[s].r);
     if (nur) for (k = 0; k < n; ) {
-        r = sl[s].r[k]; isect(&r, nur);
-        if (leer(&r)) sl[s].r[k] = sl[s].r[--n]; else sl[s].r[k++] = r;
+        r = sl[s].r[k]; if (isect(&r, nur)) sl[s].r[k] = sl[s].r[--n]; else sl[s].r[k++] = r;
     }
     if (!n) { rnull(&sl[s].r[0]); n = 1; }   /* nichts zeichnen */
     sl[s].dc = h; sl[s].n = n;
@@ -352,9 +358,8 @@ static void rahmen(WORD i)
 static void inval(WORD i, const RECT *r, BYTE erase)   /* r: Client-Koordinaten, 0 = alles */
 {
     WND *x = &w_[i]; RECT c, a;
-    crect(i, &c); off(&c, (short)-c.l, (short)-c.t);
-    a = r ? *r : c; isect(&a, &c);
-    if (leer(&a)) return;
+    innen(i, &c);
+    a = r ? *r : c; if (isect(&a, &c)) return;
     if (leer(&x->inv)) x->inv = a;
     else {
         if (a.l < x->inv.l) x->inv.l = a.l; if (a.t < x->inv.t) x->inv.t = a.t;
@@ -374,15 +379,15 @@ static void nachposten(void)
             if (!PostMessage(hw(k), M_PAINT, 0, 0)) { w_[k].flags &= ~F_PAINTQ; pnach = 1; break; }
         }
 }
+static WORD ohner;                                /* neuz: Rahmen dieses Fensters nicht zeichnen */
 static void neuz(WORD i, const RECT *scr)         /* Fenster samt Kindern im Bereich scr neu */
 {
-    WORD j; RECT c, a;
-    if (!w_[i].vis) return;
+    WORD j; RECT a; short x, y;
+    if (!sichtbar(i)) return;                     /* auch Elemente eines noch verdeckten Dialogs: den zeichnet dessen neuz (sonst alles doppelt) */
     wrect(i, &a);
-    if (scr) { isect(&a, scr); if (leer(&a)) return; }
-    limon = 1; lim = a; rahmen(i); limon = 0;
-    crect(i, &c); isect(&a, &c);
-    if (!leer(&a)) { off(&a, (short)-c.l, (short)-c.t); inval(i, &a, 1); }
+    if (scr) { if (isect(&a, scr)) return; }
+    if (i != ohner) { limon = 1; lim = a; rahmen(i); limon = 0; }
+    org(i, &x, &y); off(&a, (short)-x, (short)-y); inval(i, &a, 1);   /* inval begrenzt selbst */
     for (j = w_[i].child; j; j = w_[j].next) neuz(j, scr);
 }
 static void aufdecken(const RECT *scr)            /* Bereich wurde frei: alles darunter neu */
@@ -390,6 +395,11 @@ static void aufdecken(const RECT *scr)            /* Bereich wurde frei: alles d
     WORD j;
     limon = 1; lim = *scr; desk(); leiste(); limon = 0;
     for (j = w_[0].child; j; j = w_[j].next) neuz(j, scr);
+}
+static void frei(WORD p, const RECT *scr)         /* dasselbe fuer ein Kind von p: nur p neu, sein Rahmen bleibt */
+{
+    if (!p) { aufdecken(scr); return; }
+    ohner = p; neuz(p, scr); ohner = 0;
 }
 
 /* ---- Klassen und Fenster -------------------------------------------------------- */
@@ -475,13 +485,14 @@ static void neuaktiv(void)
 }
 BOOL RDEXPORT u_DestroyWindow(HWND h)
 {
-    WORD i = idx(h), war; RECT r;
+    WORD i = idx(h), war, p; RECT r;
     if (!i) return bad();
     if (h == vw) u_ScreenRelease(h);
     war = w_[i].vis && sichtbar(i); wrect(i, &r);
     if (svweg(i)) war = 0;                        /* Hintergrund aus dem Bildspeicher zurueck */
+    p = w_[i].parent;
     weg(i, 1);
-    if (war) aufdecken(&r);
+    if (war) frei(p, &r);
     if (!w_[act].used) neuaktiv();
     return TRUE;
 }
@@ -494,9 +505,9 @@ void RDEXPORT u_ShowWindow(HWND h, WORD art)
         TaskHalt(w_[i].task, FALSE); u_SetActive(h); gpause(2); PostMessage(h, M_SCREENBACK, 0, 0);
         return;
     }
-    if (art == SW_HIDE) {
+    if (art == SW_HIDE || art == SW_STILL) {      /* STILL: ohne etwas zu zeichnen (RDCTL, Kartenwechsel) */
         if (!w_[i].vis) return;
-        wrect(i, &r); w_[i].vis = 0; if (!svweg(i)) aufdecken(&r);
+        wrect(i, &r); w_[i].vis = 0; if (!svweg(i) && art == SW_HIDE) frei(w_[i].parent, &r);
         if (foc && !sichtbar(foc)) foc = 0;       /* G28: keine Tasten an Verstecktes */
         if (act == i) neuaktiv();
         return;
@@ -507,7 +518,7 @@ void RDEXPORT u_ShowWindow(HWND h, WORD art)
         if (!(w_[i].flags & F_MAX)) m->nr = w_[i].r;
         w_[i].flags |= F_MIN; w_[i].vis = 1;
         if (foc && top(foc) == i) foc = 0;
-        platz((WORD)(m - mk), &r); u_MoveWindow(h, r.l, r.t, r.r - r.l, r.b - r.t, TRUE);
+        platz((WORD)(m - mk), &r); schieb(h, &r, TRUE);
         if (act == i) neuaktiv();
         sendi(i, M_SIZE, SIZE_MIN, 0);
         return;
@@ -515,15 +526,16 @@ void RDEXPORT u_ShowWindow(HWND h, WORD art)
     if (w_[i].flags & F_MIN) {                    /* zurueck an die alte Stelle (oder wieder maximiert) */
         MERK *m = merk(i, 0);
         w_[i].flags &= ~F_MIN;
-        if (m) { if (w_[i].flags & F_MAX) platz(0xFF, &r); else { r = m->nr; m->w = 0; } u_MoveWindow(h, r.l, r.t, r.r - r.l, r.b - r.t, FALSE); if (!idx(h)) return; }
+        if (m) { if (w_[i].flags & F_MAX) platz(0xFF, &r); else { r = m->nr; m->w = 0; } schieb(h, &r, FALSE); if (!idx(h)) return; }
     }
     if (art == SW_MAX && !w_[i].parent && !(w_[i].flags & F_MAX) && (w_[i].stil & WS_SIZE)) {
         MERK *m = merk(i, 1);
-        if (m) { m->nr = w_[i].r; w_[i].flags |= F_MAX; platz(0xFF, &r); u_MoveWindow(h, r.l, r.t, r.r - r.l, r.b - r.t, w_[i].vis); if (!idx(h)) return; }
+        if (m) { m->nr = w_[i].r; w_[i].flags |= F_MAX; platz(0xFF, &r); schieb(h, &r, w_[i].vis); if (!idx(h)) return; }
     }
     if (!w_[i].vis) { svneu(i); w_[i].vis = 1; sendi(i, M_SHOW, 1, 0); }
-    if (!w_[i].parent) { if (w_[0].child == i) neuz(i, 0); u_SetActive(h); } else neuz(i, 0);   /* oben: SetActive malt nur den Rahmen */
+    if (!w_[i].parent) { if (w_[0].child == i) { ohner = i; neuz(i, 0); ohner = 0; } u_SetActive(h); } else neuz(i, 0);   /* oben: den Rahmen malt SetActive */
 }
+static int imschirm(const RECT *r) { return r->l >= 0 && r->t >= mh && r->r <= sw && r->b <= sh; }
 void RDEXPORT u_MoveWindow(HWND h, short x, short y, short b, short hh, BOOL neu)
 {
     WORD i = idx(h); RECT alt; short ab, ah;
@@ -533,7 +545,16 @@ void RDEXPORT u_MoveWindow(HWND h, short x, short y, short b, short hh, BOOL neu
     if (x != alt.l || y != alt.t) sendi(i, M_MOVE, 0, MAKELONG(x, y));
     if ((b != ab || hh != ah) && !(w_[i].flags & F_MIN)) sendi(i, M_SIZE, SIZE_NORMAL, MAKELONG(b - 2 * rand_(i), hh - 2 * rand_(i) - titel(i)));
     if (!idx(h) || !sichtbar(i)) return;
-    aufdecken(&alt);
+    if (neu && b == ab && hh == ah && w_[0].child == i) {   /* oberstes Fenster nur verschoben: Bild kopieren (17.12.2026) */
+        RECT v[4], r; WORD n, k; HDC d; wrect(i, &r);
+        if (imschirm(&r) && imschirm(&alt) && (d = gdc(0)) != 0) {
+            n = GetCaps(d, CAPS_BPP) == 1;
+            if (n) BitBlt(d, r.l, r.t, b, hh, d, alt.l, alt.t, ROP_COPY);
+            DCFree(d);
+            if (n) { v[0] = alt; n = minus(v, 1, &r); for (k = 0; k < n; k++) aufdecken(&v[k]); return; }
+        }
+    }
+    frei(w_[i].parent, &alt);
     if (neu) neuz(i, 0);
 }
 void RDEXPORT u_SetWindowText(HWND h, LPCSTR s)
@@ -556,7 +577,7 @@ void RDEXPORT u_GetClientRect(HWND h, RECT FAR *r)
 {
     WORD i = idx(h); RECT c;
     if (!i) { bad(); return; }
-    crect(i, &c); r->l = 0; r->t = 0; r->r = c.r - c.l; r->b = c.b - c.t;
+    innen(i, &c); *r = c;
 }
 void RDEXPORT u_GetWindowRect(HWND h, RECT FAR *r)
 {
@@ -599,7 +620,7 @@ HDC RDEXPORT u_BeginPaint(HWND h, PAINT FAR *ps)
     { short x, y; org(i, &x, &y); off(&a, x, y); }
     ueber = 0; d = ndc(i, 1, &a);
     ps->dc = d;
-    if (ueber) { WORD j; for (j = w_[i].child; j; j = w_[j].next) if (w_[j].vis) inval(j, 0, 1); }   /* uebermalt: neu zeichnen */
+    if (ueber) { WORD j; for (j = w_[i].child; j; j = w_[j].next) if (w_[j].vis) { RECT c; wrect(j, &c); if (!isect(&c, &a)) inval(j, 0, 1); } }   /* uebermalt: neu zeichnen */
     if (d && (w_[i].flags & F_ERASE)) { a = w_[i].inv; hinter(i, d, &a); }
     rnull(&w_[i].inv); w_[i].flags &= ~F_ERASE;
     return d;
@@ -749,7 +770,7 @@ static void ziehen(WORD i, short mx, short my, int gr)   /* Titel (gr = 0) oder 
     }
     cap = 0;
     DCFree(d);
-    if (a.l != r.l || a.t != r.t || a.r != r.r || a.b != r.b) { if (w_[i].flags & F_MAX) { w_[i].flags &= ~F_MAX; merkweg(i); } u_MoveWindow(hw(i), a.l, a.t, a.r - a.l, a.b - a.t, TRUE); }
+    if (a.l != r.l || a.t != r.t || a.r != r.r || a.b != r.b) { if (w_[i].flags & F_MAX) { w_[i].flags &= ~F_MAX; merkweg(i); } schieb(hw(i), &a, TRUE); }
 }
 static void maxi(WORD i)                          /* Viereck, Doppelklick auf den Titel, Alt+F10: maximieren und zurueck */
 {
@@ -757,7 +778,7 @@ static void maxi(WORD i)                          /* Viereck, Doppelklick auf de
     if (w_[i].parent || !(w_[i].stil & WS_SIZE) || !(w_[i].stil & WS_MIN)) return;
     if (!(w_[i].flags & F_MAX)) { u_ShowWindow(hw(i), SW_MAX); return; }
     w_[i].flags &= ~F_MAX;
-    if ((m = merk(i, 0)) != 0) { RECT a; a = m->nr; m->w = 0; u_MoveWindow(hw(i), a.l, a.t, a.r - a.l, a.b - a.t, TRUE); }
+    if ((m = merk(i, 0)) != 0) { RECT a; a = m->nr; m->w = 0; schieb(hw(i), &a, TRUE); }
 }
 static short *sbw(WORD i, WORD bar, int neu);
 DWORD RDEXPORT u_DefWindowProc(HWND h, WORD m, WORD p1, DWORD p2)
@@ -921,23 +942,20 @@ static void sbklick(WORD i, WORD bar, short x, short y)   /* Bildschirmkoordinat
 }
 void RDEXPORT u_ScrollWindow(HWND h, short dx, short dy, const RECT FAR *rr)
 {
-    WORD i = idx(h), n; RECT c, a, v[MAXCLIP], f; HDC d;
+    WORD i = idx(h), n; RECT c, a, v[MAXCLIP], f; HDC d; short w, hh, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
     if (!i) { bad(); return; }
     if (!sichtbar(i)) return;
     u_GetClientRect(h, &c);
     if (rr) { a = *rr; isect(&a, &c); } else a = c;
     if (leer(&a)) return;
-    n = vis(i, 1, v); crect(i, &f);
-    if (n != 1 || v[0].l != f.l || v[0].t != f.t || v[0].r != f.r || v[0].b != f.b ||
-        dx >= a.r - a.l || -dx >= a.r - a.l || dy >= a.b - a.t || -dy >= a.b - a.t) { inval(i, &a, 1); return; }
-    if (!(d = ndc(i, 1, 0))) { inval(i, &a, 1); return; }
-    BitBlt(d, (short)(a.l + (dx > 0 ? dx : 0)), (short)(a.t + (dy > 0 ? dy : 0)), (short)(a.r - a.l - (dx < 0 ? -dx : dx)),
-           (short)(a.b - a.t - (dy < 0 ? -dy : dy)), d, (short)(a.l - (dx < 0 ? dx : 0)), (short)(a.t - (dy < 0 ? dy : 0)), ROP_COPY);
+    n = vis(i, 1, v); crect(i, &f); w = a.r - a.l; hh = a.b - a.t;
+    if (n != 1 || !leer(&w_[i].inv) || v[0].l != f.l || v[0].t != f.t || v[0].r != f.r || v[0].b != f.b || ax >= w || ay >= hh || !(d = ndc(i, 1, 0))) { alles: inval(i, &a, 1); return; }
+    if (GetCaps(d, CAPS_BPP) != 1) { fdc(d); goto alles; }   /* bunte Schirme: RDGDI kopiert nicht Schirm auf Schirm */
+    BitBlt(d, dx > 0 ? a.l + dx : a.l, dy > 0 ? a.t + dy : a.t, w - ax, hh - ay, d, dx < 0 ? a.l + ax : a.l, dy < 0 ? a.t + ay : a.t, ROP_COPY);
     fdc(d);
     f = a;                                        /* frei gewordene Streifen neu */
-    if (dy > 0) { f.b = f.t + dy; inval(i, &f, 1); } else if (dy < 0) { f.t = f.b + dy; inval(i, &f, 1); }
-    f = a;
-    if (dx > 0) { f.r = f.l + dx; inval(i, &f, 1); } else if (dx < 0) { f.l = f.r + dx; inval(i, &f, 1); }
+    if (dy) { if (dy > 0) f.b = f.t + ay; else f.t = f.b - ay; inval(i, &f, 1); }
+    if (dx) { if (dx > 0) a.r = a.l + ax; else a.l = a.r - ax; inval(i, &a, 1); }
 }
 
 /* ---- Menues (SPEC.md 5): Ressource RT_MENU, eigene Kopie je Menue ------------------- */

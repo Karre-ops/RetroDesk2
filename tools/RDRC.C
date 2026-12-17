@@ -183,7 +183,7 @@ static void fertig(W typ, W nr, W sp)
 }
 
 static const char *klassen[] = { "BUTTON", "CHECK", "RADIO", "STATIC", "EDIT", "TEXT", "LIST", "COMBO",
-                                 "SCROLL", "PROGRESS", "GROUP", 0 };
+                                 "SCROLL", "PROGRESS", "GROUP", "REGISTER", 0 };
 static int ohne_text(const char *k)
 {
     return !stricmp(k, "EDIT") || !stricmp(k, "TEXT") || !stricmp(k, "LIST") || !stricmp(k, "COMBO") ||

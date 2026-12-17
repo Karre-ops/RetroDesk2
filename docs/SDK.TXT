@@ -87,6 +87,20 @@ nach den sichtbaren, text = Spalten durch Tabulator getrennt. Nachrichten
 TA_*, BA_*, LE_* in RD2.H, Beispiel \SDK\BEISPIEL\LISTTEST.C. Braucht
 RDLISTE.MOD (Netzdiskette).
 
+Karteikarten (17.12.2026, API 2.6): REGISTER "Eins|Zwei|Drei" in einem
+Rahmendialog mit OK und Abbrechen; je Karte ein eigener DIALOG nur mit dem
+Inhalt. Bei M_INITDIALOG und bei M_COMMAND mit N_SELECT vom Register
+  SendMessage(dlg, DM_SEITE, DialogNummer, 0);
+RD2 tauscht dann nur den Inhalt aus, das Fenster bleibt stehen (auf dem 8088
+viermal so schnell wie ein neuer Dialog). Danach die Felder fuellen. Karte
+lesen/setzen: L_GETSEL, L_SETSEL (meldet nichts), C_CLICK p1 = Karte ab 1.
+Tastatur: Pfeile links/rechts im Register, Alt+Ziffer ueberall im Dialog.
+
+Zeichnen: Nur neu zeichnen, was sich aendert: InvalidateRect mit Rechteck und
+FALSE, bei M_PAINT PAINT.neu beachten. ScrollWindow kopiert auf CGA, Hercules,
+EGA und VGA s/w im Bildspeicher, wenn dx ein Vielfaches von 8 ist (auf bunten
+Schirmen wird der Bereich neu gezeichnet).
+
 Dateien: FileJob kopiert, verschiebt, loescht (Muell) und benennt um, auch
 ganze Ordner, mit Fragen, Fortschritt und Esc. Struktur FILEJOB in RD2.H.
 FileType nennt den Typ einer Datei nach ihrer Endung (SYM_TEXT, SYM_BILD ...)
@@ -206,8 +220,8 @@ Quelltext in Codepage 437, ";" leitet Kommentare ein, Texte in "..." mit
   SYMBOL|BITMAP|CURSOR|SCHRIFT|DATEN n "datei"
 
 Klassen im Dialog: BUTTON CHECK RADIO STATIC EDIT TEXT LIST COMBO SCROLL
-PROGRESS GROUP. Stile: Namen aus RD2.H (WS_*, ES_*), STANDARD = Standardknopf,
-AN = angehakt, GRAU = gesperrt. Dialoge startet DialogRun(inst, n, owner,
+PROGRESS GROUP REGISTER. Stile: Namen aus RD2.H (WS_*, ES_*), STANDARD =
+Standardknopf, AN = angehakt, GRAU = gesperrt. Dialoge startet DialogRun(inst, n, owner,
 proc, param); MenuSet(fenster, MenuLoad(inst, n)) setzt ein Menue.
 
 

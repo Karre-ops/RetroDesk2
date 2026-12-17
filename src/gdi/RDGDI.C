@@ -113,7 +113,7 @@ static WORD lum(COLOR c)
     c = syscol(c);
     return (WORD)(((WORD)(BYTE)c * 30U + (WORD)(BYTE)(c >> 8) * 59U + (WORD)(BYTE)(c >> 16) * 11U) / 100U);
 }
-static BYTE cbit(COLOR c) { return bunt ? (BYTE)((GFXDRVF FAR *)drv)->farbe(syscol(c)) : (BYTE)(lum(c) >= 128); }   /* bunt: Treiber waehlt den Index */
+static BYTE cbit(COLOR c) { if (!bunt) { if (c == C_BLACK) return 0; if (c == C_WHITE) return 1; } return bunt ? (BYTE)((GFXDRVF FAR *)drv)->farbe(syscol(c)) : (BYTE)(lum(c) >= 128); }   /* bunt: Treiber waehlt den Index */
 
 static const BYTE bayer[8][8] = {
     { 0, 32,  8, 40,  2, 34, 10, 42 }, { 48, 16, 56, 24, 50, 18, 58, 26 },
@@ -138,7 +138,7 @@ static void mkbrush(DCX *d)
         patf = (WORD)(cbit(d->brush) | ((WORD)cbit(d->bk) << 8)); patp = pat; return;
     }
     if (d->pat == PAT_SOLID || d->pat > PAT_HATCH) {
-        lv = (WORD)((lum(d->brush) * 65U + 128U) >> 8);   /* 0..64 */
+        lv = d->brush == C_WHITE ? 64 : d->brush == C_BLACK ? 0 : (WORD)((lum(d->brush) * 65U + 128U) >> 8);   /* 0..64 */
         if (lv == 0 || lv >= 64) { pat[0] = (BYTE)(lv ? 1 : 0); patp = 0; return; }
         for (y = 0; y < 8; y++) {
             BYTE b = 0;
@@ -687,6 +687,9 @@ static void blitrows(DCX *dd, short x, short y, short w, short h, DCX *sd, short
             goto aus;
         }
     }
+    if (!sw && rop == ROP_COPY && !zs.mb && !mb && drv->copy && !((x ^ sx) & 7) && (y != sy || x < sx) && nec == 1 && x >= ec[0].l && y >= ec[0].t && x + w <= ec[0].r && y + n <= ec[0].b) {
+        drv->copy(sx, sy, w, n, x, y); goto aus;   /* Fenster verschieben, Rollen: der Treiber kopiert im Bildspeicher */
+    }
     step = 1; i = 0;
     if (!sw && sd == dd && y > sy) { step = -1; i = (short)(n - 1); }   /* ueberlappend: von unten */
     yq = 0; yr = 0;                               /* StretchBlt: yq = i * shh / dh schrittweise (step 1) */
@@ -1066,8 +1069,9 @@ static void tzeile(short x, short y, LPCSTR s, WORD n)
         else { fg = (rop == ROP_XOR || rop == ROP_NOT) ? weiss : txtb; bg = rop == ROP_AND ? weiss : 0; }
     }
     if (schnell && !(fstil & FS_UNDER)) {          /* Normalfall: ganze Bloecke in Assembler */
-        WORD zb;
-        if (dv->glyphs && nec == 1 && x >= ec[0].l && (short)(x + tw) <= ec[0].r && y >= ec[0].t && (short)(y + fh) <= ec[0].b
+        WORD zb; RECT *q = ec;
+        while (q < ec + nec && !(x >= q->l && (short)(x + tw) <= q->r && y >= q->t && (short)(y + fh) <= q->b)) q++;   /* ganz in einem Stueck */
+        if (dv->glyphs && q < ec + nec
             && (cd->bkmode == BK_TRANSPARENT ? rop == ROP_MASK || rop == ROP_XOR : rop == ROP_COPY && fg != bg)) {
             ex(x, y, (short)(x + tw), (short)(y + fh));   /* ganz sichtbar: Treiber liest die Schrift selbst */
             dv->glyphs(x, y, (const WORD FAR *)go, FP_SEG(fd), fh, n, fg, bg, rop);   /* bunt: deckend braucht die Hintergrundfarbe */

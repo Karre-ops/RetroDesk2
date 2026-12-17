@@ -149,6 +149,7 @@ wlink option quiet format dos name $O/RDFDISK.EXE file obj/rd2start.obj,obj/RDFD
 python3 tools/rdrc.py src/disk/RDFDISK.RC obj/RDFDISK.res >/dev/null || exit 1; python3 tools/rd2link.py $O/RDFDISK.EXE "Festplatte" --res obj/RDFDISK.res >/dev/null
 # Leistungsvergleich RD1 gegen RD2 (test/bench.sh): BENCH2 ueber die RD2-API, BENCH1 mit dem RD1-Renderer aus main
 app test/bench/BENCH2.C BENCH2.EXE "Bench2"
+app test/bench/FENBENCH.C FENBENCH.EXE "Fensterbench"   # Tempo der Oberflaeche, test/fenbench.sh
 ( T=obj/bench1; mkdir -p $T; rm -f $T/*; cp test/bench/BENCH1.C $T/bench1.c; cp docs/rd1ref/gfx.c docs/rd1ref/mouse.c docs/rd1ref/gfx.h docs/rd1ref/mouse.h $T/
   cd $T && wcl -0 -ms -os -s -fpi -bt=dos -zq -fe=BENCH1.EXE bench1.c gfx.c mouse.c >/dev/null ) || echo "FEHLER BENCH1"
 APPFLAGS=-fpi87 app apps/test/WURM.C WURM.EXE "Wurm"

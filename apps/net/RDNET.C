@@ -13,7 +13,7 @@
 #include "NETZEIT.H"
 
 #define ID_TEST 3
-#define ID_S1   91
+#define ID_REG  90
 #define CMAX    8192
 enum { K_EIGEN = 7, K_KEIN = 8, NK = 9 };
 static const struct { const char *name, *datei, *par; } karten[NK] = {
@@ -351,16 +351,16 @@ static BOOL RDCALLBACK sproc(HWND d, WORD msg, WORD p1, DWORD p2)
 {
     WORD e;
     if (msg == M_INITDIALOG) {
-        en(d, ID_S1 + seite, 0); fuellen(d);
+        SendMessage(DlgItem(d, ID_REG), L_SETSEL, seite, 0); SendMessage(d, DM_SEITE, (WORD)(11 + seite), 0); fuellen(d);
         if (test) { char t[2]; t[0] = (char)('1' + seite); t[1] = 0; pr("Seite ", t); }
-        { static const BYTE erst[4] = { 20, 30, 40, 50 }; SetFocus(DlgItem(d, (WORD)(erst[seite] + (seite == 1 && !dhcp)))); }   /* Fokus aufs erste Feld, nicht auf die Reiter */
+        if (!p1) { static const BYTE erst[4] = { 20, 30, 40, 50 }; SetFocus(DlgItem(d, (WORD)(erst[seite] + (seite == 1 && !dhcp)))); }   /* Fokus aufs erste Feld, nicht auf die Reiter; p1 = 1: mit den Pfeilen im Register unterwegs */
         return TRUE;
     }
     if (msg != M_COMMAND) return FALSE;
-    if (p1 >= ID_S1 && p1 < ID_S1 + 4) { holen(d); DialogEnd(d, (short)p1); return TRUE; }
+    if (p1 == ID_REG) { HWND g = DlgItem(d, ID_REG); e = GetFocus() == g; holen(d); seite = (WORD)SendMessage(g, L_GETSEL, 0, 0); return sproc(d, M_INITDIALOG, e, 0); }
     if (p1 == ID_OK || p1 == ID_TEST) {
         holen(d);
-        if ((e = pruefen(d)) != 0) { if (e - 1 != seite) DialogEnd(d, (short)(ID_S1 + e - 1)); return TRUE; }
+        if ((e = pruefen(d)) != 0) { if (e - 1 != seite) { seite = e - 1; sproc(d, M_INITDIALOG, 0, 0); } return TRUE; }
         DialogEnd(d, (short)p1); return TRUE;
     }
     if (p1 == ID_CANCEL) { DialogEnd(d, ID_CANCEL); return TRUE; }
@@ -526,8 +526,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     if (cmd && cmd[0] == 'L') { lstill = (BYTE)(cmd[1] == 'S'); if (tlad() != 1 && hm) MemFree(hm); return 0; }   /* RDFTP: nur Treiber laden */
     pr("bereit", "");
     for (;;) {
-        r = DialogRun(inst, (WORD)(11 + seite), 0, sproc, 0);
-        if (r >= ID_S1 && r < ID_S1 + 4) { seite = (WORD)(r - ID_S1); continue; }
+        r = DialogRun(inst, 20, 0, sproc, 0);
         if (r == ID_TEST || r == ID_OK) {
             if (speichern()) { MsgBox(0, StrGet(hi, 8), StrGet(hi, 1), MB_OK | MB_WARN); if (r == ID_OK) continue; }
             if (r == ID_OK) break;

@@ -102,7 +102,7 @@ static void grafik_erkennen(void)
     if (hw_vga) {                                 /* VBE da? (INT 10h 4F00h, Block mit "VESA") */
         static char vb[512]; struct SREGS sr; segread(&sr);
         sr.es = FP_SEG((char far *)vb); r.x.di = FP_OFF((char far *)vb); r.x.ax = 0x4F00; int86x(0x10, &r, &r, &sr);
-        hw_vesa = (WORD)(r.x.ax == 0x004F && !memcmp(vb, "VESA", 4));
+        hw_vesa = (WORD)(r.x.ax == 0x004F && !_fmemcmp(vb, "VESA", 4));
     }
     if (!hw_vga) { r.h.ah = 0x12; r.h.bl = 0x10; int86(0x10, &r, &r); if (r.h.bl != 0x10) hw_ega = 1; }
     int86(0x11, &r, &r); equip = r.x.ax;
@@ -382,13 +382,14 @@ static int sschreib(const char *d, size_t o)      /* neu[0..o) sicher schreiben:
     if (fclose(f) || m != o) { remove(t); return 0; }
     remove(d); return rename(t, d) == 0;
 }
+static size_t lesen(const char *d);
 static int ini_schreiben(const char *datei)
 {
-    FILE *f; size_t n = 0, o = 0; char *z, *e; int insys = 0, sysda = 0; BYTE done[NP + 3]; WORD i;
+    size_t n, o = 0; char *z, *e; int insys = 0, sysda = 0; BYTE done[NP + 3]; WORD i;
     char zeile_[80];
     memset(done, 0, sizeof done);
     maus_auswahl();
-    if ((f = fopen(datei, "rb")) != NULL) { n = fread(buf, 1, sizeof buf - 1, f); if (ferror(f)) n = sizeof buf - 1; fclose(f); }
+    n = lesen(datei);
     if (n == sizeof buf - 1) return -1;           /* zu gross oder Lesefehler: nicht kuerzen, nicht schreiben */
     buf[n] = 0;
     #define AUS(s) do { size_t l_ = strlen(s); if (o + l_ < sizeof neu) { memcpy(neu + o, s, l_); o += l_; } } while (0)
@@ -423,15 +424,15 @@ static int ini_schreiben(const char *datei)
 }
 static void ini_lesen(const char *datei)         /* vorhandene Werte uebernehmen */
 {
-    FILE *f; char z[80], *g; int insys = 0; WORD i;
-    if ((f = fopen(datei, "r")) == NULL) return;
-    while (fgets(z, sizeof z, f)) {
+    char *z, *e, *g; int insys = 0; WORD i;
+    lesen(datei);
+    for (z = buf; *z; z = e) {
+        if ((e = strchr(z, '\n')) != NULL) *e++ = 0; else e = z + strlen(z);
         if (*z == '[') { insys = !strnicmp(z, "[System]", 8); continue; }
         if (!insys || (g = strchr(z, '=')) == NULL) continue;
         *g++ = 0; g[strcspn(g, "\r\n ")] = 0;
         for (i = 0; i < NP; i++) if (!stricmp(z, p[i].key)) setze(&p[i], g);
     }
-    fclose(f);
 }
 
 /* ---- Installation -------------------------------------------------------------- */
@@ -597,7 +598,7 @@ static int zu_neu(const char *p)
     unsigned h[19], i;   /* RD2-Block: "RD2!", api, flags, stack, kb, name[16], ver, nexp, nres (h[16]), oexp, ores (h[18]) */ unsigned char b[3]; int f, r = 0;
     if (cpu < 5 && strstr(p, "CWSDPMI")) return 1;    /* DPMI-Host fuer DJGPP-Programme (PLAN_32BIT Schritt 3) erst ab 386 */
     if ((f = open(p, O_RDONLY | O_BINARY)) < 0) return 0;
-    if (lseek(f, -16L, SEEK_END) >= 0 && read(f, &t, 8) == 8 && !memcmp(t.k, "RD2!", 4) &&
+    if (lseek(f, -16L, SEEK_END) >= 0 && read(f, &t, 8) == 8 && !_fmemcmp(t.k, "RD2!", 4) &&
         lseek(f, (long)t.off, SEEK_SET) >= 0 && read(f, h, 38) == 38 && lseek(f, (long)(t.off + h[18]), SEEK_SET) >= 0)
         for (i = 0; i < h[16] && read(f, &d, 16) == 16; i++)
             if (d.typ == 10 && d.nr == 1) { if (lseek(f, (long)(t.off + d.off), SEEK_SET) >= 0 && read(f, b, 3) == 3 && b[2] > cpu) r = 1; break; }
@@ -662,7 +663,7 @@ static void installieren(void)
     if (z[0]) { startfaehig('C', y + 4, ziel); remove(z); }   /* G24: nur C: startet (aktive Partition der 1. Platte) */
     sprintf(nach, "%sRD2.INI", ziel);
     sprintf(z, "%sPAPIERK.EXE", ziel);           /* Papierkorb-Symbol auf den Schreibtisch (nur neue PROGRAMM.LST) */
-    if (gibts(z)) { FILE *f; sprintf(z, "%sPROGRAMM.LST", ziel); if (!gibts(z) && (f = fopen(z, "w")) != NULL) { fprintf(f, "[Papierk]\nDatei=%sPAPIERK.EXE\nSchreibtisch=1\n", ziel); fclose(f); } }
+    if (gibts(z)) { FILE *f; sprintf(z, "%sPROGRAMM.LST", ziel); if (!gibts(z) && (f = fopen(z, "w")) != NULL) { fwrite(buf, 1, sprintf(buf, "[Papierk]\nDatei=%sPAPIERK.EXE\nSchreibtisch=1\n", ziel), f); fclose(f); } }
     strcpy(ini, nach);
 }
 

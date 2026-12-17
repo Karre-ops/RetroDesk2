@@ -43,12 +43,15 @@ TEXTE
   50 "Kein Paketreiber geladen. Jetzt laden?"
   51 "FÅr den Treiber ist gerade kein Platz frei. RD2 neu starten und ihn dabei laden? Andere offene Programme werden beendet. Danach Netzwerk erneut testen."
 ENDE
+; Rahmen: bleibt stehen, die Seiten 11.. wechselt DM_SEITE
+DIALOG 20 "Netzwerk" 0 0 280 150
+  REGISTER "1 Karte|2 Adresse|3 Zeit|4 Dienste" 90 8 4 264 14
+  BUTTON   "&Testen"   3   8 130  60 14
+  BUTTON   "OK"           1 148 130  60 14 STANDARD
+  BUTTON   "Abbruch"    2 212 130  60 14
+ENDE
 DIALOG 11 "Netzwerk" 0 0 280 150
-  BUTTON   "&1 Karte"    91   8   4  62 14
-  BUTTON   "&2 Adresse"    92  74   4  62 14
-  BUTTON   "&3 Zeit"    93 140   4  62 14
-  BUTTON   "&4 Dienste"    94 206   4  66 14
-  STATIC   "&Netzkarte:"  -1  12  32  62 10
+  STATIC   "&Netzkarte:"  -1  12  31  62 10
   COMBO                  20  76  30 140 90
   STATIC   "T&reiber:" -1  12  48  62 10
   EDIT                   21  76  46 140 12
@@ -64,15 +67,8 @@ DIALOG 11 "Netzwerk" 0 0 280 150
   STATIC   "nur WD8003 und NI5210"  -1 120  80 150 10
   CHECK    "Beim &Booten laden (INSTALL= in CONFIG.SYS)"  27  12  96 258 10
   STATIC   ""            28  12 110 258 10
-  BUTTON   "&Testen"   3   8 130  60 14
-  BUTTON   "OK"           1 148 130  60 14 STANDARD
-  BUTTON   "Abbruch"    2 212 130  60 14
 ENDE
 DIALOG 12 "Netzwerk" 0 0 280 150
-  BUTTON   "&1 Karte"    91   8   4  62 14
-  BUTTON   "&2 Adresse"    92  74   4  62 14
-  BUTTON   "&3 Zeit"    93 140   4  62 14
-  BUTTON   "&4 Dienste"    94 206   4  66 14
   RADIO    "&Automatisch (DHCP)"  30  12  32 180 10
   RADIO    "&Feste Adresse:"  31  12  44 180 10
   STATIC   "&IP-Adresse:"    -1  24  58  72 10
@@ -86,35 +82,21 @@ DIALOG 12 "Netzwerk" 0 0 280 150
   STATIC   "&Rechnername:"  -1 198  32  74 10
   EDIT                   36 198  44  70 12
   STATIC   ""            38  12 112 258 10
-  BUTTON   "&Testen"   3   8 130  60 14
-  BUTTON   "OK"           1 148 130  60 14 STANDARD
-  BUTTON   "Abbruch"    2 212 130  60 14
 ENDE
 DIALOG 13 "Netzwerk" 0 0 280 150
-  BUTTON   "&1 Karte"    91   8   4  62 14
-  BUTTON   "&2 Adresse"    92  74   4  62 14
-  BUTTON   "&3 Zeit"    93 140   4  62 14
-  BUTTON   "&4 Dienste"    94 206   4  66 14
   STATIC   "&Server:"   -1  12  32  62 10
   EDIT                   40  76  30 150 12
   STATIC   "leer: vom DHCP-Server, sonst pool.ntp.org"  -1  76  44 196 10
-  STATIC   "&Zeitzone:"  -1  12  60  62 10
+  STATIC   "&Zeitzone:"  -1  12  59  62 10
   COMBO                  41  76  58 150 90
-  STATIC   "So&mmerzeit:"   -1  12  76  62 10
+  STATIC   "So&mmerzeit:"   -1  12  75  62 10
   COMBO                  42  76  74 100 60
   STATIC   "Ab&weichung:"   -1  12  92  62 10
   EDIT                   43  76  90  50 12
   STATIC   "zu UTC, z. B. +01:00"  -1 132  92 140 10
   CHECK    "&Uhr beim Start von RD2 stellen"   44  12 108 258 10
-  BUTTON   "&Testen"   3   8 130  60 14
-  BUTTON   "OK"           1 148 130  60 14 STANDARD
-  BUTTON   "Abbruch"    2 212 130  60 14
 ENDE
 DIALOG 14 "Netzwerk" 0 0 280 150
-  BUTTON   "&1 Karte"    91   8   4  62 14
-  BUTTON   "&2 Adresse"    92  74   4  62 14
-  BUTTON   "&3 Zeit"    93 140   4  62 14
-  BUTTON   "&4 Dienste"    94 206   4  66 14
   GROUP    "FTP"         -1   6  24 132 102
   STATIC   "&Server:"   -1  12  38  46 10
   EDIT                   50  60  36  74 12
@@ -135,9 +117,6 @@ DIALOG 14 "Netzwerk" 0 0 280 150
   EDIT                   57 194  84  74 12
   STATIC   "Kenn&wort:"   -1 148 102  44 10
   EDIT                   58 194 100  74 12 ES_PASSWORD
-  BUTTON   "&Testen"   3   8 130  60 14
-  BUTTON   "OK"           1 148 130  60 14 STANDARD
-  BUTTON   "Abbruch"    2 212 130  60 14
 ENDE
 DIALOG 15 "Netztest" 0 0 260 124
   STATIC   ""            61   8   4 244 10
@@ -195,12 +174,15 @@ TEXTE
   50 "No packet driver loaded. Load it now?"
   51 "There is no free room for the driver right now. Restart RD2 and load it then? Other open programs are closed. Then test the network again."
 ENDE
+; Rahmen: bleibt stehen, die Seiten 11.. wechselt DM_SEITE
+DIALOG 20 "Network" 0 0 280 150
+  REGISTER "1 Card|2 Address|3 Time|4 Services" 90 8 4 264 14
+  BUTTON   "&Test"   3   8 130  60 14
+  BUTTON   "OK"           1 148 130  60 14 STANDARD
+  BUTTON   "Cancel"    2 212 130  60 14
+ENDE
 DIALOG 11 "Network" 0 0 280 150
-  BUTTON   "&1 Card"    91   8   4  62 14
-  BUTTON   "&2 Address"    92  74   4  62 14
-  BUTTON   "&3 Time"    93 140   4  62 14
-  BUTTON   "&4 Services"    94 206   4  66 14
-  STATIC   "&Network card:"  -1  12  32  62 10
+  STATIC   "&Network card:"  -1  12  31  62 10
   COMBO                  20  76  30 140 90
   STATIC   "D&river:" -1  12  48  62 10
   EDIT                   21  76  46 140 12
@@ -216,15 +198,8 @@ DIALOG 11 "Network" 0 0 280 150
   STATIC   "WD8003 and NI5210 only"  -1 120  80 150 10
   CHECK    "Load at &boot (INSTALL= in CONFIG.SYS)"  27  12  96 258 10
   STATIC   ""            28  12 110 258 10
-  BUTTON   "&Test"   3   8 130  60 14
-  BUTTON   "OK"           1 148 130  60 14 STANDARD
-  BUTTON   "Cancel"    2 212 130  60 14
 ENDE
 DIALOG 12 "Network" 0 0 280 150
-  BUTTON   "&1 Card"    91   8   4  62 14
-  BUTTON   "&2 Address"    92  74   4  62 14
-  BUTTON   "&3 Time"    93 140   4  62 14
-  BUTTON   "&4 Services"    94 206   4  66 14
   RADIO    "&Automatic (DHCP)"  30  12  32 180 10
   RADIO    "&Fixed address:"  31  12  44 180 10
   STATIC   "&IP address:"    -1  24  58  72 10
@@ -238,35 +213,21 @@ DIALOG 12 "Network" 0 0 280 150
   STATIC   "&Host name:"  -1 198  32  74 10
   EDIT                   36 198  44  70 12
   STATIC   ""            38  12 112 258 10
-  BUTTON   "&Test"   3   8 130  60 14
-  BUTTON   "OK"           1 148 130  60 14 STANDARD
-  BUTTON   "Cancel"    2 212 130  60 14
 ENDE
 DIALOG 13 "Network" 0 0 280 150
-  BUTTON   "&1 Card"    91   8   4  62 14
-  BUTTON   "&2 Address"    92  74   4  62 14
-  BUTTON   "&3 Time"    93 140   4  62 14
-  BUTTON   "&4 Services"    94 206   4  66 14
   STATIC   "&Server:"   -1  12  32  62 10
   EDIT                   40  76  30 150 12
   STATIC   "empty: from DHCP server, else pool.ntp.org"  -1  76  44 196 10
-  STATIC   "&Time zone:"  -1  12  60  62 10
+  STATIC   "&Time zone:"  -1  12  59  62 10
   COMBO                  41  76  58 150 90
-  STATIC   "Summer ti&me:"   -1  12  76  62 10
+  STATIC   "Summer ti&me:"   -1  12  75  62 10
   COMBO                  42  76  74 100 60
   STATIC   "O&ffset:"   -1  12  92  62 10
   EDIT                   43  76  90  50 12
   STATIC   "to UTC, e.g. +01:00"  -1 132  92 140 10
   CHECK    "Set &clock when RD2 starts"   44  12 108 258 10
-  BUTTON   "&Test"   3   8 130  60 14
-  BUTTON   "OK"           1 148 130  60 14 STANDARD
-  BUTTON   "Cancel"    2 212 130  60 14
 ENDE
 DIALOG 14 "Network" 0 0 280 150
-  BUTTON   "&1 Card"    91   8   4  62 14
-  BUTTON   "&2 Address"    92  74   4  62 14
-  BUTTON   "&3 Time"    93 140   4  62 14
-  BUTTON   "&4 Services"    94 206   4  66 14
   GROUP    "FTP"         -1   6  24 132 102
   STATIC   "&Server:"   -1  12  38  46 10
   EDIT                   50  60  36  74 12
@@ -287,9 +248,6 @@ DIALOG 14 "Network" 0 0 280 150
   EDIT                   57 194  84  74 12
   STATIC   "Pa&ssword:"   -1 148 102  44 10
   EDIT                   58 194 100  74 12 ES_PASSWORD
-  BUTTON   "&Test"   3   8 130  60 14
-  BUTTON   "OK"           1 148 130  60 14 STANDARD
-  BUTTON   "Cancel"    2 212 130  60 14
 ENDE
 DIALOG 15 "Network test" 0 0 260 124
   STATIC   ""            61   8   4 244 10

@@ -445,6 +445,7 @@ typedef struct {
 #define L_SETSEL   0x0354                         /* p1 = Index (0xFFFF = keine) */
 #define L_GETTEXT  0x0355                         /* p1 = Index, p2 = Puffer (33 Zeichen); C_GETTEXT = Auswahl */
 #define L_DELETE   0x0356                         /* p1 = Index */
+#define DM_SEITE   0x034C                         /* Dialog (ab API 2.6): p1 = DIALOG-Nummer; ersetzt die Elemente der vorigen Seite durch die der Vorlage */
 #define C_ZEICHNEN 0x034A                         /* BAUM: p1 = 0 vor vielen Aenderungen, 1 danach (schachtelbar) */
 /* TABELLE (RDLISTE.MOD, API 2.6; docs/LISTEN.md). Die Zeilen bleiben im Programm, es fuellt sie bei M_ZEILE aus. C_GETPOS: Ort von N_RCLICK */
 #define TA_SPALTEN  0x0360                        /* p1 = Anzahl (1..8), p2 = TABSPALTE FAR *; alle Titel leer: kein Kopf */
@@ -557,6 +558,7 @@ typedef struct { WORD id, symbol; } LEISTENKNOPF;
 #define ES_PASSWORD 0x00040000UL                  /* EDIT: Sternchen */
 #define ES_NUMBER   0x00080000UL                  /* EDIT: nur Ziffern */
 #define ES_READONLY 0x00100000UL                  /* EDIT/TEXT: nur lesen */
+#define WS_SEITE    0x00800000UL                  /* Element gehoert zur Seite eines Registers (setzt DM_SEITE) */
 /* Menue-Ressource: Eintraege WORD flags, WORD id, Text\0; MF_END beim letzten Eintrag jeder Ebene */
 #define MF_POPUP 0x0001
 #define MF_SEP   0x0002
@@ -573,6 +575,7 @@ typedef struct { WORD id, symbol; } LEISTENKNOPF;
 #define SW_MIN  2
 #define SW_MAX  3
 #define SW_RESTORE 4
+#define SW_STILL 5                                /* verstecken, ohne das Darunterliegende neu zu zeichnen (dann selbst InvalidateRect) */
 #define SIZE_NORMAL 0
 #define SIZE_MIN 1
 #define SIZE_MAX 2
@@ -606,6 +609,7 @@ typedef struct { WORD id, symbol; } LEISTENKNOPF;
 #define CL_TABELLE  "TABELLE"                     /* ab API 2.6 */
 #define CL_BAUM     "BAUM"
 #define CL_LEISTE   "LEISTE"
+#define CL_REGISTER "REGISTER"                    /* Karteikarten: Text "Eins|Zwei|Drei", L_GETSEL, L_SETSEL, C_CLICK p1 = Karte ab 1; meldet N_SELECT */
 
 /* MsgBox */
 #define MB_OK       0x0000

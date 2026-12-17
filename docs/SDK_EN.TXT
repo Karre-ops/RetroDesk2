@@ -84,6 +84,20 @@ table stay in your program: it asks for the visible ones only with M_ZEILE,
 text = columns separated by tabs. Messages TA_*, BA_*, LE_* in RD2.H, example
 \SDK\BEISPIEL\LISTTEST.C. Needs RDLISTE.MOD (network disk).
 
+Tabs (2026-12-17, API 2.6): REGISTER "One|Two|Three" in a frame dialog with
+OK and Cancel, plus one DIALOG per page that holds the contents only. On
+M_INITDIALOG and on M_COMMAND with N_SELECT from the tab control call
+  SendMessage(dlg, DM_SEITE, dialogNumber, 0);
+RD2 replaces the contents only, the window stays (four times as fast as a new
+dialog on an 8088). Fill the fields afterwards. Read or set the page with
+L_GETSEL, L_SETSEL (no notification), C_CLICK p1 = page from 1. Keyboard:
+left/right arrows in the tab control, Alt+digit anywhere in the dialog.
+
+Painting: repaint only what changes: InvalidateRect with a rectangle and
+FALSE, and honour PAINT.neu on M_PAINT. ScrollWindow copies inside video
+memory on CGA, Hercules, EGA and VGA mono if dx is a multiple of 8 (colour
+screens repaint the area).
+
 Files: FileJob copies, moves, deletes (trash) and renames, whole folders too,
 with prompts, progress and Esc. See struct FILEJOB in RD2.H.
 FileType returns the type of a file by its extension (SYM_TEXT, SYM_BILD ...)
@@ -196,8 +210,8 @@ Source in code page 437, ";" starts a comment, text in "..." with
   SYMBOL|BITMAP|CURSOR|SCHRIFT|DATEN n "file"   (icon, bitmap, cursor, font, data)
 
 Dialog classes: BUTTON CHECK RADIO STATIC EDIT TEXT LIST COMBO SCROLL
-PROGRESS GROUP. Styles: names from RD2.H (WS_*, ES_*), STANDARD = default
-button, AN = checked, GRAU = disabled. Start a dialog with DialogRun(inst, n,
+PROGRESS GROUP REGISTER. Styles: names from RD2.H (WS_*, ES_*), STANDARD =
+default button, AN = checked, GRAU = disabled. Start a dialog with DialogRun(inst, n,
 owner, proc, param); MenuSet(window, MenuLoad(inst, n)) sets a menu.
 
 
