@@ -42,7 +42,7 @@
 #else
 #  define NAME "VESA 640x480 256"
 #endif
-#pragma intrinsic(inp, outp)
+#pragma intrinsic(inp, outp, _fmemcpy)
 
 static BYTE altmodus, bank = 0xFF, schritt = 1;    /* schritt: Fensterschritte je 64 KB */
 static WORD bpl = W, seg = 0xA000;
@@ -269,6 +269,7 @@ static void crest(void)
     if (!c_on) return;
     for (r = 0; r < c_h; r++) {                   /* Zeiger je Zeile einmal, dann weiterzaehlen (Bankgrenze beachten) */
         BYTE __far *p = va(c_x, c_y + r);
+        if (FP_OFF(p) <= (WORD)(0 - c_w)) { _fmemcpy(p, csv[r], c_w); continue; }   /* Zeile in einer Bank: am Stueck (18.12.2026) */
         for (k = 0; k < c_w; k++) { *p = csv[r][k]; if (!FP_OFF(++p) && k + 1 < c_w) p = va(c_x + k + 1, c_y + r); }
     }
     c_on = 0;
@@ -282,9 +283,11 @@ static void RDEXPORT d_cursor(short x, short y, const BYTE FAR *mb)
     c_h = (BYTE)(H - y < 16 ? H - y : 16); c_w = (BYTE)(W - x < 16 ? W - x : 16);
     for (r = 0; r < c_h; r++) {
         BYTE __far *p = va(x, y + r);
+        if (FP_OFF(p) <= (WORD)(0 - c_w)) _fmemcpy(csv[r], p, c_w);   /* Zeile in einer Bank: am Stueck sichern */
+        else for (k = 0; k < c_w; k++) { csv[r][k] = *p; if (!FP_OFF(++p) && k + 1 < c_w) p = va(x + k + 1, y + r); }
+        p = va(x, y + r);
         for (k = 0; k < c_w; k++) {
             BYTE m = (BYTE)(0x80 >> (k & 7));
-            csv[r][k] = *p;
             if (!(mb[2 * r + (k >> 3)] & m)) *p = 0;              /* UND 0 -> schwarz */
             if (mb[32 + 2 * r + (k >> 3)] & m) *p ^= 0x0F;        /* XOR 1 -> umkehren */
             if (!FP_OFF(++p) && k + 1 < c_w) p = va(x + k + 1, y + r);

@@ -416,18 +416,51 @@ static void RDEXPORT d_palette(WORD first, WORD n, const COLOR FAR *c)
 }
 
 /* ---- Mauszeiger 16x16 (UND/XOR wie GFX1); Hintergrund 3 Bytes je Zeile und Ebene ---------- */
-static BYTE csv[4][16][3], c_on, c_h, c_nb;
+#if !defined(SVGA16) && NPL == 4
+#  define CLATCH 1                                /* Hintergrund ueber die Latches in den unsichtbaren Bildspeicher (4 Farben: Platz auf der Programmdiskette) */
+#endif
+#if !defined(VGA16)
+#  define CALT 1                                  /* VGA 640x480 hat immer Platz; EGA je nach Speicher, SVGA16 nie */
+#endif
+static BYTE c_on, c_h, c_nb;
+#if defined(CALT)
+static BYTE csv[4][16][3];
+#endif
 static WORD c_x, c_y;
+#if defined(CLATCH)
+static WORD c_vo;                       /* c_vo: Hintergrund im unsichtbaren Bildspeicher (48 Bytes je Ebene, Latches), 0 = csv */
+#endif
+#if defined(CLATCH)
+static BYTE c_m[2][16][3], c_f[64], c_s = 0xFF;   /* Masken UND/XOR fuer Form c_f und Versatz c_s, nur bei Aenderung neu (18.12.2026) */
+#endif
+#if defined(CLATCH)
+static void clatch(int hin)                       /* Zeigerbereich <-> Ablage, alle Ebenen je Byte */
+{
+    WORD r, k; volatile BYTE l; BYTE __far *p = VP(c_x, c_y), __far *q = (BYTE __far *)MK_FP(0xA000, c_vo);
+    GC(5, 1); MAPMASK(PLM);
+    for (r = 0; r < c_h; r++, p += BPR, q += 3)
+        for (k = 0; k < c_nb; k++) if (hin) { l = p[k]; q[k] = l; } else { l = q[k]; p[k] = l; }
+    m0();
+}
+#endif
 static void crest(void)
 {
+#if defined(CALT)
     WORD r, k, e;
+#endif
     if (!c_on) return;
+#if defined(CLATCH)
+    if (c_vo) { clatch(0); c_on = 0; return; }
+#endif
+#if defined(CALT)
     GC(5, 0); GC(1, 0); GC(3, 0); GC(8, 0xFF);
     for (e = 0; e < NPL; e++) {
         MAPMASK(1 << e);
         for (r = 0; r < c_h; r++) { BYTE __far *p = VP(c_x, c_y + r); for (k = 0; k < c_nb; k++) p[k] = csv[e][r][k]; }
     }
-    m0(); c_on = 0;
+    m0();
+#endif
+    c_on = 0;
 }
 static void RDEXPORT d_cursorhide(BOOL aus) { if (aus) crest(); }
 static void RDEXPORT d_cursor(short x, short y, const BYTE FAR *mb)
@@ -437,17 +470,42 @@ static void RDEXPORT d_cursor(short x, short y, const BYTE FAR *mb)
     c_x = (WORD)x; c_y = (WORD)y;
     c_h = (BYTE)(H - y < 16 ? H - y : 16);
     c_nb = (BYTE)(BPR - ((WORD)x >> 3) < 3 ? BPR - ((WORD)x >> 3) : 3);
-    for (e = 0; e < NPL; e++) { GC(4, e); for (r = 0; r < c_h; r++) { BYTE __far *p = VP(x, y + r); for (k = 0; k < c_nb; k++) csv[e][r][k] = p[k]; } }
-    GC(4, 0);
-    for (r = 0; r < c_h; r++) {
+#if defined(CLATCH)
+    if (c_vo) clatch(1);
+#endif
+#if defined(CALT)
+#  if defined(CLATCH)
+    else
+#  endif
+    { for (e = 0; e < NPL; e++) { GC(4, e); for (r = 0; r < c_h; r++) { BYTE __far *p = VP(x, y + r); for (k = 0; k < c_nb; k++) csv[e][r][k] = p[k]; } } GC(4, 0); }
+#endif
+#if defined(CLATCH)
+    for (k = 0; k < 64 && c_f[k] == mb[k]; k++) ;
+    if (k < 64 || c_s != sh) {                    /* neue Form oder neuer Versatz: Masken einmal schieben */
+        for (k = 0; k < 64; k++) c_f[k] = mb[k];
+        c_s = (BYTE)sh;
+        for (r = 0; r < 16; r++) {
+            DWORD a = ((DWORD)(BYTE)~mb[2 * r] << 16 | (DWORD)(BYTE)~mb[2 * r + 1] << 8) >> sh;   /* UND 0 -> schwarz */
+            DWORD o = ((DWORD)mb[32 + 2 * r] << 16 | (DWORD)mb[33 + 2 * r] << 8) >> sh;          /* XOR 1 -> umkehren */
+            for (k = 0; k < 3; k++) { c_m[0][r][k] = (BYTE)(a >> (16 - 8 * k)); c_m[1][r][k] = (BYTE)(o >> (16 - 8 * k)); }
+        }
+    }
+    for (e = 0; e < 2; e++) {                     /* erst alle UND-, dann alle XOR-Zeilen: Register nur zweimal setzen */
+        BYTE __far *p = VP(x, y);
+        if (e) m3(PLM, ROP_XOR); else m3(0, ROP_COPY);
+        for (r = 0; r < c_h; r++, p += BPR) for (k = 0; k < c_nb; k++) if (c_m[e][r][k]) w3(p + k, c_m[e][r][k]);
+    }
+#else
+    for (r = 0; r < c_h; r++) {                   /* 4 Farben, SVGA16: wie bisher (Platz auf der Programmdiskette) */
         BYTE __far *p = VP(x, y + r);
-        DWORD a = ((DWORD)(BYTE)~mb[2 * r] << 16 | (DWORD)(BYTE)~mb[2 * r + 1] << 8) >> sh;   /* UND 0 -> schwarz */
-        DWORD o = ((DWORD)mb[32 + 2 * r] << 16 | (DWORD)mb[33 + 2 * r] << 8) >> sh;          /* XOR 1 -> umkehren */
+        DWORD a = ((DWORD)(BYTE)~mb[2 * r] << 16 | (DWORD)(BYTE)~mb[2 * r + 1] << 8) >> sh;
+        DWORD o = ((DWORD)mb[32 + 2 * r] << 16 | (DWORD)mb[33 + 2 * r] << 8) >> sh;
         m3(0, ROP_COPY);
         for (k = 0; k < c_nb; k++) { BYTE m = (BYTE)(a >> (16 - 8 * k)); if (m) w3(p + k, m); }
         m3(PLM, ROP_XOR);
         for (k = 0; k < c_nb; k++) { BYTE m = (BYTE)(o >> (16 - 8 * k)); if (m) w3(p + k, m); }
     }
+#endif
     m0(); c_on = 1;
 }
 
@@ -499,6 +557,11 @@ static void vrinit(void)
     WORD m = egamem() & 0xFF; vrende = m > 3 ? 0 : (WORD)((m + 1) * 16384UL - 1);
 #endif
     _fmemset(vs, 0, sizeof vs);
+    c_on = 0;
+#if defined(CLATCH)
+    c_vo = 0;                                     /* die letzten 48 Bytes: Hintergrund des Mauszeigers */
+    if (vrende > vrstart() && vrende - vrstart() >= 48) { c_vo = vrende - 47; vrende -= 48; }
+#endif
 }
 static WORD RDEXPORT d_vrneu(short w, short h)
 {
