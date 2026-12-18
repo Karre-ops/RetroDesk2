@@ -110,7 +110,7 @@ static WORD RDEXPORT d_init(WORD param)
 static void RDEXPORT d_done(void) { }
 static WORD RDEXPORT d_modes(GFXMODE FAR *m, WORD max)
 {
-    if (max) { m->w = W; m->h = H; m->bpp = 4; m->farben = 4; m->aspx = 100; m->aspy = 120; m->zeilenbytes = W / 2; m->flags = 0; }
+    if (max) { m->w = W; m->h = H; m->bpp = 4; m->farben = 4; m->aspx = 100; m->aspy = 120; m->zeilenbytes = W / 2; m->flags = GD_KOPIE8; }
     return 1;
 }
 static WORD RDEXPORT d_setmode(WORD nr)

@@ -42,6 +42,8 @@ typedef struct {
 #define GD_PALETTE 0x0001                         /* Farbtabelle aenderbar */
 #define GD_LINEAR  0x0002                         /* Bildspeicher am Stueck (Modus P, VESA) */
 #define GD_HWCURSOR 0x0004                        /* Zeiger zeichnet der Maustreiber */
+#define GD_KOPIE8  0x0008                         /* copy geht in Farbe, wenn Quelle und Ziel gleich im Byte liegen ((sx ^ dx) & 7 = 0) (18.12.2026) */
+#define GD_KOPIE1  0x0010                         /* copy geht in Farbe bei jeder Lage; ohne beides kopiert RDGDI bunt nicht Schirm auf Schirm */
 
 typedef struct {
     DRVHEAD h;

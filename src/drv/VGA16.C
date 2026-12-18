@@ -143,7 +143,7 @@ static WORD RDEXPORT d_init(WORD param)
 static void RDEXPORT d_done(void) { }
 static WORD RDEXPORT d_modes(GFXMODE FAR *m, WORD max)
 {
-    if (max) { m->w = W; m->h = H; m->bpp = 4; m->farben = 1 << NPL; m->aspx = 100; m->aspy = ASPY; m->zeilenbytes = W / 2; m->flags = GD_PALETTE; }
+    if (max) { m->w = W; m->h = H; m->bpp = 4; m->farben = 1 << NPL; m->aspx = 100; m->aspy = ASPY; m->zeilenbytes = W / 2; m->flags = GD_PALETTE | GD_KOPIE8; }
     return 1;
 }
 #if NPL == 2
@@ -359,25 +359,47 @@ static void RDEXPORT d_get(short x, short y, short w, short h, BYTE FAR *dst, WO
     }
     GC(4, 0);
 }
-/* Schirm -> Schirm (Rollen): gleiche Bitlage ganze Bytes ueber die Latches (Schreibmodus 1),
-   Raender und sonst zeilenweise ueber get/put */
+/* Schirm -> Schirm (Rollen, Verschieben): gleiche Bitlage ganze Bytes ueber die Latches (Schreibmodus 1), angeschnittene
+   Randbytes je Ebene mit Bitmaske (18.12.2026, vorher get/put Punkt fuer Punkt);
+   andere Bitlage zeilenweise ueber get/put */
 static BYTE kz[W / 2];
+static void kante(const BYTE __far *s, BYTE __far *d, BYTE m)   /* Randbyte: Bits m aus s, Rest bleibt */
+{
+    WORD e; volatile BYTE l; BYTE v;
+    GC(8, m);
+    for (e = 0; e < NPL; e++) { GC(4, e); MAPMASK(1 << e); v = *s; l = *d; *d = v; }   /* Schreibmodus 0: Latch = Ziel */
+    (void)l; GC(8, 0xFF); MAPMASK(PLM);
+}
 static void RDEXPORT d_copy(short sx, short sy, short w, short h, short dx, short dy)
 {
-    short r, st = 1, y0 = 0;
+    short r, st = 1, y0 = 0, o; WORD n, i, i0, i1; BYTE lm, rm; int rueck;
+    const BYTE __far *s; BYTE __far *d;
+    if (w <= 0 || h <= 0) return;
     if (dy > sy) { st = -1; y0 = h - 1; }
-    for (r = y0; r >= 0 && r < h; r += st) {
-        if (!((sx ^ dx) & 7) && w >= 16) {
-            WORD a = (WORD)sx, b = (WORD)(sx + w - 1), ma = (a + 7) & ~7, mbb = (b + 1) & ~7, n = (mbb - ma) >> 3;
-            BYTE __far *s = VP(ma, sy + r); BYTE __far *d = VP(ma + (dx - sx), dy + r);
-            if (ma > a) { d_get(a, sy + r, ma - a, 1, kz, sizeof kz); d_put(dx, dy + r, ma - a, 1, kz, sizeof kz, 4, ROP_COPY, 0, 0); }
-            GC(5, 1);
-            if (dx < sx || dy != sy) { WORD i; for (i = 0; i < n; i++) d[i] = s[i]; }
-            else { WORD i; for (i = n; i--; ) d[i] = s[i]; }
-            GC(5, 0);
-            if (b >= mbb) { d_get(mbb, sy + r, b - mbb + 1, 1, kz, sizeof kz); d_put(mbb + (dx - sx), dy + r, b - mbb + 1, 1, kz, sizeof kz, 4, ROP_COPY, 0, 0); }
-        } else { d_get(sx, sy + r, w, 1, kz, sizeof kz); d_put(dx, dy + r, w, 1, kz, sizeof kz, 4, ROP_COPY, 0, 0); }
+    GC(5, 0); GC(1, 0); GC(3, 0);
+    if ((sx ^ dx) & 7) {
+        for (r = y0; r >= 0 && r < h; r += st) { d_get(sx, sy + r, w, 1, kz, sizeof kz); d_put(dx, dy + r, w, 1, kz, sizeof kz, 4, ROP_COPY, 0, 0); }
+        goto fertig;
     }
+    n = (WORD)((sx + w - 1) >> 3) - (WORD)(sx >> 3) + 1;
+    lm = (BYTE)(0xFF >> (sx & 7)); rm = (BYTE)(0xFF << (7 - ((sx + w - 1) & 7)));
+    if (n == 1) { lm &= rm; rm = 0xFF; }
+    i0 = lm != 0xFF; i1 = rm != 0xFF ? n - 1 : n;
+    o = (short)(st * BPR);
+    rueck = dy == sy && dx > sx;                  /* gleiche Zeile nach rechts: von rechts nach links */
+    s = VP(sx, sy + y0); d = VP(dx, dy + y0);
+    for (r = 0; r < h; r++, s += o, d += o) {
+        if (i0 && !rueck) kante(s, d, lm);
+        if (i1 < n && rueck) kante(s + n - 1, d + n - 1, rm);
+        GC(5, 1);
+        if (!rueck) for (i = i0; i < i1; i++) d[i] = s[i];
+        else for (i = i1; i > i0; ) { i--; d[i] = s[i]; }
+        GC(5, 0);
+        if (i1 < n && !rueck) kante(s + n - 1, d + n - 1, rm);
+        if (i0 && rueck) kante(s, d, lm);
+    }
+fertig:
+    m0(); GC(4, 0);
 }
 
 /* ---- Text: Zeichen 8 Punkte breit, Zeile i = Byte seg:offs[i]+r ------------------------ */

@@ -103,7 +103,7 @@ static WORD RDEXPORT d_init(WORD param)
 static void RDEXPORT d_done(void) { }
 static WORD RDEXPORT d_modes(GFXMODE FAR *m, WORD max)
 {
-    if (max) { m->w = W; m->h = H; m->bpp = 8; m->farben = 256; m->aspx = 100; m->aspy = ASPY; m->zeilenbytes = W; m->flags = GD_PALETTE; }
+    if (max) { m->w = W; m->h = H; m->bpp = 8; m->farben = 256; m->aspx = 100; m->aspy = ASPY; m->zeilenbytes = W; m->flags = GD_PALETTE | GD_KOPIE1; }
     return 1;
 }
 static void RDEXPORT d_palette(WORD first, WORD n, const COLOR FAR *c);

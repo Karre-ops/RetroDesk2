@@ -543,6 +543,10 @@ void RDEXPORT u_ShowWindow(HWND h, WORD art)
     if (!w_[i].vis) { svneu(i); w_[i].vis = 1; sendi(i, M_SHOW, 1, 0); }
     if (!w_[i].parent) { if (w_[0].child == i) { ohner = i; neuz(i, 0); ohner = 0; } u_SetActive(h); } else neuz(i, 0);   /* oben: den Rahmen malt SetActive */
 }
+static int kopierbar(HDC d, short dx, short dy, int roll)   /* BitBlt Schirm auf Schirm um dx, dy lohnt (1 Bit immer; bunt laut Treiber, 18.12.2026) */
+{   /* Rollen bunt nur bei gepacktem Bildspeicher (kopie 1): auf EGA/VGA-Ebenen ist Neuzeichnen kleiner Flaechen schneller (gemessen) */
+    return GetCaps(d, CAPS_BPP) == 1 || (gk->kopie && !(dx & (gk->kopie - 1)) && (dy || dx < 0) && (!roll || gk->kopie == 1));
+}
 static int imschirm(const RECT *r) { return r->l >= 0 && r->t >= mh && r->r <= sw && r->b <= sh; }
 void RDEXPORT u_MoveWindow(HWND h, short x, short y, short b, short hh, BOOL neu)
 {
@@ -556,7 +560,7 @@ void RDEXPORT u_MoveWindow(HWND h, short x, short y, short b, short hh, BOOL neu
     if (neu && b == ab && hh == ah && w_[0].child == i) {   /* oberstes Fenster nur verschoben: Bild kopieren (17.12.2026) */
         RECT v[4], r; WORD n, k; HDC d; wrect(i, &r);
         if (imschirm(&r) && imschirm(&alt) && (d = gdc(0)) != 0) {
-            n = GetCaps(d, CAPS_BPP) == 1;
+            n = kopierbar(d, (short)(x - alt.l), (short)(y - alt.t), 0);
             if (n) BitBlt(d, r.l, r.t, b, hh, d, alt.l, alt.t, ROP_COPY);
             DCFree(d);
             if (n) { v[0] = alt; n = minus(v, 1, &r); for (k = 0; k < n; k++) aufdecken(&v[k]); return; }
@@ -969,7 +973,7 @@ void RDEXPORT u_ScrollWindow(HWND h, short dx, short dy, const RECT FAR *rr)
     if (leer(&a)) return;
     n = vis(i, 1, v); crect(i, &f); w = a.r - a.l; hh = a.b - a.t;
     if (n != 1 || !leer(&w_[i].inv) || v[0].l != f.l || v[0].t != f.t || v[0].r != f.r || v[0].b != f.b || ax >= w || ay >= hh || !(d = ndc(i, 1, 0))) { alles: inval(i, &a, 1); return; }
-    if (GetCaps(d, CAPS_BPP) != 1) { fdc(d); goto alles; }   /* bunte Schirme: RDGDI kopiert nicht Schirm auf Schirm */
+    if (!kopierbar(d, dx, dy, 1)) { fdc(d); goto alles; }   /* bunt: nur wenn der Treiber es fuer diesen Versatz kann */
     BitBlt(d, dx > 0 ? a.l + dx : a.l, dy > 0 ? a.t + dy : a.t, w - ax, hh - ay, d, dx < 0 ? a.l + ax : a.l, dy < 0 ? a.t + ay : a.t, ROP_COPY);
     fdc(d);
     f = a;                                        /* frei gewordene Streifen neu */

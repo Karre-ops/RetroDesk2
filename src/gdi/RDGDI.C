@@ -159,7 +159,7 @@ static void mkbrush(DCX *d)
  * weg (ex). Ereignisse sammelt ein Ring, der Kern holt sie mit g_MausHole ab. */
 static const BYTE cmb[64] = { 0x7F,0xFF,0x3F,0xFF,0x1F,0xFF,0x0F,0xFF,0x07,0xFF,0x03,0xFF,0x01,0xFF,0x00,0xFF,0x00,0x7F,0x00,0x3F,0x01,0xFF,0x10,0xFF,0x30,0xFF,0x78,0x7F,0xF8,0x7F,0xFC,0xFF,
                                0x00,0x00,0x00,0x00,0x40,0x00,0x60,0x00,0x70,0x00,0x78,0x00,0x7C,0x00,0x7E,0x00,0x7F,0x00,0x7C,0x00,0x6C,0x00,0x46,0x00,0x06,0x00,0x03,0x00,0x03,0x00,0x00,0x00 };
-static GK gk = { 1, 0, 0, 0, cmb };               /* kclip: Ursprung/Clip/Treiber geaendert */
+static GK gk = { 1, 0, 0, 0, cmb, 0 };               /* kclip: Ursprung/Clip/Treiber geaendert */
 #define kclip gk.kclip
 static SYSINFO si;
 static BYTE maus, con, cvis;
@@ -662,7 +662,7 @@ static void blitrows(DCX *dd, short x, short y, short w, short h, DCX *sd, short
 {
     static ZIEL zs, zd; short i, n, ys, yd, step; WORD yq, yr;
     if ((sd->typ || dd->typ) && !sw && b4blt(dd, x, y, w, h, sd, sx, sy)) return;
-    if (!sd->typ && gm.bpp > 1) return;            /* bunter Schirm -> 1-Bit-Bitmap: nicht unterstuetzt */
+    if (!sd->typ && dd->typ && gm.bpp > 1) return; /* bunter Schirm -> 1-Bit-Bitmap: nicht unterstuetzt */
     if (!zget(sd, &zs)) return;
     if (!sel(dd)) { if (sd->typ == 1) MemUnlock(sd->bmp); return; }
     if (zs.dv == drv) zweg();                      /* Quelle Schirm: Zeiger nicht mitkopieren */
@@ -688,9 +688,10 @@ static void blitrows(DCX *dd, short x, short y, short w, short h, DCX *sd, short
             goto aus;
         }
     }
-    if (!sw && rop == ROP_COPY && !zs.mb && !mb && drv->copy && !((x ^ sx) & 7) && (y != sy || x < sx) && nec == 1 && x >= ec[0].l && y >= ec[0].t && x + w <= ec[0].r && y + n <= ec[0].b) {
+    if (!sw && rop == ROP_COPY && !sd->typ && !dd->typ && drv->copy && !((x ^ sx) & (gk.kopie == 1 && gm.bpp > 1 ? 0 : 7)) && (y != sy || x < sx) && nec == 1 && x >= ec[0].l && y >= ec[0].t && x + w <= ec[0].r && y + n <= ec[0].b) {
         drv->copy(sx, sy, w, n, x, y); goto aus;   /* Fenster verschieben, Rollen: der Treiber kopiert im Bildspeicher */
     }
+    if (!sd->typ && !dd->typ && gm.bpp > 1) goto aus;   /* bunt Schirm auf Schirm geht nur ueber copy (der Zeilenweg unten ist 1 Bit) */
     step = 1; i = 0;
     if (!sw && sd == dd && y > sy) { step = -1; i = (short)(n - 1); }   /* ueberlappend: von unten */
     yq = 0; yr = 0;                               /* StretchBlt: yq = i * shh / dh schrittweise (step 1) */
@@ -782,6 +783,7 @@ static WORD probe(WORD i, GFXMODE *m, int setzen)
     if (!setzen) { t->h.done(); ModFree(h); return 0; }
     t->setmode(kand[i].typ == GFX_CGA ? cgamod() : 0);
     drv = t; drvmod = h; gfxtyp = kand[i].typ; kclip = 1;
+    gk.kopie = (BYTE)(!t->copy ? 0 : m->bpp == 1 || (m->flags & GD_KOPIE1) ? 1 : (m->flags & GD_KOPIE8) ? 8 : 0);   /* fuer RDUSER: Verschieben und Rollen kopieren */
     return 0;
 }
 static int gleich(const char *a, const char *b)
