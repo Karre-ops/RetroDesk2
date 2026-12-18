@@ -163,7 +163,7 @@ static GK gk = { 1, 0, 0, 0, cmb };               /* kclip: Ursprung/Clip/Treibe
 #define kclip gk.kclip
 static SYSINFO si;
 static BYTE maus, con, cvis;
-static volatile BYTE gbusy, moved;
+static volatile BYTE gbusy, moved, zspaet;       /* zspaet: Zeiger erst wieder zeigen, wenn das Programm auf Eingaben wartet (18.12.2026) */
 static volatile short mx, my; static volatile WORD mbt;
 static short zx, zy, zw, zh;                       /* gezeichnete Lage */
 typedef struct { BYTE art, taste; short x, y; } MEV;
@@ -222,7 +222,7 @@ static void __far __loadds mhandler(WORD ev, WORD bt, WORD x, WORD y)
                 mqs++;
             }
     }
-    if (!gbusy && con && (zx != mx - gk.hx || zy != my - gk.hy)) { zweg(); zhin(); }
+    if (!gbusy && (con ? zx != mx - gk.hx || zy != my - gk.hy : zspaet)) { zweg(); zspaet = 0; zhin(); }   /* bewegt: auch mitten im Zeichnen wieder zeigen */
 }
 static void mausan(void)                          /* Kern hat den Treiber schon gefunden und zurueckgesetzt */
 {
@@ -249,6 +249,7 @@ WORD RDEXPORT g_MausHole(WORD FAR *e)
 {
     WORD r = 1;
     cli();
+    if (zspaet && !gbusy) { zspaet = 0; zhin(); }   /* Programm wartet auf Eingaben: Zeichnen ist fertig */
     if (mqk != mqs) {
         volatile MEV *q = &mq[mqk & 15];
         e[0] = q->art; e[1] = q->taste; e[2] = (WORD)q->x; e[3] = (WORD)q->y; mqk++;
@@ -315,9 +316,9 @@ static void unsel(void)
     if (cd && cd->typ == 1) MemUnlock(cd->bmp);
     cd = 0;
     if (!gbusy) return;
-    cli();                                        /* Zeiger nachziehen/wieder zeigen */
+    cli();                                        /* Zeiger nachziehen; weggenommen: erst beim Warten auf Eingaben wieder zeigen, nicht nach jedem Aufruf (18.12.2026) */
     if (con && (zx != mx - gk.hx || zy != my - gk.hy)) zweg();
-    zhin();
+    if (!con) zspaet = 1;
     gbusy = 0;
     sti();
 }
