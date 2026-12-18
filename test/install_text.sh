@@ -33,7 +33,7 @@ if [ "${FALL:-}" != 2 ]; then
 bash tools/mkhd.sh $HD; C="-i $HD@@32256"
 printf 'FILES=20\r\nSHELL=C:\\COMMAND.COM C:\\ /P\r\n' > obj/cs_alt.tmp; mcopy $C obj/cs_alt.tmp ::/CONFIG.SYS
 printf '@ECHO OFF\r\nPATH A:\\\r\nLH C:\\TREIBER\\MOUSE.COM /S50\r\nREM Ende\r\n' > obj/ae_alt.tmp; mcopy $C obj/ae_alt.tmp ::/AUTOEXEC.BAT
-mmd $C ::/TREIBER; mcopy $C test/qemu/CTMOUSE.EXE ::/TREIBER/MOUSE.COM
+mmd $C ::/TREIBER; mcopy $C obj/FREMDMS.COM ::/TREIBER/MOUSE.COM
 starten
 $Q "sendkey t" sleep1 "sendkey backspace" "sendkey backspace" "sendkey backspace" >/dev/null 2>&1
 for k in s p i e l e backslash r d 2 ret; do $Q "sendkey $k" >/dev/null 2>&1; done

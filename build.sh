@@ -30,6 +30,7 @@ nasm -f bin -o obj/ZTEST.COM test/dos/ZTEST.ASM   # Testprogramm fuer test/rdmau
 nasm -f bin -o obj/USBSCAN.COM test/dos/USBSCAN.ASM && nasm -f bin -o obj/WARTE.COM test/dos/WARTE.ASM && nasm -f bin -o obj/USBLOG.COM test/dos/USBLOG.ASM && nasm -f bin -o obj/A20AUS.COM test/dos/A20AUS.ASM && nasm -f bin -o obj/USBAUS.COM test/dos/USBAUS.ASM && nasm -f bin -o obj/V86.COM test/dos/V86.ASM   # fuer test/usb.sh und test/usbfehler.sh; USBSCAN/USBLOG auch zur Fehlersuche auf echter Hardware
 nasm -f bin -o obj/OBEN.COM test/dos/OBEN.ASM     # Testprogramm fuer test/rundos.sh: beschreibt den Speicher bis A000h
 nasm -f bin -o obj/DOSCHK.COM test/dos/DOSCHK.ASM   # Testprogramm fuer test/dosstart.sh: Dateiplaetze, Tastaturpuffer, freies XMS
+nasm -f bin -o obj/FREMDMS.COM test/dos/FREMDMS.ASM   # fremder Maustreiber (Attrappe) fuer test/install*.sh
 # Kern: Small, SS != DS (API-Aufrufe kommen mit dem Stack des Programms)
 for c in RD MEM TASK FILE MOD RUNDOS; do wcc -0 -ms -zu -os -ol -s -zq -w4 -bt=dos -i=sdk -fo=obj/k_$c.obj src/kern/$c.C; done
 wlink option quiet system dos name $O/RD2.EXE file obj/k_RD.obj,obj/k_MEM.obj,obj/k_TASK.obj,obj/k_FILE.obj,obj/k_MOD.obj,obj/k_RUNDOS.obj,obj/kasm.obj,obj/swap.obj,obj/notsup.obj option map=obj/rd.map >/dev/null

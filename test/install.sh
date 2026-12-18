@@ -22,7 +22,7 @@ FALL=${FALL:-1}; C="-i $HD@@32256"
 if [ $FALL = 2 ]; then
   printf 'FILES=20\r\nSHELL=C:\\COMMAND.COM C:\\ /P\r\n' > obj/cs_alt.tmp; mcopy $C obj/cs_alt.tmp ::/CONFIG.SYS
   printf '@ECHO OFF\r\nPATH A:\\\r\nLH C:\\TREIBER\\MOUSE.COM /S50\r\nREM Ende\r\n' > obj/ae_alt.tmp; mcopy $C obj/ae_alt.tmp ::/AUTOEXEC.BAT
-  mmd $C ::/TREIBER; mcopy $C test/qemu/CTMOUSE.EXE ::/TREIBER/MOUSE.COM
+  mmd $C ::/TREIBER; mcopy $C obj/FREMDMS.COM ::/TREIBER/MOUSE.COM
   printf 'x' > obj/io.tmp; mcopy $C obj/io.tmp ::/IO.SYS   # Platte hat schon ein DOS: kein SYS
 fi
 rm -f $S $SER; touch $SER

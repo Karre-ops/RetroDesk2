@@ -20,7 +20,7 @@ HD=obj/ihd_hd.img; bash tools/mkhd.sh $HD >/dev/null; dd if=test/daten/mbr_rdfdi
 C="-i $HD@@32256"
 printf 'FILES=20\r\nSHELL=C:\\COMMAND.COM C:\\ /P\r\n' > obj/ihd_cs.tmp; mcopy $C obj/ihd_cs.tmp ::/CONFIG.SYS
 printf '@ECHO OFF\r\nPATH A:\\\r\nLH C:\\TREIBER\\MOUSE.COM /S50\r\nREM Ende\r\n' > obj/ihd_ae.tmp; mcopy $C obj/ihd_ae.tmp ::/AUTOEXEC.BAT
-mmd $C ::/TREIBER; mcopy $C test/qemu/CTMOUSE.EXE ::/TREIBER/MOUSE.COM
+mmd $C ::/TREIBER; mcopy $C obj/FREMDMS.COM ::/TREIBER/MOUSE.COM
 printf 'x' > obj/io.tmp; mcopy $C obj/io.tmp ::/IO.SYS
 mmd $C ::/RD2NEU; mcopy -s $C obj/ihd/RD2/* ::/RD2NEU/
 [ "${INI:-0}" = 1 ] && { printf '[System]\r\nGrafik=VGA\r\n' > obj/ihd_ini.tmp; mcopy $C obj/ihd_ini.tmp ::/RD2NEU/RD2.INI; }
