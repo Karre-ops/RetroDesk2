@@ -19,7 +19,7 @@ passt. Installation immer: starten, im Setup "I" waehlen.
 5_XT_720KB     PC XT, 8088/V20, 286 mit 720-KB-Laufwerk (3,5 Zoll DD)
   RD2_720A.IMG Diskette 1 RD2SYSTEM: bootfaehig, FreeDOS-Kern, RD2, Setup,
                Programme, FDISK, FORMAT, Treiber
-  RD2_720B.IMG Diskette 2 RD2 720 2: Netzwerk, Dateimanager, ZIP, IRC,
+  RD2_720B.IMG Diskette 2 RD2 NETZ: Netzwerk, Dateimanager, ZIP, IRC,
                FreeCOM, SDK. Das Setup fragt nach "Diskette 3 (RD2 NETZ)".
   RD2_720C.IMG Diskette 3 RD2 32: RD2/32 und SDK32, nur ab 386. Das Setup
                fragt nach "Diskette 5 (RD2 32)".

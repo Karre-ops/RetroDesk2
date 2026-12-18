@@ -20,7 +20,7 @@ cfg A; cfg C
 K32=src/disk/fdkern/F32/KERNEL.SYS   # FreeDOS 2046 8086/FAT32: Startkern der 386-Medien (laeuft auch auf 8088/286), XT-Satz bleibt FAT16
 diskette() {   # $1 Abbild  $2 KB  $3 Name  $4 Boot (1 FAT32-Kern + RD2/K16, 2 FAT16-Kern wie der 360-KB-Satz, 0 nein)  danach Quellordner: RD2-Teile (dX/RD2) und Unterordner (dX/SDK ...)
   local img=$1 kb=$2 lbl="$3" boot=$4; shift 4
-  rm -f $img; mformat -C -f $kb -v "$lbl" -i $img ::
+  rm -f $img; mformat -C -f $kb -v "$lbl" -N $(echo "$img" | md5sum | cut -c1-8) -i $img ::   # eigene Seriennummer je Diskette: ohne Wechselleitung (XT) erkennt DOS den Wechsel nur daran (18.12.2026)
   if [ $boot != 0 ]; then
     python3 - test/qemu/boot.img $img <<'PY'
 import sys
@@ -46,7 +46,7 @@ diskette $V/2_386_144MB/RD2_386A.IMG 1440 RD2SYSTEM 1 $T/d1/RD2 $T/d2/RD2 $T/d5/
 diskette $V/2_386_144MB/RD2_386B.IMG 1440 "RD2 386 2" 0 $T/d3/RD2 $T/d4/SDK $T/d5/SDK32
 # 5: 720 KB (8088 bis 286 mit 3,5-Zoll-DD-Laufwerk; C nur ab 386)
 diskette $V/5_XT_720KB/RD2_720A.IMG 720 RD2SYSTEM 2 $T/d1/RD2 $T/d2/RD2
-diskette $V/5_XT_720KB/RD2_720B.IMG 720 "RD2 720 2" 0 $T/d3/RD2 $T/d4/SDK
+diskette $V/5_XT_720KB/RD2_720B.IMG 720 "RD2 NETZ" 0 $T/d3/RD2 $T/d4/SDK
 diskette $V/5_XT_720KB/RD2_720C.IMG 720 "RD2 32" 0 $T/d5/RD2 $T/d5/SDK32
 # 3: Festplatte (ZIP)
 R=$T/ftp bash tools/mkftp.sh >/dev/null; cp $T/ftp/RD2_HDD.ZIP $V/3_FESTPLATTE/
