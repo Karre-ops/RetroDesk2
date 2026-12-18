@@ -49,6 +49,7 @@ static KLASSE kl[MAXCL];
 typedef struct { BYTE w; RECT nr; } MERK;          /* Eintrag k = Parkplatz k */    /* alte Lage minimierter/maximierter Fenster */
 static MERK mk[NMK];
 static BYTE act, foc, cap, dsk;                   /* Nummern, 0 = keines; dsk = Schreibtisch der Shell */
+static BYTE trayq;                                /* M_TRAY 1 liegt schon in der Schlange: kein zweites (18.12.2026) */
 static short sw, sh, mh, th, mpx, mpy;                     /* Schirm, Menueleiste, Titelzeile */
 static COLOR ktitel, kdesk, kdesk2 = C_WHITE;              /* Farbschema; einfarbig schwarz/weiss */
 static DCX FAR *dcs; static GK FAR *gk;
@@ -70,7 +71,7 @@ static void desk(void);
 static void leiste(void);
 static int schirm_(void);
 static void leistemenue(HDC d);
-static void sbmal(WORD i, WORD bar, HDC d);
+static void sbmal(WORD i, WORD bar, HDC d, int pf);
 static void menulauf(WORD i, int bar, int maus);
 static void altmenu(WORD i, char c);
 static const char altz[];
@@ -305,6 +306,8 @@ static DWORD sendi(WORD i, WORD m, WORD p1, DWORD p2)
 }
 
 /* ---- Zeichnen: Schreibtisch, Leiste, Rahmen --------------------------------------- */
+static void schwarz(HDC d) { SetBkMode(d, BK_TRANSPARENT); SetTextColor(d, C_BLACK); }   /* Text schwarz ohne Hintergrund */
+static void kasten(HDC d, const RECT *r) { SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, r); SetPen(d, C_BLACK); Frame(d, r); }   /* weiss mit schwarzem Rand */
 static void desk(void)
 {
     HDC d = ndc(0, 1, 0); RECT r;
@@ -321,11 +324,11 @@ static void leiste(void)
     r.l = 0; r.t = 0; r.r = sw; r.b = mh - 1;
     SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &r);
     SetPen(d, C_BLACK); Line(d, 0, mh - 1, sw - 1, mh - 1);
-    SetBkMode(d, BK_TRANSPARENT); SetTextColor(d, C_BLACK);
+    schwarz(d);
     TextOut(d, 8, 1, "RD", 2);
     leistemenue(d);
     DCFree(d);
-    if (dsk) PostMessage(hw(dsk), M_TRAY, 1, 0);  /* Shell malt Uhr und Lautsprecher gleich wieder (09.12.2026) */
+    if (dsk && !trayq && PostMessage(hw(dsk), M_TRAY, 1, 0)) trayq = 1;   /* Shell malt Uhr und Lautsprecher gleich wieder (09.12.2026), einmal genuegt */
 }
 static void rahmen(WORD i)
 {
@@ -345,26 +348,28 @@ static void rahmen(WORD i)
         { BYTE f[3]; WORD n = felder(i, f), k;    /* von rechts: X, Viereck, _ */
           for (k = 0; k < n; k++) {
             feldrect(i, k, &c);
-            SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &c); SetPen(d, C_BLACK); Frame(d, &c);
+            kasten(d, &c);
             if (f[k] == HT_CLOSE) { Line(d, c.l + 2, c.t + 2, c.r - 3, c.b - 3); Line(d, c.l + 2, c.b - 3, c.r - 3, c.t + 2); }
             else if (f[k] == HT_MAX) { RECT q; q.l = c.l + 2; q.t = c.t + 2; q.r = c.r - 2; q.b = c.b - 2; Frame(d, &q); Line(d, q.l, q.t + 1, q.r - 1, q.t + 1); }
             else Line(d, c.l + 2, c.b - 3, c.r - 3, c.b - 3);
           } }
     }
-    if (w_[i].stil & WS_VSCROLL) sbmal(i, SB_VERT, d);
-    if (w_[i].stil & WS_HSCROLL) sbmal(i, SB_HORZ, d);
+    if (w_[i].stil & WS_VSCROLL) sbmal(i, SB_VERT, d, 1);
+    if (w_[i].stil & WS_HSCROLL) sbmal(i, SB_HORZ, d, 1);
     fdc(d);
+}
+static void dazu(RECT *u, const RECT *a)          /* u = umschliessendes Rechteck von u und a */
+{
+    if (leer(u)) { *u = *a; return; }
+    if (a->l < u->l) u->l = a->l; if (a->t < u->t) u->t = a->t;
+    if (a->r > u->r) u->r = a->r; if (a->b > u->b) u->b = a->b;
 }
 static void inval(WORD i, const RECT *r, BYTE erase)   /* r: Client-Koordinaten, 0 = alles */
 {
     WND *x = &w_[i]; RECT c, a;
     innen(i, &c);
     a = r ? *r : c; if (isect(&a, &c)) return;
-    if (leer(&x->inv)) x->inv = a;
-    else {
-        if (a.l < x->inv.l) x->inv.l = a.l; if (a.t < x->inv.t) x->inv.t = a.t;
-        if (a.r > x->inv.r) x->inv.r = a.r; if (a.b > x->inv.b) x->inv.b = a.b;
-    }
+    dazu(&x->inv, &a);
     if (erase) x->flags |= F_ERASE;
     if (!(x->flags & F_PAINTQ)) { x->flags |= F_PAINTQ; if (!PostMessage(hw(i), M_PAINT, 0, 0)) { x->flags &= ~F_PAINTQ; pnach = 1; } }
 }
@@ -379,11 +384,11 @@ static void nachposten(void)
             if (!PostMessage(hw(k), M_PAINT, 0, 0)) { w_[k].flags &= ~F_PAINTQ; pnach = 1; break; }
         }
 }
-static WORD ohner;                                /* neuz: Rahmen dieses Fensters nicht zeichnen */
+static WORD ohner, ohnei;                         /* neuz: Rahmen dieses Fensters nicht zeichnen; dieses Fenster gar nicht (zeichnet gleich selbst ganz) */
 static void neuz(WORD i, const RECT *scr)         /* Fenster samt Kindern im Bereich scr neu */
 {
     WORD j; RECT a; short x, y;
-    if (!sichtbar(i)) return;                     /* auch Elemente eines noch verdeckten Dialogs: den zeichnet dessen neuz (sonst alles doppelt) */
+    if (!sichtbar(i) || i == ohnei) return;       /* auch Elemente eines noch verdeckten Dialogs: den zeichnet dessen neuz (sonst alles doppelt) */
     wrect(i, &a);
     if (scr) { if (isect(&a, scr)) return; }
     if (i != ohner) { limon = 1; lim = a; rahmen(i); limon = 0; }
@@ -393,7 +398,9 @@ static void neuz(WORD i, const RECT *scr)         /* Fenster samt Kindern im Ber
 static void aufdecken(const RECT *scr)            /* Bereich wurde frei: alles darunter neu */
 {
     WORD j;
-    limon = 1; lim = *scr; desk(); leiste(); limon = 0;
+    limon = 1; lim = *scr;
+    if (!dsk || !w_[dsk].vis) desk();             /* sonst fuellt das Schreibtischfenster der Shell die Flaeche ohnehin, doppelt waere langsam (18.12.2026) */
+    leiste(); limon = 0;
     for (j = w_[0].child; j; j = w_[j].next) neuz(j, scr);
 }
 static void frei(WORD p, const RECT *scr)         /* dasselbe fuer ein Kind von p: nur p neu, sein Rahmen bleibt */
@@ -437,11 +444,12 @@ static void unlink(WORD i)
 }
 HWND RDEXPORT u_CreateWindow(LPCSTR kn, LPCSTR titel_, DWORD stil, short x, short y, short b, short h, HWND eltern, WORD id, HINST inst)
 {
-    WORD k = klasse(kn), i, p = 0; WND *w;
+    WORD k = klasse(kn), i, p = 0, neu; WND *w;
     if (!k) { CtlInit(kn); k = klasse(kn); }   /* Standardklassen: RDCTL meldet sie an */
     if (!k) return fehl(RD_ERR_NOTFOUND);
     if (kl[k - 1].task != 0xFF && kl[k - 1].task != (BYTE)TaskSelf()) return fehl(RD_ERR_BUSY);   /* G27: fremde Klasse = fremder Code */
-    if (!schirm_()) return 0;
+    if ((neu = schirm_()) == 0) return 0;
+    if (neu == 2 && !(stil & WS_DESKTOP)) desk();   /* erstes Fenster ist nicht der Schreibtisch der Shell: jetzt fuellen */
     if (eltern && !(p = idx(eltern))) return bad();
     for (i = 1; i <= MAXW && w_[i].used; i++) ;
     if (i > MAXW) return fehl(RD_ERR_FULL);
@@ -458,7 +466,7 @@ HWND RDEXPORT u_CreateWindow(LPCSTR kn, LPCSTR titel_, DWORD stil, short x, shor
     scpy(w->text, titel_, sizeof w->text);
     link(i, p);
     if (stil & WS_DESKTOP) dsk = (BYTE)i;
-    if (sendi(i, M_CREATE, 0, 0) == 0xFFFFFFFFUL) { weg(i, 0); SetLastError(RD_ERR_ABORT); return 0; }   /* G26: samt Kindern aus M_CREATE */
+    if (sendi(i, M_CREATE, 0, 0) == 0xFFFFFFFFUL) { weg(i, 0); return fehl(RD_ERR_ABORT); }   /* G26: samt Kindern aus M_CREATE */
     if (idx(hw(i))) sendi(i, M_SIZE, SIZE_NORMAL, MAKELONG(b - 2 * rand_(i), h - 2 * rand_(i) - titel(i)));
     if ((stil & WS_VISIBLE) && idx(hw(i))) u_ShowWindow(hw(i), SW_SHOW);
     return hw(i);
@@ -472,7 +480,7 @@ static void weg(WORD i, int melden)               /* samt Kindern, ohne Neuzeich
     merkweg(i);
     if (cap == i) cap = 0;
     if (foc == i) foc = 0;
-    if (dsk == i) dsk = 0;
+    if (dsk == i) dsk = 0, trayq = 0;
     unlink(i); w_[i].used = 0; w_[i].child = 0;
     { WORD k; for (k = 0; k < NSB; k++) if (sbt[k].w == (BYTE)i) sbt[k].w = 0; }
 }
@@ -554,7 +562,8 @@ void RDEXPORT u_MoveWindow(HWND h, short x, short y, short b, short hh, BOOL neu
             if (n) { v[0] = alt; n = minus(v, 1, &r); for (k = 0; k < n; k++) aufdecken(&v[k]); return; }
         }
     }
-    frei(w_[i].parent, &alt);
+    if (neu) ohnei = i;                           /* es zeichnet gleich ganz: nicht vorher noch im aufgedeckten Teil (18.12.2026) */
+    frei(w_[i].parent, &alt); ohnei = 0;
     if (neu) neuz(i, 0);
 }
 static void kneu(WORD i) { if (sichtbar(i) && w_[i].parent) inval(i, 0, 1); }   /* Steuerelement neu; Hauptfenster nicht */
@@ -648,13 +657,17 @@ HWND RDEXPORT u_SetFocus(HWND h)
 HWND RDEXPORT u_GetFocus(void) { return hw(foc); }
 HWND RDEXPORT u_SetActive(HWND h)
 {
-    WORD i = top(idx(h)), alt = act; BYTE oben;
+    WORD i = top(idx(h)), alt = act, j; BYTE oben; RECT u, a, b;
     if (!i) return bad();
     oben = (BYTE)(w_[0].child == i);              /* lag schon oben: nur Rahmen/Titel neu (Dirty-Rect, 01.11.2026) */
-    if (!oben && i != dsk) { unlink(i); link(i, 0); }   /* nach oben, der Schreibtisch bleibt unten */
+    if (!oben && i != dsk) {                      /* nach oben, der Schreibtisch bleibt unten */
+        wrect(i, &a);                             /* neu ist nur, was die Fenster darueber verdeckten (18.12.2026) */
+        rnull(&u); for (j = w_[0].child; j && j != i; j = w_[j].next) if (w_[j].vis) { wrect(j, &b); if (!isect(&b, &a)) dazu(&u, &b); }
+        unlink(i); link(i, 0); oben = 2;
+    }
     act = (BYTE)i;
     if (alt != i && alt && w_[alt].used) { if (w_[alt].vis) rahmen(alt); sendi(alt, M_ACTIVATE, 0, 0); }
-    if (w_[i].vis) { if (oben) rahmen(i); else neuz(i, 0); }
+    if (w_[i].vis) { if (oben) rahmen(i); else neuz(i, 0); if (oben == 2 && !leer(&u)) { ohner = i; neuz(i, &u); ohner = 0; } }
     if (alt != i) leiste();
     if (alt != i) { sendi(i, M_ACTIVATE, 1, 0); if (!foc || top(foc) != i) u_SetFocus(h); }
     return hw(alt);
@@ -747,6 +760,7 @@ DWORD RDEXPORT u_DispatchMessage(const MSG FAR *m)
     if (!i) return 0;
     if ((m->msg == M_BUTTONDOWN || m->msg == M_NCBUTTONDOWN) && (t = top(i)) != act) u_SetActive(hw(t));
     if (m->msg == M_PAINT && leer(&w_[i].inv)) { w_[i].flags &= ~F_PAINTQ; return 0; }   /* schon gezeichnet */
+    if (m->msg == M_TRAY && m->p1 == 1 && i == dsk) trayq = 0;
     r = sendi(i, m->msg, m->p1, m->p2);
     if (m->msg == M_ZIEHT) *(WORD FAR *)m->p2 = (WORD)r;   /* Antwort an DragFiles (ZIEHEN.antwort), auch ueber Programmgrenzen */
     return r;
@@ -856,34 +870,35 @@ static void sbteile(WORD i, WORD bar, short *a, short *len, short *d0, short *d1
 }
 static void pfeil(HDC d, RECT *r, int richt)      /* 0 hoch, 1 runter, 2 links, 3 rechts */
 {
-    POINT p[3]; short mx = (r->l + r->r) / 2, my = (r->t + r->b) / 2, k = (r->b - r->t) / 4, j = (r->r - r->l) / 4;
-    if (k < 2) k = 2; if (j < 2) j = 2; if (k > j) k = j; else j = k;
-    SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, r); SetPen(d, C_BLACK); Frame(d, r);
-    if (richt < 2) { p[0].x = mx - 2 * j; p[1].x = mx + 2 * j; p[2].x = mx; p[0].y = p[1].y = my + (richt ? -k : k); p[2].y = my + (richt ? k : -k); }
-    else { p[0].y = my - 2 * k; p[1].y = my + 2 * k; p[2].y = my; p[0].x = p[1].x = mx + (richt == 3 ? -j : j); p[2].x = mx + (richt == 3 ? j : -j); }
-    SetBrush(d, C_BLACK, PAT_SOLID); Polygon(d, p, 3, 1);
+    short mx = (r->l + r->r) / 2, my = (r->t + r->b) / 2, k = (r->b - r->t) / 4, j = (r->r - r->l) / 4, s, v;
+    if (k < 2) k = 2; if (j < 2) j = 2; if (k > j) k = j;
+    kasten(d, r);                                 /* Dreieck Linie fuer Linie ab der Spitze; Polygon setzte danach jeden Randpunkt einzeln (18.12.2026) */
+    for (s = 0; s <= 2 * k; s++) {
+        v = (richt & 1) ? k - s : s - k;
+        if (richt < 2) Line(d, mx - s, my + v, mx + s, my + v); else Line(d, mx + v, my - s, mx + v, my + s);
+    }
 }
-static void sbmal(WORD i, WORD bar, HDC d)        /* d: Fenster-DC */
+static void sbmal(WORD i, WORD bar, HDC d, int pf)   /* d: Fenster-DC; pf 0: Pfeile stehen schon (ScrollSet) */
 {
     RECT r, q; short a, len, d0, d1;
     sbrect(i, bar, &r);
     if (leer(&r)) return;
     sbteile(i, bar, &a, &len, &d0, &d1);
     q = r;
-    if (bar == SB_VERT) { q.b = q.t + a; pfeil(d, &q, 0); q.t = r.b - a; q.b = r.b; pfeil(d, &q, 1); q.t = r.t + a - 1; q.b = r.b - a + 1; }
-    else { q.r = q.l + a; pfeil(d, &q, 2); q.l = r.r - a; q.r = r.r; pfeil(d, &q, 3); q.l = r.l + a - 1; q.r = r.r - a + 1; }
+    if (bar == SB_VERT) { q.b = q.t + a; if (pf) pfeil(d, &q, 0); q.t = r.b - a; q.b = r.b; if (pf) pfeil(d, &q, 1); q.t = r.t + a - 1; q.b = r.b - a + 1; }
+    else { q.r = q.l + a; if (pf) pfeil(d, &q, 2); q.l = r.r - a; q.r = r.r; if (pf) pfeil(d, &q, 3); q.l = r.l + a - 1; q.r = r.r - a + 1; }
     SetBrush(d, C_BLACK, PAT_GRAY50); SetBkColor(d, C_WHITE); FillRect(d, &q); SetPen(d, C_BLACK); Frame(d, &q);
     if (d1 > d0) {
         q = r;
         if (bar == SB_VERT) { q.t = r.t + d0; q.b = r.t + d1; } else { q.l = r.l + d0; q.r = r.l + d1; }
-        SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &q); Frame(d, &q);
+        kasten(d, &q);
     }
 }
 static void sbneu(WORD i, WORD bar)
 {
     HDC d; DWORD f = bar == SB_VERT ? WS_VSCROLL : WS_HSCROLL;
     if (!(w_[i].stil & f) || !sichtbar(i) || !(d = ndc(i, 0, 0))) return;
-    sbmal(i, bar, d); fdc(d);
+    sbmal(i, bar, d, 0); fdc(d);
 }
 void RDEXPORT u_ScrollSet(HWND h, WORD bar, short pos, short max, short seite)
 {
@@ -1094,8 +1109,7 @@ static WORD klapp(WORD i, BYTE FAR *q, short x, short y, int bar, int *weiter, i
     if (r.l < 0) off(&r, (short)-r.l, 0);
     if ((bm = BmpCreate(r.r - r.l, r.b - r.t, BMP_ROH)) != 0 && (bd = BmpDC(bm)) != 0)   /* Hintergrund retten (roh, sonst Geraeteformat) */
         BitBlt(bd, 0, 0, r.r - r.l, r.b - r.t, d, r.l, r.t, ROP_COPY);
-    SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &r); SetPen(d, C_BLACK); Frame(d, &r);
-    SetBkMode(d, BK_TRANSPARENT); SetTextColor(d, C_BLACK);
+    kasten(d, &r); schwarz(d);
     for (k = 0; k < n; k++) {
         f = *(WORD FAR *)it[k];
         if (f & MF_SEP) { SetBrush(d, C_BLACK, PAT_GRAY50); z.l = r.l + 2; z.r = r.r - 2; z.t = r.t + iy[k] + th / 4 - 1; z.b = z.t + 1; FillRect(d, &z); continue; }
@@ -1317,8 +1331,7 @@ static DWORD frage(WORD lw, WORD an, LPCSTR l)
     b = TextWidth(d, ft, -1); w = TextWidth(d, z2, -1); if (w > b) b = w;
     b += 32;
     fr.l = (short)((sw - b) / 2); fr.r = fr.l + b; fr.t = (short)((sh - 3 * th) / 2); fr.b = fr.t + 3 * th;
-    SetPen(d, C_BLACK); SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &fr); Frame(d, &fr);
-    SetTextColor(d, C_BLACK); SetBkMode(d, BK_TRANSPARENT);
+    kasten(d, &fr); schwarz(d);
     TextOut(d, fr.l + 16, fr.t + th / 2, ft, -1);
     TextOut(d, fr.l + 16, fr.t + th * 3 / 2 + 2, z2, -1);
     DCFree(d);
@@ -1328,8 +1341,8 @@ static DWORD frage(WORD lw, WORD an, LPCSTR l)
 static void allesneu(void) { RECT r; r.l = r.t = 0; r.r = r.b = 0x7FFF; aufdecken(&r); }
 WORD RDEXPORT u_ScreenAcquire(HWND h)
 {
-    if (!idx(h) || !gpause) { SetLastError(gpause ? RD_ERR_HANDLE : RD_ERR_NOTSUP); return 0; }
-    if (vw && vw != h) { SetLastError(RD_ERR_BUSY); return 0; }
+    if (!idx(h) || !gpause) return fehl(gpause ? RD_ERR_HANDLE : RD_ERR_NOTSUP);
+    if (vw && vw != h) return fehl(RD_ERR_BUSY);
     vw = h; vweg = 0; gpause(2);                  /* Zeiger aus (Maus bleibt), Textmodus; den eigenen Modus setzt das Programm */
     return 1;
 }
@@ -1452,8 +1465,8 @@ static int schirm_(void)                           /* erst beim ersten Fenster: 
     if (GetCaps(d, CAPS_FARBEN) > 2) { ktitel = RGB(0, 0, 128); kdesk = kdesk2 = RGB(0, 128, 128); }   /* bunt: Titel dunkelblau, Schreibtisch tuerkis */
     spr = LangGet();
     DCFree(d);
-    desk(); leiste();
-    return 1;
+    leiste();
+    return 2;                                     /* 2: gerade eingeschaltet, Schreibtisch fuellt CreateWindow oder das Schreibtischfenster (18.12.2026) */
 }
 
 #define U(n) (FARPROC)u_##n
