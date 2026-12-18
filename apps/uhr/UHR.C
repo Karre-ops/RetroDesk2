@@ -119,7 +119,7 @@ static void netzmsg(WORD msg, WORD p1, DWORD p2)
         if (p1 != NS_OPEN) { nfertig(17, 0); return; }
         nphase = 2; nw = 0; if (NetResolve(fe, srv)) nfertig(18, 0); return;
     case M_NETRESOLVED: if (nphase != 2) return;
-        if (p1 || !(ns = NetOpen(fe, p2, 123, NO_UDP))) { nfertig(18, 0); return; }
+        if (p1 || !(ns = NetOpen(fe, p2, (WORD)ProfileGetInt(ini, "Netz", "NTPPort", 123), NO_UDP))) { nfertig(18, 0); return; }
         nphase = 3; nw = 0; return;
     case M_NETCONNECT: if (nphase != 3 || p1 != ns) return;
         for (i = 0; i < 48; i++) q[i] = 0;

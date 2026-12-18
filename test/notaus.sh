@@ -14,7 +14,7 @@ rm -f $S
 timeout 140 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$HD,format=raw,if=ide,index=0 -boot c \
   -monitor unix:$S,server,nowait >/dev/null 2>&1 &
 QP=$!
-( for i in $(seq 60); do Q "sendkey shift 3000"; sleep 0.5; done ) & SP=$!
+( for i in $(seq 100); do T | grep -q "Press F8" && break; sleep 0.1; done; Q "sendkey shift 15000"; sleep 16 ) & SP=$!   # erst wenn die Tastatur bereit ist; vorher geht der Druck verloren (18.12.2026)
 ok=0; for i in $(seq 40); do sleep 1; T | grep -q "EXIT startet RetroDesk 2 wieder" && { ok=1; break; }; done
 [ $ok = 1 ] && echo "ok     Umschalt beim Start: Hinweis EXIT statt Oberflaeche" || { echo "FEHLER kein Notausgang"; T | grep -v "^ *$" | tail -4; F=1; }
 kill $SP 2>/dev/null; sleep 4; T | grep -v "^ *$" | tail -3 > obj/nta_prompt.txt

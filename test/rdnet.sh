@@ -1,7 +1,7 @@
 #!/bin/bash
 # Punkt 8: RDNET.EXE (Netzwerk-Einstellungen) mit NE2000 in QEMU, nur Tastatur.
 # VGA: Seite 1 "Booten laden" an, Seite 4 FTP/IRC-Server 10.0.2.2, Seite 3 Zeitserver 10.0.2.2, Seite 2 ansehen,
-# Testen (Host: FTP-Begruessung Port 21, IRC 6667, SNTP 123 mit 26.10.2026 10:30:00 UTC -> Berlin 11:30:00 Winterzeit), OK.
+# Testen (Host: FTP-Begruessung Port 2121, IRC 6667, SNTP 1123: Ports unter 1024 braucht root mit 26.10.2026 10:30:00 UTC -> Berlin 11:30:00 Winterzeit), OK.
 # CGA: Seite 1 und 4 im Bild (200 Zeilen). Pruefung: RD2.INI-Werte, INSTALL=-Zeile in CONFIG.SYS, Testzeilen, Bilder.
 cd "$(dirname "$0")/.."
 IMG=obj/rdnet.img; SER=obj/rdnet_com1.txt; SOCK=/tmp/qmon_rdnet.sock; HOSTLOG=obj/rdnet_host.txt
@@ -14,13 +14,14 @@ A:\FDAPM.COM POWEROFF
 AE
 NUR="RD2.EXE RDGDI.MOD RDUSER.MOD RDKX.MOD RDCTL.MOD RDCTLX.MOD RDSND.MOD SPEAKER.DRV VGAM.DRV CGA.DRV SYS16.FNT SYS8.FNT SYS14.FNT DE.LNG RDTCP.MOD RDNET.EXE" bash tools/mkdisk.sh $IMG obj/ae_rdnet.txt || exit 1
 mcopy -o -i $IMG test/qemu/pkt/NE2000.COM ::/
+printf '[Netz]\r\nNTPPort=1123\r\n[FTP]\r\nPort=2121\r\n' > obj/rdnet_ini0.txt; mcopy -o -i $IMG obj/rdnet_ini0.txt ::/RD2/RD2.INI   # Testports ueber 1024
 mkdir -p obj/rdn/T1; printf 'FILES=20\r\nSHELL=A:\\RD2\\RD2.EXE /P A:\\RD2\\SHELL.EXE\r\n' > obj/rdn/T1/CONFIG.SYS
 mmd -i $IMG ::/T1 2>/dev/null; mcopy -o -i $IMG obj/rdn/T1/CONFIG.SYS ::/T1/
 rm -f $SER $SOCK $HOSTLOG obj/rdnet?_*.ppm
 python3 - > $HOSTLOG 2>&1 <<'PY' &
 import socket, threading, time, struct, datetime
 def ftp():
-    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', 21)); s.listen(2)
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', 2121)); s.listen(2)
     while True:
         c, _ = s.accept(); c.sendall(b'220 RD2-Testserver bereit\r\n'); print('host: FTP verbunden', flush=True); time.sleep(1); c.close()
 def irc():
@@ -28,7 +29,7 @@ def irc():
     while True:
         c, _ = s.accept(); print('host: IRC verbunden', flush=True); time.sleep(1); c.close()
 def ntp():
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(('127.0.0.1', 123))
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(('127.0.0.1', 1123))
     t = int(datetime.datetime(2026, 10, 26, 10, 30, 0, tzinfo=datetime.timezone.utc).timestamp()) + 2208988800
     while True:
         d, a = s.recvfrom(100); r = bytearray(48); r[0] = 0x1C; r[1] = 2; r[40:44] = struct.pack('>I', t); s.sendto(bytes(r), a); print('host: NTP', len(d), flush=True)

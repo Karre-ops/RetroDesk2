@@ -1,5 +1,5 @@
 #!/bin/bash
-# Punkt 8: Netzzeit. NE2000 in QEMU, Host-SNTP auf 10.0.2.2:123 mit 26.10.2026 10:30:00 UTC (Berlin: 11:30 Winterzeit).
+# Punkt 8: Netzzeit. NE2000 in QEMU, Host-SNTP auf 10.0.2.2:1123 (NTPPort, Ports unter 1024 braucht root) mit 26.10.2026 10:30:00 UTC (Berlin: 11:30 Winterzeit).
 # 1. UHR.EXE T (VGA): Alt+N stellt die Uhr vom Netz, Bild, Esc.
 # 2. UHR.EXE N: still beim Start, ohne Fenster, schreibt [Netz] Gestellt=26.10.2026.
 # 3. UHR.EXE N noch einmal: heute schon gestellt, kein Netz.
@@ -23,14 +23,14 @@ python3 - <<'PY'
 import os
 s = (open('obj/nz_ini.txt', 'rb').read() if os.path.exists('obj/nz_ini.txt') else b'').decode('latin-1').replace('\r\n', '\n').rstrip('\n').split('\n')
 s = [l for l in s if l and not l.startswith('\x1a')]
-s += ['[Netz]', 'DHCP=1', 'NTP=10.0.2.2', 'Zone=60', 'Sommer=1', 'Zeit=1']
+s += ['[Netz]', 'DHCP=1', 'NTP=10.0.2.2', 'NTPPort=1123', 'Zone=60', 'Sommer=1', 'Zeit=1']
 open('obj/nz_ini.txt', 'wb').write(('\r\n'.join(s) + '\r\n').encode('latin-1'))
 PY
 mcopy -o -i $IMG obj/nz_ini.txt ::/RD2/RD2.INI
 rm -f $SER $SOCK $HOSTLOG obj/netzzeit?_*.ppm
 python3 - > $HOSTLOG 2>&1 <<'PY' &
 import socket, struct, datetime
-s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', 123)); s.settimeout(200)
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', 1123)); s.settimeout(200)
 t = int(datetime.datetime(2026, 10, 26, 10, 30, 0, tzinfo=datetime.timezone.utc).timestamp()) + 2208988800
 try:
     while True:

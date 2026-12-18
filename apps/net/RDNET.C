@@ -7,7 +7,7 @@
  * 4 Dienste: FTP (Server, Port, Benutzer, Kennwort) und IRC (Server, Port, Name, Kanal, Kennwort).
  * Testen speichert und prueft der Reihe nach: Paketreiber, Netzstart (DHCP), FTP-Server, IRC-Server, Zeitserver.
  * RD2.INI: [Hardware] Netz=PAKET/KEIN, [Netz] Karte Treiber Paket IRQ EA Speicher DHCP IP Maske Gateway DNS Name
- * NTP ZoneName Zone Sommer Zeit, [FTP] Server Port Benutzer Kennwort, [IRC] Server Port Nick Kanal Kennwort.
+ * NTP ZoneName Zone Sommer Zeit (NTPPort, Vorgabe 123, nur in RD2.INI), [FTP] Server Port Benutzer Kennwort, [IRC] Server Port Nick Kanal Kennwort.
  * Befehlszeile "T [Ordner]": Testmodus (DbgPrint, CONFIG.SYS aus dem Ordner; test/rdnet.sh). */
 #include "RD2.H"
 #include "NETZEIT.H"
@@ -458,7 +458,7 @@ static BOOL RDCALLBACK tproc(HWND d, WORD msg, WORD p1, DWORD p2)
     case M_NETRESOLVED:
         if (tz < 3 || tz > 5 || hs) return TRUE;
         if (p1) { zeile(d, StrGet(hi, 26 + tz), StrGet(hi, 32)); tweiter(d); return TRUE; }
-        n = tz == 3 ? ports(ftpport) : tz == 4 ? ports(ircport) : 123;
+        n = tz == 3 ? ports(ftpport) : tz == 4 ? ports(ircport) : (WORD)ProfileGetInt(ini, "Netz", "NTPPort", 123);   /* NTPPort nur fuer Tests (Ports unter 1024 braucht root) */
         hs = NetOpen(d, p2, n, tz == 5 ? NO_UDP : NO_TCP);
         if (!hs) { zeile(d, StrGet(hi, 26 + tz), StrGet(hi, 33)); tweiter(d); }
         return TRUE;

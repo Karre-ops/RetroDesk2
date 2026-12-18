@@ -58,6 +58,7 @@ chk "RDSHELL: | fertig" "ECHO"
 [ "$(echo "$L" | grep -c "RDSHELL: Ende")" -ge 2 ] && echo "ok     beide Skripte zu Ende (VGA, CGA)" || { echo "FEHLER Skriptende"; F=1; }
 [ "$(echo "$L" | grep -c "Speicher vollstaendig zurueck")" -ge 2 ] && echo "ok     Speicher zurueck (2 Laeufe)" || { echo "FEHLER Speicher"; F=1; }
 mdir -i $IMG ::/RD2/TEST >/dev/null 2>&1 && { echo "FEHLER TEST liegt noch da"; F=1; } || echo "ok     TEST wieder geloescht"
+export BV_MASKE="rdsh2_vga:96,356,184,370"   # Datum von DATE (wechselt taeglich)
 for b in rdsh1_vga rdsh2_vga rdsh3_cga; do
   if [ -f test/ref/$b.png ]; then python3 test/bildvergleich.py obj/$b.ppm test/ref/$b.png || F=1; else [ -f obj/$b.ppm ] && echo "neu    obj/$b.ppm (keine Referenz)" || { echo "FEHLER $b fehlt"; F=1; }; fi
 done
