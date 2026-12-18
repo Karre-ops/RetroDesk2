@@ -3,6 +3,8 @@
 #   1_XT_360KB    RD2_1..4.IMG   360-KB-Satz (8088 bis 286, 16 Bit), wie tools/mkset.sh
 #   2_386_144MB   RD2_386A.IMG   1,44 MB bootfaehig: System, Programme, Treiber, RD2/32 (ab 386)
 #                 RD2_386B.IMG   1,44 MB: Netz, SDK, SDK32
+#   5_XT_720KB    RD2_720A..C    720 KB (18.12.2026): A bootfaehig mit FAT16-Kern wie der 360-KB-Satz (System, Programme),
+#                                B Netz und SDK, C RD2/32 mit SDK32 (nur ab 386); Setup fragt wie beim 360-KB-Satz
 #   3_FESTPLATTE  RD2_HDD.ZIP    Ordner RD2 zum Kopieren auf den Ziel-PC, Installation mit RD2INST (tools/mkftp.sh)
 #   4_CD_USB      RD2_CD.ISO     CD, bootet einen 2,88-MB-Diskettenabzug (El Torito, alles drauf) und enthaelt den
 #                                Ordner RD2 wie das ZIP; RD2_USB.IMG  USB-Stick als Festplatte (FAT16, MBR, 64 MB)
@@ -10,23 +12,25 @@
 set -e
 cd "$(dirname "$0")/.."
 V=out/verteilung; T=obj/vt
-python3 -c "import shutil,os; [shutil.rmtree(p, True) for p in ('$V', '$T')]; [os.makedirs(p) for p in ('$T', '$V/1_XT_360KB', '$V/2_386_144MB', '$V/3_FESTPLATTE', '$V/4_CD_USB')]"
+python3 -c "import shutil,os; [shutil.rmtree(p, True) for p in ('$V', '$T')]; [os.makedirs(p) for p in ('$T', '$V/1_XT_360KB', '$V/2_386_144MB', '$V/3_FESTPLATTE', '$V/4_CD_USB', '$V/5_XT_720KB')]"
 for i in 1 2 3 4 5; do mkdir $T/d$i; mcopy -s -n -i out/set/RD2_$i.IMG "::/*" $T/d$i/; done
 nasm -f bin -o $T/mbr.bin tools/mbr.asm
 cfg() { printf 'INSTALL=%s:\\RD2\\RDKEYB.COM DE\r\nINSTALL=%s:\\RD2\\RDMAUS.COM\r\nINSTALL=%s:\\RD2\\CWSDPMI.EXE -p -s-\r\nSHELL=%s:\\RD2\\RD2.EXE /P %s:\\RD2\\SHELL.EXE\r\n' $1 $1 $1 $1 $1 > $T/CONFIG.$1; }
 cfg A; cfg C
 K32=src/disk/fdkern/F32/KERNEL.SYS   # FreeDOS 2046 8086/FAT32: Startkern der 386-Medien (laeuft auch auf 8088/286), XT-Satz bleibt FAT16
-diskette() {   # $1 Abbild  $2 KB  $3 Name  $4 Boot (1/0)  danach Quellordner: RD2-Teile (dX/RD2) und Unterordner (dX/SDK ...)
+diskette() {   # $1 Abbild  $2 KB  $3 Name  $4 Boot (1 FAT32-Kern + RD2/K16, 2 FAT16-Kern wie der 360-KB-Satz, 0 nein)  danach Quellordner: RD2-Teile (dX/RD2) und Unterordner (dX/SDK ...)
   local img=$1 kb=$2 lbl="$3" boot=$4; shift 4
   rm -f $img; mformat -C -f $kb -v "$lbl" -i $img ::
-  if [ $boot = 1 ]; then
+  if [ $boot != 0 ]; then
     python3 - test/qemu/boot.img $img <<'PY'
 import sys
 s = open(sys.argv[1], 'rb').read(512); f = open(sys.argv[2], 'r+b'); d = bytearray(f.read(512))
 d[0:3] = s[0:3]; d[0x3E:0x200] = s[0x3E:0x200]   # FreeDOS-Bootsektor (FAT12, laedt KERNEL.SYS), BPB bleibt
 f.seek(0); f.write(d)
 PY
-    mcopy -i $img $K32 ::/KERNEL.SYS; mcopy -i $img $T/CONFIG.A ::/CONFIG.SYS; mcopy -i $img $T/d1/LIZENZ.TXT ::/   # Startkern FAT32 (PLAN_FS 1)
+    if [ $boot = 1 ]; then mcopy -i $img $K32 ::/KERNEL.SYS; mcopy -i $img $T/CONFIG.A ::/CONFIG.SYS   # Startkern FAT32 (PLAN_FS 1)
+    else mcopy -i $img $T/d1/KERNEL.SYS $T/d1/CONFIG.SYS ::/; fi
+    mcopy -i $img $T/d1/LIZENZ.TXT ::/
   fi
   mcopy -i $img $T/d1/COPYING $T/d1/QUELLEN.TXT ::/
   mmd -i $img ::/RD2
@@ -40,6 +44,10 @@ cp out/set/RD2_1.IMG out/set/RD2_2.IMG out/set/RD2_3.IMG out/set/RD2_4.IMG $V/1_
 # 2: 1,44 MB (ab 386)
 diskette $V/2_386_144MB/RD2_386A.IMG 1440 RD2SYSTEM 1 $T/d1/RD2 $T/d2/RD2 $T/d5/RD2
 diskette $V/2_386_144MB/RD2_386B.IMG 1440 "RD2 386 2" 0 $T/d3/RD2 $T/d4/SDK $T/d5/SDK32
+# 5: 720 KB (8088 bis 286 mit 3,5-Zoll-DD-Laufwerk; C nur ab 386)
+diskette $V/5_XT_720KB/RD2_720A.IMG 720 RD2SYSTEM 2 $T/d1/RD2 $T/d2/RD2
+diskette $V/5_XT_720KB/RD2_720B.IMG 720 "RD2 720 2" 0 $T/d3/RD2 $T/d4/SDK
+diskette $V/5_XT_720KB/RD2_720C.IMG 720 "RD2 32" 0 $T/d5/RD2 $T/d5/SDK32
 # 3: Festplatte (ZIP)
 R=$T/ftp bash tools/mkftp.sh >/dev/null; cp $T/ftp/RD2_HDD.ZIP $V/3_FESTPLATTE/
 # 4: CD (2,88-MB-Abzug + Ordner RD2) und USB (Festplattenabbild)
@@ -76,4 +84,4 @@ mmd -i $P ::/RD2; mmd -i $P ::/RD2/K16; mcopy -i $P $T/d1/KERNEL.SYS ::/RD2/K16/
 sed 's/$/\r/' tools/dist/VERTEIL.TXT > $V/LIESMICH.TXT
 (cd $V && find . -type f ! -name SHA256.TXT ! -name LIESMICH.TXT | sort | sed 's|^\./||' | xargs sha256sum > SHA256.TXT)
 for f in $(cd $V && find . -type f | sort); do printf '%-34s %9d\n' "${f#./}" $(stat -c %s $V/$f); done
-for f in 2_386_144MB/RD2_386A.IMG 2_386_144MB/RD2_386B.IMG; do echo "$f: frei $(minfo -i $V/$f :: 2>/dev/null | true; mdir -i $V/$f :: | tail -1)"; done
+for f in 2_386_144MB/RD2_386A.IMG 2_386_144MB/RD2_386B.IMG 5_XT_720KB/RD2_720A.IMG 5_XT_720KB/RD2_720B.IMG 5_XT_720KB/RD2_720C.IMG; do echo "$f: frei $(minfo -i $V/$f :: 2>/dev/null | true; mdir -i $V/$f :: | tail -1)"; done

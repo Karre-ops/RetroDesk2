@@ -16,6 +16,14 @@ passt. Installation immer: starten, im Setup "I" waehlen.
   RD2_386B.IMG Diskette 2 RD2 386 2: Netzwerk, SDK, SDK32
   Laeuft auch auf 8088 und 286, dann ohne 32-Bit-Teile.
 
+5_XT_720KB     PC XT, 8088/V20, 286 mit 720-KB-Laufwerk (3,5 Zoll DD)
+  RD2_720A.IMG Diskette 1 RD2SYSTEM: bootfaehig, FreeDOS-Kern, RD2, Setup,
+               Programme, FDISK, FORMAT, Treiber
+  RD2_720B.IMG Diskette 2 RD2 720 2: Netzwerk, Dateimanager, ZIP, IRC,
+               FreeCOM, SDK. Das Setup fragt nach "Diskette 3 (RD2 NETZ)".
+  RD2_720C.IMG Diskette 3 RD2 32: RD2/32 und SDK32, nur ab 386. Das Setup
+               fragt nach "Diskette 5 (RD2 32)".
+
 3_FESTPLATTE   Jeder Rechner mit DOS 5 oder neuer
   RD2_HDD.ZIP  Ordner RD2 mit allem und RD2INST.BAT. Ordner auf den Ziel-PC
                bringen (FTP, Netz, CF-Karte), z. B. als C:\RD2NEU, dann
