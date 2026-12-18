@@ -15,7 +15,7 @@ png() { python3 -c "from PIL import Image; Image.open('$1.ppm').save('$1.png')" 
 for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*) grep -qa "${S:-$SOCK}" $p/cmdline 2>/dev/null && kill ${p#/proc/} 2>/dev/null;; esac; done
 bash tools/mkset.sh >/dev/null 2>&1 || { echo "FEHLER mkset"; exit 1; }
 for i in 1 2 3; do cp out/set/RD2_$i.IMG obj/inst$i.img; done
-. test/xbedarf.sh; xbedarf obj/inst3.img   # Diskette 3: auf 2 ist mit LAUT.EXE nur noch 1 KB frei (16.12.2026)
+. test/xbedarf.sh; xbedarf obj/inst1.img   # Diskette 1: 2 und 3 sind voll (3 seit JOYSTICK.EXE, 18.12.2026)
 HD=obj/inst_hd.img; bash tools/mkhd.sh $HD >/dev/null
 dd if=test/daten/mbr_rdfdisk.bin of=$HD conv=notrunc 2>/dev/null
 FALL=${FALL:-1}; C="-i $HD@@32256"
