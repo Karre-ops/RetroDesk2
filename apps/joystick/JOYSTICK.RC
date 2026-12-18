@@ -1,0 +1,69 @@
+; Ressourcen fuer JOYSTICK.EXE (Joystick anzeigen und kalibrieren, 16.12.2026)
+SPRACHE DE
+TEXTE
+  1 "Joystick"
+  2 "Kein Joystick gefunden."
+  3 "Analoger Joystick"
+  4 "Microsoft SideWinder 3D Pro (digital)"
+  5 "Microsoft SideWinder Precision Pro (digital)"
+  6 "Microsoft SideWinder Force Feedback Pro (digital, ohne Kraft)"
+  9 "Protokoll geschrieben: JOYSTICK.TXT im RD2-Ordner."
+  10 "Joystick am Gameport anschlie·en. Er wird dann von selbst erkannt."
+  11 "Zeigt das Kreuz in Ruhe nicht die Mitte? Dann kalibrieren."
+  12 "Der SideWinder muss nicht kalibriert werden."
+  13 "Schritt 1: KnÅppel loslassen, dann Weiter."
+  14 "Schritt 2: KnÅppel und Regler in alle Richtungen bis zum Anschlag bewegen, dann Weiter."
+  15 "Zu wenig bewegt. Bitte alle Richtungen bis zum Anschlag, dann Weiter."
+  16 "&Weiter"
+  17 "Gespeichert. Gilt fÅr alle Programme ab ihrem nÑchsten Start."
+  18 "Speichern fehlgeschlagen. Ist der DatentrÑger voll oder schreibgeschÅtzt?"
+  19 "&Kalibrieren"
+  20 "Ruder"
+  21 "Schub"
+  22 "Rundblick"
+  23 "Tasten"
+ENDE
+DIALOG 10 "Joystick" 0 0 300 150
+  STATIC   ""             41   8   4 284 10
+  STATIC   ""             40   8  18 284 78
+  STATIC   ""             42   8  99 284 20
+  CHECK    "Joystick &B"  43   8 119 100 10
+  CHECK    "&vier Achsen und Tasten" 44 112 119 180 10
+  BUTTON   "&Kalibrieren" 20   8 132  84 14
+  BUTTON   "&Protokoll"   21 108 132  84 14
+  BUTTON   "Schlie·en"     2 208 132  84 14
+ENDE
+SPRACHE EN
+TEXTE
+  1 "Joystick"
+  2 "No joystick found."
+  3 "Analog joystick"
+  4 "Microsoft SideWinder 3D Pro (digital)"
+  5 "Microsoft SideWinder Precision Pro (digital)"
+  6 "Microsoft SideWinder Force Feedback Pro (digital, no force)"
+  9 "Log written: JOYSTICK.TXT in the RD2 folder."
+  10 "Connect a joystick to the game port. It is then detected automatically."
+  11 "Cross not centred at rest? Then calibrate."
+  12 "The SideWinder needs no calibration."
+  13 "Step 1: release the stick, then Next."
+  14 "Step 2: move stick and controls fully in all directions, then Next."
+  15 "Not moved far enough. Please go fully in all directions, then Next."
+  16 "&Next"
+  17 "Saved. Programs use it from their next start."
+  18 "Saving failed. Is the disk full or write-protected?"
+  19 "&Calibrate"
+  20 "Rudder"
+  21 "Throttle"
+  22 "Hat"
+  23 "Buttons"
+ENDE
+DIALOG 10 "Joystick" 0 0 300 150
+  STATIC   ""             41   8   4 284 10
+  STATIC   ""             40   8  18 284 78
+  STATIC   ""             42   8  99 284 20
+  CHECK    "Joystick &B"  43   8 119 100 10
+  CHECK    "&four axes and buttons" 44 112 119 180 10
+  BUTTON   "&Calibrate"   20   8 132  84 14
+  BUTTON   "&Log"         21 108 132  84 14
+  BUTTON   "Close"         2 208 132  84 14
+ENDE

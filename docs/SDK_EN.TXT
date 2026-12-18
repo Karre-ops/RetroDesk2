@@ -314,11 +314,23 @@ with the resolution. Example: apps/test/PRNTEST.C.
 
 5e. Joystick
 ---------------------------------------------------------------
-  JOYSTATE js;  if (JoyRead(0, &js)) ...   0 = joystick A, 1 = B
+  JOYSTATE js;  if (!JoyRead(0, &js)) ...   0 = joystick A, 1 = B
 js.x, js.y -100..100 (centre 0, left/up negative), js.tasten bit 0 = fire 1,
-bit 1 = fire 2. JoyCalibrate(0): current position is the centre. Without a
-joystick 0, LastError RD_ERR_NOTSUP. Runs in RD2.LIB (game port 201h,
+bit 1 = fire 2. JoyCalibrate(0): current position is the centre. Returns 0 =
+read, RD_ERR_NOTSUP without a joystick. Runs in RD2.LIB (game port 201h,
 timed with the PIT, same values on XT and Pentium).
+From API 2.5: JOYEX j;  if (!JoyReadEx(0, &j)) ...
+  j.art       JA_ANALOG, JA_3DPRO, JA_PREC, JA_FFPRO (Microsoft SideWinder)
+  j.achsen    bits JX_X, JX_Y, JX_RUDER, JX_SCHUB, JX_HUT: what exists
+  j.x, j.y, j.ruder (rudder)  -1000..1000;  j.schub (throttle)  0..1000
+  j.hut       hat: 0 centre, 1 up, 2 up right, 3 right .. 8 up left
+  j.tasten    bit 0 = button 1 .. bit 8 = button 9;  j.roh  raw values
+SideWinder 3D Pro and Precision Pro are detected automatically (digital, from
+386) and calibrate themselves; JoyRead returns x, y and two buttons for them.
+The first call searches and takes up to 0.2 s, later calls at most 1 ms
+(interrupts off), new values every 14 ms. JoyCalibrate(0) searches again.
+Calibration and four axes: JOYSTICK.EXE (Options > Mouse), RD2.INI
+[Joystick] A0=..A3=, Vier=1. RD2/32: same functions (RD32.MOD).
 
 5f. FM sound (AdLib, OPL2/OPL3)
 ---------------------------------------------------------------
@@ -396,6 +408,9 @@ Programs check KernVersion() >= ... before using new features.
        (0x127-0x12B, 5c), SndMusicMem and SndTonePlay (0x12C-0x12D, 5h).
        RD2.LIB: ScreenModeVesa, ScreenVesaList, ScreenPut
        (VESA for 16 bit, section Full screen). DirGet: buffer RD_DIRMAX bytes.
+  2.5  JoyReadEx (0x131, section 5e); JoyRead in RD2/32 too.
+  2.6  FileType, FileIcon (0x0A2-0x0A3), FileJob, DragFiles (0x107-0x108),
+       TABELLE, BAUM, LEISTE, REGISTER, NO_SENDEN, see docs/SPEC.md.
 A program built for a newer API does not start on an older kernel
 (RD_ERR_VERSION).
 

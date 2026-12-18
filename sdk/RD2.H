@@ -267,6 +267,24 @@ typedef struct {
 } INSTR;
 
 typedef struct { short x, y; WORD tasten; } JOYSTATE;
+typedef struct {                                  /* JoyReadEx (ab API 2.5) */
+    WORD art;                                     /* JA_*: 1 analog, 2 SideWinder 3D Pro, 3 Precision Pro, 4 Force Feedback Pro */
+    WORD achsen;                                  /* Bits JX_*: was dieser Joystick hat */
+    short x, y, ruder;                            /* -1000..1000, Mitte 0, links/oben/links gedreht negativ */
+    short schub;                                  /* 0..1000, Rohrichtung des Geraets */
+    WORD hut;                                     /* Rundblick: 0 Mitte, 1 oben, 2 rechts oben, 3 rechts .. 8 links oben */
+    WORD tasten;                                  /* Bit 0 = Feuer 1 .. Bit 8 = Taste 9 */
+    WORD roh[4];                                  /* Rohwerte x, y, ruder, schub (analog: Zeitgeberschritte) */
+} JOYEX;
+#define JA_ANALOG 1
+#define JA_3DPRO  2
+#define JA_PREC   3
+#define JA_FFPRO  4
+#define JX_X 1
+#define JX_Y 2
+#define JX_RUDER 4
+#define JX_SCHUB 8
+#define JX_HUT 16
 
 typedef struct {
     DWORD ip, maske, gateway, dns;

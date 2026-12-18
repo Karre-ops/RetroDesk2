@@ -1,4 +1,4 @@
-# RD2 API 2.6: Funktionsliste (Stand 17.12.2026)
+# RD2 API 2.6: Funktionsliste (Stand 18.12.2026)
 
 Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Hand ändern.
 
@@ -194,6 +194,7 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x105 | Dialoge | `BOOL InputBox(HWND owner, LPCSTR frage, LPCSTR titel, LPSTR buf, WORD len)` |
 | 0x106 | Dialoge | `BOOL HelpShow(HWND owner, LPCSTR datei, WORD thema)` |
 | 0x107 | Dialoge | `BOOL FileJob(HWND owner, FILEJOB FAR *a)` |
+| 0x108 | Dialoge | `WORD DragFiles(HWND quelle, ZIEHEN FAR *z)` |
 | 0x112 | Dialoge | `void CtlInit(LPCSTR klasse)` |
 | 0x11B | Sound | `WORD SndCaps(void)` |
 | 0x11C | Sound | `void SndBeep(WORD hz, WORD ms)` |
@@ -216,6 +217,7 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x12D | Sound | `WORD SndTonePlay(HMEM daten, WORD flags)` |
 | 0x12F | Eingabe | `WORD JoyRead(WORD nr, JOYSTATE FAR *js)` |
 | 0x130 | Eingabe | `WORD JoyCalibrate(WORD nr)` |
+| 0x131 | Eingabe | `WORD JoyReadEx(WORD nr, JOYEX FAR *je)` |
 | 0x139 | Netz | `WORD NetCaps(NETINFO FAR *ni)` |
 | 0x13A | Netz | `WORD NetStart(HWND melden)` |
 | 0x13B | Netz | `WORD NetResolve(HWND melden, LPCSTR host)` |
@@ -230,4 +232,4 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x14D | Drucker | `WORD PrnPage(HDC dc)` |
 | 0x14E | Drucker | `WORD PrnClose(HDC dc)` |
 | 0x14F | Drucker | `void PrnAbort(HDC dc)` |
-225 Funktionen, 0 Fehler
+230 Funktionen, 0 Fehler

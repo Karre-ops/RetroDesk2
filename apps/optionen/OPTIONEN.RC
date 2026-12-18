@@ -104,6 +104,7 @@ DIALOG 13 "Optionen" 0 0 300 150
   STATIC   "Zweimal schnell klicken."  151  66  92 190 10
   STATIC   "A&nschluss:"  -1   8 109  50 10
   COMBO                  153  62 108 120 22
+  BUTTON   "&Joystick..."  154   8 130  70 14
 ENDE
 DIALOG 14 "Optionen" 0 0 300 150
   STATIC   "&Belegung:"  -1  12  31  62 10
@@ -261,6 +262,7 @@ DIALOG 13 "Options" 0 0 300 150
   STATIC   "Click twice quickly."  151  66  92 190 10
   STATIC   "P&ort:"  -1   8 109  50 10
   COMBO                  153  62 108 120 22
+  BUTTON   "&Joystick..."  154   8 130  70 14
 ENDE
 DIALOG 14 "Options" 0 0 300 150
   STATIC   "&Layout:"  -1  12  31  62 10

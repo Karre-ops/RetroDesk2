@@ -10,7 +10,7 @@ W="wasm -q -0"
 $W -fo=obj/rd2start.obj sdk/RD2START.ASM
 $W -fo=obj/rd2mod.obj   sdk/RD2MOD.ASM
 rm -f obj/lib_*.obj $O/RD2.LIB
-for a in sdk/lib/F*.ASM; do b=$(basename $a .ASM); case $b in F12F|F130) continue;; esac; $W -fo=obj/lib_$b.obj $a; done   # F12F/F130 (JoyRead/JoyCalibrate): Joystick in C (JOY.C)
+for a in sdk/lib/F*.ASM; do b=$(basename $a .ASM); case $b in F12F|F130|F131) continue;; esac; $W -fo=obj/lib_$b.obj $a; done   # F12F/F130/F131 (JoyRead/JoyCalibrate/JoyReadEx): Joystick in C (JOY.C)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_WAV.obj sdk/WAV.C   # Hilfen in C (laufen im Programm)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_JOY.obj sdk/JOY.C   # Joystick (Gameport 201h, PIT)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VOLL.obj sdk/VOLL.C   # Vollbild: Modus, Palette (API 2.3)
@@ -129,6 +129,7 @@ app apps/install/INSTALL.C INSTALL.EXE "Installation"
 app apps/hallo/HALLO.C HALLO.EXE "Hallo"
 app apps/dpruef/DPRUEF.C DPRUEF.EXE "Datentraeger pruefen"
 app apps/usb/RDUSB.C RDUSB.EXE "USB-Sticks"   # USB-Sticks suchen/auswerfen, Gegenstueck zu RDUSB.SYS (09.12.2026)
+app apps/joystick/JOYSTICK.C JOYSTICK.EXE "Joystick"   # Anzeige, Kalibrierung, Protokoll (16.12.2026)
 app apps/schoner/SCHONER.C SCHONER.EXE "Bildschirmschoner"
 app apps/edit/RDEDIT.C RDEDIT.EXE "Editor"
 for z in INFLATE DEFLATE CRC; do wcc -0 -mm -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/zk_$z.obj apps/zip/$z.C || exit 1; done   # ZIP-Kern (auch test/zip_kern.c)

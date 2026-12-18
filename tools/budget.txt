@@ -66,6 +66,7 @@ RECHNER.EXE      8192   10   P  Zubehoer, kleiner Rechner (4 KB Stapel wie UHR, 
 SCHONER.EXE      3072    8   P  Bildschirmschoner (Sterne, Uhr, Schwarz; RD2.INI [Schoner] Zeit= Sekunden, Art=; Einstellungen seit 29.10. in OPTIONEN)
 DPRUEF.EXE       8192 10   P  Datentraeger pruefen (wie CHKDSK, FAT12/16, INT 25h/26h ueber RDDISK.MOD); 12.11.2026: eigenes Symbol
 DKOPIE.EXE       5120    8   P  Diskette kopieren (wie DISKCOPY, RDDISK.MOD/INT 13h), Zylinderpuffer beim Lauf
+JOYSTICK.EXE    14336   16   N  Joystick anzeigen, kalibrieren, Protokoll (Optionen > Maus, 16.12.2026)
 RDUSB.EXE        5120    8   Z  USB-Sticks suchen/auswerfen (RD-Menue, Laufwerksmenue), INT 2Fh AH=D5h zu RDUSB.SYS (09.12.2026)
 RDUSB.SYS       27648    0   Z  (16.12.2026: 26,5 KB fuer 2 KB Treiberstapel und Kartenwechsel, 27 KB fuer Zeiteichung und Anhalten am xHCI) USB-Treiber ab 386 (CONFIG.SYS DEVICE=): UHCI, OHCI, EHCI, xHCI, USB-2-Hubs, Mass Storage; resident 23 KB (OHCI) bis 40 KB (xHCI ohne XMS), mit Controller-Strukturen und 4-KB-Puffer (09.12.2026; 22 KB: A20, PCI-Pruefung, Wiedererkennung, /L:; 10.12.2026: 25 KB Datei, weil BSS jetzt vor dem Code der Controller-Typen liegt, resident deutlich weniger)
 RDSETUP.EXE      8192   12   N  Pakete mit SETUP.INF installieren/entfernen, 32-Bit-Teile nur ab 386 (PLAN_32BIT Schritt 1, 20.11.2026; Diskette 3, Diskette 2 ist voll)
@@ -149,7 +150,7 @@ DISKFRAG.EXE     4096    0   T  Test: Diskettenabfrage im Grafikbetrieb (Audit K
 DOPPFMT.EXE      4096    0   T  Test: RDFORMAT doppelt starten (Audit M4)
 
 SWAPTEST.EXE     4096    0   T  SDK-Beispiel: kontrollierter Speicherfehler, Statistik, Inhaltspruefung; V zeigt Last im Taskmanager
-RD32.MOD         8448    8.25 Z  RD2/32-Programme (PLAN_32BIT 4a, ab 386; 21.11.: 5 KB fuer Abmelden beim Host): DPMI-Anmeldung, 32-Bit-Bild laden, Bruecke API/Rueckrufe (20.11.2026); 30.11.2026 +1280: Fehlerprotokoll RD2FEHL.LOG
+RD32.MOD        12800   12.75 Z  (16.12.2026: Joystick aus RD2.LIB fuer 32-Bit-Programme) RD2/32-Programme (PLAN_32BIT 4a, ab 386; 21.11.: 5 KB fuer Abmelden beim Host): DPMI-Anmeldung, 32-Bit-Bild laden, Bruecke API/Rueckrufe (20.11.2026); 30.11.2026 +1280: Fehlerprotokoll RD2FEHL.LOG
 VOLL32.EXE       9216    0   Z  Beispiel RD2/32: Fenster, 1 MB Feld, Vollbild 13h (test/rd32.sh)
 RD32C0.OBJ       2048    0   Z  SDK RD2/32: Startcode (Kopf, Umschaltung)
 RD32C0V.OBJ      2048    0   Z  SDK RD2/32: Startcode mit Vollzugriff (4 GB, ohne Speicherschutz)

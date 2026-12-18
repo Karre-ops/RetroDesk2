@@ -435,6 +435,7 @@ static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
         char t[2]; t[0] = (char)('0' + radio(d, 181, 3)); t[1] = 0; ProfileSetStr(ini, "Schoner", "Art", t);
         starte(d, "SCHONER.EXE", "S", 0); return TRUE;
     }
+    if (seite == 2 && p1 == 154) { starte(d, "JOYSTICK.EXE", "", 0); return TRUE; }
     if (seite == 5 && p1 == 211) { swap_en(d); return TRUE; }
     if (seite == 5 && p1 == 204) { starte(d, "RDNET.EXE", "", 0); return TRUE; }
     if (seite == 5 && p1 == 205) { holen(d); starte(d, "RD2SETUP.EXE", "", 1); laden(); zeige(d); return TRUE; }

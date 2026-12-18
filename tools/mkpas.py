@@ -35,10 +35,10 @@ recs, rnamen = [], {}
 for m in re.finditer(r"typedef\s+struct\s*\{(.*?)\}\s*(\w+)\s*;", h, re.S):
     body, name = m[1], m[2]
     tname = "T" + name.capitalize() if name not in ("WNDCLASS", "SYSINFO", "TASKINFO", "RDTIME", "FINDDATA", "DRIVEINFO",
-             "FONTINFO", "FILEDLG", "JOYSTATE", "NETINFO", "PRNJOB", "GFXINFO") else None
+             "FONTINFO", "FILEDLG", "JOYSTATE", "JOYEX", "NETINFO", "PRNJOB", "GFXINFO") else None
     tname = tname or {"WNDCLASS": "TWndClass", "SYSINFO": "TSysInfo", "TASKINFO": "TTaskInfo", "RDTIME": "TRdTime",
              "FINDDATA": "TFindData", "DRIVEINFO": "TDriveInfo", "FONTINFO": "TFontInfo", "FILEDLG": "TFileDlg",
-             "JOYSTATE": "TJoyState", "NETINFO": "TNetInfo", "PRNJOB": "TPrnJob", "GFXINFO": "TGfxInfo"}[name]
+             "JOYSTATE": "TJoyState", "JOYEX": "TJoyEx", "NETINFO": "TNetInfo", "PRNJOB": "TPrnJob", "GFXINFO": "TGfxInfo"}[name]
     rnamen[name] = tname
     felder = []
     for decl in body.split(";"):
