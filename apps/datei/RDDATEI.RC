@@ -134,6 +134,24 @@ MENU 2
     ITEM "Eigens&chaften...\tAlt+Eingabe" 114
   ENDE
 ENDE
+MENU 3
+  POPUP "Ordner"
+    ITEM "ô&ffnen\tEingabe"          101
+    ITEM "&In neuer Karte"           315
+    TRENNER
+    ITEM "Aus&schneiden\tStrg+X"     203
+    ITEM "&Kopieren\tStrg+C"         204
+    ITEM "&EinfÅgen\tStrg+V"         205
+    ITEM "Kopieren &nach..."         206
+    ITEM "&Verschieben nach..."      207
+    TRENNER
+    ITEM "&Lîschen\tEntf"            112
+    ITEM "&Umbenennen...\tF2"        111
+    ITEM "Neuer O&rdner...\tF7"      110
+    TRENNER
+    ITEM "Eigens&chaften...\tAlt+Eingabe" 114
+  ENDE
+ENDE
 SPRACHE EN
 TEXTE
   1 "File manager"
@@ -266,6 +284,24 @@ MENU 2
     TRENNER
     ITEM "Pac&k (ZIP)..."            115
     ITEM "E&xtract..."               116
+    ITEM "P&roperties...\tAlt+Enter" 114
+  ENDE
+ENDE
+MENU 3
+  POPUP "Folder"
+    ITEM "&Open\tEnter"              101
+    ITEM "Open in new t&ab"          315
+    TRENNER
+    ITEM "Cu&t\tCtrl+X"              203
+    ITEM "&Copy\tCtrl+C"             204
+    ITEM "&Paste\tCtrl+V"            205
+    ITEM "Cop&y to..."               206
+    ITEM "Mo&ve to..."               207
+    TRENNER
+    ITEM "&Delete\tDel"              112
+    ITEM "Rena&me...\tF2"            111
+    ITEM "&New folder...\tF7"        110
+    TRENNER
     ITEM "P&roperties...\tAlt+Enter" 114
   ENDE
 ENDE

@@ -61,7 +61,8 @@
 typedef struct { WORD nm, dat, zeit; BYTE attr, mk; DWORD gr; } ENT;
 #define K_FTP  0x10                               /* eigene Bits im Baumknoten (BF_NUTZER) */
 #define K_DISK 0x20
-static HINST hi; static HWND hw, wb, wl, wk; static HMENU mn, mk;   /* mk Rechtsklick */
+static HINST hi; static HWND hw, wb, wl, wk; static HMENU mn, mk, mb;   /* mk Rechtsklick Liste, mb Baum */
+static WORD dbl = 500;                            /* RD2.INI [Maus] Doppelklick: so lange wartet ein Klick im Baum, ob er nur klappt */
 static short cw, th, cbr, cho;                    /* Zeichen, Fenster innen; wk Knopfleiste, wb Baum, wl Liste */
 static short yl, bl, kopfh;                       /* Oberkante Kopfzeile, Breite des Baums, Hoehe der Knopfzeile (0 = keine) */
 static BYTE test, mess, klein, baum_an = 1, zieht, inliste = 1; static short zx;
@@ -743,15 +744,17 @@ static void gefallen(WORD art, HMEM h)            /* M_DROPFILES: aus einem ande
 static void aktion(WORD id)
 {
     HMEM h; LPCSTR p; char t[PFL]; WORD i, c = 0; BYTE ftp;
+    LPCSTR wo = pf; char kn_[PFL];                /* Neuer Ordner und Einfuegen: im Baum in den gewaehlten Ordner (20.12.2026) */
+    if (!inliste && (i = (WORD)ba(BA_GETSEL, 0, 0)) != 0xFFFF) { kpfad(i, kn_); wo = kn_; }
     if (id == CM_ORDNER) {
-        if (!istftp()) { fuehre_aus(FJ_MKDIR, pf, "", "", FJF_FRAGE); return; }
+        if (wo[0] != '/') { fuehre_aus(FJ_MKDIR, wo, "", "", FJF_FRAGE); return; }
         t[0] = 0; if (!InputBox(hw, StrGet(hi, 27), StrGet(hi, 1), t, FN - 1) || !t[0]) return;
         for (i = 0; t[i]; i++) if (t[i] == '/' || t[i] == '\\') { statz(28, t); return; }
-        scpy(sname, t, sizeof sname); auftrag(FA_NEU, "", pf, t, ""); return;
+        scpy(sname, t, sizeof sname); auftrag(FA_NEU, "", wo, t, ""); return;
     }
     if (id == CM_EIN) {
         if (!(h = ClipGet(CF_FILES)) || !(p = (LPCSTR)MemLock(h))) return;
-        i = *(const WORD FAR *)p; uebertrage(i, p + 2, pf); MemUnlock(h);
+        i = *(const WORD FAR *)p; uebertrage(i, p + 2, wo); MemUnlock(h);
         if (i == FJ_MOVE && ClipOpen(hw)) { ClipEmpty(); ClipClose(); }   /* nur einmal einfuegen */
         return;
     }
@@ -839,7 +842,7 @@ static void ftp_meldung(WORD art, DWORD p2)
 
 /* ---------------- Befehle ---------------- */
 static void pfeil(void) { li(TA_SORT, sortart == 2 ? 1 : sortart == 3 ? 2 : 0, ab); }   /* Typ steht im Namen */
-static void an(WORD id, WORD a) { MenuEnable(mn, id, a); if (mk) MenuEnable(mk, id, a); }
+static void an(WORD id, WORD a) { MenuEnable(mn, id, a); if (mk) MenuEnable(mk, id, a); if (mb) MenuEnable(mb, id, a); }
 static void haken(void)
 {
     WORD i; BYTE da = (BYTE)(inliste ? n != 0 : ktiefe((WORD)ba(BA_GETSEL, 0, 0)) != 0); for (i = 0; i < 4; i++) MenuCheck(mn, (WORD)(CM_SORT + i), i == sortart);
@@ -849,7 +852,7 @@ static void haken(void)
     i = cursor(); sperr(); da = (BYTE)(inliste && !istftp() && i < n && !(L[i].attr & FA_DIR)); los(); an(CM_EDIT, da); an(CM_ZEIG, da);
     an(CM_EIGEN, !istftp() && (!inliste || n)); an(CM_ZIP, !istftp() && (!inliste || n)); an(CM_UNZIP, istzip()); an(CM_TEXT, !istftp()); MenuEnable(mn, CM_SUCH, !istftp());
     MenuEnable(mn, CM_KNEU, kn < KMAX); MenuEnable(mn, CM_KZU, kn > 1); MenuEnable(mn, CM_KWEITER, kn > 1);
-    i = cursor(); sperr(); da = (BYTE)(!inliste || (i < n && (L[i].attr & FA_DIR))); los(); if (mk) MenuEnable(mk, CM_KORDNER, da && kn < KMAX);
+    i = cursor(); sperr(); da = (BYTE)(!inliste || (i < n && (L[i].attr & FA_DIR))); los(); if (mk) MenuEnable(mk, CM_KORDNER, da && kn < KMAX); if (mb) MenuEnable(mb, CM_KORDNER, kn < KMAX);
     MenuEnable(mn, CM_ABBR, farbeit != 0);
     MenuEnable(mn, CM_OEFFNEN, n != 0); MenuEnable(mn, CM_ZURUECK, vp > 0); MenuEnable(mn, CM_VOR, vp + 1 < vn);
     MenuEnable(mn, CM_HOCH, istftp() ? pf[1] != 0 : pf[3] != 0); MenuEnable(mn, CM_VERB, !ftpda); MenuEnable(mn, CM_TRENN, fm != 0);
@@ -899,7 +902,13 @@ static void befehl(WORD id)
     case CM_ORDNER: case CM_NAME: case CM_LOESCH: case CM_WEG: case CM_AUS: case CM_KOPIE: case CM_EIN: case CM_NACHK: case CM_NACHV: aktion(id); break;
     }
 }
-static void kontext(HWND w) { POINT p; DWORD o = SendMessage(w, C_GETPOS, 0, 0); p.x = (short)LOWORD(o); p.y = (short)HIWORD(o); ClientToScreen(w, &p); if (!mk && !(mk = MenuLoad(hi, 2))) return; haken(); befehl(MenuPopup(w, mk, 0, p.x, p.y)); }
+static void kontext(HWND w)                       /* Rechtsklick: Liste Menue 2, Baum Menue 3 (Ordner) */
+{
+    POINT p; DWORD o = SendMessage(w, C_GETPOS, 0, 0); HMENU *m = w == wb ? &mb : &mk;
+    p.x = (short)LOWORD(o); p.y = (short)HIWORD(o); ClientToScreen(w, &p);
+    if (!*m && !(*m = MenuLoad(hi, (WORD)(w == wb ? 3 : 2)))) return;
+    haken(); befehl(MenuPopup(w, *m, 0, p.x, p.y));
+}
 static BYTE taste(WORD k, WORD ks)                /* was Liste und Baum nicht brauchen; 1 = verbraucht */
 {
     if (k == K_TAB && !(ks & KS_CTRL)) { fokus((BYTE)!inliste); return 1; }
@@ -939,11 +948,13 @@ static void baum_meldet(WORD m)
     WORD i = (WORD)ba(BA_HIT, 0, 0);
     switch (m) {
     case N_FOKUS: inliste = 0; break;
-    case N_SELECT: TimerKill(hw, U_BAUM); if (!(kflags((WORD)ba(BA_GETSEL, 0, 0)) & (K_FTP | K_DISK))) TimerSet(hw, U_BAUM, 500); break;   /* gelesen wird erst nach kurzer Ruhe, Diskette und Server nur mit Eingabe */
-    case N_CLICKED: case N_ENTER: baum_hin(); break;
-    case N_AUF: klappen(i); break;
-    case N_ZIEHEN: ziehe(); break;
-    case N_ZU: if ((WORD)ba(BA_GETSEL, 0, 0) == i) baum_hin(); break;   /* der gezeigte Ordner lag darunter */
+    case N_SELECT: TimerKill(hw, U_BAUM); break;  /* Pfeiltasten markieren nur, gezeigt wird mit Eingabe (20.12.2026) */
+    case N_CLICKED: TimerKill(hw, U_BAUM); TimerSet(hw, U_BAUM, dbl); break;   /* erst zeigen, wenn kein Doppelklick (klappt nur) folgt */
+    case N_ENTER: baum_hin(); break;
+    case N_AUF: TimerKill(hw, U_BAUM); klappen(i); break;
+    case N_ZIEHEN: TimerKill(hw, U_BAUM); ziehe(); break;
+    case N_ZU: TimerKill(hw, U_BAUM); break;      /* rechts bleibt der gezeigte Ordner */
+    case N_RCLICK: TimerKill(hw, U_BAUM); fokus(0); kontext(wb); break;
     }
 }
 static void strich(void) { HDC d = GetDC(hw); RECT r; if (!d) return; r.l = zx; r.r = (short)(zx + 2); r.t = yl; r.b = (short)(cho - th - 4); InvertRect(d, &r); ReleaseDC(hw, d); }
@@ -993,7 +1004,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     if (cmd && cmd[0] == 'M' && (BYTE)cmd[1] <= ' ') { test = mess = 1; cmd++; while (*cmd == ' ') cmd++; }
     if (cmd && *cmd) scpy(start, cmd, sizeof start); else DirGet(0, start);
     if (start[1] != ':') { SYSINFO si; KernInfo(&si); start[0] = (char)('@' + (si.bootlw ? si.bootlw : 3)); start[1] = ':'; start[2] = '\\'; start[3] = 0; }
-    ini_datei(ini, sizeof ini); ProfileGetStr(ini, "FTP", "Server", "", srvname, sizeof srvname); disksym = (BYTE)ProfileGetInt(ini, "Dateimanager", "DiskSymbole", 0);
+    ini_datei(ini, sizeof ini); ProfileGetStr(ini, "FTP", "Server", "", srvname, sizeof srvname); disksym = (BYTE)ProfileGetInt(ini, "Dateimanager", "DiskSymbole", 0); dbl = (WORD)ProfileGetInt(ini, "Maus", "Doppelklick", 500);
     mdat = MsgRegister(FJ_MELDUNG); klasse("RdDatei", proc);
     d = GetDC(0); W = GetCaps(d, CAPS_W); H = GetCaps(d, CAPS_H); th = GetCaps(d, CAPS_TEXTH); cw = TextWidth(d, "M", 1); ReleaseDC(0, d);
     klein = (BYTE)(H < 300); if (W < 500) baum_an = 0;   /* CGA: keine Knopfzeile, der Pfad steht im Titel */
@@ -1027,7 +1038,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
         DispatchMessage(&m);
     }
     if (fm) ModFree(fm);
-    MenuFree(mn); if (mk) MenuFree(mk);
+    MenuFree(mn); if (mk) MenuFree(mk); if (mb) MenuFree(mb);
     if (hk) MemFree(hk); if (hl) MemFree(hl); if (hn) MemFree(hn);
     return 0;
 }

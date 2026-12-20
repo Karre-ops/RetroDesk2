@@ -528,7 +528,7 @@ DWORD RDEXPORT l_Baum(HWND h, WORD msg, WORD p1, DWORD p2)
         if ((p1 & 0xFF) == 2) { if (msg == M_BUTTONDOWN) { bsetz(h, B, K, i); B->hit = i; B->px = x; B->py = y; mel = N_RCLICK; } break; }
         if ((p1 & 0xFF) != 1) break;
         x0 = (short)(2 + K[i].tiefe * EINR); B->hit = i;
-        if (msg == M_DBLCLK || (x >= x0 && x < x0 + EINR && !(K[i].fl & BF_LEER))) { klapp = (BYTE)(K[i].fl & BF_AUF ? 2 : 1); break; }
+        if (msg == M_DBLCLK || (x >= x0 && x < x0 + EINR + SYB && !(K[i].fl & BF_LEER))) { klapp = (BYTE)(K[i].fl & BF_AUF ? 2 : 1); break; }   /* +/- und Symbol klappen (20.12.2026) */
         B->px = x; B->py = y; B->zug = 1; break;   /* gewaehlt wird beim Loslassen: wer zieht, will nicht wechseln */
     case M_MOUSEMOVE: if (B->zug && zugweit(&B->zug, B->px, B->py, x, y, p1)) mel = N_ZIEHEN; break;
     case M_BUTTONUP: if (B->zug && (p1 & 0xFF) == 1 && B->hit < B->n) { bsetz(h, B, K, B->hit); mel = N_CLICKED; } B->zug = 0; break;
