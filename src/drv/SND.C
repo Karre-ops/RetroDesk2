@@ -375,7 +375,7 @@ static SNDDRV tab = {
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
 #if defined(ADL)
 static WORD RDEXPORT d_pruefe(char FAR *t, WORD n) { if (n) *t = 0; return da() ? 0 : RD_ERR_NOTFOUND; }   /* Zeitgeber: still */
-HWB(HB_KLANG, HE_SICHER, 0, "AdLib (OPL2)", "System", "Sound", "ADLIB", d_pruefe)
+HWB(HB_KLANG, HE_SICHER, 0, "AdLib (OPL2)", "System", "Sound", "ADLIB", d_pruefe, HV_KEINE, 0, 0)
 #elif defined(SB)
 /* (an steht oben) Wert fuer SB=: Port aus BLASTER= oder 220h/240h (DSP-Ruecksetzen ist still), IRQ/DMA aus BLASTER=, sonst 5/1 (zu klaeren:
    ohne BLASTER= nicht geprueft). Laeuft der Treiber schon, nur die laufenden Werte (nichts an der Karte anfassen). */
@@ -408,9 +408,9 @@ static WORD RDEXPORT d_pruefe(char FAR *t, WORD n)
     q[-1] = 0;
     return 0;
 }
-HWB(HB_KLANG, HE_SICHER, 0, "Sound Blaster", "System", "Sound", "SB", d_pruefe)
+HWB(HB_KLANG, HE_SICHER, 0, "Sound Blaster", "System", "Sound", "SB", d_pruefe, HV_KEINE, 0, 0)
 #elif defined(COVOX)
-HWB(HB_KLANG, HE_HAND, 0, "Covox (Druckerport)", "System", "Sound", "COVOX", 0)
+HWB(HB_KLANG, HE_HAND, 0, "Covox (Druckerport)", "System", "Sound", "COVOX", 0, HV_KEINE, 0, 0)
 #else
 static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };   /* SPEAKER: Systemdiskette, ohne HWBESCHR */
 void FAR * RDAPI RdModInit(void) { return &ex; }

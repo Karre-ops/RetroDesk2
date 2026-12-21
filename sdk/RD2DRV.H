@@ -220,9 +220,16 @@ typedef struct {
 #define HE_HAND    3                              /* kann nicht erkennen (Covox, Druckermodell): nur von Hand */
 #define HF_GRUND   0x0001                         /* Grundtreiber: liegt immer im RD2-Ordner, nicht entfernbar */
 #define HF_386     0x0002                         /* nur ab 386 */
+/* Bedingung (ab Fassung 0x0101): pruefen Setup und Hardwareverwaltung selbst aus TREIBER.LST, ohne den Treiber zu laden.
+   Passt sie nicht, wird der Treiber gar nicht erst gelesen (docs/HARDWARE.md, Liste der Treiber, 21.12.2026). */
+#define HV_KEINE   0                              /* immer Kandidat */
+#define HV_VGA     1                              /* VGA-BIOS (INT 10h 1A00h) */
+#define HV_EGA     2                              /* EGA oder VGA (INT 10h 12h/BL=10h) */
+#define HV_VBE     3                              /* VESA-BIOS (INT 10h 4F00h) */
+#define HV_PCI     4                              /* PCI-Geraet: bed1 Hersteller, bed2 Geraet (0xFFFF = jedes) */
 typedef struct {
     char  sig[4];                                 /* "RDHW" */
-    WORD  version;                                /* 0x0100 */
+    WORD  version;                                /* 0x0101 (0x0100: ohne bed) */
     BYTE  bereich;                                /* HB_* */
     BYTE  erkennung;                              /* HE_* */
     WORD  flags;                                  /* HF_* */
@@ -231,6 +238,9 @@ typedef struct {
     char  schluessel[12];                         /* "Grafik", "Sound", "Karte", "Treiber" */
     char  wert[12];                               /* "VGA16", "SB", "S3.DRV", "EPSON9" */
     WORD  (RDAPI *pruefe)(char FAR *text, WORD n);   /* NULL bei HE_HAND */
+    BYTE  bed;                                    /* HV_*, ab 0x0101 */
+    BYTE  bedfrei;                                /* 0 */
+    WORD  bed1, bed2;                             /* Werte zu bed */
 } HWBESCHR;
 #pragma pack(pop)
 

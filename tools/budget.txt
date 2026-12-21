@@ -117,6 +117,7 @@ RD2.HLP         16384    0   P  Hilfetext RD2 (deutsch), Format docs/HILFE.md
 EPSON9.DRV       3072    3   H
 ESCP24.DRV       2048    6   H  Epson ESC/P 24 Nadeln und ESC/P2 (LQ, Stylus, NEC, Star, OKI, Canon BJ), 180 dpi (PLAN_API 7, 24.11.2026)
 PCL.DRV          3072    3   H  HP PCL 3/5 (LaserJet ab IIP, DeskJet ab 500), 300 dpi, PackBits (PLAN_API 7, 24.11.2026)
+TREIBER.LST      4096    0   H  Liste der Treiber (tools/mktlst.py): Bedingungen fuer Setup und Hardwareverwaltung (21.12.2026)
 RDDISK.MOD       4096    4   P  Laufwerkszugriff fuer RDFORMAT/RD2SETUP: INT 13h, INT 21h IOCTL 44xxh, 60h, INT 25h/26h (24.10.)
 RDFDISK.EXE     40960    0   P  Partitionieren (GPL v2, aus Free FDISK)
 RDFORMAT.EXE    73728    0   P  Formatieren Disketten und Festplatte: FreeDOS FORMAT 0.92a (GPL v2) mit RD2-Oberflaeche; englische FreeDOS-Texte bleiben fuers Protokoll (24.10., Karsten: Option 1, 72 KB)

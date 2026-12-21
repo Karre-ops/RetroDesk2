@@ -234,4 +234,5 @@ wcc -0 -ms -os -s -zq -w4 -bt=dos -fo=obj/rd2setup.obj src/setup/RD2SETUP.C
 wlink option quiet system dos name $O/RD2SETUP.EXE file obj/rd2setup.obj,obj/setasm.obj option map=obj/rd2setup.map >/dev/null
 # G12-Test: LEER.EXE mit Mindestzuteilung FFFFh (Bild + minalloc laeuft ueber 64K Paragraphen), muss RD_ERR_FORMAT liefern
 python3 -c "import sys; d=bytearray(open('$O/LEER.EXE','rb').read()); d[10:12]=b'\xff\xff'; open('$O/UEBER.EXE','wb').write(d)"
+python3 tools/mktlst.py $O   # Liste der Treiber fuer Setup und Hardwareverwaltung (21.12.2026)
 python3 tools/budget.py $O ${1:+$1}

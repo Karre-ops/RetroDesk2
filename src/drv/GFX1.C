@@ -814,7 +814,7 @@ static GFXDRV tab = {
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
 #if defined(EGAM)                                 /* nur EGAM: CGA, HGC, VGAM liegen auf der Systemdiskette (ohne HWBESCHR, kein Platz) */
 HWB_GRAFIK_PRUEFE
-HWB(HB_GRAFIK, HE_SICHER, 0, NAME, "System", "Grafik", "EGAM", d_pruefe)
+HWB(HB_GRAFIK, HE_SICHER, 0, NAME, "System", "Grafik", "EGAM", d_pruefe, HV_EGA, 0, 0)
 #else
 static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };
 void FAR * RDAPI RdModInit(void) { return &ex; }

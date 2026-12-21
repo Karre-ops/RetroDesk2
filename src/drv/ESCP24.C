@@ -77,4 +77,4 @@ static PRNDRV tab = {
     d_open, 24, d_band, d_page, d_close
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
-HWB(HB_DRUCKER, HE_HAND, 0, "ESC/P 24-Nadel", "Drucker", "Treiber", "ESCP24", 0)
+HWB(HB_DRUCKER, HE_HAND, 0, "ESC/P 24-Nadel", "Drucker", "Treiber", "ESCP24", 0, HV_KEINE, 0, 0)

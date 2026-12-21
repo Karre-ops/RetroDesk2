@@ -447,13 +447,17 @@ void FAR * RDAPI RdModInit(void) { return &ex; }
 #else
 #if defined(MCGA)
 #  define HWW "MCGA"
+#  define HWV HV_VGA
 #elif defined(V800)
 #  define HWW "VESA800"
+#  define HWV HV_VBE
 #elif defined(V1024)
 #  define HWW "VESA1024"
+#  define HWV HV_VBE
 #else
 #  define HWW "VESA"
+#  define HWV HV_VBE
 #endif
 HWB_GRAFIK_PRUEFE
-HWB(HB_GRAFIK, HE_SICHER, 0, NAME, "System", "Grafik", HWW, d_pruefe)
+HWB(HB_GRAFIK, HE_SICHER, 0, NAME, "System", "Grafik", HWW, d_pruefe, HWV, 0, 0)
 #endif

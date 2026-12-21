@@ -212,6 +212,23 @@ zu klären ist, wie die Bitte aussieht, bevor die Grafik läuft (Textmodus) und 
 - Zu klären: IRQ und DMA des SB ohne `BLASTER=` sind nicht geprüft (Vorgabe 5 und 1). `pruefe` bei laufendem Treiber
   (SB spielt, Grafiktreiber aktiv) ist nicht im Test. Nichts auf echter Hardware geprüft.
 
+## Liste der Treiber `TREIBER.LST` (H3b, 21.12.2026)
+
+Grund: Alle Treiber von Diskette zu laden, um sie zu fragen, dauert auf dem XT geschätzt 10 bis 20 Sekunden (rund 120 KB,
+19 Dateien; nicht gemessen) und wächst mit jedem Treiber. Fast alle davon passen ohnehin nicht (Kartentreiber auf dem XT).
+
+- `HWBESCHR` Fassung 0x0101 hat eine **Bedingung** (`bed`, `bed1`, `bed2`), die Setup und Hardwareverwaltung selbst
+  prüfen: `HV_KEINE`, `HV_VGA`, `HV_EGA`, `HV_VBE`, `HV_PCI` (Hersteller, Gerät). Dazu zählt `HF_386`.
+- `tools/mktlst.py` liest beim Bau die Beschreibungen aus allen `*.DRV` und schreibt `out/TREIBER.LST`
+  (Kopf `RDTL`, je Treiber Dateiname und die 88 Bytes der Beschreibung ohne den Zeiger auf `pruefe`; heute 20 Treiber,
+  2030 Bytes). Die Liste liegt in `TREIBER\` auf der Treiberdiskette und in allen Verteilformen.
+- Ablauf beim Erkennen (H4): nur `TREIBER.LST` lesen, Bedingung und CPU prüfen; passt sie nicht, wird der Treiber nicht
+  gelesen. Passt sie, wird er geladen und `pruefe` gerufen (außer bei `HE_HAND`). Die Routine dafür kommt als RD2-Funktion,
+  nicht doppelt in Setup und Verwaltung.
+- Heutige Bedingungen: VGA16, VGA4, MCGA `HV_VGA`; EGA, EGA4, EGA200, EGA320, EGAM `HV_EGA`; VESA, VESA800, VESA1024,
+  SVGA16 `HV_VBE`; CGA4, BOCHS, AdLib, SB `HV_KEINE` (BOCHS mit `HF_386`). S3 bekommt `HV_PCI` mit 5333h.
+- Test `test/treiberliste.sh` (ohne Emulator).
+
 ## Reihenfolge
 
 | Schritt | Inhalt |
@@ -219,5 +236,6 @@ zu klären ist, wie die Bitte aussieht, bevor die Grafik läuft (Textmodus) und 
 | H1 | `HWBESCHR` in `sdk/RD2DRV.H`, Treiberliste, Nummerierung der Disketten (erledigt 21.12.2026) |
 | H2 | Treiberdiskette: Klasse in `budget.txt`, `mkset.sh`, `mkverteil.sh`, INSTALL, Tests (umgesetzt 21.12.2026, siehe unten) |
 | H3 | `HWBESCHR` in alle vorhandenen Treiber (umgesetzt 21.12.2026, siehe unten) |
+| H3b | Liste der Treiber `TREIBER.LST` mit Bedingungen (umgesetzt 21.12.2026, siehe unten) |
 | H4 | Hardwareverwaltung, „Hardware erkennen...“ in den Optionen, Modusliste der Karte auf der Grafik-Seite |
 | H5 | danach T6 `S3.DRV` als erster Treiber, der nur über diesen Weg kommt |

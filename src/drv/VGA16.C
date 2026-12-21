@@ -678,22 +678,29 @@ static GFXDRVR tab = { { {
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
 #if defined(VGA16)
 #  define HWW "VGA16"
+#  define HWV HV_VGA
 #elif defined(VGA4)
 #  define HWW "VGA4"
+#  define HWV HV_VGA
 #elif defined(EGA4)
 #  define HWW "EGA4"
+#  define HWV HV_EGA
 #elif defined(EGA200)
 #  define HWW "EGA200"
+#  define HWV HV_EGA
 #elif defined(SVGA16)
 #  define HWW "SVGA16"
+#  define HWV HV_VBE
 #elif defined(EGA320)
 #  define HWW "EGA320"
+#  define HWV HV_EGA
 #else
 #  define HWW "EGA"
+#  define HWV HV_EGA
 #endif
 HWB_GRAFIK_PRUEFE
 #if defined(VGA16) || defined(EGA)
-HWB(HB_GRAFIK, HE_SICHER, HF_GRUND, NAME, "System", "Grafik", HWW, d_pruefe)
+HWB(HB_GRAFIK, HE_SICHER, HF_GRUND, NAME, "System", "Grafik", HWW, d_pruefe, HWV, 0, 0)
 #else
-HWB(HB_GRAFIK, HE_SICHER, 0, NAME, "System", "Grafik", HWW, d_pruefe)
+HWB(HB_GRAFIK, HE_SICHER, 0, NAME, "System", "Grafik", HWW, d_pruefe, HWV, 0, 0)
 #endif

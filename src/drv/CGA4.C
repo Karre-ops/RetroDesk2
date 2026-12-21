@@ -348,4 +348,4 @@ static GFXDRVR tab = { { {
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
 HWB_GRAFIK_PRUEFE
-HWB(HB_GRAFIK, HE_SICHER, 0, "CGA 320x200 4", "System", "Grafik", "CGA4", d_pruefe)
+HWB(HB_GRAFIK, HE_SICHER, 0, "CGA 320x200 4", "System", "Grafik", "CGA4", d_pruefe, HV_KEINE, 0, 0)

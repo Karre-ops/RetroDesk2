@@ -74,4 +74,4 @@ static PRNDRV tab = {
     d_open, 8, d_band, d_page, d_close
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
-HWB(HB_DRUCKER, HE_HAND, 0, "Epson 9-Nadel", "Drucker", "Treiber", "EPSON9", 0)
+HWB(HB_DRUCKER, HE_HAND, 0, "Epson 9-Nadel", "Drucker", "Treiber", "EPSON9", 0, HV_KEINE, 0, 0)
