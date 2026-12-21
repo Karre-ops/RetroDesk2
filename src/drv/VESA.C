@@ -60,6 +60,8 @@ static WORD fbw = 640, fbh = 480;
 static KARTE FAR *kt;                              /* Tabelle des Kartentreibers */
 static HMOD kmod;
 static KMODE km;
+static BYTE pb = 1;                                /* Bytes je Punkt: 1, 2 (16 Bit), 4 (32 Bit) */
+static void t_farben(void);
 #elif !defined(MCGA)
 static BYTE vb[512];                               /* VBE-Infoblock / Modusinfo */
 #endif
@@ -118,12 +120,12 @@ static WORD RDEXPORT d_init(WORD param)
     if (!kt || kt->h.typ != DRV_KARTE || kt->h.version < 0x0200 || kt->h.groesse < sizeof(KARTE) || !kt->bank || kt->h.init(0)) { kt = 0; d_done(); return RD_ERR_NOTSUP; }
     k = kt->modes((KMODE FAR *)km2, 16);
     for (i = 0; i < k && i < 16; i++)
-        if (km2[i].bpp == 8 && km2[i].w <= WMAX) {
-            if (!km.w) km = km2[i];                               /* sonst der erste 8-Bit-Modus */
-            if (km2[i].w == w && km2[i].h == h && b == 8) { km = km2[i]; break; }
+        if (km2[i].w <= WMAX && (km2[i].bpp == 8 || km2[i].bpp == 16 || km2[i].bpp == 32)) {
+            if (!km.w && km2[i].bpp == 8) km = km2[i];               /* sonst der erste 8-Bit-Modus */
+            if (km2[i].w == w && km2[i].h == h && km2[i].bpp == b) { km = km2[i]; break; }
         }
     if (!km.w || !kt->schritt || kt->schritt > 64) { d_done(); return RD_ERR_NOTSUP; }
-    fbw = km.w; fbh = km.h; bpl = km.zeile; seg = kt->fenster; schritt = (BYTE)(64 / kt->schritt);
+    fbw = km.w; fbh = km.h; bpl = km.zeile; pb = (BYTE)(km.bpp / 8); seg = kt->fenster; schritt = (BYTE)(64 / kt->schritt);
     altmodus = (BYTE)(int10(0x0F00) & 0x7F);
     if (altmodus > 3 && altmodus != 7) altmodus = 3;
     return 0;
@@ -154,6 +156,9 @@ static void RDEXPORT d_done(void) { }
 static WORD RDEXPORT d_modes(GFXMODE FAR *m, WORD max)
 {
     if (max) { m->w = W; m->h = H; m->bpp = 8; m->farben = 256; m->aspx = 100; m->aspy = ASPY; m->zeilenbytes = W; m->flags = GD_PALETTE | GD_KOPIE1; }
+#if defined(RDFB)
+    if (max && pb > 1) { m->bpp = km.bpp; m->farben = 32767; m->zeilenbytes = W * pb; m->flags = GD_KOPIE1; }   /* GetCaps liefert short */
+#endif
     return 1;
 }
 static void RDEXPORT d_palette(WORD first, WORD n, const COLOR FAR *c);
@@ -165,6 +170,7 @@ static WORD RDEXPORT d_setmode(WORD nr)
 #if defined(RDFB)
     if (kt->setmode(km.nr)) return RD_ERR_NOTSUP;
     bank = 0xFF;
+    if (pb > 1) { t_farben(); return 0; }
 #elif defined(MCGA)
     int10(0x13); bank = 0;                        /* 64000 Bytes: ein Fenster, nie umschalten */
 #else
@@ -185,13 +191,24 @@ static void RDEXPORT d_textmode(void) { int10(altmodus); bank = 0xFF; }
 
 /* ---- Fuellen ---------------------------------------------------------------- */
 #define NURFG 0x80
-static BYTE kz[WMAX + 8];                             /* Zeilenpuffer (Muster, 1-Bit-Quellen, Rollen) */
+#if defined(RDFB)
+#  define KZ (WMAX * 4 + 8)
+#  define TIEF(x) if (pb > 1) { x; return; }
+#else
+#  define KZ (WMAX + 8)
+#  define TIEF(x)
+#endif
+static BYTE kz[KZ];                                /* Zeilenpuffer (Muster, 1-Bit-Quellen, Rollen) */
 /* n Bytes aus q an Schirm x,y: Stuecke bis zum Bankende */
 static void schreib(WORD x, WORD y, const BYTE *q, WORD n)
 {
     BYTE __far *p = va(x, y);
     while (n) { DWORD r = REST(p); WORD k = n > r ? (WORD)r : n; _fmemcpy(p, q, k); q += k; x += k; n -= k; if (n) p = va(x, y); }
 }
+#if defined(RDFB)
+typedef DWORD PKTF;
+#include "RDFBT.C"
+#endif
 /* Verknuepfen n Bytes ab x,y mit v (XOR/OR/AND), wortweise in Assembler */
 void vxor(BYTE __far *p, WORD n, WORD v);
 #pragma aux vxor = "shr cx,1" "jnc w" "xor es:[di],al" "inc di" "w: jcxz e" "l: xor es:[di],ax" "add di,2" "loop l" "e:" parm [es di] [cx] [ax] modify [cx di]
@@ -211,6 +228,7 @@ static void verkn(WORD x, WORD y, WORD n, BYTE c, WORD rop)
 static void zeile(WORD y, WORD x0, WORD x1, BYTE fg, BYTE bg, BYTE mu, WORD rop)   /* mu: Musterzeile, 0xFF = voll */
 {
     BYTE __far *p; WORD x = x0, n = x1 - x0 + 1, k; int beide = rop == ROP_COPY || rop == ROP_MASK;
+    TIEF(t_zeile(y, x0, x1, fg, bg, mu, rop))
     if (rop == NURFG) beide = 0;                  /* Text deckungslos: nur gesetzte Punkte */
     if (rop == ROP_NOT) { verkn(x0, y, n, 0x0F, ROP_XOR); return; }   /* umkehren: Index XOR 0Fh */
     if (rop == ROP_MASK || rop == NURFG) rop = ROP_COPY;
@@ -242,14 +260,21 @@ static void RDEXPORT d_box(short x0, short y0, short x1, short y1, WORD farbe, c
     for (y = y0; y <= y1; y++) zeile(y, x0, x1, (BYTE)farbe, (BYTE)(farbe >> 8), mu ? mu[y & 7] : (BYTE)0xFF, rop);
 }
 static void RDEXPORT d_span(short y, short x0, short x1, WORD farbe, const BYTE FAR *mu, WORD rop) { d_box(x0, y, x1, y, farbe, mu, rop); }
-static void RDEXPORT d_pixel(short x, short y, WORD farbe, WORD rop) { setz(va(x, y), (BYTE)farbe, rop == ROP_MASK ? ROP_COPY : rop); }
-static WORD RDEXPORT d_getpixel(short x, short y) { return *va(x, y); }
+static void RDEXPORT d_pixel(short x, short y, WORD farbe, WORD rop) { TIEF(t_zeile(y, x, x, (BYTE)farbe, 0, 0xFF, rop == ROP_MASK ? ROP_COPY : rop)) setz(va(x, y), (BYTE)farbe, rop == ROP_MASK ? ROP_COPY : rop); }
+static WORD RDEXPORT d_getpixel(short x, short y)
+{
+#if defined(RDFB)
+    if (pb > 1) return t_getpixel(x, y);
+#endif
+    return *va(x, y);
+}
 
 /* ---- Bitmaps ------------------------------------------------------------------ */
 static void RDEXPORT d_put(short x, short y, short w, short h, const BYTE FAR *src, WORD srcbytes,
                            WORD srcbpp, WORD rop, WORD fg, WORD bg)
 {
     WORD r, i;
+    TIEF(t_put(x, y, w, h, src, srcbytes, srcbpp, rop, fg, bg))
     if (w <= 0 || h <= 0) return;
     if (rop == ROP_NOT) { d_box(x, y, x + w - 1, y + h - 1, 0x0F, 0, ROP_XOR); return; }
     for (r = 0; r < (WORD)h; r++, src += srcbytes) {
@@ -278,6 +303,7 @@ static void RDEXPORT d_put(short x, short y, short w, short h, const BYTE FAR *s
 static void RDEXPORT d_get(short x, short y, short w, short h, BYTE FAR *dst, WORD dstbytes)
 {
     WORD r, i;
+    TIEF(t_get(x, y, w, h, dst, dstbytes))
     for (r = 0; r < (WORD)h; r++, dst += dstbytes) {
         BYTE __far *p = va(x, y + r);
         if (REST(p) >= (WORD)w) { _fmemcpy(dst, p, w); continue; }
@@ -288,6 +314,7 @@ static void RDEXPORT d_get(short x, short y, short w, short h, BYTE FAR *dst, WO
 static void RDEXPORT d_copy(short sx, short sy, short w, short h, short dx, short dy)
 {
     short r, st = 1, y0 = 0;
+    TIEF(t_copy(sx, sy, w, h, dx, dy))
     if (dy > sy) { st = -1; y0 = h - 1; }
     for (r = y0; r >= 0 && r < h; r += st) { d_get(sx, sy + r, w, 1, kz, sizeof kz); d_put(dx, dy + r, w, 1, kz, sizeof kz, 8, ROP_COPY, 0, 0); }
 }
@@ -311,6 +338,10 @@ static void RDEXPORT d_glyphs(short x, short y, const WORD FAR *offs, WORD gseg,
 static void RDEXPORT d_palette(WORD first, WORD n, const COLOR FAR *c)
 {
     WORD i;
+#if defined(RDFB)
+    if (first == 0xFFFF) { leb = (const PKTF FAR *)c; nleb = n; return; }   /* RDGDI: Lage der lebenden Farbnummern */
+    if (pb > 1) return;                            /* 16/32 Bit: keine Farbtabelle */
+#endif
     outp(0x3C8, (BYTE)first);
     for (i = 0; i < n && first + i < 256; i++) { COLOR v = c[i]; outp(0x3C9, (BYTE)v >> 2); outp(0x3C9, (BYTE)(v >> 8) >> 2); outp(0x3C9, (BYTE)(v >> 16) >> 2); }
 }
@@ -329,10 +360,11 @@ static void crest(void)
     }
     c_on = 0;
 }
-static void RDEXPORT d_cursorhide(BOOL aus) { if (aus) crest(); }
+static void RDEXPORT d_cursorhide(BOOL aus) { TIEF(if (aus) t_crest()) if (aus) crest(); }
 static void RDEXPORT d_cursor(short x, short y, const BYTE FAR *mb)
 {
     WORD r, k;
+    TIEF(t_cursor(x, y, mb))
     crest();
     c_x = (WORD)x; c_y = (WORD)y;
     c_h = (BYTE)(H - y < 16 ? H - y : 16); c_w = (BYTE)(W - x < 16 ? W - x : 16);
@@ -361,6 +393,10 @@ static COLOR std16(WORD i)
 static BYTE nah(BYTE a, BYTE b) { return (BYTE)((a > b ? a - b : b - a) <= 48); }
 static WORD RDEXPORT d_farbe(COLOR c)
 {
+#if defined(RDFB)
+    if (pb > 1) return t_farbe(c);
+#endif
+    {
     BYTE r = (BYTE)c, g = (BYTE)(c >> 8), b = (BYTE)(c >> 16), m; WORD i; COLOR s;
     if (r == g && g == b) { int k = ((int)r - 3) / 10; if (!r) return 0; if (r == 255) return 15; if (k < 0) k = 0; if (k > 23) k = 23; return (WORD)(232 + k); }
     m = r > g ? r : g; if (b > m) m = b;          /* wie VGA16, wenn die Standardfarbe nahe genug ist */
@@ -368,8 +404,17 @@ static WORD RDEXPORT d_farbe(COLOR c)
     s = std16(i);
     if (nah(r, (BYTE)s) && nah(g, (BYTE)(s >> 8)) && nah(b, (BYTE)(s >> 16))) return i;
     return (WORD)(16 + 36 * ((r + 25) / 51) + 6 * ((g + 25) / 51) + (b + 25) / 51);
+    }
 }
+static COLOR vrgb(WORD i);
 static COLOR RDEXPORT d_rgb(WORD i)
+{
+#if defined(RDFB)
+    if (pb > 1) return t_rgb(i);
+#endif
+    return vrgb(i);
+}
+static COLOR vrgb(WORD i)
 {
     i &= 0xFF;
     if (i < 16) return std16(i);
@@ -378,12 +423,22 @@ static COLOR RDEXPORT d_rgb(WORD i)
     return RGB((i / 36) * 51, (i / 6 % 6) * 51, (i % 6) * 51);
 }
 
+#if defined(RDFB)
+static GFXDRVR tab = { { {
+    { { 'R', 'D', 'R', 'V' }, DRV_GFX, 0x0100, sizeof(GFXDRVR), NAME, d_init, d_done },
+    d_modes, d_setmode, d_textmode,
+    d_span, d_pixel, d_getpixel, d_put, d_get,
+    0, 0, d_copy, d_glyphs, d_palette, d_cursor, d_cursorhide, 0, d_box }, d_farbe, d_rgb },
+    d_rohgr, d_rohget, d_rohput, d_symput
+};
+#else
 static GFXDRVF tab = { {
     { { 'R', 'D', 'R', 'V' }, DRV_GFX, 0x0100, sizeof(GFXDRVF), NAME, d_init, d_done },
     d_modes, d_setmode, d_textmode,
     d_span, d_pixel, d_getpixel, d_put, d_get,
     0, 0, d_copy, d_glyphs, d_palette, d_cursor, d_cursorhide, 0, d_box }, d_farbe, d_rgb
 };
+#endif
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
 static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };
 void FAR * RDAPI RdModInit(void) { return &ex; }

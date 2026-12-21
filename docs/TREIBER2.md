@@ -1,6 +1,6 @@
 # Entwurf: Treiberfassung 2 (Kartentreiber, 16 und 32 Bit Farbe)
 
-Stand 21.12.2026. Umgesetzt: T2 (RDGDI intern DWORD) und T3 (`RDFB.MOD`, `BOCHS.DRV`, 8 Bit, `test/karte.sh`), nicht committet. Branch `2D-und-3D-beschleunigen`, Grundlage `23a3f90`.
+Stand 21.12.2026. Umgesetzt: T2 (RDGDI intern DWORD), T3 (`RDFB.MOD`, `BOCHS.DRV`, 8 Bit) und T4 (16 und 32 Bit, siehe unten), geprüft mit `test/karte.sh`. Branch `2D-und-3D-beschleunigen`, Grundlage `23a3f90`.
 
 ## Entscheidungen (Karsten, 21.12.2026)
 - 16 und 32 Bit Farbe gibt es **nur mit Kartentreiber**. Einen allgemeinen VESA-Treiber für 16 oder 32 Bit gibt es nicht.
@@ -101,6 +101,14 @@ Wie `GFXDRVV` heute, mit diesen Unterschieden:
 - Umkehren (`ROP_NOT`, Zeiger in Software, Markierung): bei 8 Bit wie heute XOR `0Fh`, bei 16 und 32 Bit XOR mit Weiß.
 - Ablage: RDFB verwaltet den Bildspeicher unter dem sichtbaren Bild selbst (Zeilen, erstes Passendes). `vrneu` und `vrfrei` wie heute, nur für alle Farbtiefen.
 - Neu: `info` reicht `KARTEINFO` an RDGDI weiter (Systeminfo, `GetCaps`, RD2/32).
+
+## Umsetzung T4 (21.12.2026): Farbnummern statt DWORD-Schnittstelle
+Abweichend von `GFXDRV2` unten: RDGDI hatte nur noch 26 Bytes Platz in der Datei. Deshalb bleibt die Schnittstelle zwischen RDGDI und RDFB **Fassung 1** (Farben als WORD).
+- RDFB vergibt Farbnummern 0..255. Hinter jeder Nummer steht der echte Punktwert in 16 oder 32 Bit. 0..15 sind fest die 16 Standardfarben (RDGDI nimmt 0 = schwarz, 15 = weiß direkt).
+- Nummern ab 16 werden nach Bedarf vergeben. Nie neu vergeben werden die Nummern, die RDGDI gerade benutzt (Stift, Text, Hintergrund, Pinsel, Musterfarben). Deren Lage meldet RDGDI einmal beim Laden mit `palette(0xFFFF, 6, p)`.
+- Bitmaps im Gerätebild sind echte 16 oder 32 Bit. Symbole legt RDKX bei 16/32 Bit als 8 Bit an (VESA-Farben), RDFB rechnet beim Zeichnen um. Dafür kann RDFB `symput` (Symbole mit Maske) und das rohe Retten von Menühintergründen (`GFXDRVR`).
+- Folge: Zeichenfarben sind höchstens 240 verschiedene zugleich (außer den 16 festen); Bilder haben alle Farben. `GetCaps(CAPS_FARBEN)` liefert bei 16/32 Bit 32767, `PaletteSet` geht nicht.
+- RDGDI wächst dabei um 32 Bytes. Die DWORD-Schnittstelle (`GFXDRV2`) kommt erst, wenn ein Chip mehr braucht.
 
 ## Was sich in RDGDI ändert
 1. Intern DWORD-Farben (Stift, Pinsel, Text, `patf`). Für Treiber der Fassung 1 auf WORD gekürzt, ohne sichtbare Änderung.

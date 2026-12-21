@@ -345,7 +345,7 @@ static WORD farbsym(const char *satz, HINST i, WORD id, WORD bunt, WORD cga, HBM
    Bild im Programm in Schwarz-Weiss. So bekommt ein fremdes Programm mit gleichem Namen nicht unser Symbol (17.12.2026) */
 static WORD symhol(HINST i, WORD id, WORD bpp, WORD cga, HBMP FAR *a, HBMP FAR *b)
 {
-    HMEM r; BYTE FAR *p = 0; const RDBH FAR *k; WORD ok, n, bunt = bpp >= 4 ? bpp : 0;
+    HMEM r; BYTE FAR *p = 0; const RDBH FAR *k; WORD ok, n, bunt = bpp < 4 ? 0 : bpp > 8 ? 8 : bpp;   /* 16/32 Bit: Symbole als 8 Bit (VESA-Farben, RDFB rechnet um) */
     if (farbsym("APPS2SYM.DAT", i, id, bunt, cga, a, b)) return 1;
     if ((r = ResLoad(i, RT_ICON, id)) != 0) p = (BYTE FAR *)MemLock(r);
     k = p ? rdbwahl(p, n = (WORD)MemSize(r), cga, bunt) : 0;

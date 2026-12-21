@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING
  * Keine 2D-Einheit: kf = 0, RDFB.MOD zeichnet alles in Software. Gerade das soll dieser Treiber pruefen.
  * Register ueber Index 1CEh / Daten 1CFh (Kennung B0C0h..B0C5h), Modus und Bank direkt, ohne INT 10h.
- * T3: nur 8 Bit (640x480, 800x600, 1024x768); 16 und 32 Bit folgen in T4. */
+ * Modi 640x480, 800x600, 1024x768 je in 8, 16 (565) und 32 Bit. */
 #include <i86.h>
 #include <conio.h>
 #include <string.h>
@@ -19,6 +19,12 @@ static const KMODE mo[] = {
     { 640, 480, 8, 640, 0, 0, 0, 0, 0, 0, 0 },
     { 800, 600, 8, 800, 0, 0, 0, 0, 0, 0, 1 },
     { 1024, 768, 8, 1024, 0, 0, 0, 0, 0, 0, 2 },
+    { 640, 480, 16, 1280, 11, 5, 5, 6, 0, 5, 3 },      /* 565 */
+    { 800, 600, 16, 1600, 11, 5, 5, 6, 0, 5, 4 },
+    { 1024, 768, 16, 2048, 11, 5, 5, 6, 0, 5, 5 },
+    { 640, 480, 32, 2560, 16, 8, 8, 8, 0, 8, 6 },      /* 0RGB */
+    { 800, 600, 32, 3200, 16, 8, 8, 8, 0, 8, 7 },
+    { 1024, 768, 32, 4096, 16, 8, 8, 8, 0, 8, 8 },
 };
 #define NM (sizeof mo / sizeof mo[0])
 static WORD id, mem64;

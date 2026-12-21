@@ -32,7 +32,15 @@ static GFXDRV FAR *dv;                             /* Treiber oder Bitmap-Tabell
 static BYTE FAR *mb; static WORD mbpr, mw, mh;     /* gesperrte Bitmap */
 static RECT ec[MAXCLIP]; static WORD nec;          /* wirksame Clipliste */
 static DCX *cd;
-static PKT penb, txtb, bkb, brf, patfg, patbg;     /* brf: Pinsel einfarbig; patfg/patbg: bunt mit Muster */
+static PKT fb[6];                                  /* lebende Farben am Stueck: RDFB (16/32 Bit) gibt diese Nummern nicht neu her */
+#define penb fb[0]
+#define txtb fb[1]
+#define bkb fb[2]
+#define brf fb[3]
+#define patfg fb[4]
+#define patbg fb[5]
+#define NFB 6
+/* frueher einzeln; brf: Pinsel einfarbig; patfg/patbg: bunt mit Muster */
 static BYTE pat[8], *patp, brnone;
 static BYTE bunt;
 static PKT weiss = 1;                              /* Ziel Schirm mit 16 Farben: Farbe = Index, weiss = 15 */
@@ -743,7 +751,7 @@ void RDEXPORT g_StretchBlt(HDC d, const RECT FAR *dr, HDC s, const RECT FAR *sr,
              rop, (WORD)(sr->r - sr->l), (WORD)(sr->b - sr->t), (WORD)(dr->r - dr->l), (WORD)(dr->b - dr->t));
 }
 COLOR RDEXPORT g_ColorNearest(HDC h, COLOR c) { DCX *d = getdc(h); bunt = (BYTE)(d && !d->typ && gm.bpp > 1); return bunt ? ((GFXDRVF FAR *)drv)->rgb((WORD)cbit(c)) : cbit(c) ? C_WHITE : C_BLACK; }
-WORD  RDEXPORT g_PaletteSet(HDC h, WORD f, WORD n, const COLOR FAR *c) { (void)h; if (gm.bpp < 4) { SetLastError(RD_ERR_NOTSUP); return 0; } drv->palette(f, n, c); return n; }   /* bunte Treiber haben palette */
+WORD  RDEXPORT g_PaletteSet(HDC h, WORD f, WORD n, const COLOR FAR *c) { (void)h; if (gm.bpp < 4 || gm.bpp > 8) { SetLastError(RD_ERR_NOTSUP); return 0; } drv->palette(f, n, c); return n; }   /* bunte Treiber haben palette */
 
 /* ---- Schirm und Wahl der Grafikart ------------------------------------------
  * Kandidaten in der Reihenfolge der automatischen Wahl. Profil "Komfort" (386 und
@@ -784,6 +792,7 @@ static WORD probe(WORD i, GFXMODE *m, int setzen)
     t = f ? (GFXDRV FAR *)((void FAR * (RDAPI *)(void))f)() : 0;
     if (!t || t->h.typ != DRV_GFX || t->h.groesse < sizeof(GFXDRV) || !t->cursor || !t->box || t->h.init(0)) { ModFree(h); return RD_ERR_NOTSUP; }
     t->modes((GFXMODE FAR *)m, 1);
+    if (m->bpp > 8) t->palette(0xFFFF, NFB, (const COLOR FAR *)fb);   /* Fassung 2: Lage der lebenden Farbnummern */
     if (!setzen) { t->h.done(); ModFree(h); return 0; }
     t->setmode(kand[i].typ == GFX_CGA ? cgamod() : 0);
     drv = t; drvmod = h; gfxtyp = kand[i].typ; kclip = 1;
