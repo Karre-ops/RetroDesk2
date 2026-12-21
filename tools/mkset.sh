@@ -8,7 +8,7 @@ O=out/set; T=obj/set.tmp
 python3 -c "import shutil,os; shutil.rmtree('$T', True); os.makedirs('$T'); os.makedirs('$O', exist_ok=True)"
 K=src/disk/fdkern/KERNEL.SYS; [ -f $K ] || { echo "mkset: $K fehlt (FreeDOS 2046 8086/FAT16, siehe HERKUNFT.TXT)"; exit 1; }
 liste() { awk -v d=$1 '!/^[#@]/ && NF>=4 && $4==d {print $1}' tools/budget.txt; }
-neu() { rm -f $O/$1; mformat -C -f 360 -v "$2" -i $O/$1 ::; }
+neu() { rm -f $O/$1; mformat -C -f 360 -v "$2" -N $(echo "$1" | md5sum | cut -c1-8) -i $O/$1 ::; }   # eigene Seriennummer je Diskette: ohne Wechselleitung (XT) erkennt DOS den Wechsel nur daran (21.12.2026)
 kopie() { img=$1; shift; for f in "$@"; do [ -f out/$f ] || { echo "mkset: out/$f fehlt, nicht auf $img" >&2; continue; }; mcopy -i $O/$img out/$f ::/RD2/; done; }
 txt() { sed 's/$/\r/' "$1" > $T/$2; }
 # Diskette 1
@@ -34,7 +34,7 @@ python3 -c "import zipfile,sys; z=zipfile.ZipFile('$T/PASCAL.ZIP','w',zipfile.ZI
 mcopy -i $O/RD2_4.IMG $T/PASCAL.ZIP ::/SDK/   # Pascal-Teil gepackt (Diskette 4 voll, 24.11.2026): RDZIP entpackt ihn
 mcopy -i $O/RD2_4.IMG $T/COPYING $T/LIZENZ.TXT $T/QUELLEN.TXT ::/
 # Diskette 5 (1,44 MB, ab 386): RD2/32 mit SDK (PLAN_32BIT Schritt 4)
-rm -f $O/RD2_5.IMG; mformat -C -f 1440 -v "RD2 32" -i $O/RD2_5.IMG ::; mmd -i $O/RD2_5.IMG ::/RD2; kopie RD2_5.IMG $(liste Z | grep -v '\.OBJ$')
+rm -f $O/RD2_5.IMG; mformat -C -f 1440 -v "RD2 32" -N $(echo RD2_5.IMG | md5sum | cut -c1-8) -i $O/RD2_5.IMG ::; mmd -i $O/RD2_5.IMG ::/RD2; kopie RD2_5.IMG $(liste Z | grep -v '\.OBJ$')
 mmd -i $O/RD2_5.IMG ::/SDK32; mcopy -i $O/RD2_5.IMG sdk/RD2_32.H sdk/RD32C0.ASM sdk/RD32LIB.C sdk/RD32STUB.C out/RD32C0.OBJ out/RD32C0V.OBJ out/RD32LIB.OBJ out/RD32API.OBJ out/RD32STUB.OBJ out/RD3D.LIB sdk/RD3D.H sdk/RD32INT.H apps/test32/VOLL32.C apps/test32/VOLL32.RC apps/test32/FEN32.C apps/test32/FEN32.RC apps/test32/WUERFEL.C apps/test32/WUERFEL.RC apps/test32/SCHUTZ32.C apps/test32/SCHUTZ32.RC out/RD32C.LIB sdk/RD32C.C apps/test32/TESTC32.C apps/test32/TESTC32.RC out/RD32PRG.OBJ sdk/RD32PRG.C out/RD32M0.OBJ sdk/RD32M0.ASM tools/rd32mod.py apps/test32/TESTM32.C apps/test32/TESTM32.LNK apps/test32/TESTM32.EXP sdk/MKM32.BAT tools/RD32MOD.C out/RD32MOD.EXE apps/test32/TESTMOD.C apps/test32/TESTMOD.RC apps/test32/VESA32.C apps/test/GESAMT.C ::/SDK32/ && mmd -i $O/RD2_5.IMG ::/SDK32/RD32C && mcopy -i $O/RD2_5.IMG sdk/rd32c/*.h ::/SDK32/RD32C/
 mcopy -i $O/RD2_5.IMG $T/COPYING $T/QUELLEN.TXT ::/
 for i in 1 2 3 4 5; do echo "RD2_$i.IMG: $(mdir -i $O/RD2_$i.IMG -/ :: | tail -1)"; done
