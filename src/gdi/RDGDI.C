@@ -591,7 +591,7 @@ HBMP RDEXPORT g_BmpCreate(WORD w, WORD h, WORD bpp)
     if (bpp == BMP_ROH) { bpr = ((GFXDRVR FAR *)drv)->rohgr(7, (short)w);   /* roh: Bildspeicher unveraendert (Menue-Hintergrund) */
         if (((GFXDRV FAR *)drv)->h.groesse >= sizeof(GFXDRVV) && w && h && (vr = ((GFXDRVV FAR *)drv)->vrneu((short)w, (short)h)) != 0) bpr = 0x8000 | vr; }   /* im Bildspeicher: kein RAM */
     else {
-        if ((bpp & 0xFF) != 4 && (bpp & 0xFF) != 8) bpp = 1;   /* 4/8 Bit: nur BitBlt mit dem Schirm, kein Zeichnen hinein */
+        if (!(bpp & 0x3C)) bpp = 1;               /* 4/8/16/32 Bit: nur BitBlt mit dem Schirm, kein Zeichnen hinein (16/32: Kartentreiber, 21.12.2026) */
         bpr = (w * (bpp & 0xFF) + 7) >> 3;        /* w <= MAXBW, kein Ueberlauf */
     }
     if (nv && !vr) { SetLastError(RD_ERR_FULL); return 0; }   /* nur Bildspeicher gewuenscht (Dialoge) */

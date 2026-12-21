@@ -108,6 +108,8 @@ Abweichend von `GFXDRV2` unten: RDGDI hatte nur noch 26 Bytes Platz in der Datei
 - Nummern ab 16 werden nach Bedarf vergeben. Nie neu vergeben werden die Nummern, die RDGDI gerade benutzt (Stift, Text, Hintergrund, Pinsel, Musterfarben). Deren Lage meldet RDGDI einmal beim Laden mit `palette(0xFFFF, 6, p)`.
 - Bitmaps im Gerätebild sind echte 16 oder 32 Bit. Symbole legt RDKX bei 16/32 Bit als 8 Bit an (VESA-Farben), RDFB rechnet beim Zeichnen um. Dafür kann RDFB `symput` (Symbole mit Maske) und das rohe Retten von Menühintergründen (`GFXDRVR`).
 - Folge: Zeichenfarben sind höchstens 240 verschiedene zugleich (außer den 16 festen); Bilder haben alle Farben. `GetCaps(CAPS_FARBEN)` liefert bei 16/32 Bit 32767, `PaletteSet` geht nicht.
+- `BmpCreate` lässt jetzt auch 16 und 32 Bit als Gerätebild zu (vorher wurde daraus 1 Bit). RD2/32 `BufShow` legt bei 16/32 Bit seine Streifen mit 8 Bit an, RDFB rechnet beim Zeigen über die VESA-Farben um.
+- Noch nicht: Ablage im Bildspeicher für 16/32 Bit. Große Menühintergründe passen dann nicht in 64 KB RAM, RD2 zeichnet darunter neu.
 - RDGDI wächst dabei um 32 Bytes. Die DWORD-Schnittstelle (`GFXDRV2`) kommt erst, wenn ein Chip mehr braucht.
 
 ## Was sich in RDGDI ändert

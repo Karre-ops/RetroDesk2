@@ -150,11 +150,13 @@ FARPROC RDAPI ModProc(HMOD m, WORD nummer) { (void)m; (void)nummer; SetLastError
 /* ---- Puffer-Bitmap ------------------------------------------------------------------------------------------ */
 BOOL BufCreate(RDBUF *b, WORD w, WORD h)
 {
-    WORD bpr, z;
+    WORD bpr, z, art = 0; HBMP t;
     b->w = w; b->h = h; b->bmp = 0;
     if (!w || !h || !(b->pix = rd32_alloc((DWORD)w * h))) return FALSE;
+    if ((t = BmpCreate(1, 1, 0)) != 0) {          /* 16/32 Bit (Kartentreiber): Streifen mit 8 Bit, RDFB rechnet beim Zeigen um */
+        WORD __far *th = MemLock(t); if (th && (th[2] & 0xFF) > 8) art = 8; if (th) MemUnlock(t); BmpFree(t); }
     for (z = h; z; z--) {                         /* Streifen: so viele Zeilen, wie in 64 KB passen */
-        if ((b->bmp = BmpCreate(w, z, 0)) != 0) break;
+        if ((b->bmp = BmpCreate(w, z, art)) != 0) break;
         if (z > 8) z = z / 2 + 1;
     }
     if (!b->bmp) { rd32_free(b->pix); b->pix = 0; return FALSE; }
