@@ -13,7 +13,7 @@ waitser() { for i in $(seq ${3:-60}); do [ "$(tr -d '\r' < $SER | grep -ac "$1")
 schritt() { if waitser "$1" ${3:-1} ${4:-90}; then echo "ok     $2"; return 0; else echo "FEHLER $2"; tr -d '\r' < $SER | grep -av "^I[0-9A-F][0-9A-F] " | tail -4; F=1; return 1; fi; }
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 [ -f $V/2_386_144MB/RD2_386A.IMG ] || bash tools/mkverteil.sh >/dev/null || exit 1
-cp $V/2_386_144MB/RD2_386A.IMG obj/i32_a.img; cp $V/2_386_144MB/RD2_386B.IMG obj/i32_b.img
+cp $V/2_386_144MB/RD2_386A.IMG obj/i32_a.img; cp $V/2_386_144MB/RD2_386B.IMG obj/i32_b.img; cp $V/2_386_144MB/RD2_386D.IMG obj/i32_d.img
 HD=obj/i32_hd.img; ZYL=609; NSEK=$((ZYL*16*63-63)); P=$HD@@32256
 python3 - $HD $NSEK $ZYL <<'PY'
 import sys, struct
@@ -46,6 +46,7 @@ schritt "RDFORMAT: fertig" "C: als FAT32 formatiert" 1 300 && { sleep 2; Q "send
 schritt "INSTALL: fortgesetzt" "INSTALL macht von selbst weiter" 1 60
 ok "INSTALL nur einmal" "[ \$(tr -d '\r' < $SER | grep -ac 'INSTALL: Start') -le 1 ]"
 waitser "Diskette 2 (RD2 386 2)" 1 200 && { echo "ok     Diskette 2"; Q "change floppy0 obj/i32_b.img"; sleep 2; Q "sendkey ret"; } || { echo "FEHLER keine Meldung Diskette 2"; F=1; }
+waitser "Treiberdiskette (RD2 TREIBER)" 1 200 && { echo "ok     Treiberdiskette"; Q "change floppy0 obj/i32_d.img"; sleep 2; Q "sendkey ret"; } || { echo "FEHLER keine Meldung Treiberdiskette"; F=1; }   # H2, 21.12.2026
 waitser "Diskette 1 (RD2SYSTEM)" 1 200 && { echo "ok     Diskette 1 zurueck"; Q "change floppy0 obj/i32_a.img"; sleep 2; Q "sendkey ret"; } || { echo "FEHLER keine Meldung Diskette 1"; F=1; }
 # FAT32-Kern: unten per Vergleich von C:\KERNEL.SYS geprueft
 waitser "startf" 1 30 && { sleep 1; Q "sendkey ret"; }

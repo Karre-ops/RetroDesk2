@@ -758,25 +758,25 @@ WORD  RDEXPORT g_PaletteSet(HDC h, WORD f, WORD n, const COLOR FAR *c) { (void)h
  * schneller, oder Profil=KOMFORT in RD2.INI) nimmt Farbe zuerst, "Schnell" (8088/286)
  * nur 1-Bit-Treiber. Von Hand (Menue Grafik, RD2.INI Grafik=, RD /CGA ...) geht jede
  * Art, deren Treiber die Hardware erkennt; sonst gilt die automatische Wahl. */
-typedef struct { const char *drv, *ini; WORD typ; } KAND;   /* bunt: typ ab GFX_EGA; Namen fuer die Liste in RDGDIX */
+typedef struct { const char *drv, *ini; WORD typ; } KAND;   /* drv mit "?": ModLoad fragt nicht nach der Treiberdiskette (H2) */   /* bunt: typ ab GFX_EGA; Namen fuer die Liste in RDGDIX */
 static const KAND kand[] = {
-    { "VGA16.DRV", "VGA16", GFX_VGA16 },
-    { "EGA.DRV",   "EGA", GFX_EGA },
-    { "VESA.DRV",  "VESA", GFX_VESA },
-    { "HGC.DRV",   "HGC", GFX_HGC },
-    { "VGAM.DRV",  "VGA", GFX_VGAMONO },
-    { "CGA.DRV",   "CGA", GFX_CGA },
-    { "EGA320.DRV", "EGA320", GFX_EGA320 },     /* nur von Hand (30.10.2026) */
-    { "EGAM.DRV",  "EGAM", GFX_EGAMONO },       /* ab hier ebenfalls nur von Hand */
-    { "EGA4.DRV",  "EGA4", GFX_EGA4 },
-    { "VGA4.DRV",  "VGA4", GFX_VGA4 },
-    { "EGA200.DRV", "EGA200", GFX_EGA200 },
-    { "SVGA16.DRV", "SVGA16", GFX_SVGA16 },
-    { "MCGA.DRV",  "MCGA", GFX_MCGA },
-    { "VESA800.DRV", "VESA800", GFX_VESA800 },
-    { "VESA1024.DRV", "VESA1024", GFX_VESA1024 },
-    { "CGA4.DRV",  "CGA4", GFX_CGA4 },
-    { "RDFB.MOD",  "KARTE", GFX_KARTE },       /* Kartentreiber (Fassung 2), nur von Hand */
+    { "?VGA16.DRV", "VGA16", GFX_VGA16 },
+    { "?EGA.DRV",   "EGA", GFX_EGA },
+    { "?VESA.DRV",  "VESA", GFX_VESA },
+    { "?HGC.DRV",   "HGC", GFX_HGC },
+    { "?VGAM.DRV",  "VGA", GFX_VGAMONO },
+    { "?CGA.DRV",   "CGA", GFX_CGA },
+    { "?EGA320.DRV", "EGA320", GFX_EGA320 },     /* nur von Hand (30.10.2026) */
+    { "?EGAM.DRV",  "EGAM", GFX_EGAMONO },       /* ab hier ebenfalls nur von Hand */
+    { "?EGA4.DRV",  "EGA4", GFX_EGA4 },
+    { "?VGA4.DRV",  "VGA4", GFX_VGA4 },
+    { "?EGA200.DRV", "EGA200", GFX_EGA200 },
+    { "?SVGA16.DRV", "SVGA16", GFX_SVGA16 },
+    { "?MCGA.DRV",  "MCGA", GFX_MCGA },
+    { "?VESA800.DRV", "VESA800", GFX_VESA800 },
+    { "?VESA1024.DRV", "VESA1024", GFX_VESA1024 },
+    { "?CGA4.DRV",  "CGA4", GFX_CGA4 },
+    { "?RDFB.MOD",  "KARTE", GFX_KARTE },       /* Kartentreiber (Fassung 2), nur von Hand */
 };
 #define NK (sizeof kand / sizeof kand[0])
 static GFXMODE pm;
@@ -787,7 +787,7 @@ static WORD cgamod(void);
 static WORD probe(WORD i, GFXMODE *m, int setzen)
 {
     GFXDRV FAR *t; FARPROC f; HMOD h;
-    if (!(h = ModLoad(kand[i].drv))) return RD_ERR_NOTFOUND;
+    if (!(h = ModLoad(kand[i].drv + (setzen >> 1)))) return RD_ERR_NOTFOUND;   /* 2: fest gewaehlt, darf fragen */
     f = ModProc(h, 1);
     t = f ? (GFXDRV FAR *)((void FAR * (RDAPI *)(void))f)() : 0;
     if (!t || t->h.typ != DRV_GFX || t->h.groesse < sizeof(GFXDRV) || !t->cursor || !t->box || t->h.init(0)) { ModFree(h); return RD_ERR_NOTSUP; }
@@ -829,7 +829,7 @@ static int bildschirm(void)
     if (drv) return 1;
     lesen();
     f = fest();
-    if (f >= 0 && !probe((WORD)f, &gm, 1)) { mausan(); return 1; }
+    if (f >= 0 && !probe((WORD)f, &gm, 2)) { mausan(); return 1; }
     for (i = 0; i < NK; i++)
         if ((kand[i].typ < GFX_EGA || komfort()) && !probe(i, &gm, 1)) { mausan(); return 1; }
     return 0;

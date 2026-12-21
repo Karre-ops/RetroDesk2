@@ -14,9 +14,9 @@ SDK.TXT.
   \SDK\RD2.LIB       library (Open Watcom, medium model)
   \SDK\RDRC.EXE      resource compiler and linker (DOS, runs on the XT)
   \SDK\ICO2RDB.EXE   converts Windows icons (.ICO) (DOS)
-  \SDK\BEISPIEL\     HALLO.C and HALLO.RC: window, menu, mouse clicks; GESAMT.C,
-                     VOLLTEST.C, VESATEST.C, VOLLMAUS.C, TAKTTEST.C, MIXTEST.C,
-                     PRNTEST.C, LISTTEST.C (referred to as apps/test/... below)
+  \SDK\BEISPIEL\     HALLO.C and HALLO.RC: window, menu, mouse clicks; SWAPSAFE.C;
+                     MEHR.ZIP (packed): GESAMT.C, VOLLTEST.C, VESATEST.C, VOLLMAUS.C,
+                     TAKTTEST.C, MIXTEST.C, PRNTEST.C, LISTTEST.C (apps/test/... below)
   \SDK\PASCAL.ZIP    unit RD2.PAS, examples, Pascal guide (German, packed)
 
 
@@ -82,7 +82,7 @@ header, icons, multiple selection), CL_BAUM (tree) and CL_LEISTE (icon
 buttons, text field) with CreateWindow like any other control. The rows of a
 table stay in your program: it asks for the visible ones only with M_ZEILE,
 text = columns separated by tabs. Messages TA_*, BA_*, LE_* in RD2.H, example
-\SDK\BEISPIEL\LISTTEST.C. Needs RDLISTE.MOD (network disk).
+\SDK\BEISPIEL\MEHR.ZIP (LISTTEST.C). Needs RDLISTE.MOD (network disk).
 
 Tabs (2026-12-17, API 2.6): REGISTER "One|Two|Three" in a frame dialog with
 OK and Cancel, plus one DIALOG per page that holds the contents only. On

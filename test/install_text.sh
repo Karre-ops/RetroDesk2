@@ -20,8 +20,8 @@ starten() {
   waitscr "Einrichtung" 120 || { echo "FEHLER keine Einrichtung"; F=1; }
 }
 ende() { waitscr "CONFIG.SYS" 30
-  # Disketten 2/3 (und auf dem 486 die 5) fehlen auf der Testdiskette: Frage "einlegen" mit Esc auslassen (je Diskette eine), erst danach SYS (19.11.2026: RDSYS liegt auf Diskette 3)
-  for i in 1 2 3; do waitscr "einlegen: Enter" 15 || break; $Q "sendkey esc" >/dev/null 2>&1; sleep 1.5; done
+  # Disketten 2/3 (und auf dem 486 die 5) fehlen auf der Testdiskette: Frage "einlegen" mit Esc auslassen (je Diskette eine), erst danach SYS (19.11.2026: RDSYS liegt auf Diskette 3; 21.12.2026: dazu die Treiberdiskette)
+  for i in 1 2 3 4; do waitscr "einlegen: Enter" 15 || break; $Q "sendkey esc" >/dev/null 2>&1; sleep 1.5; done
   waitscr "startfaehig machen" 30 && { $Q "sendkey n" >/dev/null 2>&1; waitscr "nicht startfaehig gemacht" 10 || { echo "FEHLER Frage startfaehig ($1)"; F=1; }; } || { echo "FEHLER keine Frage startfaehig ($1)"; F=1; }; sleep 1
   $Q text > obj/schirm_install$1.txt 2>/dev/null; $Q "sendkey esc" sleep2 "sendkey n" >/dev/null 2>&1; wait $QP; }
 dateien() { mdir $C -b ::/$1 > obj/inst_dir.txt 2>&1

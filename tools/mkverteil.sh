@@ -13,7 +13,7 @@ set -e
 cd "$(dirname "$0")/.."
 V=out/verteilung; T=obj/vt
 python3 -c "import shutil,os; [shutil.rmtree(p, True) for p in ('$V', '$T')]; [os.makedirs(p) for p in ('$T', '$V/1_XT_360KB', '$V/2_386_144MB', '$V/3_FESTPLATTE', '$V/4_CD_USB', '$V/5_XT_720KB')]"
-for i in 1 2 3 4 5; do mkdir $T/d$i; mcopy -s -n -i out/set/RD2_$i.IMG "::/*" $T/d$i/; done
+for i in 1 2 3 4 5 6; do mkdir $T/d$i; mcopy -s -n -i out/set/RD2_$i.IMG "::/*" $T/d$i/; done
 nasm -f bin -o $T/mbr.bin tools/mbr.asm
 cfg() { printf 'INSTALL=%s:\\RD2\\RDKEYB.COM DE\r\nINSTALL=%s:\\RD2\\RDMAUS.COM\r\nINSTALL=%s:\\RD2\\CWSDPMI.EXE -p -s-\r\nSHELL=%s:\\RD2\\RD2.EXE /P %s:\\RD2\\SHELL.EXE\r\n' $1 $1 $1 $1 $1 > $T/CONFIG.$1; }
 cfg A; cfg C
@@ -40,18 +40,22 @@ PY
   done
 }
 # 1: 360 KB
-cp out/set/RD2_1.IMG out/set/RD2_2.IMG out/set/RD2_3.IMG out/set/RD2_4.IMG $V/1_XT_360KB/
+cp out/set/RD2_1.IMG out/set/RD2_2.IMG out/set/RD2_3.IMG out/set/RD2_4.IMG out/set/RD2_6.IMG $V/1_XT_360KB/   # 6: RD2 TREIBER (21.12.2026)
 # 2: 1,44 MB (ab 386)
 diskette $V/2_386_144MB/RD2_386A.IMG 1440 RD2SYSTEM 1 $T/d1/RD2 $T/d2/RD2 $T/d5/RD2
-diskette $V/2_386_144MB/RD2_386B.IMG 1440 "RD2 386 2" 0 $T/d3/RD2 $T/d4/SDK $T/d5/SDK32
+diskette $V/2_386_144MB/RD2_386B.IMG 1440 "RD2 386 2" 0 $T/d3/RD2
+diskette $V/2_386_144MB/RD2_386C.IMG 1440 "RD2 SDK" 0 $T/d4/SDK $T/d5/SDK32   # SDK eigene Diskette, Treiber eigene Diskette (docs/HARDWARE.md, 21.12.2026)
+diskette $V/2_386_144MB/RD2_386D.IMG 1440 "RD2 TREIBER" 0 $T/d6/TREIBER
 # 5: 720 KB (8088 bis 286 mit 3,5-Zoll-DD-Laufwerk; C nur ab 386)
 diskette $V/5_XT_720KB/RD2_720A.IMG 720 RD2SYSTEM 2 $T/d1/RD2 $T/d2/RD2
-diskette $V/5_XT_720KB/RD2_720B.IMG 720 "RD2 NETZ" 0 $T/d3/RD2 $T/d4/SDK
+diskette $V/5_XT_720KB/RD2_720B.IMG 720 "RD2 NETZ" 0 $T/d3/RD2
 diskette $V/5_XT_720KB/RD2_720C.IMG 720 "RD2 32" 0 $T/d5/RD2 $T/d5/SDK32
+diskette $V/5_XT_720KB/RD2_720D.IMG 720 "RD2 EXTRA" 0 $T/d4/SDK
+diskette $V/5_XT_720KB/RD2_720E.IMG 720 "RD2 TREIBER" 0 $T/d6/TREIBER
 # 3: Festplatte (ZIP)
 R=$T/ftp bash tools/mkftp.sh >/dev/null; cp $T/ftp/RD2_HDD.ZIP $V/3_FESTPLATTE/
 # 4: CD (2,88-MB-Abzug + Ordner RD2) und USB (Festplattenabbild)
-diskette $T/RD2_288.IMG 2880 RD2SYSTEM 1 $T/d1/RD2 $T/d2/RD2 $T/d3/RD2 $T/d5/RD2 $T/d4/SDK $T/d5/SDK32
+diskette $T/RD2_288.IMG 2880 RD2SYSTEM 1 $T/d1/RD2 $T/d2/RD2 $T/d3/RD2 $T/d5/RD2 $T/d4/SDK $T/d5/SDK32 $T/d6/TREIBER
 python3 - $T/RD2_288.IMG obj/hd $V/4_CD_USB/RD2_CD.ISO <<'PY'
 import sys, os, pycdlib
 boot, baum, aus = sys.argv[1:4]
@@ -80,8 +84,8 @@ open(img, 'wb').write(bytes(mbr) + bytes(62*512) + bytes(p))
 PY
 rm -f $T/usb.part
 mcopy -i $P $K32 ::/KERNEL.SYS; mcopy -i $P $T/CONFIG.C ::/CONFIG.SYS; mcopy -i $P $T/d1/COPYING $T/d1/LIZENZ.TXT $T/d1/QUELLEN.TXT ::/
-mmd -i $P ::/RD2; mmd -i $P ::/RD2/K16; mcopy -i $P $T/d1/KERNEL.SYS ::/RD2/K16/KERNEL.SYS; for d in 1 2 3 5; do mcopy -o -i $P $T/d$d/RD2/* ::/RD2/; done; mcopy -s -i $P $T/d4/SDK $T/d5/SDK32 ::/
+mmd -i $P ::/RD2; mmd -i $P ::/RD2/K16; mcopy -i $P $T/d1/KERNEL.SYS ::/RD2/K16/KERNEL.SYS; for d in 1 2 3 5; do mcopy -o -i $P $T/d$d/RD2/* ::/RD2/; done; mcopy -s -i $P $T/d4/SDK $T/d5/SDK32 $T/d6/TREIBER ::/
 sed 's/$/\r/' tools/dist/VERTEIL.TXT > $V/LIESMICH.TXT
 (cd $V && find . -type f ! -name SHA256.TXT ! -name LIESMICH.TXT | sort | sed 's|^\./||' | xargs sha256sum > SHA256.TXT)
 for f in $(cd $V && find . -type f | sort); do printf '%-34s %9d\n' "${f#./}" $(stat -c %s $V/$f); done
-for f in 2_386_144MB/RD2_386A.IMG 2_386_144MB/RD2_386B.IMG 5_XT_720KB/RD2_720A.IMG 5_XT_720KB/RD2_720B.IMG 5_XT_720KB/RD2_720C.IMG; do echo "$f: frei $(minfo -i $V/$f :: 2>/dev/null | true; mdir -i $V/$f :: | tail -1)"; done
+for f in 2_386_144MB/RD2_386A.IMG 2_386_144MB/RD2_386B.IMG 2_386_144MB/RD2_386C.IMG 2_386_144MB/RD2_386D.IMG 5_XT_720KB/RD2_720A.IMG 5_XT_720KB/RD2_720B.IMG 5_XT_720KB/RD2_720C.IMG 5_XT_720KB/RD2_720D.IMG 5_XT_720KB/RD2_720E.IMG; do echo "$f: frei $(minfo -i $V/$f :: 2>/dev/null | true; mdir -i $V/$f :: | tail -1)"; done

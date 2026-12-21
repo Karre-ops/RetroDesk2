@@ -168,15 +168,47 @@ static WORD reload(WORD m)
     }
 }
 
+/* Treiber fehlt im RD2-Ordner: aus <Laufwerk>:\TREIBER\ laden; auf Diskette um "RD2 TREIBER" bitten und danach um die
+ * vorige Diskette (docs/HARDWARE.md, Treiberdiskette, 21.12.2026). */
+static BYTE still;                                /* ModLoad("?NAME"): nicht nach der Treiberdiskette fragen */
+static WORD treiber(WORD m)
+{
+    MODUL *x = &md[m]; WORD e, i, d; DWORD sn = 0; static char lab[12], nm[13]; char *p, *q;
+    if (x->path[1] != ':') return RD_ERR_NOTFOUND;
+    for (p = q = x->path; *p; p++) if (*p == '\\') q = p + 1;
+    for (i = 0; i < 12 && q[i]; i++) nm[i] = q[i];
+    nm[i] = 0;
+    /* nur Treiber (*.DRV, RDFB.MOD): fehlende Zusatzmodule (RDSYMB, SHELLX ...) bleiben stilles NOTFOUND */
+    if (i < 5 || ((nm[i-4] | 0x20) != '.' || (nm[i-3] | 0x20) != 'd' || (nm[i-2] | 0x20) != 'r' || (nm[i-1] | 0x20) != 'v')) {
+        static const char fb[] = "RDFB.MOD"; for (e = 0; fb[e] && (nm[e] & 0xDF) == (fb[e] & 0xDF); e++) ;
+        if (fb[e] || nm[e]) return RD_ERR_NOTFOUND;
+    }
+    p = x->path + 2; q = "\\TREIBER\\";
+    while (*q) *p++ = *q++;
+    for (i = 0; nm[i]; ) *p++ = nm[i++];
+    *p = 0; d = (WORD)((x->path[0] | 0x20) - 'a');
+    if (d < 2) k_media(d, &sn, lab);
+    while ((e = load(m)) == RD_ERR_NOTFOUND && d < 2 && !still)
+        if (!k_askdisk(d, "RD2 TREIBER")) { e = RD_ERR_NODISK; break; }
+    if (d < 2) {
+        if (!e) { x->drive = (BYTE)(d + 1); k_media(d, &x->serial, x->label); }   /* fuer reload */
+        if (sn) DiskRequest(d + 1, sn, lab);      /* vorige Diskette zurueck */
+    }
+    return e;
+}
 HMOD RDK ModLoad(LPCSTR name)
 {
     WORD m, n = 0, i, e; LPCSTR s; MODUL *x;
+    if ((still = (BYTE)(*name == '?')) != 0) name++;
     for (s = name; *s; s++) if (*s == ':' || *s == '\\') break;
     for (m = 1; m <= MAXMOD && !md[m].used; m++) ;
     /* schon geladen? (gleicher Pfad) */
     for (i = 1; i <= MAXMOD; i++) if (md[i].used) {
         const char *a = md[i].path; LPCSTR b = name; WORD j = 0;
-        if (!*s) { const char *h = k_home; while (*h && *a == *h) a++, h++; if (*h) continue; }
+        if (!*s) {
+            const char *h = k_home; while (*h && *a == *h) a++, h++;
+            if (*h) { h = "\\TREIBER\\"; a = md[i].path + 2; while (*h && *a == *h) a++, h++; if (*h || md[i].path[1] != ':') continue; }   /* oder aus <LW>:\TREIBER\ */
+        }
         while (*a && *b && (*a | 0x20) == (*b | 0x20)) a++, b++, j++;
         if (!*a && !*b) { md[i].refs++; return i; }
     }
@@ -191,7 +223,7 @@ HMOD RDK ModLoad(LPCSTR name)
         WORD d = (WORD)((x->path[0] | 0x20) - 'a');
         if (d < 2 && !k_media(d, &x->serial, x->label)) x->drive = (BYTE)(d + 1);
     }
-    if ((e = load(m)) != 0) { x->used = 0; return FAIL(e); }
+    if ((e = load(m)) != 0 && (e != RD_ERR_NOTFOUND || *s || (e = treiber(m)) != 0)) { x->used = 0; return FAIL(e); }
     return m;
 }
 /* Modul wirklich entfernen, wenn niemand es mehr braucht und kein Aufruf darin laeuft */

@@ -146,6 +146,35 @@ static BOOL einlegen(const char *marke, WORD txt) /* Diskette mit der Datei mark
     }
     return TRUE;
 }
+/* Nur gebrauchte Treiber (docs/HARDWARE.md, 21.12.2026): RD2.INI der Quelle sagt, welche. Sie liegen in quelle\TREIBER\
+   (Festplattenordner) oder X:\TREIBER\ (CD-Abzug, Treiberdiskette "RD2 TREIBER", nach der gefragt wird). */
+static void treiber(void)
+{
+    static const char *const grund[] = { "AUTO", "CGA", "HGC", "VGA", "VGA16", "EGA", "SPEAKER", 0 };
+    char n[4][13], w[13], q[80]; WORD i, k = 0, j; BOOL frag = TRUE;
+    cpy(z2, quelle); cat(z2, "RD2.INI");
+    for (i = 0; i < 3; i++) {
+        ProfileGetStr(z2, i == 2 ? "Drucker" : "System", i == 0 ? "Grafik" : i == 1 ? "Sound" : "Treiber", i == 0 ? "AUTO" : i == 1 ? "SPEAKER" : "EPSON9", w, 9);
+        strupr(w);
+        if (i == 0 && !strcmp(w, "KARTE")) { cpy(n[k++], "RDFB.MOD"); ProfileGetStr(z2, "System", "Karte", "", n[k], 13); if (n[k][0]) k++; continue; }
+        for (j = 0; grund[j] && strcmp(w, grund[j]); j++) ;
+        if (!grund[j] && w[0]) { cpy(n[k], w); cat(n[k++], ".DRV"); }
+    }
+    for (i = 0; i < k; i++) {
+        cpy(z2, ziel); cat(z2, n[i]);
+        if (gibts(z2)) continue;
+        cpy(q, quelle); cat(q, "TREIBER");
+        if (FileAttr(q, 0, 0) == 0xFFFF) { q[0] = quelle[0]; q[1] = ':'; q[2] = 0; cat(q, "\\TREIBER"); }
+        cat(q, "\\"); cat(q, n[i]);
+        while (!gibts(q) && (quelle[0] & 0xDF) <= 'B' && frag) {
+            DbgPrint(StrGet(hi, 29));
+            if (MsgBox(dl, StrGet(hi, 29), StrGet(hi, 1), MB_OKCANCEL | MB_INFO) != ID_OK) frag = FALSE;
+            malen();
+        }
+        DbgPrint("INSTALL: Treiber"); DbgPrint(n[i]);
+        if (kopieren(q, z2, 0)) ndat++; else { nfehl++; DbgPrint("INSTALL: Fehler"); }
+    }
+}
 static BOOL ordner(void)                          /* Ebene fuer Ebene; ziel endet mit '\' */
 {
     char d[64]; WORD i; FINDDATA fd;
@@ -350,9 +379,11 @@ static void install2(void)
             if (einlegen(mk[n], gross ? 28 : n < 2 ? 4 + n : 27)) { CursorBusy(TRUE); diskette(); sdk(); } else CursorBusy(TRUE);
         }
         CursorBusy(FALSE);
+        treiber();                                /* Treiberdiskette nur, wenn ein Treiber gebraucht wird */
         einlegen("RD2.EXE", 6);                    /* RD2 laeuft von Diskette 1: zurueck, bevor es weitergeht */
         CursorBusy(TRUE);
     }
+    else treiber();                               /* Festplattenordner: quelle\TREIBER\ */
     dnr = 3; gesamt = fertig = 0; balken();
     ini();
     c = DlgChecked(dl, ID_CFG) ? config() : -2;

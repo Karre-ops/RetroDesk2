@@ -12,7 +12,7 @@ waitser() { for i in $(seq ${3:-60}); do [ "$(tr -d '\r' < $SER | grep -c "$1")"
 schritt() { if waitser "$1" ${3:-1} ${4:-90}; then echo "ok     $2"; return 0; else echo "FEHLER $2"; tr -d '\r' < $SER | tail -4; F=1; return 1; fi; }
 for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*) grep -qa "${S:-$SOCK}" $p/cmdline 2>/dev/null && kill ${p#/proc/} 2>/dev/null;; esac; done
 bash tools/mkset.sh >/dev/null 2>&1 || { echo "FEHLER mkset"; exit 1; }
-for i in 1 2 3; do cp out/set/RD2_$i.IMG obj/ifmt$i.img; done
+for i in 1 2 3 6; do cp out/set/RD2_$i.IMG obj/ifmt$i.img; done
 HD=obj/ifmt_hd.img; bash tools/mkhd.sh $HD >/dev/null
 dd if=test/daten/mbr_rdfdisk.bin of=$HD conv=notrunc 2>/dev/null
 C="-i $HD@@32256"
@@ -35,6 +35,7 @@ schritt "Diskette 1 (RD2SYSTEM)" "Diskette 1 zurueck" && { Q "change floppy0 obj
 schritt "INSTALL: formatiert" "Installer sieht leere Platte"
 for d in 2 3; do schritt "Diskette $d (RD2" "Diskette $d" $([ $d = 2 ] && echo 2 || echo 1) && { Q "change floppy0 obj/ifmt$d.img"; sleep 2; Q "sendkey ret"; }; done
 schritt "Diskette 5 (RD2" "Diskette 5 (ab 386) ausgelassen" && { Q "sendkey esc"; sleep 2; Q "sendkey ret"; }   # QEMU-Vorgabe-CPU ist ein 386+
+schritt "Treiberdiskette (RD2 TREIBER)" "Treiberdiskette" 1 120 && { Q "change floppy0 obj/ifmt6.img"; sleep 2; Q "sendkey ret"; }   # H2, 21.12.2026
 schritt "Diskette 1 (RD2SYSTEM)" "Diskette 1 wieder" 2 && { Q "change floppy0 obj/ifmt1.img"; sleep 2; Q "sendkey ret"; }
 waitser "startf" 1 60 && { sleep 1; Q "sendkey ret"; }
 waitser "Diskette 1 drin lassen" 1 60 && { sleep 1; Q "sendkey ret"; }

@@ -6,26 +6,34 @@ passt. Installation immer: starten, im Setup "I" waehlen.
 
 1_XT_360KB     PC XT, 8088/V20, 286 (16 Bit), 360-KB-Laufwerk
   RD2_1.IMG    Diskette 1 RD2SYSTEM: bootfaehig, FreeDOS-Kern, RD2, Setup
-  RD2_2.IMG    Diskette 2 RD2 PROG: Programme, FDISK, FORMAT, Treiber
+  RD2_2.IMG    Diskette 2 RD2 PROG: Programme, FDISK, FORMAT, Grundtreiber
   RD2_3.IMG    Diskette 3 RD2 NETZ: Netzwerk, Dateimanager, ZIP, IRC, FreeCOM
   RD2_4.IMG    Diskette 4 RD2 EXTRA: SDK fuer C und Pascal
+  RD2_6.IMG    Diskette 6 RD2 TREIBER: weitere Treiber (Grafik, Klang, Drucker).
+               Installiert wird nur, was erkannt oder gewaehlt ist; RD2 bittet
+               um diese Diskette, wenn es einen Treiber braucht.
+  (Diskette 5 RD2 32 gibt es nur im 1,44-MB-Format, siehe 2_386_144MB.)
 
 2_386_144MB    386, 486, Pentium (16 und 32 Bit), 1,44-MB-Laufwerk
   RD2_386A.IMG Diskette 1 RD2SYSTEM: bootfaehig (FAT32-Kern), System,
-               Programme, Treiber, RD2/32, CWSDPMI
-  RD2_386B.IMG Diskette 2 RD2 386 2: Netzwerk, SDK, SDK32
+               Programme, Grundtreiber, RD2/32, CWSDPMI
+  RD2_386B.IMG Diskette 2 RD2 386 2: Netzwerk
+  RD2_386C.IMG Diskette 3 RD2 SDK: SDK und SDK32
+  RD2_386D.IMG Diskette 4 RD2 TREIBER: weitere Treiber, auch Kartentreiber
   Laeuft auch auf 8088 und 286, dann ohne 32-Bit-Teile.
 
 5_XT_720KB     PC XT, 8088/V20, 286 mit 720-KB-Laufwerk (3,5 Zoll DD)
   RD2_720A.IMG Diskette 1 RD2SYSTEM: bootfaehig, FreeDOS-Kern, RD2, Setup,
-               Programme, FDISK, FORMAT, Treiber
+               Programme, FDISK, FORMAT, Grundtreiber
   RD2_720B.IMG Diskette 2 RD2 NETZ: Netzwerk, Dateimanager, ZIP, IRC,
-               FreeCOM, SDK. Das Setup fragt nach "Diskette 3 (RD2 NETZ)".
+               FreeCOM. Das Setup fragt nach "Diskette 3 (RD2 NETZ)".
   RD2_720C.IMG Diskette 3 RD2 32: RD2/32 und SDK32, nur ab 386. Das Setup
                fragt nach "Diskette 5 (RD2 32)".
+  RD2_720D.IMG Diskette 4 RD2 EXTRA: SDK fuer C und Pascal
+  RD2_720E.IMG Diskette 5 RD2 TREIBER: weitere Treiber
 
 3_FESTPLATTE   Jeder Rechner mit DOS 5 oder neuer
-  RD2_HDD.ZIP  Ordner RD2 mit allem und RD2INST.BAT. Ordner auf den Ziel-PC
+  RD2_HDD.ZIP  Ordner RD2 mit allem (Treiber in RD2\TREIBER) und RD2INST.BAT. Ordner auf den Ziel-PC
                bringen (FTP, Netz, CF-Karte), z. B. als C:\RD2NEU, dann
                C:\RD2NEU\RD2INST aufrufen (nicht C:\RD2, das ist das Ziel).
 

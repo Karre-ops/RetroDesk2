@@ -173,12 +173,33 @@ bleibt trotzdem eigene Diskette 4 (entschieden).
 die Treiberdiskette („RD2 TREIBER“) und lädt ihn von dort. ModLoad merkt sich schon heute Diskettenname und Seriennummer;
 zu klären ist, wie die Bitte aussieht, bevor die Grafik läuft (Textmodus) und danach (Meldung).
 
+## H2: Umsetzung (21.12.2026)
+
+- `tools/budget.txt`: Klasse **H** (RD2 TREIBER, 360 KB) für alle Treiber außer den Grundtreibern. Grundtreiber
+  bleiben: CGA, HGC, VGAM, SPEAKER auf der Systemdiskette, VGA16 und EGA auf der Programmdiskette.
+- `tools/mkset.sh`: neue Diskette `RD2_6.IMG` „RD2 TREIBER“ mit Ordner `\TREIBER`. Auf Diskette 4 (SDK) liegen die
+  größeren Beispiele jetzt gepackt in `SDK\BEISPIEL\MEHR.ZIP`, sonst war sie voll.
+- `tools/mkverteil.sh`: 1,44 MB A, B, **C SDK**, **D RD2 TREIBER**; 720 KB A, B, C, **D SDK**, **E RD2 TREIBER**;
+  CD, USB und ZIP mit Ordner `TREIBER`.
+- Kern (`src/kern/MOD.C`): fehlt ein Treiber im RD2-Ordner, lädt `ModLoad` ihn aus `<Laufwerk>:\TREIBER\`. Auf
+  Diskette bittet RD2 um „RD2 TREIBER“ und danach um die vorige Diskette.
+- Gefragt wird nur bei Treibern (`*.DRV`, `RDFB.MOD`) und nur, wenn der Treiber fest gewählt ist. Fehlende
+  Zusatzmodule (etwa RDSYMB) und das Durchprobieren bei `Grafik=AUTO` oder in der Liste der Optionen fragen nicht:
+  RDGDI ruft dafür `ModLoad("?NAME")` auf, das `?` heißt „nicht nach der Treiberdiskette fragen“.
+- INSTALL und RD2SETUP (Textweg): kopieren nur die Treiber, die in `RD2.INI` gewählt sind (`Grafik=`, `Karte=`,
+  `Sound=`, `[Drucker] Treiber=`), von der Treiberdiskette oder aus `TREIBER`.
+- Tests: `install`, `install_text`, `verteil` kennen die Frage nach der Treiberdiskette; neu `test/treiberdisk.sh`
+  (Treiber zur Laufzeit von der Treiberdiskette).
+- Kosten: RD2.EXE und INSTALL.EXE je +1 KB auf der Systemdiskette (frei dort jetzt 4 KB). Programmdiskette 90 KB frei.
+- Zu klären: Eine Diskette, die das Laufwerk nicht lesen kann (im Test: 360-KB-Abbild im 1,44-MB-Laufwerk von QEMU),
+  führt nicht zur erneuten Bitte um „RD2 TREIBER“, sondern RD2 gibt den Treiber auf. Auf echter Hardware nicht geprüft.
+
 ## Reihenfolge
 
 | Schritt | Inhalt |
 |---|---|
 | H1 | `HWBESCHR` in `sdk/RD2DRV.H`, Treiberliste, Nummerierung der Disketten (erledigt 21.12.2026) |
-| H2 | Treiberdiskette: Klasse in `budget.txt`, `mkset.sh`, `mkverteil.sh`, INSTALL, Tests |
+| H2 | Treiberdiskette: Klasse in `budget.txt`, `mkset.sh`, `mkverteil.sh`, INSTALL, Tests (umgesetzt 21.12.2026, siehe unten) |
 | H3 | `HWBESCHR` in alle vorhandenen Treiber (zuerst BOCHS, SB, AdLib, VESA) |
 | H4 | Hardwareverwaltung, „Hardware erkennen...“ in den Optionen, Modusliste der Karte auf der Grafik-Seite |
 | H5 | danach T6 `S3.DRV` als erster Treiber, der nur über diesen Weg kommt |

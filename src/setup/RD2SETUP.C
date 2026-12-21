@@ -636,6 +636,28 @@ static void weitere(const char *ziel, int y)      /* SPEC 12: Disketten 2 (Progr
         sprintf(z, "Diskette %s: %d Dateien kopiert%s.", nm[d], k, fehl ? ", FEHLER" : ""); zeile(y, z);
     }
 }
+static void tpfad(char *v, const char *n)        /* Treiber: quelle\TREIBER\ (Festplattenordner), sonst X:\TREIBER\ (docs/HARDWARE.md) */
+{
+    unsigned a; sprintf(v, "%sTREIBER", quelle);
+    if (_dos_getfileattr(v, &a)) sprintf(v, "%c:\\TREIBER", quelle[0]);
+    strcat(v, "\\"); strcat(v, n);
+}
+static void treiber(const char *ziel, int y)     /* nur gebrauchte Treiber: Grafik, Klang, Drucker (Vorgabe EPSON9) */
+{
+    const char *w[3]; char n[13], v[80], z[80]; int i, frag = 1;
+    w[0] = p[P_GRAFIK].wert[p[P_GRAFIK].v]; w[1] = p[P_KLANG].wert[p[P_KLANG].v]; w[2] = "EPSON9";
+    for (i = 0; i < 3; i++) {
+        sprintf(z, " %s ", w[i]); if (strstr(" AUTO CGA HGC VGA VGA16 EGA SPEAKER KEINE ", z)) continue;   /* Grundtreiber */
+        sprintf(n, "%.8s.DRV", w[i]); sprintf(z, "%s%s", ziel, n);
+        if (gibts(z)) continue;
+        tpfad(v, n);
+        while (!gibts(v) && (quelle[0] & 0xDF) <= 'B' && frag) {
+            zeile(y, "Treiberdiskette (RD2 TREIBER) einlegen: Enter = weiter, Esc = auslassen");
+            if ((taste() & 0xFF) == 27) frag = 0;
+        }
+        sprintf(z, kopieren(v, z) ? "Treiber %s kopiert." : "Treiber %s: FEHLER", n); zeile(y, z);
+    }
+}
 static void installieren(void)
 {
     char ziel[64], nach[80], z[80]; int i, k = 0, fehl = 0, y = 19;
@@ -660,6 +682,7 @@ static void installieren(void)
         sprintf(nach, "%c:\\RD2\\K16\\KERNEL.SYS", quelle[0]); if (!gibts(nach) || fat32c()) sprintf(nach, "%c:\\KERNEL.SYS", quelle[0]);
         if (!gibts(nach) || !kopieren(nach, z)) z[0] = 0; } else z[0] = 0;
     weitere(ziel, y + 5);
+    treiber(ziel, y + 5);
     if (z[0]) { startfaehig('C', y + 4, ziel); remove(z); }   /* G24: nur C: startet (aktive Partition der 1. Platte) */
     sprintf(nach, "%sRD2.INI", ziel);
     sprintf(z, "%sPAPIERK.EXE", ziel);           /* Papierkorb-Symbol auf den Schreibtisch (nur neue PROGRAMM.LST) */
@@ -703,7 +726,8 @@ int main(int argc, char **argv)
     strcpy(quelle, argv[0]); s = strrchr(quelle, '\\'); if (s) s[1] = 0; else quelle[0] = 0;
     sprintf(ini, "%sRD2.INI", quelle);
     { char v[80]; sprintf(v, "%sVGA16.DRV", quelle); quelle_vga16 = (WORD)(_dos_findfirst(v, _A_NORMAL, (struct find_t *)buf) == 0); }
-    { char v[80]; sprintf(v, "%sVESA.DRV", quelle); quelle_vesa = (WORD)(_dos_findfirst(v, _A_NORMAL, (struct find_t *)buf) == 0); }
+    { char v[80]; sprintf(v, "%sVESA.DRV", quelle); quelle_vesa = (WORD)(_dos_findfirst(v, _A_NORMAL, (struct find_t *)buf) == 0);
+      if (!quelle_vesa) { tpfad(v, "VESA.DRV"); quelle_vesa = (WORD)gibts(v); } }   /* Treiber im Ordner TREIBER (CD, Festplattenordner) */
     erkennen(-1);
     ini_lesen(ini);
     if (aut) {

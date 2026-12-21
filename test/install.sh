@@ -14,7 +14,7 @@ waitser() { for i in $(seq ${3:-60}); do [ "$(tr -d '\r' < $SER | grep -c "$1")"
 png() { python3 -c "from PIL import Image; Image.open('$1.ppm').save('$1.png')" 2>/dev/null; }
 for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*) grep -qa "${S:-$SOCK}" $p/cmdline 2>/dev/null && kill ${p#/proc/} 2>/dev/null;; esac; done
 bash tools/mkset.sh >/dev/null 2>&1 || { echo "FEHLER mkset"; exit 1; }
-for i in 1 2 3; do cp out/set/RD2_$i.IMG obj/inst$i.img; done
+for i in 1 2 3 6; do cp out/set/RD2_$i.IMG obj/inst$i.img; done
 . test/xbedarf.sh; xbedarf obj/inst1.img   # Diskette 1: 2 und 3 sind voll (3 seit JOYSTICK.EXE, 18.12.2026)
 HD=obj/inst_hd.img; bash tools/mkhd.sh $HD >/dev/null
 dd if=test/daten/mbr_rdfdisk.bin of=$HD conv=notrunc 2>/dev/null
@@ -42,6 +42,8 @@ for d in 2 3; do
 done
 if waitser "Diskette 5 (RD2" 1 120; then echo "ok     Meldung: Diskette 5 (ab 386) einlegen, ausgelassen"; Q "sendkey esc"; sleep 2; Q "sendkey ret"
 else echo "FEHLER keine Meldung fuer Diskette 5 auf dem 486"; F=1; fi
+if waitser "Treiberdiskette (RD2 TREIBER)" 1 120; then echo "ok     Meldung: Treiberdiskette einlegen"; Q "change floppy0 obj/inst6.img"; sleep 2; Q "sendkey ret"   # nur gebrauchte Treiber (H2, 21.12.2026)
+else echo "FEHLER keine Meldung fuer die Treiberdiskette"; F=1; fi
 if waitser "Diskette 1 (RD2SYSTEM)" 1 120; then echo "ok     Meldung: Diskette 1 wieder einlegen"; Q "change floppy0 obj/inst1.img"; sleep 2; Q "sendkey ret"
 else echo "FEHLER keine Meldung fuer Diskette 1"; F=1; fi
 if [ $FALL = 2 ]; then
@@ -63,11 +65,12 @@ fi
 sleep 2; Q quit; wait $QP 2>/dev/null
 P=$HD@@32256
 K=KERNEL.SYS; [ $FALL = 2 ] && K=
-for f in $K CONFIG.SYS RD2/RD2.EXE RD2/SHELL.EXE RD2/RDMAUS.COM RD2/RD2.INI RD2/FARBSYM.DAT RD2/VGA16.DRV RD2/RDFDISK.EXE RD2/RDNET.EXE RD2/RDDATEI.EXE RD2/DATFTP.MOD RD2/RDPACK.MOD RD2/INSTALL.EXE; do
+for f in $K CONFIG.SYS RD2/RD2.EXE RD2/SHELL.EXE RD2/RDMAUS.COM RD2/RD2.INI RD2/FARBSYM.DAT RD2/VGA16.DRV RD2/RDFDISK.EXE RD2/RDNET.EXE RD2/RDDATEI.EXE RD2/DATFTP.MOD RD2/RDPACK.MOD RD2/INSTALL.EXE RD2/EPSON9.DRV; do
   mdir -i $P ::/$f >/dev/null 2>&1 || { echo "FEHLER C:\\$f fehlt"; F=1; }
 done
 [ $F = 0 ] && echo "ok     Dateien aller drei Disketten${K:+ und KERNEL.SYS} auf C:"
 xbpruef "-i $P" RD2
+mdir -i $P ::/RD2/SB.DRV >/dev/null 2>&1 || mdir -i $P ::/RD2/VESA800.DRV >/dev/null 2>&1 && { echo "FEHLER ungebrauchte Treiber installiert"; F=1; } || echo "ok     nur gebrauchte Treiber (EPSON9 ja, SB und VESA800 nein)"
 grep -q "INSTALL: weggelassen" <(tr -d '\r' < $SER) && echo "ok     INSTALL meldet weggelassen" || { echo "FEHLER keine Meldung weggelassen"; F=1; }
 mtype -i $P ::/CONFIG.SYS | tr -d '\r' > obj/inst_config.sys
 if [ $FALL = 1 ]; then

@@ -1,13 +1,13 @@
 # RD2 Groessengrenzen (Phase 0). Der Build prueft ab Phase 1 jede Zeile.
 # Spalten: Datei  max_Bytes_auf_Diskette  max_KB_im_Speicher  Diskette  Beschreibung
-# Diskette (360 KB seit 24.10.2026): S = Systemdiskette (bootfaehig), P = Programme, N = Netz, D = SDK, Z = RD2 32 (1,44 MB, ab 386, 20.11.2026), T = nur Tests, L = spaeter (nicht im Satz)
+# Diskette (360 KB seit 24.10.2026): S = Systemdiskette (bootfaehig), P = Programme, N = Netz, D = SDK, Z = RD2 32 (1,44 MB, ab 386, 20.11.2026), H = RD2 TREIBER (360 KB, Diskette 6, Ordner \TREIBER; nur erkannte oder gewaehlte Treiber werden installiert, docs/HARDWARE.md, 21.12.2026), T = nur Tests, L = spaeter (nicht im Satz)
 # Speicher = MZ-Bild + Mindestzuteilung nach dem Laden (0 = nicht pruefen, z. B. Testprogramme)
 # Regel (Karsten, 18.12.2026): Grenzen je Datei duerfen steigen, wenn der Gewinn an Tempo es wert ist; Messung (Zaehltreiber, fenbench, mit Rechner/Karte/BIOS) hier vermerken.
 #   Hart bleiben: Platz auf den 360-KB-Disketten (@SYSTEM_DISK, @DISK) und @RESIDENT_SCHNELL. Bis zur naechsten 1-KB-Clustergrenze kostet eine Datei keinen Diskettenplatz.
 @RESIDENT_SCHNELL  122880   # Profil Schnell: Kern + RDGDI + RDUSER + RDSND + Lautsprecher + groesster 1-Bit-Treiber
-RD2.EXE          31488 45.75  S  (17.12.2026: 16 statt 12 Module zugleich, dazu FileType und FileIcon) Kern: Speicher, Tasks, Nachrichten, Dateien, Profile, Module (20.10.: 16 -> 24 KB, 21.10.: 26 KB fuer XMS); Speicher 40 -> 44 KB (21.10., API-Tabelle 4 KB, Tasks 4 KB); 23.10.: Datei 28 KB (Nachrichten, ExitRD, InstRes; Befehlszeile aus der Tasktabelle in Taskblock); 26.10.: 44,25 KB fuer den Klang-Takt im INT 8 und RunDos-Pause (RDSND); 19.11.2026: Datei 30 KB (Platzplan K4, RDSYS weg von Diskette 1); 24.11.2026: Datei 30,5 KB, Speicher 44,94 KB (Audit: INT-15h-Tastentabelle, Taskende-Haken, sicheres Schreiben); 29.11.2026 +256: DOS-Platz fuer Seitentabellen des DPMI-Hosts nach XMS-Groesse; 09.12.2026 +128: USB-Speicher beim Beenden trennen
+RD2.EXE          32768 46.5   S  (21.12.2026: Treiber aus \TREIBER bzw. von der Treiberdiskette, docs/HARDWARE.md; +1 KB Systemdiskette) (17.12.2026: 16 statt 12 Module zugleich, dazu FileType und FileIcon) Kern: Speicher, Tasks, Nachrichten, Dateien, Profile, Module (20.10.: 16 -> 24 KB, 21.10.: 26 KB fuer XMS); Speicher 40 -> 44 KB (21.10., API-Tabelle 4 KB, Tasks 4 KB); 23.10.: Datei 28 KB (Nachrichten, ExitRD, InstRes; Befehlszeile aus der Tasktabelle in Taskblock); 26.10.: 44,25 KB fuer den Klang-Takt im INT 8 und RunDos-Pause (RDSND); 19.11.2026: Datei 30 KB (Platzplan K4, RDSYS weg von Diskette 1); 24.11.2026: Datei 30,5 KB, Speicher 44,94 KB (Audit: INT-15h-Tastentabelle, Taskende-Haken, sicheres Schreiben); 29.11.2026 +256: DOS-Platz fuer Seitentabellen des DPMI-Hosts nach XMS-Groesse; 09.12.2026 +128: USB-Speicher beim Beenden trennen
 RD2SETUP.EXE    37888    0   S  Einrichtung und Installation (eigenes DOS-Programm, Erkennung nur hier; +1 KB Sound Blaster 26.10.); +1 KB Mehrdisketten-Installation 27.10.; +1 KB Mausauswahl (12 Arten), Klang keine, Texte 29.10.; +1 KB I startet die grafische Installation (Installieren=1), T Text-Notweg 29.10.; 19.11.2026: 36 KB fuer die 3D-Kartenerkennung per PCI (PLAN_32BIT); 25.11.2026: +1 KB Kernwahl FAT16/FAT32 (PLAN_FS 5)
-INSTALL.EXE     16384    0   S  Grafische Installation auf Festplatte (Variante B, 29.10.): Disketten 1-3 mit Fortschrittsbalken, CONFIG.SYS, RDSYS per RunDos; +1 KB Formatieren, Schlussmeldung nach RDSYS ohne XMS 31.10.; +1 KB FAT16/FAT32-Wahl, Fortsetzen nach Typwechsel, Kernwahl K16 25.11.2026 (PLAN_FS 5)
+INSTALL.EXE     17408    0   S  (21.12.2026: nur gebrauchte Treiber von der Treiberdiskette, +1 KB) Grafische Installation auf Festplatte (Variante B, 29.10.): Disketten 1-3 mit Fortschrittsbalken, CONFIG.SYS, RDSYS per RunDos; +1 KB Formatieren, Schlussmeldung nach RDSYS ohne XMS 31.10.; +1 KB FAT16/FAT32-Wahl, Fortsetzen nach Typwechsel, Kernwahl K16 25.11.2026 (PLAN_FS 5)
 RDSYS.EXE       24576    0   N  FreeDOS SYS 3.6 (GPL v2), unveraendert; RD2SETUP: Festplatte startfaehig (24.10.); 19.11.2026: auf Diskette 3 (Platzplan D1), INSTALL/RD2SETUP starten es aus dem Zielordner
 RDSWAP.BIN       2048    0   S  RunDos: Auslager-Rest (nicht im Kern); waehrend des Programms im UMB oder hinter dem PSP (10.11.: ohne leeren Datenbereich)
 RDKEYB.COM       2048    0   S  Tastaturtreiber DE/US + Belegungsdateien *.KBD (31.10.; Assembler, resident ca. 0,8 KB), INSTALL= in CONFIG.SYS (27.10.)
@@ -36,23 +36,23 @@ CGA.DRV          5120    5   S
 HGC.DRV          6144    6   S
 VGA16.DRV         8192    9.5   P  (18.12.: Datei bis Clustergrenze 8 KB, 9,5 KB Speicher Spielraum fuer schnelleres Zeichnen) (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) VGA 640x480 16 Farben, Modus 12h (Punkt 9, 27.10.)
 EGA.DRV           8192    9.5   P  (18.12.: Datei bis Clustergrenze 8 KB, 9,5 KB Speicher Spielraum fuer schnelleres Zeichnen) (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) EGA 640x350 16 Farben, Modus 10h (Punkt 9, 27.10.)
-EGA320.DRV        8192    8.5   P  (18.12.: Datei bis Clustergrenze 8 KB, Kopieren in Farbe) (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) 320x200 16 Farben, Modus 0Dh, nur von Hand (30.10.)
-EGAM.DRV         6144    6   P  EGA 640x350 1 Bit, Modus 10h (30.10.)
-EGA4.DRV         7680    8.5   P  (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) EGA 640x350 4 Farben, 2 Ebenen (30.10.)
-VGA4.DRV         7680    8.5   P  (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) VGA 640x480 4 Farben, 2 Ebenen (30.10.)
-EGA200.DRV       8192    9   P  (18.12.: Datei bis Clustergrenze 8 KB, 9 KB Speicher, Kopieren in Farbe) (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) EGA 640x200 16 Farben, Modus 0Eh (30.10.)
-SVGA16.DRV      7168    8.5   P  (18.12.: Datei bis Clustergrenze 7 KB, 8,5 KB Speicher, Kopieren in Farbe) (30.10.: 8 KB) VESA 800x600 16 Farben, Modus 102h (30.10.)
-MCGA.DRV        6144    6   P  MCGA/VGA 320x200 256 Farben, Modus 13h (30.10.)
-VESA800.DRV     6144    7   P  VESA 800x600 256 Farben, Modus 103h (30.10.)
-VESA1024.DRV    6144    7   P  VESA 1024x768 256 Farben, Modus 105h (30.10.)
-CGA4.DRV        6144    6.5 P  (30.10.: ohne Tabellen) CGA 320x200 4 Farben, Modus 4, byteweise mit Tabellen und Assembler-Schleifen, 1,7 KB Tabellen (30.10.)
-VESA.DRV         6144    6   P  VESA 640x480 256 Farben, Modus 101h, Bankumschaltung (Punkt 9, 27.10.)
+EGA320.DRV        8192    8.5   H  (18.12.: Datei bis Clustergrenze 8 KB, Kopieren in Farbe) (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) 320x200 16 Farben, Modus 0Dh, nur von Hand (30.10.)
+EGAM.DRV         6144    6   H  EGA 640x350 1 Bit, Modus 10h (30.10.)
+EGA4.DRV         7680    8.5   H  (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) EGA 640x350 4 Farben, 2 Ebenen (30.10.)
+VGA4.DRV         7680    8.5   H  (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) VGA 640x480 4 Farben, 2 Ebenen (30.10.)
+EGA200.DRV       8192    9   H  (18.12.: Datei bis Clustergrenze 8 KB, 9 KB Speicher, Kopieren in Farbe) (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) EGA 640x200 16 Farben, Modus 0Eh (30.10.)
+SVGA16.DRV      7168    8.5   H  (18.12.: Datei bis Clustergrenze 7 KB, 8,5 KB Speicher, Kopieren in Farbe) (30.10.: 8 KB) VESA 800x600 16 Farben, Modus 102h (30.10.)
+MCGA.DRV        6144    6   H  MCGA/VGA 320x200 256 Farben, Modus 13h (30.10.)
+VESA800.DRV     6144    7   H  VESA 800x600 256 Farben, Modus 103h (30.10.)
+VESA1024.DRV    6144    7   H  VESA 1024x768 256 Farben, Modus 105h (30.10.)
+CGA4.DRV        6144    6.5 H  (30.10.: ohne Tabellen) CGA 320x200 4 Farben, Modus 4, byteweise mit Tabellen und Assembler-Schleifen, 1,7 KB Tabellen (30.10.)
+VESA.DRV         6144    6   H  VESA 640x480 256 Farben, Modus 101h, Bankumschaltung (Punkt 9, 27.10.)
 FARBSYM.DAT     16384 0   P  farbige Symbole (16 Farben, Maske) fuer SHELL, nur bei buntem Schirm; fehlt sie: S/W; 12.11.2026: eigenes Symbol
 VGAM.DRV         6144    6   S
 SPEAKER.DRV      2048    2   S
-ADLIB.DRV        2048    2   P
-COVOX.DRV        2048    2   P  Covox Speech Thing und Kompatible am Druckerport, Samples ueber den Zeitgeber (26.10.)
-SB.DRV           5120    5   P  Sound Blaster 1.x bis AWE und Kompatible: FM (OPL2/OPL3, 18 Kanaele), 8-Bit-PCM per DMA (26.10.); Ring fuer den Mischer, Stereo (Pro), 16 Bit (SB16), Mischerregister (24.11.2026)
+ADLIB.DRV        2048    2   H
+COVOX.DRV        2048    2   H  Covox Speech Thing und Kompatible am Druckerport, Samples ueber den Zeitgeber (26.10.)
+SB.DRV           5120    5   H  Sound Blaster 1.x bis AWE und Kompatible: FM (OPL2/OPL3, 18 Kanaele), 8-Bit-PCM per DMA (26.10.); Ring fuer den Mischer, Stereo (Pro), 16 Bit (SB16), Mischerregister (24.11.2026)
 SYS8.FNT         2560    0   S  wird bei Bedarf geladen, nur die aktive Schrift belegt Speicher
 SYSK.FNT         3072    0   P  schmale Systemschrift (verschieden breit, Hoehe 9) fuer 320x200 (30.10.)
 SYS14.FNT        4096    0   S
@@ -113,9 +113,9 @@ RDZIP.EXE       10240   12   N  (24.11.: auf Diskette 3, Diskette 2 voll) ZIP: z
 RDPRN.MOD        6144    8   P  Drucken (und HelpShow -> HILFE.EXE): Druckdialog, Baender (48 Zeilen), LPT direkt/Datei (Punkt 7; RDKX laedt es bei PrnOpen, 27.10.)
 HILFE.EXE        8192   16   P  Hilfeanzeige (F1, Punkt 10): Themen, Verweise, Zurueck; startet ueber HelpShow
 RD2.HLP         16384    0   P  Hilfetext RD2 (deutsch), Format docs/HILFE.md
-EPSON9.DRV       3072    3   P
-ESCP24.DRV       2048    6   P  Epson ESC/P 24 Nadeln und ESC/P2 (LQ, Stylus, NEC, Star, OKI, Canon BJ), 180 dpi (PLAN_API 7, 24.11.2026)
-PCL.DRV          3072    3   P  HP PCL 3/5 (LaserJet ab IIP, DeskJet ab 500), 300 dpi, PackBits (PLAN_API 7, 24.11.2026)
+EPSON9.DRV       3072    3   H
+ESCP24.DRV       2048    6   H  Epson ESC/P 24 Nadeln und ESC/P2 (LQ, Stylus, NEC, Star, OKI, Canon BJ), 180 dpi (PLAN_API 7, 24.11.2026)
+PCL.DRV          3072    3   H  HP PCL 3/5 (LaserJet ab IIP, DeskJet ab 500), 300 dpi, PackBits (PLAN_API 7, 24.11.2026)
 RDDISK.MOD       4096    4   P  Laufwerkszugriff fuer RDFORMAT/RD2SETUP: INT 13h, INT 21h IOCTL 44xxh, 60h, INT 25h/26h (24.10.)
 RDFDISK.EXE     40960    0   P  Partitionieren (GPL v2, aus Free FDISK)
 RDFORMAT.EXE    73728    0   P  Formatieren Disketten und Festplatte: FreeDOS FORMAT 0.92a (GPL v2) mit RD2-Oberflaeche; englische FreeDOS-Texte bleiben fuers Protokoll (24.10., Karsten: Option 1, 72 KB)
@@ -170,8 +170,8 @@ RD32C.LIB       40960    0   Z  SDK RD2/32: C-Laufzeit (string, stdlib, stdio, p
 TESTC32.EXE     40960    0   Z  Pruefprogramm C-Laufzeit RD2/32 (test/rd32.sh)
 TESTM32.M32     20480    0   Z  Beispielmodul RD2/32 (test/rd32.sh)
 TESTMOD.EXE     20480    0   Z  Pruefprogramm 32-Bit-Module (test/rd32.sh)
-RDFB.MOD        8192   20   Z  Treiberfassung 2: Software-Weg fuer Kartentreiber, 8/16/32 Bit (T3/T4, 21.12.2026; Zeilenpuffer 2x 4 KB, Farbtabellen 2 KB)
-BOCHS.DRV       2048    2.5 Z  Kartentreiber Bochs-VBE (QEMU -vga std), Fassung 2 (T3, 21.12.2026)
+RDFB.MOD        8192   20   H  Treiberfassung 2: Software-Weg fuer Kartentreiber, 8/16/32 Bit (T3/T4, 21.12.2026; Zeilenpuffer 2x 4 KB, Farbtabellen 2 KB)
+BOCHS.DRV       2048    2.5 H  Kartentreiber Bochs-VBE (QEMU -vga std), Fassung 2 (T3, 21.12.2026)
 VESA32.EXE      20480    0   Z  Pruefprogramm VESA-Modi RD2/32 (test/rd32.sh)
 TAKT32.EXE      20480    0   Z  Pruefprogramm Systemtakt RD2/32 (PLAN_API 2b, test/takt.sh)
 GROSS32.EXE     16384    0   T  Testprogramm speicher32.sh (4 MB BSS, malloc bis NULL)

@@ -34,6 +34,7 @@ pruef "RD2.INI 3DPCI=1002:5046" "grep -q '^3DPCI=1002:5046$' obj/sysinfo_ini.txt
 # ---- 2. SysInfo ----
 printf '[System]\r\nGrafik=VGA\r\nSound=SB\r\nSB=A220 I5 D1\r\nNetz=PAKET\r\n3D=RAGE128\r\n3DPCI=1002:5046\r\nMaus=KEINE\r\n' > obj/sysinfo_rd2.ini
 mcopy -o -i $IMG obj/sysinfo_rd2.ini ::/RD2/RD2.INI
+mcopy -o -i $IMG out/SB.DRV ::/RD2/   # SB.DRV liegt seit H2 auf der Treiberdiskette (21.12.2026)
 printf '@echo off\r\nA:\\RD2\\RD2.EXE /NOMAUS A:\\RD2\\SYSTEST.EXE\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_sysinfo2.txt
 mcopy -o -i $IMG obj/ae_sysinfo2.txt ::/AUTOEXEC.BAT
 starten

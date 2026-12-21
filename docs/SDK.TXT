@@ -14,9 +14,9 @@ oder Assembler. Englische Fassung: SDK_EN.TXT.
   \SDK\RD2.LIB       Bibliothek (Open Watcom, Modell Medium)
   \SDK\RDRC.EXE      Ressourcen-Compiler und Linker (DOS, laeuft auf dem XT)
   \SDK\ICO2RDB.EXE   Windows-Symbole (.ICO) umwandeln (DOS)
-  \SDK\BEISPIEL\     HALLO.C und HALLO.RC: Fenster, Menue, Mausklicks; GESAMT.C,
-                     VOLLTEST.C, VESATEST.C, VOLLMAUS.C, TAKTTEST.C, MIXTEST.C,
-                     PRNTEST.C, LISTTEST.C (im Text als apps/test/...)
+  \SDK\BEISPIEL\     HALLO.C und HALLO.RC: Fenster, Menue, Mausklicks; SWAPSAFE.C;
+                     MEHR.ZIP (gepackt): GESAMT.C, VOLLTEST.C, VESATEST.C, VOLLMAUS.C,
+                     TAKTTEST.C, MIXTEST.C, PRNTEST.C, LISTTEST.C (im Text als apps/test/...)
   \SDK\PASCAL.ZIP    Unit RD2.PAS, Beispiele, Anleitung fuer Pascal (gepackt)
 
 
@@ -84,7 +84,7 @@ Symbole, Mehrfachauswahl), CL_BAUM (auf- und zuklappen) und CL_LEISTE
 (Symbolknoepfe, Textfeld) legt man wie andere Steuerelemente mit CreateWindow
 an. Die Zeilen einer Tabelle bleiben im Programm: Sie fragt mit M_ZEILE nur
 nach den sichtbaren, text = Spalten durch Tabulator getrennt. Nachrichten
-TA_*, BA_*, LE_* in RD2.H, Beispiel \SDK\BEISPIEL\LISTTEST.C. Braucht
+TA_*, BA_*, LE_* in RD2.H, Beispiel \SDK\BEISPIEL\MEHR.ZIP (LISTTEST.C). Braucht
 RDLISTE.MOD (Netzdiskette).
 
 Karteikarten (17.12.2026, API 2.6): REGISTER "Eins|Zwei|Drei" in einem

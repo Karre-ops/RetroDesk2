@@ -7,6 +7,7 @@ R=${R:-out/hdd}; D=obj/hd/RD2; python3 -c "import shutil; shutil.rmtree('$D', Tr
 for i in 1 2 3; do mcopy -n -o -i out/set/RD2_$i.IMG "::/RD2/*" $D/ || exit 1; done
 mcopy -n -o -i out/set/RD2_1.IMG ::/LIZENZ.TXT ::/QUELLEN.TXT ::/COPYING $D/ && cp tools/dist/RD2INST.BAT $D/ || exit 1
 mcopy -s -n -o -i out/set/RD2_4.IMG ::/SDK $D/ || exit 1
+mcopy -s -n -o -i out/set/RD2_6.IMG ::/TREIBER $D/ || exit 1   # Treiber als RD2\TREIBER; INSTALL kopiert nur die gebrauchten (21.12.2026)
 mcopy -n -o -i out/set/RD2_5.IMG "::/RD2/*" $D/ && mcopy -s -n -o -i out/set/RD2_5.IMG ::/SDK32 $D/ || exit 1   # RD2 32 (ab 386; INSTALL laesst es darunter weg)
 python3 - "$R" <<'PY'
 import zipfile, os, sys
