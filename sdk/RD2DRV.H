@@ -103,6 +103,55 @@ typedef struct {
     void  (RDAPI *vrfrei)(WORD n);
 } GFXDRVV;
 
+/* ---- Kartentreiber (Treiberfassung 2, 21.12.2026, docs/TREIBER2.md) ---------------------
+ * Wird nicht von RDGDI geladen, sondern von RDFB.MOD (Software-Weg). RDFB macht alles, was der Chip
+ * nicht kann (Eintrag 0 oder Kennzeichen KF_* fehlt). Koordinaten unter dem Bild (y >= h) sind Ablage. */
+#define DRV_KARTE 6
+typedef struct {
+    char  chip[24];                               /* "S3 Trio64V+", "Bochs VBE" */
+    DWORD speicher;                               /* Bildspeicher in Bytes */
+    DWORD fbphys, mmiophys;                       /* physische Adressen (0 = keine) */
+    WORD  pcihst, pcigeraet;                      /* PCI-Kennung (0 = kein PCI) */
+    char  bios[40];                               /* Text aus dem Karten-BIOS */
+    WORD  flags;
+} KARTEINFO;
+typedef struct {
+    WORD  w, h, bpp;                              /* bpp 8, 16 oder 32 */
+    WORD  zeile;                                  /* Bytes je Zeile im Bildspeicher */
+    BYTE  rpos, rbit, gpos, gbit, bpos, bbit;     /* Lage der Farbanteile (8 Bit: alles 0) */
+    WORD  nr;                                     /* Modusnummer des Treibers */
+} KMODE;
+#define KF_FUELL   0x0001
+#define KF_MUSTER  0x0002
+#define KF_KOPIE   0x0004
+#define KF_EXPAND  0x0008
+#define KF_LINIE   0x0010
+#define KF_ZEIGER  0x0020
+#define KF_ROP     0x0040
+typedef struct {
+    DRVHEAD h;                                    /* typ DRV_KARTE, version 0x0200; init erkennt die Karte */
+    void  (RDAPI *info)(KARTEINFO FAR *ki);
+    WORD  (RDAPI *modes)(KMODE FAR *m, WORD max);
+    WORD  (RDAPI *setmode)(WORD nr);              /* 0 = ok */
+    void  (RDAPI *textmode)(void);
+    void  (RDAPI *neu)(void);                     /* Chip neu einrichten (nach DOS-Programmen) */
+    WORD  fenster;                                /* Segment des 64-KB-Fensters, meist A000h */
+    WORD  schritt;                                /* Bankschritt in KB */
+    void  (RDAPI *bank)(WORD n);                  /* Bank n = Adresse n * schritt KB */
+    WORD  kf;                                     /* KF_*; 0 = kein Chip */
+    WORD  (RDAPI *warte)(void);                   /* 0 = fertig, sonst Zeitgrenze abgelaufen */
+    void  (RDAPI *fuell)(short x0, short y0, short x1, short y1, DWORD farbe, WORD rop);
+    void  (RDAPI *muster)(short x0, short y0, short x1, short y1, const BYTE FAR *m8, DWORD fg, DWORD bg, WORD rop);
+    void  (RDAPI *kopie)(short sx, short sy, short w, short h, short dx, short dy);
+    void  (RDAPI *expand)(short x, short y, short w, short h, const BYTE FAR *bits, WORD bpr, DWORD fg, DWORD bg, WORD rop);
+    void  (RDAPI *linie)(short x0, short y0, short x1, short y1, DWORD farbe, WORD rop);
+    WORD  zeigermax;                              /* Zeiger in Hardware (KF_ZEIGER): groesste Kante */
+    void  (RDAPI *zform)(WORD w, WORD h, const BYTE FAR *und, const BYTE FAR *xor_);
+    void  (RDAPI *zlage)(short x, short y);       /* auch im Maus-Interrupt: Indexregister sichern */
+    void  (RDAPI *zan)(BOOL an);
+    void  (RDAPI *vsync)(void);
+} KARTE;
+
 /* ---- Sound --------------------------------------------------------------- */
 typedef struct {
     DRVHEAD h;

@@ -13,7 +13,11 @@
 #include <string.h>
 #include "RD2DRV.H"
 
-#if defined(MCGA)                                 /* 320x200 256 Farben (Modus 13h, MCGA/VGA, ohne VBE und ohne Baenke) */
+#if defined(RDFB)                                 /* RDFB.MOD: Software-Weg fuer Kartentreiber (Fassung 2, 21.12.2026); Groesse aus KMODE */
+#  define W fbw
+#  define H fbh
+#  define WMAX 1024
+#elif defined(MCGA)                                 /* 320x200 256 Farben (Modus 13h, MCGA/VGA, ohne VBE und ohne Baenke) */
 #  define W 320
 #  define H 200
 #  define ASPY 120
@@ -33,7 +37,12 @@
 #ifndef ASPY
 #  define ASPY 100
 #endif
-#if defined(MCGA)
+#ifndef WMAX
+#  define WMAX W
+#endif
+#if defined(RDFB)
+#  define NAME "Kartentreiber"
+#elif defined(MCGA)
 #  define NAME "MCGA 320x200 256"
 #elif defined(V800)
 #  define NAME "VESA 800x600 256"
@@ -45,18 +54,30 @@
 #pragma intrinsic(inp, outp, _fmemcpy)
 
 static BYTE altmodus, bank = 0xFF, schritt = 1;    /* schritt: Fensterschritte je 64 KB */
-static WORD bpl = W, seg = 0xA000;
+static WORD bpl = WMAX, seg = 0xA000;
+#if defined(RDFB)
+static WORD fbw = 640, fbh = 480;
+static KARTE FAR *kt;                              /* Tabelle des Kartentreibers */
+static HMOD kmod;
+static KMODE km;
+#elif !defined(MCGA)
 static BYTE vb[512];                               /* VBE-Infoblock / Modusinfo */
+#endif
 
 WORD int10(WORD ax);
 #pragma aux int10 = "push bp" "int 10h" "pop bp" parm [ax] value [ax] modify [bx cx dx si di es]
+#if !defined(RDFB)
 WORD vbe(WORD ax, WORD cx, void *p);              /* ES:DI = ds:p */
 #pragma aux vbe = "push ds" "pop es" "push bp" "int 10h" "pop bp" parm [ax] [cx] [di] value [ax] modify [bx dx si es]
 WORD vmode(WORD bx);
 #pragma aux vmode = "mov ax,4F02h" "push bp" "int 10h" "pop bp" parm [bx] value [ax] modify [cx dx si di es]
 void vbank(WORD dx);
 #pragma aux vbank = "mov ax,4F05h" "xor bx,bx" "push bp" "int 10h" "pop bp" parm [dx] modify [ax bx cx si di es]
+#endif
 
+#if defined(RDFB)
+#  define vbank(n) kt->bank(n)
+#endif
 /* Adresse x,y: Bank schalten, Zeiger im Fenster */
 DWORD mul32(WORD a, WORD b);                       /* ein MUL 16x16 -> 32 statt Bibliotheksaufruf __U4M */
 #pragma aux mul32 = "mul dx" parm [ax] [dx] value [dx ax] modify exact [ax dx]
@@ -80,6 +101,34 @@ static void setz(BYTE __far *p, BYTE c, WORD rop)
     }
 }
 
+#if defined(RDFB)
+/* Kartentreiber laden ([System] Karte=), Modus waehlen ([System] Modus=BxHxT, Vorgabe 640x480x8; in T3 nur 8 Bit) */
+static WORD zahl(const char **p) { WORD v = 0; while (**p >= '0' && **p <= '9') v = v * 10 + (WORD)(*(*p)++ - '0'); if (**p) (*p)++; return v; }
+static void RDEXPORT d_done(void) { if (kt) { kt->h.done(); kt = 0; } if (kmod) { ModFree(kmod); kmod = 0; } }
+static WORD RDEXPORT d_init(WORD param)
+{
+    static char n[14], m[16]; static KMODE km2[16]; static const char *q; FARPROC f; WORD i, k, w, h, b;
+    (void)param;
+    ProfileGetStr("RD2.INI", "System", "Karte", "", n, sizeof n);
+    ProfileGetStr("RD2.INI", "System", "Modus", "640x480x8", m, sizeof m);
+    q = m; w = zahl(&q); h = zahl(&q); b = zahl(&q);
+    if (!n[0] || !(kmod = ModLoad(n))) return RD_ERR_NOTFOUND;
+    f = ModProc(kmod, 1);
+    kt = f ? (KARTE FAR *)((void FAR * (RDAPI *)(void))f)() : 0;
+    if (!kt || kt->h.typ != DRV_KARTE || kt->h.version < 0x0200 || kt->h.groesse < sizeof(KARTE) || !kt->bank || kt->h.init(0)) { kt = 0; d_done(); return RD_ERR_NOTSUP; }
+    k = kt->modes((KMODE FAR *)km2, 16);
+    for (i = 0; i < k && i < 16; i++)
+        if (km2[i].bpp == 8 && km2[i].w <= WMAX) {
+            if (!km.w) km = km2[i];                               /* sonst der erste 8-Bit-Modus */
+            if (km2[i].w == w && km2[i].h == h && b == 8) { km = km2[i]; break; }
+        }
+    if (!km.w || !kt->schritt || kt->schritt > 64) { d_done(); return RD_ERR_NOTSUP; }
+    fbw = km.w; fbh = km.h; bpl = km.zeile; seg = kt->fenster; schritt = (BYTE)(64 / kt->schritt);
+    altmodus = (BYTE)(int10(0x0F00) & 0x7F);
+    if (altmodus > 3 && altmodus != 7) altmodus = 3;
+    return 0;
+}
+#else
 static WORD RDEXPORT d_init(WORD param)
 {
     (void)param;
@@ -101,6 +150,7 @@ static WORD RDEXPORT d_init(WORD param)
 #endif
 }
 static void RDEXPORT d_done(void) { }
+#endif
 static WORD RDEXPORT d_modes(GFXMODE FAR *m, WORD max)
 {
     if (max) { m->w = W; m->h = H; m->bpp = 8; m->farben = 256; m->aspx = 100; m->aspy = ASPY; m->zeilenbytes = W; m->flags = GD_PALETTE | GD_KOPIE1; }
@@ -112,7 +162,10 @@ static WORD RDEXPORT d_setmode(WORD nr)
 {
     WORD i;
     (void)nr;
-#if defined(MCGA)
+#if defined(RDFB)
+    if (kt->setmode(km.nr)) return RD_ERR_NOTSUP;
+    bank = 0xFF;
+#elif defined(MCGA)
     int10(0x13); bank = 0;                        /* 64000 Bytes: ein Fenster, nie umschalten */
 #else
     if (vmode(MODUS) != 0x004F) return RD_ERR_NOTSUP;
@@ -122,7 +175,9 @@ static WORD RDEXPORT d_setmode(WORD nr)
     for (i = 0; i < 256; i++) { COLOR v = d_rgb(i); outp(0x3C9, (BYTE)v >> 2); outp(0x3C9, (BYTE)(v >> 8) >> 2); outp(0x3C9, (BYTE)(v >> 16) >> 2); }
     return 0;
 }
-#if defined(MCGA)
+#if defined(RDFB)
+static void RDEXPORT d_textmode(void) { kt->textmode(); int10(altmodus); bank = 0xFF; }
+#elif defined(MCGA)
 static void RDEXPORT d_textmode(void) { int10(altmodus); }
 #else
 static void RDEXPORT d_textmode(void) { int10(altmodus); bank = 0xFF; }
@@ -130,7 +185,7 @@ static void RDEXPORT d_textmode(void) { int10(altmodus); bank = 0xFF; }
 
 /* ---- Fuellen ---------------------------------------------------------------- */
 #define NURFG 0x80
-static BYTE kz[W + 8];                             /* Zeilenpuffer (Muster, 1-Bit-Quellen, Rollen) */
+static BYTE kz[WMAX + 8];                             /* Zeilenpuffer (Muster, 1-Bit-Quellen, Rollen) */
 /* n Bytes aus q an Schirm x,y: Stuecke bis zum Bankende */
 static void schreib(WORD x, WORD y, const BYTE *q, WORD n)
 {

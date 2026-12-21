@@ -87,6 +87,8 @@ modul src/drv/VGA16.C SVGA16.DRV "VESA 800x600 16 Farben" 0 D -dSVGA16
 modul src/drv/VESA.C MCGA.DRV "MCGA 256 Farben" 0 D -dMCGA
 modul src/drv/VESA.C VESA800.DRV "VESA 800x600 256" 0 D "-3 -dV800"
 modul src/drv/VESA.C VESA1024.DRV "VESA 1024x768 256" 0 D "-3 -dV1024"
+modul src/drv/VESA.C RDFB.MOD "Kartentreiber Software" 0 D "-3 -dRDFB"   # Treiberfassung 2: Software-Weg fuer Kartentreiber (21.12.2026)
+modul src/drv/BOCHS.C BOCHS.DRV "Bochs VBE" 0 D -3   # Kartentreiber Bochs-VBE (QEMU), Fassung 2
 modul src/drv/CGA4.C CGA4.DRV "CGA 4 Farben" 0 D
 modul src/snd/RDSND.C RDSND.MOD "Klang" 0 M
 modul src/snd/RDMUS.C RDMUS.MOD "Musik" 0 M

@@ -19,6 +19,7 @@
 
 
 typedef struct { WORD w, h, bpp, bpr; } BMPH;     /* Kopf eines Bitmap-Blocks, danach die Zeilen */
+typedef DWORD PKT;                                 /* Punktwert im Format des Ziels: 0/1, Farbnummer, spaeter Farbe in 16/32 Bit (Treiberfassung 2, 21.12.2026) */
 
 static DCX dcs[MAXDC];                             /* HDC 1..MAXDC = dcs[0..MAXDC-1] */
 static GFXDRV FAR *drv;                            /* Schirmtreiber, 0 = noch keiner */
@@ -31,9 +32,11 @@ static GFXDRV FAR *dv;                             /* Treiber oder Bitmap-Tabell
 static BYTE FAR *mb; static WORD mbpr, mw, mh;     /* gesperrte Bitmap */
 static RECT ec[MAXCLIP]; static WORD nec;          /* wirksame Clipliste */
 static DCX *cd;
-static BYTE penb, txtb, bkb, pat[8], *patp, brnone;
-static BYTE bunt, weiss = 1;                       /* Ziel Schirm mit 16 Farben: Farbe = Index, weiss = 15 */
-static WORD patf;                                  /* bunt mit Muster: Bits 0-3 Farbe, 8-11 Hintergrund */
+static PKT penb, txtb, bkb, brf, patfg, patbg;     /* brf: Pinsel einfarbig; patfg/patbg: bunt mit Muster */
+static BYTE pat[8], *patp, brnone;
+static BYTE bunt;
+static PKT weiss = 1;                              /* Ziel Schirm mit 16 Farben: Farbe = Index, weiss = 15 */
+#define PATW ((WORD)((WORD)patfg | ((WORD)patbg << 8)))   /* Treiberfassung 1: beide Musterfarben in einem WORD (je 8 Bit) */
 
 /* ---- Bitmap als Geraet (1 Bit pro Pixel, Bit 7 links) ----------------------- */
 #define MP(x, y) (mb + (WORD)(y) * mbpr + ((WORD)(x) >> 3))
@@ -113,7 +116,7 @@ static WORD lum(COLOR c)
     c = syscol(c);
     return (WORD)(((WORD)(BYTE)c * 30U + (WORD)(BYTE)(c >> 8) * 59U + (WORD)(BYTE)(c >> 16) * 11U) / 100U);
 }
-static BYTE cbit(COLOR c) { if (!bunt) { if (c == C_BLACK) return 0; if (c == C_WHITE) return 1; } return bunt ? (BYTE)((GFXDRVF FAR *)drv)->farbe(syscol(c)) : (BYTE)(lum(c) >= 128); }   /* bunt: Treiber waehlt den Index */
+static PKT cbit(COLOR c) { if (!bunt) { if (c == C_BLACK) return 0; if (c == C_WHITE) return 1; } return bunt ? (PKT)((GFXDRVF FAR *)drv)->farbe(syscol(c)) : (PKT)(lum(c) >= 128); }   /* bunt: Treiber waehlt den Index */
 
 static const BYTE bayer[8][8] = {
     { 0, 32,  8, 40,  2, 34, 10, 42 }, { 48, 16, 56, 24, 50, 18, 58, 26 },
@@ -127,19 +130,19 @@ static const BYTE mus[5][8] = {
     { 0x77, 0xDD, 0x77, 0xDD, 0x77, 0xDD, 0x77, 0xDD },   /* 75 % */
     { 0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01 } }; /* schraeg */
 
-/* Pinsel als 8x8-Muster (1 = weiss). patp = 0: einfarbig (Farbe in pat[0] & 1) */
+/* Pinsel als 8x8-Muster (1 = weiss). patp = 0: einfarbig (Farbe in brf) */
 static void mkbrush(DCX *d)
 {
     WORD y, x, lv;
     brnone = (BYTE)(d->pat == PAT_NONE);
     if (bunt) {                                   /* 16 Farben: einfarbig ohne Raster, Muster mit zwei Farben */
-        if (d->pat == PAT_SOLID || d->pat > PAT_HATCH) { pat[0] = cbit(d->brush); patp = 0; return; }
+        if (d->pat == PAT_SOLID || d->pat > PAT_HATCH) { brf = cbit(d->brush); patp = 0; return; }
         for (y = 0; y < 8; y++) pat[y] = mus[d->pat][y];
-        patf = (WORD)(cbit(d->brush) | ((WORD)cbit(d->bk) << 8)); patp = pat; return;
+        patfg = cbit(d->brush); patbg = cbit(d->bk); patp = pat; return;
     }
     if (d->pat == PAT_SOLID || d->pat > PAT_HATCH) {
         lv = d->brush == C_WHITE ? 64 : d->brush == C_BLACK ? 0 : (WORD)((lum(d->brush) * 65U + 128U) >> 8);   /* 0..64 */
-        if (lv == 0 || lv >= 64) { pat[0] = (BYTE)(lv ? 1 : 0); patp = 0; return; }
+        if (lv == 0 || lv >= 64) { brf = lv ? 1 : 0; patp = 0; return; }
         for (y = 0; y < 8; y++) {
             BYTE b = 0;
             for (x = 0; x < 8; x++) if (bayer[y][x] < lv) b |= (BYTE)(0x80 >> x);
@@ -303,7 +306,7 @@ static int sel(DCX *d)
     }
     if (d->typ) kc = 0;                            /* Bitmap: jedes Mal neu */
 farben:
-    bunt = (BYTE)(d->typ == 0 && gm.bpp > 1); weiss = (BYTE)(bunt ? 15 : 1);
+    bunt = (BYTE)(d->typ == 0 && gm.bpp > 1); weiss = bunt ? 15 : 1;
     if (d != kd || kdirty) {                       /* Farben/Pinsel nur nach Aenderung neu umrechnen */
         penb = cbit(d->pen); txtb = cbit(d->txt); bkb = cbit(d->bk);
         mkbrush(d); kd = d; kdirty = 0;
@@ -336,15 +339,15 @@ static void hs(short y, short x0, short x1, int brush, WORD rop)   /* x0..x1 ink
         if (a > b) continue;
         /* nahe Null wird beim Umwandeln zu DS:0000, deshalb ausdruecklich ferne Null */
         ex(a, y, (short)(b + 1), (short)(y + 1));
-        if (brush && patp) dv->span(y, a, b, patf, (const BYTE FAR *)patp, rop);
-        else dv->span(y, a, b, brush ? pat[0] : penb, (const BYTE FAR *)0, rop);
+        if (brush && patp) dv->span(y, a, b, PATW, (const BYTE FAR *)patp, rop);
+        else dv->span(y, a, b, (WORD)(brush ? brf : penb), (const BYTE FAR *)0, rop);
     }
 }
-static void px(short x, short y, BYTE farbe, WORD rop)
+static void px(short x, short y, PKT farbe, WORD rop)
 {
     WORD i;
     for (i = 0; i < nec; i++)
-        if (x >= ec[i].l && x < ec[i].r && y >= ec[i].t && y < ec[i].b) { ex(x, y, (short)(x + 1), (short)(y + 1)); dv->pixel(x, y, farbe, rop); return; }
+        if (x >= ec[i].l && x < ec[i].r && y >= ec[i].t && y < ec[i].b) { ex(x, y, (short)(x + 1), (short)(y + 1)); dv->pixel(x, y, (WORD)farbe, rop); return; }
 }
 static void vs(short x, short y0, short y1, WORD rop)
 {
@@ -357,14 +360,14 @@ static void vs(short x, short y0, short y1, WORD rop)
         if (b >= r->b) b = (short)(r->b - 1);
         if (a > b) continue;
         ex(x, a, (short)(x + 1), (short)(b + 1));
-        if (dv->box) dv->box(x, a, x, b, penb, (const BYTE FAR *)0, rop);   /* Schirm: Spalte in Assembler, Bitmap: Punkte */
-        else for (; a <= b; a++) dv->pixel(x, a, penb, rop);
+        if (dv->box) dv->box(x, a, x, b, (WORD)penb, (const BYTE FAR *)0, rop);   /* Schirm: Spalte in Assembler, Bitmap: Punkte */
+        else for (; a <= b; a++) dv->pixel(x, a, (WORD)penb, rop);
     }
 }
 /* eine Zeile 1-Bit-Daten (Bit 0 = x) geclippt ausgeben */
 static BYTE sbuf[RB];
 /* h Zeilen 1-Bit-Daten (Abstand st Bytes) geclippt ausgeben; ohne Schnitt links in einem Treiberaufruf */
-static void crows(short y, short x, short w, short h, const BYTE FAR *buf, WORD st, WORD rop, BYTE fg, BYTE bg)
+static void crows(short y, short x, short w, short h, const BYTE FAR *buf, WORD st, WORD rop, PKT fg, PKT bg)
 {
     WORD i, k, o, n;
     for (i = 0; i < nec; i++) {
@@ -378,16 +381,16 @@ static void crows(short y, short x, short w, short h, const BYTE FAR *buf, WORD 
         o = (WORD)(a - x);
         ex(a, ya, b, yb);
         s = buf + (WORD)(ya - y) * st;
-        if (!o) { dv->put(a, ya, (short)(b - a), (short)(yb - ya), s, st, 1, rop, fg, bg); continue; }
+        if (!o) { dv->put(a, ya, (short)(b - a), (short)(yb - ya), s, st, 1, rop, (WORD)fg, (WORD)bg); continue; }
         n = ((WORD)(b - a) + 7) >> 3;
         for (; ya < yb; ya++, s += st) {          /* ab Bit o nach vorn schieben */
             WORD sh = o & 7, q = o >> 3;
             for (k = 0; k < n; k++) sbuf[k] = (BYTE)((s[q + k] << sh) | (sh ? s[q + k + 1] >> (8 - sh) : 0));
-            dv->put(a, ya, (short)(b - a), 1, (const BYTE FAR *)sbuf, RB, 1, rop, fg, bg);
+            dv->put(a, ya, (short)(b - a), 1, (const BYTE FAR *)sbuf, RB, 1, rop, (WORD)fg, (WORD)bg);
         }
     }
 }
-static void crow(short y, short x, short w, const BYTE *buf, WORD rop, BYTE fg, BYTE bg)
+static void crow(short y, short x, short w, const BYTE *buf, WORD rop, PKT fg, PKT bg)
 {
     crows(y, x, w, 1, buf, RB, rop, fg, bg);
 }
@@ -515,7 +518,7 @@ static void fill(const RECT FAR *r, int inv)
             if (q.l >= q.r || q.t >= q.b) continue;
             ex(q.l, q.t, q.r, q.b);
             if (inv) dv->box(q.l, q.t, (short)(q.r - 1), (short)(q.b - 1), 0, (const BYTE FAR *)0, ROP_NOT);
-            else dv->box(q.l, q.t, (short)(q.r - 1), (short)(q.b - 1), patp ? patf : pat[0], patp ? (const BYTE FAR *)patp : (const BYTE FAR *)0, cd->rop);
+            else dv->box(q.l, q.t, (short)(q.r - 1), (short)(q.b - 1), patp ? PATW : (WORD)brf, patp ? (const BYTE FAR *)patp : (const BYTE FAR *)0, cd->rop);
         }
         return;
     }
@@ -739,7 +742,7 @@ void RDEXPORT g_StretchBlt(HDC d, const RECT FAR *dr, HDC s, const RECT FAR *sr,
     blitrows(dd, (short)(dr->l + dd->ox), (short)(dr->t + dd->oy), 0, 0, sd, (short)(sr->l + sd->ox), (short)(sr->t + sd->oy),
              rop, (WORD)(sr->r - sr->l), (WORD)(sr->b - sr->t), (WORD)(dr->r - dr->l), (WORD)(dr->b - dr->t));
 }
-COLOR RDEXPORT g_ColorNearest(HDC h, COLOR c) { DCX *d = getdc(h); bunt = (BYTE)(d && !d->typ && gm.bpp > 1); return bunt ? ((GFXDRVF FAR *)drv)->rgb(cbit(c)) : cbit(c) ? C_WHITE : C_BLACK; }
+COLOR RDEXPORT g_ColorNearest(HDC h, COLOR c) { DCX *d = getdc(h); bunt = (BYTE)(d && !d->typ && gm.bpp > 1); return bunt ? ((GFXDRVF FAR *)drv)->rgb((WORD)cbit(c)) : cbit(c) ? C_WHITE : C_BLACK; }
 WORD  RDEXPORT g_PaletteSet(HDC h, WORD f, WORD n, const COLOR FAR *c) { (void)h; if (gm.bpp < 4) { SetLastError(RD_ERR_NOTSUP); return 0; } drv->palette(f, n, c); return n; }   /* bunte Treiber haben palette */
 
 /* ---- Schirm und Wahl der Grafikart ------------------------------------------
@@ -765,6 +768,7 @@ static const KAND kand[] = {
     { "VESA800.DRV", "VESA800", GFX_VESA800 },
     { "VESA1024.DRV", "VESA1024", GFX_VESA1024 },
     { "CGA4.DRV",  "CGA4", GFX_CGA4 },
+    { "RDFB.MOD",  "KARTE", GFX_KARTE },       /* Kartentreiber (Fassung 2), nur von Hand */
 };
 #define NK (sizeof kand / sizeof kand[0])
 static GFXMODE pm;
@@ -1046,7 +1050,8 @@ void gl1(BYTE *t, const BYTE FAR *z, WORD h, BYTE sh, WORD nb);
     parm [di] [es si] [dx] [cl] [bx] modify [ax dx si di]
 static void tzeile(short x, short y, LPCSTR s, WORD n)
 {
-    WORD tw = 0, i, r, k, nb, rop = cd->rop, fg = txtb, bg = bkb, fett = (fstil & FS_BOLD) ? 1 : 0, schnell, breit = 0;
+    WORD tw = 0, i, r, k, nb, rop = cd->rop, fett = (fstil & FS_BOLD) ? 1 : 0, schnell, breit = 0;
+    PKT fg = txtb, bg = bkb;
     const BYTE FAR *fd = fdat;
     if (n > MAXBW / 8) n = MAXBW / 8;
     schnell = !(fstil & (FS_BOLD | FS_ITALIC)) && fp[10] && fbr[0] == 8;
@@ -1077,7 +1082,7 @@ static void tzeile(short x, short y, LPCSTR s, WORD n)
         if (dv->glyphs && q < ec + nec
             && (cd->bkmode == BK_TRANSPARENT ? rop == ROP_MASK || rop == ROP_XOR : rop == ROP_COPY && fg != bg)) {
             ex(x, y, (short)(x + tw), (short)(y + fh));   /* ganz sichtbar: Treiber liest die Schrift selbst */
-            dv->glyphs(x, y, (const WORD FAR *)go, FP_SEG(fd), fh, n, fg, bg, rop);   /* bunt: deckend braucht die Hintergrundfarbe */
+            dv->glyphs(x, y, (const WORD FAR *)go, FP_SEG(fd), fh, n, (WORD)fg, (WORD)bg, rop);   /* bunt: deckend braucht die Hintergrundfarbe */
             return;
         }
         zb = ((RB * TBZ) / nb) & ~1;         /* so viele Zeilen passen in tb (kurze Texte: alle), gerade */
@@ -1087,7 +1092,7 @@ static void tzeile(short x, short y, LPCSTR s, WORD n)
         for (r = 0; r < fh; r += zb) {
             k = fh - r < zb ? fh - r : zb; s_cnt = (k + 1) >> 1; s_z0 = r;
             spalten();
-            crows((short)(y + r), x, (short)tw, (short)k, tb, nb, rop, (BYTE)fg, (BYTE)bg);
+            crows((short)(y + r), x, (short)tw, (short)k, tb, nb, rop, fg, bg);
         }
         return;
     }
@@ -1100,7 +1105,7 @@ static void tzeile(short x, short y, LPCSTR s, WORD n)
             for (k = 0; k < (tw >> 3); k++) t[k] = 0xFF;
             if (tw & 7) t[k] |= (BYTE)(0xFF << (8 - (tw & 7)));
         }
-        crows(y, x, (short)tw, (short)fh, tb, nb, rop, (BYTE)fg, (BYTE)bg);
+        crows(y, x, (short)tw, (short)fh, tb, nb, rop, fg, bg);
         return;
     }
     for (r = 0; r < fh; r++) {
@@ -1130,7 +1135,7 @@ static void tzeile(short x, short y, LPCSTR s, WORD n)
         }
         if (r % TBZ == TBZ - 1 || r == fh - 1) {
             WORD z0 = r - r % TBZ;
-            crows((short)(y + z0), x, (short)tw, (short)(r - z0 + 1), tb, nb, rop, (BYTE)fg, (BYTE)bg);
+            crows((short)(y + z0), x, (short)tw, (short)(r - z0 + 1), tb, nb, rop, fg, bg);
         }
     }
 }

@@ -170,6 +170,8 @@ RD32C.LIB       40960    0   Z  SDK RD2/32: C-Laufzeit (string, stdlib, stdio, p
 TESTC32.EXE     40960    0   Z  Pruefprogramm C-Laufzeit RD2/32 (test/rd32.sh)
 TESTM32.M32     20480    0   Z  Beispielmodul RD2/32 (test/rd32.sh)
 TESTMOD.EXE     20480    0   Z  Pruefprogramm 32-Bit-Module (test/rd32.sh)
+RDFB.MOD        7168    8   Z  Treiberfassung 2: Software-Weg fuer Kartentreiber, 8 Bit (T3, 21.12.2026)
+BOCHS.DRV       2048    2.5 Z  Kartentreiber Bochs-VBE (QEMU -vga std), Fassung 2 (T3, 21.12.2026)
 VESA32.EXE      20480    0   Z  Pruefprogramm VESA-Modi RD2/32 (test/rd32.sh)
 TAKT32.EXE      20480    0   Z  Pruefprogramm Systemtakt RD2/32 (PLAN_API 2b, test/takt.sh)
 GROSS32.EXE     16384    0   T  Testprogramm speicher32.sh (4 MB BSS, malloc bis NULL)
