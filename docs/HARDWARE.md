@@ -194,12 +194,30 @@ zu klären ist, wie die Bitte aussieht, bevor die Grafik läuft (Textmodus) und 
 - Zu klären: Eine Diskette, die das Laufwerk nicht lesen kann (im Test: 360-KB-Abbild im 1,44-MB-Laufwerk von QEMU),
   führt nicht zur erneuten Bitte um „RD2 TREIBER“, sondern RD2 gibt den Treiber auf. Auf echter Hardware nicht geprüft.
 
+## H3: Umsetzung (21.12.2026)
+
+- `src/drv/HWB.H`: Vorlage `HWB(...)` am Ende eines Treibers. `ModProc(m, 2)` ist `HwBeschr`, der Aufruf liefert den Zeiger
+  auf `HWBESCHR` (wie `DrvTab` bei `ModProc(m, 1)`).
+- Mit Beschreibung: alle Treiber der Treiberdiskette und VGA16, EGA (Grundtreiber, `HF_GRUND`).
+  - Grafik: `pruefe` ist die Erkennung aus `init`, ohne Moduswechsel; der gespeicherte alte Modus bleibt, falls derselbe
+    Treiber gerade läuft. BOCHS meldet „Bochs VBE“, `HF_386`.
+  - AdLib: Zeitgeber des OPL (still). SB: Port aus `BLASTER=` oder 220h/240h (Rücksetzen des DSP ist still), Text ist der
+    Wert für `SB=`, etwa `A220 I5 D1 H5`. Läuft SB schon, meldet er nur die laufenden Werte und fasst die Karte nicht an.
+  - Covox und die drei Druckertreiber: nur von Hand (`HE_HAND`, ohne `pruefe`).
+- Ohne Beschreibung: CGA, HGC, VGAM, SPEAKER (Systemdiskette, dort ist kein Platz; HGC hat 8 Bytes Luft). Die Verwaltung
+  kennt sie fest; für Grafik nimmt sie ohnehin die Erkennung aus RDGDI. RDFB.MOD ist kein eigenes Gerät.
+- Kosten: rund 160 Bytes je Treiber, SB 1 KB (Grenze 6 KB, nur Treiberdiskette). System- und Programmdiskette unverändert.
+- Test `test/hwbeschr.sh` mit `HWTEST.EXE`: QEMU mit std-VGA, SB16 und AdLib, mit und ohne `BLASTER=`, und mit Cirrus
+  ohne Klang.
+- Zu klären: IRQ und DMA des SB ohne `BLASTER=` sind nicht geprüft (Vorgabe 5 und 1). `pruefe` bei laufendem Treiber
+  (SB spielt, Grafiktreiber aktiv) ist nicht im Test. Nichts auf echter Hardware geprüft.
+
 ## Reihenfolge
 
 | Schritt | Inhalt |
 |---|---|
 | H1 | `HWBESCHR` in `sdk/RD2DRV.H`, Treiberliste, Nummerierung der Disketten (erledigt 21.12.2026) |
 | H2 | Treiberdiskette: Klasse in `budget.txt`, `mkset.sh`, `mkverteil.sh`, INSTALL, Tests (umgesetzt 21.12.2026, siehe unten) |
-| H3 | `HWBESCHR` in alle vorhandenen Treiber (zuerst BOCHS, SB, AdLib, VESA) |
+| H3 | `HWBESCHR` in alle vorhandenen Treiber (umgesetzt 21.12.2026, siehe unten) |
 | H4 | Hardwareverwaltung, „Hardware erkennen...“ in den Optionen, Modusliste der Karte auf der Grafik-Seite |
 | H5 | danach T6 `S3.DRV` als erster Treiber, der nur über diesen Weg kommt |

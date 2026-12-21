@@ -7,6 +7,7 @@
  * RDPRN liefert die Ausgaberoutine (Port oder Datei); 1 Bit je Punkt, 1 = Punkt. */
 /* SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2DRV.H"
+#include "HWB.H"
 
 #define MAXP 1440                                 /* 8 Zoll x 180 dpi */
 static PRNOUT aus;
@@ -76,5 +77,4 @@ static PRNDRV tab = {
     d_open, 24, d_band, d_page, d_close
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
-static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };
-void FAR * RDAPI RdModInit(void) { return &ex; }
+HWB(HB_DRUCKER, HE_HAND, 0, "ESC/P 24-Nadel", "Drucker", "Treiber", "ESCP24", 0)

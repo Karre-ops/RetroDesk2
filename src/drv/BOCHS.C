@@ -7,6 +7,7 @@
 #include <conio.h>
 #include <string.h>
 #include "RD2DRV.H"
+#include "HWB.H"
 #pragma intrinsic(inpw, outpw)
 
 #define IDX 0x1CE
@@ -76,5 +77,11 @@ static KARTE tab = {
     0, 0, 0, 0, 0
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
-static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };
-void FAR * RDAPI RdModInit(void) { return &ex; }
+static WORD RDEXPORT k_pruefe(char FAR *t, WORD n)
+{
+    WORD i = rd(B_ID);
+    if (i < 0xB0C0 || i > 0xB0C5) return RD_ERR_NOTFOUND;
+    if (n > 10) _fmemcpy(t, "Bochs VBE", 10); else if (n) *t = 0;
+    return 0;
+}
+HWB(HB_GRAFIK, HE_SICHER, HF_386, "Bochs VBE (QEMU, VirtualBox)", "System", "Karte", "BOCHS.DRV", k_pruefe)

@@ -12,6 +12,7 @@
 #include <conio.h>
 #include <string.h>
 #include "RD2DRV.H"
+#include "HWB.H"
 
 #if defined(RDFB)                                 /* RDFB.MOD: Software-Weg fuer Kartentreiber (Fassung 2, 21.12.2026); Groesse aus KMODE */
 #  define W fbw
@@ -440,5 +441,19 @@ static GFXDRVF tab = { {
 };
 #endif
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
-static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };
+#if defined(RDFB)
+static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };   /* kein eigenes Geraet: ohne HWBESCHR */
 void FAR * RDAPI RdModInit(void) { return &ex; }
+#else
+#if defined(MCGA)
+#  define HWW "MCGA"
+#elif defined(V800)
+#  define HWW "VESA800"
+#elif defined(V1024)
+#  define HWW "VESA1024"
+#else
+#  define HWW "VESA"
+#endif
+HWB_GRAFIK_PRUEFE
+HWB(HB_GRAFIK, HE_SICHER, 0, NAME, "System", "Grafik", HWW, d_pruefe)
+#endif

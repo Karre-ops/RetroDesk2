@@ -202,7 +202,8 @@ typedef struct {
 } NETDRV;
 
 /* ---- Hardwarebeschreibung (docs/HARDWARE.md, H1, 21.12.2026) ----------------------------------------------------------
- * Freiwillig: ModProc(m, 2) liefert einen Zeiger auf HWBESCHR. Die Hardwareverwaltung fragt damit jeden Treiber, ob
+ * Freiwillig: ModProc(m, 2) ist eine Funktion ohne Parameter, die den Zeiger auf HWBESCHR liefert (wie DrvTab bei
+ * ModProc(m, 1); Vorlage src/drv/HWB.H). Die Hardwareverwaltung fragt damit jeden Treiber, ob
  * seine Hardware da ist, und weiss, welchen Eintrag in RD2.INI er braucht. Treiber ohne diese Ausfuhr gelten als HE_HAND.
  * pruefe() darf nichts am laufenden Betrieb aendern (kein Moduswechsel, kein Ruecksetzen, keine Ausgabe an die Hardware,
  * die man hoert oder sieht) - auch nicht, wenn derselbe Treiber gerade benutzt wird. 0 = da, sonst RD_ERR_*.

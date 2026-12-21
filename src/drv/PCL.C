@@ -5,6 +5,7 @@
  * Druckbereich 8 x 11 Zoll wie die Nadeltreiber. RDPRN liefert die Ausgaberoutine; 1 Bit je Punkt, 1 = Punkt. */
 /* SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2DRV.H"
+#include "HWB.H"
 
 #define MAXB 300                                  /* 8 Zoll x 300 dpi / 8 */
 static PRNOUT aus;
@@ -83,5 +84,4 @@ static PRNDRV tab = {
     d_open, 1, d_band, d_page, d_close
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
-static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };
-void FAR * RDAPI RdModInit(void) { return &ex; }
+HWB(HB_DRUCKER, HE_HAND, 0, "HP PCL", "Drucker", "Treiber", "PCL", 0)

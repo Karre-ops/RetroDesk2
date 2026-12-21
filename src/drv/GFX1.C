@@ -6,6 +6,7 @@
 #include <conio.h>
 #include <string.h>
 #include "RD2DRV.H"
+#include "HWB.H"
 
 #if defined(EGAM)                                 /* EGA 640x350 mono (Modus 10h, alle Ebenen gleich): wie VGAM */
 #  define VGAM
@@ -811,5 +812,10 @@ static GFXDRV tab = {
 #endif
 
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
+#if defined(EGAM)                                 /* nur EGAM: CGA, HGC, VGAM liegen auf der Systemdiskette (ohne HWBESCHR, kein Platz) */
+HWB_GRAFIK_PRUEFE
+HWB(HB_GRAFIK, HE_SICHER, 0, NAME, "System", "Grafik", "EGAM", d_pruefe)
+#else
 static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };
 void FAR * RDAPI RdModInit(void) { return &ex; }
+#endif

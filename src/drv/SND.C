@@ -12,6 +12,9 @@
 #include <conio.h>
 #include <i86.h>
 #include "RD2DRV.H"
+#include <dos.h>
+#include <string.h>
+#include "HWB.H"
 
 static const WORD okt[12] = { 33488, 35479, 37589, 39824, 42192, 44701, 47359, 50175, 53159, 56320, 59669, 63217 };
 /* okt: Hz x 4 fuer MIDI 120..131; Oktave o (MIDI 12*o..) = okt >> (12 - o) */
@@ -199,7 +202,7 @@ static void RDEXPORT d_reg(WORD r, BYTE v) { opl((BYTE)r, v); }
 #ifdef SB
 /* DSP-Fassung (E1h): 1.x Einzelbloecke, ab 2.00 Ringpuffer (auto-init), ab 3.00 (Pro) Stereo ueber Mischer 0Eh und
    High-Speed, ab 4.00 (SB16/AWE) Befehle Bxh/Cxh mit eigener Rate (41h), 16 Bit ueber den hohen DMA-Kanal (H). */
-static WORD sp = 0x220, irq = 5, dma = 1, hdma, caps, dver; static BYTE fm, altmask, vec, kn = 0xFF;
+static WORD sp = 0x220, irq = 5, dma = 1, hdma, caps, dver; static BYTE fm, altmask, vec, kn = 0xFF; static BYTE an;
 static void (__interrupt __far *altvec)(void);
 static void (RDAPI *weiter)(void);
 static void (RDAPI *halbe)(WORD h); static BYTE sfmt, shf; static WORD shn;   /* Ring: Format, naechste Haelfte, Zaehler je Haelfte - 1 */
@@ -329,6 +332,7 @@ static WORD RDEXPORT d_init(WORD p)
     altvec = *iv; *iv = sbirq;                    /* IRQ noch gesperrt, Aufrufer sperrt ohnehin */
     altmask = (BYTE)(inp(pic) & (1 << (irq & 7))); outp(pic, inp(pic) & ~(1 << (irq & 7)));
     if (irq >= 8) outp(0x21, inp(0x21) & ~4);
+    an = 1;
     return 0;
 }
 static void RDEXPORT d_done(void)
@@ -337,6 +341,7 @@ static void RDEXPORT d_done(void)
     d_pcmstop();
     if (fm) { still(); if (opl3) oplp(0x38A, 5, 0); } else spk(0);
     outp(pic, inp(pic) | altmask); *(void (__interrupt __far * __far *)(void))MK_FP(0, vec * 4) = altvec;
+    an = 0;
 }
 static WORD RDEXPORT d_caps(void) { return caps; }
 static void RDEXPORT d_beep(WORD f, WORD ms) { if (fm) spiel(8, ms ? f : 0, 127); else spk(ms ? f : 0); }
@@ -368,5 +373,45 @@ static SNDDRV tab = {
     d_caps, d_beep, D_REG, d_note, d_noteoff, d_instr, D_PCM, D_VOL, 0, D_STRM
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
-static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };
+#if defined(ADL)
+static WORD RDEXPORT d_pruefe(char FAR *t, WORD n) { if (n) *t = 0; return da() ? 0 : RD_ERR_NOTFOUND; }   /* Zeitgeber: still */
+HWB(HB_KLANG, HE_SICHER, 0, "AdLib (OPL2)", "System", "Sound", "ADLIB", d_pruefe)
+#elif defined(SB)
+/* (an steht oben) Wert fuer SB=: Port aus BLASTER= oder 220h/240h (DSP-Ruecksetzen ist still), IRQ/DMA aus BLASTER=, sonst 5/1 (zu klaeren:
+   ohne BLASTER= nicht geprueft). Laeuft der Treiber schon, nur die laufenden Werte (nichts an der Karte anfassen). */
+static char FAR *zt(char FAR *t, char c, WORD v, WORD b)
+{
+    char z[5]; int i = 0;
+    *t++ = c; do { z[i++] = "0123456789ABCDEF"[v % b]; v /= b; } while (v);
+    while (i) *t++ = z[--i];
+    *t++ = ' '; return t;
+}
+static WORD RDEXPORT d_pruefe(char FAR *t, WORD n)
+{
+    static union REGS r; WORD a = 0, i = 5, d = 1, h = 0, ns = sp; char FAR *e; char FAR *q = t;
+    if (!an) {
+        r.h.ah = 0x62; intdos(&r, &r);
+        e = (char FAR *)MK_FP(*(WORD FAR *)MK_FP(r.x.bx, 0x2C), 0);
+        for (; *e; e += _fstrlen(e) + 1) if (!_fmemcmp(e, "BLASTER=", 8)) break;
+        if (*e) for (e += 8; *e; ) {
+            char c = (char)(*e++ & 0xDF); WORD v = 0, b = c == 'A' ? 16 : 10;
+            while ((*e >= '0' && *e <= '9') || (b == 16 && (*e & 0xDF) >= 'A' && (*e & 0xDF) <= 'F'))
+                { v = v * b + (*e <= '9' ? *e - '0' : (*e & 0xDF) - 'A' + 10); e++; }
+            if (c == 'A') a = v; else if (c == 'I') i = v; else if (c == 'D') d = v; else if (c == 'H') h = v;
+            while (*e == ' ') e++;
+        }
+        sp = a; if (!a || !dspreset()) { sp = 0x220; if (!dspreset()) { sp = 0x240; if (!dspreset()) { sp = ns; return RD_ERR_NOTFOUND; } } }
+        a = sp; sp = ns;
+    } else { a = sp; i = irq; d = dma; h = hdma; }
+    if (n < 16) { if (n) *t = 0; return 0; }
+    q = zt(q, 'A', a, 16); q = zt(q, 'I', i, 10); q = zt(q, 'D', d, 10); if (h) q = zt(q, 'H', h, 10);
+    q[-1] = 0;
+    return 0;
+}
+HWB(HB_KLANG, HE_SICHER, 0, "Sound Blaster", "System", "Sound", "SB", d_pruefe)
+#elif defined(COVOX)
+HWB(HB_KLANG, HE_HAND, 0, "Covox (Druckerport)", "System", "Sound", "COVOX", 0)
+#else
+static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };   /* SPEAKER: Systemdiskette, ohne HWBESCHR */
 void FAR * RDAPI RdModInit(void) { return &ex; }
+#endif

@@ -52,7 +52,7 @@ VGAM.DRV         6144    6   S
 SPEAKER.DRV      2048    2   S
 ADLIB.DRV        2048    2   H
 COVOX.DRV        2048    2   H  Covox Speech Thing und Kompatible am Druckerport, Samples ueber den Zeitgeber (26.10.)
-SB.DRV           5120    5   H  Sound Blaster 1.x bis AWE und Kompatible: FM (OPL2/OPL3, 18 Kanaele), 8-Bit-PCM per DMA (26.10.); Ring fuer den Mischer, Stereo (Pro), 16 Bit (SB16), Mischerregister (24.11.2026)
+SB.DRV           6144    6   H  Sound Blaster 1.x bis AWE und Kompatible: FM (OPL2/OPL3, 18 Kanaele), 8-Bit-PCM per DMA (26.10.); Ring fuer den Mischer, Stereo (Pro), 16 Bit (SB16), Mischerregister (24.11.2026); Hardwarebeschreibung mit BLASTER= (H3, 21.12.2026, Treiberdiskette)
 SYS8.FNT         2560    0   S  wird bei Bedarf geladen, nur die aktive Schrift belegt Speicher
 SYSK.FNT         3072    0   P  schmale Systemschrift (verschieden breit, Hoehe 9) fuer 320x200 (30.10.)
 SYS14.FNT        4096    0   S
@@ -80,6 +80,7 @@ OPTIONEN.EXE    21504 16.75   P  (17.12.: 21 KB Datei: Register statt Reiter in 
 HALLO.EXE        4096    0   T  SDK-Beispiel in C (Quelle auf Diskette 4, test/pascal.sh)
 LEER.EXE         2048    0   T  Testprogramm Phase 1 (faellt spaeter weg)
 SYSTEST.EXE      2048    0   T  Testprogramm SysInfo (API 2.3, 19.11.2026), test/sysinfo.sh
+HWTEST.EXE       4096    0   T  Test Hardwarebeschreibung der Treiber (H3, 21.12.2026), test/hwbeschr.sh
 TAKTTEST.EXE     2048    0   T  Testprogramm Systemtakt 145,6 Hz (PLAN_API Schritt 2, 24.11.2026), test/takt.sh
 VOLLMAUS.EXE     4096    0   T  Testprogramm Maus/Tasten im Vollbild (PLAN_API 3, 24.11.2026), test/vollmaus.sh
 VOLLTEST.EXE     4096    0   T  Testprogramm Vollbild (API 2.3, PLAN_32BIT Schritt 2), test/vollbild.sh

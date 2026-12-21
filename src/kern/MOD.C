@@ -173,7 +173,8 @@ static WORD reload(WORD m)
 static BYTE still;                                /* ModLoad("?NAME"): nicht nach der Treiberdiskette fragen */
 static WORD treiber(WORD m)
 {
-    MODUL *x = &md[m]; WORD e, i, d; DWORD sn = 0; static char lab[12], nm[13]; char *p, *q;
+    MODUL *x = &md[m]; WORD e, i, d; static DWORD sn; static char lab[12], nm[13]; char *p, *q;   /* static: k_media braucht DS-Zeiger */
+    sn = 0;
     if (x->path[1] != ':') return RD_ERR_NOTFOUND;
     for (p = q = x->path; *p; p++) if (*p == '\\') q = p + 1;
     for (i = 0; i < 12 && q[i]; i++) nm[i] = q[i];

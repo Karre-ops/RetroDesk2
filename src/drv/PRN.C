@@ -6,6 +6,7 @@
  * werden nicht gesendet. Druckbereich 8 x 11 Zoll (A4 und 12-Zoll-Endlospapier).
  * RDPRN liefert die Ausgaberoutine (Port oder Datei); 1 Bit je Punkt, 1 = Punkt. */
 #include "RD2DRV.H"
+#include "HWB.H"
 
 static PRNOUT aus;
 static WORD breite, vor;                          /* vor: ausstehender Vorschub in 1/216 Zoll */
@@ -73,5 +74,4 @@ static PRNDRV tab = {
     d_open, 8, d_band, d_page, d_close
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
-static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };
-void FAR * RDAPI RdModInit(void) { return &ex; }
+HWB(HB_DRUCKER, HE_HAND, 0, "Epson 9-Nadel", "Drucker", "Treiber", "EPSON9", 0)

@@ -12,6 +12,7 @@
 #include <conio.h>
 #include <string.h>
 #include "RD2DRV.H"
+#include "HWB.H"
 
 #define W 320
 #define H 200
@@ -346,5 +347,5 @@ static GFXDRVR tab = { { {
     d_rohgr, d_rohget, d_rohput, d_symput
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
-static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };
-void FAR * RDAPI RdModInit(void) { return &ex; }
+HWB_GRAFIK_PRUEFE
+HWB(HB_GRAFIK, HE_SICHER, 0, "CGA 320x200 4", "System", "Grafik", "CGA4", d_pruefe)

@@ -10,6 +10,7 @@
 #include <conio.h>
 #include <string.h>
 #include "RD2DRV.H"
+#include "HWB.H"
 
 #if defined(VGA16)
 #  define H 480
@@ -675,5 +676,24 @@ static GFXDRVR tab = { { {
 #endif
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
-static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)DrvTab } };
-void FAR * RDAPI RdModInit(void) { return &ex; }
+#if defined(VGA16)
+#  define HWW "VGA16"
+#elif defined(VGA4)
+#  define HWW "VGA4"
+#elif defined(EGA4)
+#  define HWW "EGA4"
+#elif defined(EGA200)
+#  define HWW "EGA200"
+#elif defined(SVGA16)
+#  define HWW "SVGA16"
+#elif defined(EGA320)
+#  define HWW "EGA320"
+#else
+#  define HWW "EGA"
+#endif
+HWB_GRAFIK_PRUEFE
+#if defined(VGA16) || defined(EGA)
+HWB(HB_GRAFIK, HE_SICHER, HF_GRUND, NAME, "System", "Grafik", HWW, d_pruefe)
+#else
+HWB(HB_GRAFIK, HE_SICHER, 0, NAME, "System", "Grafik", HWW, d_pruefe)
+#endif
