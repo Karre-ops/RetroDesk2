@@ -55,9 +55,9 @@ PY
 (cd $D; zip -q -X Q/ARCH.ZIP Q/ALT.TXT)
 da() { mtype -i $IMG "::/$1" 2>/dev/null | grep -q "${2:-Inhalt}"; }          # Datei $1 auf der Diskette, mit Inhalt $2
 ordda() { mdir -i $IMG "::/$1" >/dev/null 2>&1; }
-platte() {   # $1 AUTOEXEC, $2 RD2.INI
+platte() {   # $1 AUTOEXEC, $2 RD2.INI; Menue=LEISTE: die Klickstellen gelten fuer das Menue in der Leiste (21.12.2026), Ziehen ist davon unabhaengig
   FMT=1440 bash tools/mkdisk.sh $IMG $1 >/dev/null || exit 1
-  mcopy -i $IMG out/RDMAUS.COM ::/; mcopy -m -s -i $IMG $D/Q $D/ZIEL $D/VIELE ::/; printf "$2" > $D/RD2.INI; mcopy -o -i $IMG $D/RD2.INI ::/RD2/RD2.INI; nz=0
+  mcopy -i $IMG out/RDMAUS.COM ::/; mcopy -m -s -i $IMG $D/Q $D/ZIEL $D/VIELE ::/; printf "$2" | sed 's/^\[System\]\r$/[System]\r\nMenue=LEISTE\r/' > $D/RD2.INI; mcopy -o -i $IMG $D/RD2.INI ::/RD2/RD2.INI; nz=0
   python3 - $IMG <<'PY'
 import sys
 f = open(sys.argv[1], 'r+b')

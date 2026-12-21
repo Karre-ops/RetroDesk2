@@ -80,14 +80,14 @@ geh() {   # Zeiger auf Bildpunkt x y: RDMAUS 1 Punkt je Einheit waagrecht, 0,5 s
   while [ $x -gt 0 ] || [ $y -gt 0 ]; do dx=$((x>120?120:x)); dy=$((y>120?120:y)); a+=("mouse_move $dx $dy" sleep0.1); x=$((x-dx)); y=$((y-dy)); done; Q "${a[@]}" sleep0.4; }
 klick() { geh $1 $2; Q "mouse_button 1" sleep0.15 "mouse_button 0" sleep0.4; }
 qemu
-lauf_b() {
+lauf_b() {   # Klickstellen im Fenster: Menuezeile im Fenster (21.12.2026) schiebt alles um 20 Punkte nach unten
   waitn "SHELL: bereit" 1 && sleep 2 && Q "sendkey ret"; waitn 'SHELL: Ordner A:\\ ' 1 && sleep 1.5 && Q "sendkey ret"
   waitn 'SHELL: Ordner A:\\00\\ ' 1 && sleep 1.5 && Q "sendkey kp_6" sleep0.4 "sendkey ret"; sleep 6
   Q "screendump obj/dat_7_vga.ppm"
-  klick 70 180; sleep 4                           # Baum: A:, 00, RD2, T1, VIELE (Zeile 4)
-  Q "screendump obj/dat_7b_vga.ppm"; klick 400 98; sleep 2                          # Kopf "Groesse"
-  Q "screendump obj/dat_7c_vga.ppm"; geh 185 300; Q "mouse_button 1" sleep0.3 "mouse_move 30 0" sleep0.2 "mouse_move 30 0" sleep0.4 "mouse_button 0" sleep1 "screendump obj/dat_8_vga.ppm"
-  klick 60 116; sleep 3; klick 290 180; Q "sendkey b" sleep0.4 "sendkey ret"; sleep 5   # BRIEF.TXT startet die Shell mit NOTIZ
+  klick 70 200; sleep 4                           # Baum: A:, 00, RD2, T1, VIELE (Zeile 4)
+  Q "screendump obj/dat_7b_vga.ppm"; klick 400 118; sleep 2                          # Kopf "Groesse"
+  Q "screendump obj/dat_7c_vga.ppm"; geh 185 320; Q "mouse_button 1" sleep0.3 "mouse_move 30 0" sleep0.2 "mouse_move 30 0" sleep0.4 "mouse_button 0" sleep1 "screendump obj/dat_8_vga.ppm"
+  klick 60 136; sleep 3; klick 290 200; Q "sendkey b" sleep0.4 "sendkey ret"; sleep 5   # BRIEF.TXT startet die Shell mit NOTIZ
   Q "screendump obj/dat_8b_vga.ppm" "sendkey esc"; sleep 1.5; Q "sendkey alt-f4"; sleep 2; Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"; }
 lauf_b; waitn "RD2: alle Programme beendet" 1 || Q "screendump obj/dat_b_haengt.ppm"; pkill -P $QP 2>/dev/null; wait $QP
 ok "B: Datei geht an die Shell (RD2_START)" "tr -d '\r' < $SER | grep -A1 'SHELL: Start' | grep -qF 'A:\\BRIEF.TXT'"

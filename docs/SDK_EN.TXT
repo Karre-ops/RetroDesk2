@@ -226,6 +226,9 @@ Dialog classes: BUTTON CHECK RADIO STATIC EDIT TEXT LIST COMBO SCROLL
 PROGRESS GROUP REGISTER. Styles: names from RD2.H (WS_*, ES_*), STANDARD =
 default button, AN = checked, GRAU = disabled. Start a dialog with DialogRun(inst, n,
 owner, proc, param); MenuSet(window, MenuLoad(inst, n)) sets a menu.
+From the 386 on, the menu is a row inside the window ([System] Menue=, see
+SPEC); it is not part of the client area. MenuSet after showing the window
+sends a new M_SIZE when the row appears or disappears.
 
 
 5. Refilling samples (ring buffer)

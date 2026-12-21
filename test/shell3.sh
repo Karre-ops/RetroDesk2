@@ -21,7 +21,7 @@ waitn "SHELL: bereit" 1 && sleep 3 && Q "sendkey ret"
 waitn 'SHELL: Ordner A:\\ ' 1 && sleep 2 && Q "sendkey ret"
 waitn 'SHELL: Ordner A:\\RD2\\ ' 1 && sleep 2 && Q "sendkey f" sleep0.8 "sendkey f10" sleep0.8 "sendkey h"
 waitn "SHELL: angeheftet" 1 && sleep 1.5 && Q "sendkey f10" sleep0.8 "sendkey t"
-sleep 3; Q "screendump obj/sh3_desk.ppm" "sendkey f10" sleep0.8 "sendkey kp_6" sleep1 "sendkey kp_6" sleep1 "screendump obj/sh3_prgmenu.ppm" "sendkey 1"
+sleep 3; Q "screendump obj/sh3_desk.ppm" "sendkey f10" sleep0.8 "sendkey kp_4" sleep1 "sendkey kp_4" sleep1 "screendump obj/sh3_prgmenu.ppm" "sendkey 1"
 waitn "SHELL: Start" 1 && waitn "SHELL: Zustand gesichert" 1
 sleep 8; Q "sendkey ret"
 waitn "SHELL: Zustand geladen" 1 && waitn 'SHELL: Ordner A:\\RD2\\ ' 2 && sleep 3 && Q "screendump obj/sh3_zurueck.ppm"

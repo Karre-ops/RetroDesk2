@@ -22,38 +22,6 @@ MENU 1
   ENDE
 ENDE
 MENU 2
-  POPUP "&Datei"
-    ITEM "&ôffnen\tEingabe"   101
-    ITEM "&Kopieren...\tF5"     104
-    ITEM "&Verschieben...\tF6"  105
-    ITEM "&Umbenennen...\tF2"   106
-    ITEM "&Neuer Ordner...\tF7" 107
-    ITEM "&Lîschen\tEntf"       108
-    ITEM "&Eigenschaften...\tAlt+Eingabe" 113
-    ITEM "Su&chen...\tStrg+F"   114
-    ITEM "&Bearbeiten (Editor)" 118
-    ITEM "Hier entp&acken"      115
-    ITEM "Ent&packen nach..."   116
-    ITEM "&ZIP packen..."       117
-    ITEM "An&heften/Lîsen"      109
-    ITEM "Auf den Schreib&tisch" 112
-    TRENNER
-    ITEM "öber&geordnet\tRÅck" 103
-    ITEM "&Schlie·en\tAlt+F4" 102
-  ENDE
-  POPUP "&Ansicht"
-    ITEM "&Symbole"            202 HAKEN
-    ITEM "&Liste"              203
-    TRENNER
-    ITEM "&Versteckte Dateien" 204
-    TRENNER
-    ITEM "Nach N&ame"          205 HAKEN
-    ITEM "Nach &Typ"           206
-    ITEM "Nach &Grî·e"         207
-    ITEM "Nach &Datum"         208
-    TRENNER
-    ITEM "&Neu einlesen"       201
-  ENDE
   POPUP "D&OS-Programme"
     ITEM "-----------" 421
     ITEM "-----------" 422
@@ -67,7 +35,7 @@ MENU 2
     ITEM "-----------" 430
     ITEM "-----------" 431
     ITEM "-----------" 432
-    ITEM "-" 433 GRAU
+    ITEM "(leer)" 433 GRAU
   ENDE
   POPUP "&RD2-Programme"
     ITEM "-----------" 401
@@ -82,7 +50,7 @@ MENU 2
     ITEM "-----------" 410
     ITEM "-----------" 411
     ITEM "-----------" 412
-    ITEM "-" 413 GRAU
+    ITEM "(leer)" 413 GRAU
     ITEM "-----------------------" 441
     ITEM "-----------------------" 442
     ITEM "-----------------------" 443
@@ -114,6 +82,40 @@ MENU 4
   POPUP "Programm"
     ITEM "&Starten\tEingabe"   110
     ITEM "Vom Schreibtisch &entfernen" 111
+  ENDE
+ENDE
+MENU 5
+  POPUP "&Datei"
+    ITEM "&ôffnen\tEingabe"   101
+    ITEM "&Kopieren...\tF5"     104
+    ITEM "&Verschieben...\tF6"  105
+    ITEM "&Umbenennen...\tF2"   106
+    ITEM "&Neuer Ordner...\tF7" 107
+    ITEM "&Lîschen\tEntf"       108
+    ITEM "&Eigenschaften...\tAlt+Eingabe" 113
+    ITEM "Su&chen...\tStrg+F"   114
+    ITEM "&Bearbeiten (Editor)" 118
+    ITEM "Hier entp&acken"      115
+    ITEM "Ent&packen nach..."   116
+    ITEM "&ZIP packen..."       117
+    ITEM "An&heften/Lîsen"      109
+    ITEM "Auf den Schreib&tisch" 112
+    TRENNER
+    ITEM "öber&geordnet\tRÅck" 103
+    ITEM "&Schlie·en\tAlt+F4" 102
+  ENDE
+  POPUP "&Ansicht"
+    ITEM "&Symbole"            202 HAKEN
+    ITEM "&Liste"              203
+    TRENNER
+    ITEM "&Versteckte Dateien" 204
+    TRENNER
+    ITEM "Nach N&ame"          205 HAKEN
+    ITEM "Nach &Typ"           206
+    ITEM "Nach &Grî·e"         207
+    ITEM "Nach &Datum"         208
+    TRENNER
+    ITEM "&Neu einlesen"       201
   ENDE
 ENDE
 TEXTE
@@ -172,38 +174,6 @@ MENU 1
   ENDE
 ENDE
 MENU 2
-  POPUP "&File"
-    ITEM "&Open\tEnter"        101
-    ITEM "&Copy...\tF5"         104
-    ITEM "&Move...\tF6"         105
-    ITEM "&Rename...\tF2"       106
-    ITEM "&New folder...\tF7"   107
-    ITEM "&Delete\tDel"         108
-    ITEM "Propert&ies...\tAlt+Enter" 113
-    ITEM "&Search...\tCtrl+F"   114
-    ITEM "&Edit (editor)"       118
-    ITEM "Extract &here"        115
-    ITEM "Extract &to..."       116
-    ITEM "&ZIP pack..."         117
-    ITEM "&Pin/unpin"           109
-    ITEM "On the des&ktop"      112
-    TRENNER
-    ITEM "&Parent\tBksp"       103
-    ITEM "C&lose\tAlt+F4"      102
-  ENDE
-  POPUP "&View"
-    ITEM "&Icons"              202 HAKEN
-    ITEM "&List"               203
-    TRENNER
-    ITEM "&Hidden files"       204
-    TRENNER
-    ITEM "By n&ame"            205 HAKEN
-    ITEM "By &type"            206
-    ITEM "By si&ze"            207
-    ITEM "By &date"            208
-    TRENNER
-    ITEM "&Refresh"            201
-  ENDE
   POPUP "D&OS programs"
     ITEM "-----------" 421
     ITEM "-----------" 422
@@ -217,7 +187,7 @@ MENU 2
     ITEM "-----------" 430
     ITEM "-----------" 431
     ITEM "-----------" 432
-    ITEM "-" 433 GRAU
+    ITEM "(empty)" 433 GRAU
   ENDE
   POPUP "&RD2 programs"
     ITEM "-----------" 401
@@ -232,7 +202,7 @@ MENU 2
     ITEM "-----------" 410
     ITEM "-----------" 411
     ITEM "-----------" 412
-    ITEM "-" 413 GRAU
+    ITEM "(empty)" 413 GRAU
     ITEM "-----------------------" 441
     ITEM "-----------------------" 442
     ITEM "-----------------------" 443
@@ -264,6 +234,40 @@ MENU 4
   POPUP "Program"
     ITEM "&Start\tEnter"        110
     ITEM "&Remove from desktop" 111
+  ENDE
+ENDE
+MENU 5
+  POPUP "&File"
+    ITEM "&Open\tEnter"        101
+    ITEM "&Copy...\tF5"         104
+    ITEM "&Move...\tF6"         105
+    ITEM "&Rename...\tF2"       106
+    ITEM "&New folder...\tF7"   107
+    ITEM "&Delete\tDel"         108
+    ITEM "Propert&ies...\tAlt+Enter" 113
+    ITEM "&Search...\tCtrl+F"   114
+    ITEM "&Edit (editor)"       118
+    ITEM "Extract &here"        115
+    ITEM "Extract &to..."       116
+    ITEM "&ZIP pack..."         117
+    ITEM "&Pin/unpin"           109
+    ITEM "On the des&ktop"      112
+    TRENNER
+    ITEM "&Parent\tBksp"       103
+    ITEM "C&lose\tAlt+F4"      102
+  ENDE
+  POPUP "&View"
+    ITEM "&Icons"              202 HAKEN
+    ITEM "&List"               203
+    TRENNER
+    ITEM "&Hidden files"       204
+    TRENNER
+    ITEM "By n&ame"            205 HAKEN
+    ITEM "By &type"            206
+    ITEM "By si&ze"            207
+    ITEM "By &date"            208
+    TRENNER
+    ITEM "&Refresh"            201
   ENDE
 ENDE
 TEXTE

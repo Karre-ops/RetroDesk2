@@ -23,18 +23,18 @@ waitn "SHELL: bereit" 1 && sleep 3 && Q "sendkey ret"
 waitn 'SHELL: Ordner A:\\ ' 1 && sleep 2 && Q "sendkey f7" sleep1.5 && tippe ziel && Q "sendkey ret"
 if waitn "SHELL: Ordner angelegt" 1; then
   sleep 2; null
-  Q "mouse_move 201 324" sleep0.6 "mouse_button 1" sleep0.4 "mouse_move 0 -18" sleep0.3 "mouse_move 0 -36" sleep0.3 "mouse_move 0 -54" sleep0.5 "screendump obj/desk3_zug.ppm" sleep0.3 "mouse_button 0"
+  Q "mouse_move 201 364" sleep0.6 "mouse_button 1" sleep0.4 "mouse_move 0 -18" sleep0.3 "mouse_move 0 -36" sleep0.3 "mouse_move 0 -54" sleep0.5 "screendump obj/desk3_zug.ppm" sleep0.3 "mouse_button 0"
 fi
 waitn "KOPIE: Systemwarnung" 1 && sleep 1.5 && Q "screendump obj/desk3_warn.ppm" sleep0.3 "sendkey tab" sleep0.4 "sendkey ret"   # CONFIG.SYS: Ja
 if waitn "SHELL: verschoben" 1; then
   sleep 2; null
   # ZIEL oeffnen (Klick + Eingabe), CONFIG.SYS auf "A:" in der Laufwerksleiste ziehen: zurueck nach A:\
-  Q "mouse_move 201 216" sleep0.6 "mouse_button 1" sleep0.2 "mouse_button 0" sleep0.5 "sendkey ret"
+  Q "mouse_move 201 256" sleep0.6 "mouse_button 1" sleep0.2 "mouse_button 0" sleep0.5 "sendkey ret"
   waitn 'SHELL: Ordner A:\\ZIEL\\ ' 1 && sleep 2 && null
-  Q "mouse_move 201 216" sleep0.6 "mouse_button 1" sleep0.4 "mouse_move -40 -20" sleep0.3 "mouse_move -50 -20" sleep0.3 "mouse_move -51 -16" sleep0.5 "mouse_button 0"
+  Q "mouse_move 201 256" sleep0.6 "mouse_button 1" sleep0.4 "mouse_move -40 -20" sleep0.3 "mouse_move -50 -20" sleep0.3 "mouse_move -51 -16" sleep0.5 "mouse_button 0"
   waitn "SHELL: verschoben" 2 && sleep 2 && null
   c0=$(tr -d '\r' < $SER | grep -c 'SHELL: Ordner A:\\ ')
-  Q "mouse_move 60 160" sleep0.6 "mouse_button 1" sleep0.2 "mouse_button 0"
+  Q "mouse_move 60 200" sleep0.6 "mouse_button 1" sleep0.2 "mouse_button 0"
   waitn 'SHELL: Ordner A:\\ ' $((c0 + 1)) && lst=1
   sleep 2; null
   Q "mouse_move 36 93" sleep0.6 "mouse_button 2" sleep0.2 "mouse_button 0" sleep1.0 "screendump obj/desk3_pop.ppm" sleep0.3 "sendkey e"

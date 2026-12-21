@@ -62,7 +62,7 @@ static short ZB = 100;                            /* Zellenbreite (320 Punkte br
 typedef struct { char name[13]; BYTE attr, mark; WORD dat; DWORD gr; } EINTRAG;
 typedef struct { HWND w; char pfad[68]; HMEM h; short n, sel, oben, spalten, zeilen; } ORDNER;
 
-static HINST inst; static HWND desk; static HMENU msys, mbar;
+static HINST inst; static HWND desk; static HMENU msys, mbar, mord;   /* mbar: Leiste oben (Startmenues), mord: Menuezeile der Ordnerfenster (21.12.2026) */
 static short W, H, mh, th, ih, zh;                /* Schirm, Menueleiste, Textzeile, Symbol, Zellenhoehe */
 static char lw[26], lt[26]; static short nlw, lsel;   /* Laufwerke: Buchstabe, Typ */
 static BYTE ue, un; static WORD musb, mst, mdat;            /* RDUSB.SYS: erstes Laufwerk (0 = A:), Anzahl; Nachricht "RD2_USB" von RDUSB.EXE */
@@ -206,7 +206,7 @@ static void sortieren(EINTRAG FAR *e, short n)   /* Einfuegen; Ordner bleiben vo
 static void sortwahl(BYTE a)                      /* alle Ordnerfenster neu ordnen, ohne neu zu lesen */
 {
     short i; EINTRAG FAR *e;
-    sortart = a; for (i = 0; i < 4; i++) MenuCheck(mbar, CM_SORT + i, i == a);
+    sortart = a; for (i = 0; i < 4; i++) MenuCheck(mord, CM_SORT + i, i == a);
     dbgh("Sortierung", a);
     for (i = 0; i < MAXO; i++) if (od[i].w && od[i].h && (e = (EINTRAG FAR *)MemLock(od[i].h)) != 0) {
         sortieren(e, od[i].n);
@@ -568,7 +568,7 @@ static void prgladen(void)                        /* PROGRAMM.LST lesen, Menue P
     }
     for (k = npm; k < MAXP; k++) MenuText(mbar, CM_PRG + k, 0);
     for (k = ndm; k < MAXP; k++) MenuText(mbar, CM_DPRG + k, 0);
-    MenuText(mbar, CM_PLEER, 0); MenuText(mbar, CM_DLEER, 0);   /* kein Platzhalter */
+    MenuText(mbar, CM_PLEER, npm ? 0 : StrGet(inst, 28)); MenuText(mbar, CM_DLEER, ndm ? 0 : StrGet(inst, 28));   /* leere Liste: grau "(leer)", sonst klappt das Menue nicht auf (21.12.2026) */
     appladen();
     if (lsel >= nlw + nps) lsel = nlw + nps - 1;
     if (desk) InvalidateRect(desk, 0, FALSE);
@@ -596,7 +596,7 @@ static void anheften(ORDNER *o, BYTE sd)         /* gewaehltes Programm anheften
 static void ansicht(BYTE l)                       /* fuer alle Ordnerfenster */
 {
     short i; RECT r;
-    liste = l; MenuCheck(mbar, CM_SYMB, !l); MenuCheck(mbar, CM_LISTE, l);
+    liste = l; MenuCheck(mord, CM_SYMB, !l); MenuCheck(mord, CM_LISTE, l);
     dbgh("Ansicht", l);
     for (i = 0; i < MAXO; i++) if (od[i].w) { GetClientRect(od[i].w, &r); masse(&od[i], r.r, r.b); sichtbar(&od[i]); InvalidateRect(od[i].w, 0, TRUE); }
 }
@@ -644,7 +644,7 @@ static DWORD RDCALLBACK ordproc(HWND w, WORD msg, WORD p1, DWORD p2)
             if (msg == M_BUTTONDOWN && (p1 >> 8) & KS_CTRL) markieren(o, i);
             else if (msg == M_DBLCLK) oeffnen(o);
             else if ((p1 & 0xFF) == 2) {          /* rechts: Menue "Datei" am Zeiger */
-                i = (short)MenuPopup(w, mbar, 0, (short)LOWORD(p2), (short)HIWORD(p2));
+                i = (short)MenuPopup(w, mord, 0, (short)LOWORD(p2), (short)HIWORD(p2));
                 if (i) PostMessage(w, M_COMMAND, i, 0);
             }
         }
@@ -692,7 +692,7 @@ static DWORD RDCALLBACK ordproc(HWND w, WORD msg, WORD p1, DWORD p2)
         }
         else if (p1 == 0x15D && o->sel >= 0) {    /* Umschalt+F10: Menue "Datei" an der Auswahl */
             short x = liste ? 8 : (o->sel % o->spalten) * ZB + 8, yy = (o->sel / o->spalten - o->oben) * (liste ? th + 2 : zh) + 4;
-            i = (short)MenuPopup(w, mbar, 0, x, yy);
+            i = (short)MenuPopup(w, mord, 0, x, yy);
             if (i) PostMessage(w, M_COMMAND, i, 0);
         }
         else if (p1 > ' ' && p1 < 0x100) springen(o, (char)p1);
@@ -710,7 +710,7 @@ static DWORD RDCALLBACK ordproc(HWND w, WORD msg, WORD p1, DWORD p2)
         else if (p1 == CM_NEU) { wl[o->pfad[0] - 'A'] = 1; einlesen(o); }   /* gibt die Wechselabfrage wieder frei */
         else if (p1 == CM_SYMB || p1 == CM_LISTE) ansicht(p1 == CM_LISTE);
         else if (p1 >= CM_SORT && p1 < CM_SORT + 4) sortwahl((BYTE)(p1 - CM_SORT));
-        else if (p1 == CM_VERST) { verst ^= 1; MenuCheck(mbar, CM_VERST, verst); dbgh("versteckte", verst); alle_neu(); }
+        else if (p1 == CM_VERST) { verst ^= 1; MenuCheck(mord, CM_VERST, verst); dbgh("versteckte", verst); alle_neu(); }
         else if (p1 == CM_KOPIE) auftrag(o, FJ_COPY, 0);
         else if (p1 == CM_VERSCH) auftrag(o, FJ_MOVE, 0);
         else if (p1 == CM_UMBEN) auftrag(o, FJ_RENAME, 0);
@@ -755,7 +755,7 @@ static ORDNER *ordner_auf(char l, LPCSTR pfad, RECT *wr)   /* pfad, wr: aus RD2.
     if (!o->w) return 0;
     if (wr) MoveWindow(o->w, wr->l, wr->t, wr->r - wr->l, wr->b - wr->t, TRUE);
     { RECT r; GetClientRect(o->w, &r); masse(o, r.r, r.b); }
-    MenuSet(o->w, mbar);
+    MenuSet(o->w, mord);
     einlesen(o);
     if (wl[l - 'A'] != 2) wl[l - 'A'] = 1;        /* eben gelesen: meldet das Laufwerk trotzdem Wechsel, hat es kein Signal */
     return o;
@@ -787,7 +787,7 @@ static void sta_lesen(void)
     if (n == 0xFFFF || n < 10 || z.kopf[0] != 'R' || z.kopf[1] != 'D' || z.kopf[2] != 'S' || z.kopf[3] != '1' || z.ver != 1 || z.n > MAXO || n < 10 + z.n * sizeof(STAO)) return;   /* unbekannt: ignorieren */
     if (z.liste & 0x10) klang0 = 0;
     liste = (BYTE)(z.liste & 1); verst = (BYTE)(z.liste >> 1 & 1); sortart = (BYTE)(z.liste >> 2 & 3); if (z.lsel < nlw) lsel = z.lsel;
-    MenuCheck(mbar, CM_SYMB, !liste); MenuCheck(mbar, CM_LISTE, liste); MenuCheck(mbar, CM_VERST, verst); { short k; for (k = 0; k < 4; k++) MenuCheck(mbar, CM_SORT + k, k == sortart); }
+    MenuCheck(mord, CM_SYMB, !liste); MenuCheck(mord, CM_LISTE, liste); MenuCheck(mord, CM_VERST, verst); { short k; for (k = 0; k < 4; k++) MenuCheck(mord, CM_SORT + k, k == sortart); }
     for (i = 0; i < z.n; i++) {
         STAO *s = &z.o[i];
         s->pfad[sizeof s->pfad - 1] = 0;
@@ -968,7 +968,7 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
             if (werkzeug(p, zn[p1 - CM_ZUB])) starten(p); }
         else if (p1 == CM_SYMB || p1 == CM_LISTE) ansicht(p1 == CM_LISTE);
         else if (p1 >= CM_SORT && p1 < CM_SORT + 4) sortwahl((BYTE)(p1 - CM_SORT));
-        else if (p1 == CM_VERST) { verst ^= 1; MenuCheck(mbar, CM_VERST, verst); dbgh("versteckte", verst); alle_neu(); }
+        else if (p1 == CM_VERST) { verst ^= 1; MenuCheck(mord, CM_VERST, verst); dbgh("versteckte", verst); alle_neu(); }
         else if (p1 >= CM_PRG && p1 < CM_PRG + npm) starten(prg[pm[p1 - CM_PRG]]);
         else if (p1 >= CM_DPRG && p1 < CM_DPRG + ndm) starten(prg[dm[p1 - CM_DPRG]]);
         else if (p1 >= CM_APP && p1 < CM_APP + napp) { char k[9], p[80]; if (appkurz(p1 - CM_APP, k) && ProfileGetStr(avini, k, "Programm", "", p, sizeof p)) { dbg("Anwendung"); starten(p); } }
@@ -1004,7 +1004,7 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
     mh = th + 4; ih = H <= 200 ? 16 : 32; zh = ih + th + 6;
     { DWORD r = u2f(0xD500, 0, 0); if ((BYTE)r == 0xFF) { ue = (BYTE)(r >> 16); un = (BYTE)(r >> 24); } }   /* RDUSB.SYS geladen? */
     lwlesen();                                    /* nur Typ, keine Diskette anfassen */
-    msys = MenuLoad(inst, 1); mbar = MenuLoad(inst, 2); mlw = MenuLoad(inst, 3); mps = MenuLoad(inst, 4);
+    msys = MenuLoad(inst, 1); mbar = MenuLoad(inst, 2); mord = MenuLoad(inst, 5); mlw = MenuLoad(inst, 3); mps = MenuLoad(inst, 4);
     wc.name = "RDDesk"; wc.proc = deskproc; wc.stil = CS_DBLCLKS; wc.daten = 0; wc.inst = inst; wc.symbol = 0; wc.hinter = RD_NOBG;   /* beide fuellen selbst (ps.neu) */
     RegisterClass(&wc);
     wc.name = "RDOrdner"; wc.proc = ordproc;

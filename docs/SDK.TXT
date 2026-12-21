@@ -237,6 +237,9 @@ Klassen im Dialog: BUTTON CHECK RADIO STATIC EDIT TEXT LIST COMBO SCROLL
 PROGRESS GROUP REGISTER. Stile: Namen aus RD2.H (WS_*, ES_*), STANDARD =
 Standardknopf, AN = angehakt, GRAU = gesperrt. Dialoge startet DialogRun(inst, n, owner,
 proc, param); MenuSet(fenster, MenuLoad(inst, n)) setzt ein Menue.
+Ab 386 steht das Menue als Zeile im Fenster ([System] Menue=, siehe SPEC);
+sie gehoert nicht zur Client-Flaeche. MenuSet nach dem Anzeigen schickt
+ein neues M_SIZE, wenn die Zeile dadurch kommt oder geht.
 
 
 5. Samples nachfuellen (Ringpuffer)

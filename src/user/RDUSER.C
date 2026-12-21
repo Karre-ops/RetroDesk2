@@ -58,7 +58,7 @@ static struct { HDC dc; WORD n; RECT r[MAXCLIP]; } sl[NSLOT];
 static RECT lim; static BYTE limon;
 #define NSB 12                                    /* Fenster mit Rollbalken-Werten */
 static struct { BYTE w; short v[2][3]; } sbt[NSB]; /* v: pos, max, seite */
-static short bx[14]; static BYTE bn;              /* Menueleiste: Anfang je Titel, bx[bn] = Ende */               /* Aufdecken: nur hier zeichnen */
+static short bx[14], by, le, dse;   /* le: Ende der Titel in der Leiste, dse: Ende der Titel des Schreibtischs */ static BYTE bn, mfen, moffen;   /* by: Oberkante der Zeile, deren Titel in bx stehen; mfen: Menue im Fenster (20.12.2026); moffen: Menue offen, kein zweites darueber (01.12.2026) */              /* Menueleiste: Anfang je Titel, bx[bn] = Ende */               /* Aufdecken: nur hier zeichnen */
 
 void RDEXPORT u_ShowWindow(HWND h, WORD art);
 static HWND vw; static BYTE vweg;                 /* Vollbild-Fenster; 1 = gerade auf dem Schreibtisch (Alt+Tab) */
@@ -71,6 +71,11 @@ static void desk(void);
 static void leiste(void);
 static int schirm_(void);
 static void leistemenue(HDC d);
+static BYTE mreihe(WORD i, HDC d, short x, short y, short ox, short oy, int mal, short *z);
+static void mbx(WORD i);
+static short mstart(WORD i, HDC d);
+static int mhit(short x, short y);
+static void mneu(WORD i, short alt);
 static void sbmal(WORD i, WORD bar, HDC d, int pf);
 static void menulauf(WORD i, int bar, int maus);
 static void altmenu(WORD i, char c);
@@ -133,10 +138,11 @@ static void feldrect(WORD i, WORD k, RECT *c)     /* Feld k (0 = ganz rechts), F
     c->r = wd - b - 3 - (short)k * (w + 3); c->l = c->r - w; c->t = b + 2 - f; c->b = b + t - 3 + f;
 }
 static short titel(WORD i) { return (w_[i].stil & WS_TITLE) ? th : 0; }
+static short mz(WORD i) { return (mfen && !w_[i].parent && w_[i].menu && (w_[i].stil & WS_TITLE) && !(w_[i].flags & (F_MAX | F_MIN))) ? mh : 0; }   /* Menuezeile im Fenster; maximiert in der Leiste */
 static void org(WORD i, short *x, short *y)       /* Client-Ursprung in Bildschirmkoordinaten */
 {
     *x = 0; *y = 0;
-    for (; i; i = w_[i].parent) { *x += w_[i].r.l + rand_(i); *y += w_[i].r.t + rand_(i) + titel(i); }
+    for (; i; i = w_[i].parent) { *x += w_[i].r.l + rand_(i); *y += w_[i].r.t + rand_(i) + titel(i) + mz(i); }
 }
 static void wrect(WORD i, RECT *r)                /* Fenster, Bildschirm */
 {
@@ -147,7 +153,7 @@ static void wrect(WORD i, RECT *r)                /* Fenster, Bildschirm */
 static void crect(WORD i, RECT *r)                /* Client, Bildschirm */
 {
     short b = rand_(i);
-    wrect(i, r); r->l += b; r->r -= b; r->b -= b; r->t += b + titel(i);
+    wrect(i, r); r->l += b; r->r -= b; r->b -= b; r->t += b + titel(i) + mz(i);
     if (w_[i].stil & WS_VSCROLL) r->r -= 16;       /* SBW */
     if (w_[i].stil & WS_HSCROLL) r->b -= th;
 }
@@ -353,6 +359,12 @@ static void rahmen(WORD i)
             else if (f[k] == HT_MAX) { RECT q; q.l = c.l + 2; q.t = c.t + 2; q.r = c.r - 2; q.b = c.b - 2; Frame(d, &q); Line(d, q.l, q.t + 1, q.r - 1, q.t + 1); }
             else Line(d, c.l + 2, c.b - 3, c.r - 3, c.b - 3);
           } }
+        if (mz(i)) {                              /* Menuezeile unter dem Titel (20.12.2026) */
+            short z[14]; RECT g; wrect(i, &g);
+            c.l = b; c.r = wd - b; c.t = b + t; c.b = c.t + mh - 1;
+            SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &c); Line(d, b, c.b, wd - b - 1, c.b);
+            schwarz(d); mreihe(i, d, g.l + b + 2, g.t + b + t, g.l, g.t, 1, z);
+        }
     }
     if (w_[i].stil & WS_VSCROLL) sbmal(i, SB_VERT, d, 1);
     if (w_[i].stil & WS_HSCROLL) sbmal(i, SB_HORZ, d, 1);
@@ -534,11 +546,11 @@ void RDEXPORT u_ShowWindow(HWND h, WORD art)
     if (w_[i].flags & F_MIN) {                    /* zurueck an die alte Stelle (oder wieder maximiert) */
         MERK *m = merk(i, 0);
         w_[i].flags &= ~F_MIN;
-        if (m) { if (w_[i].flags & F_MAX) platz(0xFF, &r); else { r = m->nr; m->w = 0; } schieb(h, &r, FALSE); if (!idx(h)) return; }
+        if (m) { if (w_[i].flags & F_MAX) platz(0xFF, &r); else { r = m->nr; m->w = 0; } schieb(h, &r, FALSE); if (!idx(h)) return; if (mfen && i == act) leiste(); }
     }
     if (art == SW_MAX && !w_[i].parent && !(w_[i].flags & F_MAX) && (w_[i].stil & WS_SIZE)) {
         MERK *m = merk(i, 1);
-        if (m) { m->nr = w_[i].r; w_[i].flags |= F_MAX; platz(0xFF, &r); schieb(h, &r, w_[i].vis); if (!idx(h)) return; }
+        if (m) { m->nr = w_[i].r; w_[i].flags |= F_MAX; platz(0xFF, &r); schieb(h, &r, w_[i].vis); if (!idx(h)) return; if (mfen && i == act) leiste(); }
     }
     if (!w_[i].vis) { svneu(i); w_[i].vis = 1; sendi(i, M_SHOW, 1, 0); }
     if (!w_[i].parent) { if (w_[0].child == i) { ohner = i; neuz(i, 0); ohner = 0; } u_SetActive(h); } else neuz(i, 0);   /* oben: den Rahmen malt SetActive */
@@ -555,7 +567,7 @@ void RDEXPORT u_MoveWindow(HWND h, short x, short y, short b, short hh, BOOL neu
     wrect(i, &alt); ab = w_[i].r.r - w_[i].r.l; ah = w_[i].r.b - w_[i].r.t;
     w_[i].r.l = x; w_[i].r.t = y; w_[i].r.r = x + b; w_[i].r.b = y + hh;
     if (x != alt.l || y != alt.t) sendi(i, M_MOVE, 0, MAKELONG(x, y));
-    if ((b != ab || hh != ah) && !(w_[i].flags & F_MIN)) sendi(i, M_SIZE, SIZE_NORMAL, MAKELONG(b - 2 * rand_(i), hh - 2 * rand_(i) - titel(i)));
+    if ((b != ab || hh != ah) && !(w_[i].flags & F_MIN)) sendi(i, M_SIZE, SIZE_NORMAL, MAKELONG(b - 2 * rand_(i), hh - 2 * rand_(i) - titel(i) - mz(i)));
     if (!idx(h) || !sichtbar(i)) return;
     if (neu && b == ab && hh == ah && w_[0].child == i) {   /* oberstes Fenster nur verschoben: Bild kopieren (17.12.2026) */
         RECT v[4], r; WORD n, k; HDC d; wrect(i, &r);
@@ -792,7 +804,7 @@ static void ziehen(WORD i, short mx, short my, int gr)   /* Titel (gr = 0) oder 
     }
     cap = 0;
     DCFree(d);
-    if (a.l != r.l || a.t != r.t || a.r != r.r || a.b != r.b) { if (w_[i].flags & F_MAX) { w_[i].flags &= ~F_MAX; merkweg(i); } schieb(hw(i), &a, TRUE); }
+    if (a.l != r.l || a.t != r.t || a.r != r.r || a.b != r.b) { if (w_[i].flags & F_MAX) { w_[i].flags &= ~F_MAX; merkweg(i); if (mfen && i == act) leiste(); } schieb(hw(i), &a, TRUE); }
 }
 static void maxi(WORD i)                          /* Viereck, Doppelklick auf den Titel, Alt+F10: maximieren und zurueck */
 {
@@ -800,7 +812,7 @@ static void maxi(WORD i)                          /* Viereck, Doppelklick auf de
     if (w_[i].parent || !(w_[i].stil & WS_SIZE) || !(w_[i].stil & WS_MIN)) return;
     if (!(w_[i].flags & F_MAX)) { u_ShowWindow(hw(i), SW_MAX); return; }
     w_[i].flags &= ~F_MAX;
-    if ((m = merk(i, 0)) != 0) { RECT a; a = m->nr; m->w = 0; schieb(hw(i), &a, TRUE); }
+    if ((m = merk(i, 0)) != 0) { RECT a; a = m->nr; m->w = 0; schieb(hw(i), &a, TRUE); if (mfen && i == act) leiste(); }
 }
 static short *sbw(WORD i, WORD bar, int neu);
 DWORD RDEXPORT u_DefWindowProc(HWND h, WORD m, WORD p1, DWORD p2)
@@ -810,7 +822,7 @@ DWORD RDEXPORT u_DefWindowProc(HWND h, WORD m, WORD p1, DWORD p2)
     switch (m) {
     case M_NCBUTTONDOWN:
        
-        if (p1 == HT_MENU) { short x = (short)LOWORD(p2); WORD k; for (k = 0; k < bn && !(x >= bx[k] && x < bx[k + 1]); k++) ; if (k < bn) menulauf(top(i), k, HIWORD(p2) != 0x7FFF); }
+        if (p1 == HT_MENU) { short x = (short)LOWORD(p2); int k; if (moffen) return 0; mbx(top(i)); if (HIWORD(p2) != 0x7FFF) k = mhit(x, (short)HIWORD(p2)); else if ((WORD)x == 0x7FFE) k = bn - 1; else if ((WORD)x == 0x7FFD) k = 0; else for (k = 0; k < bn && !(x >= bx[k] && x < bx[k + 1]); k++) ; if (k >= 0 && k < bn) menulauf(top(i), k, HIWORD(p2) != 0x7FFF); }
         else if (p1 == HT_VSCROLL || p1 == HT_HSCROLL) sbklick(i, p1 == HT_VSCROLL ? SB_VERT : SB_HORZ, (short)LOWORD(p2), (short)HIWORD(p2));
         else if (p1 == HT_CLOSE) PostMessage(h, M_CLOSE, 0, 0);
         else if (w_[i].flags & F_MIN) u_ShowWindow(h, SW_RESTORE);   /* geparktes Fenster angeklickt */
@@ -854,7 +866,7 @@ static short *sbw(WORD i, WORD bar, int neu)      /* Werte des Balkens, neu: Ein
 }
 static void sbrect(WORD i, WORD bar, RECT *r)     /* Fensterkoordinaten */
 {
-    short b = rand_(i), t = titel(i), wd = w_[i].r.r - w_[i].r.l, ht = w_[i].r.b - w_[i].r.t;
+    short b = rand_(i), t = titel(i) + mz(i), wd = w_[i].r.r - w_[i].r.l, ht = w_[i].r.b - w_[i].r.t;
     short hv = (w_[i].stil & WS_VSCROLL) ? SBW : 0, hh = (w_[i].stil & WS_HSCROLL) ? th : 0;
     if (bar == SB_VERT) { r->l = wd - b - hv; r->r = wd - b; r->t = b + t; r->b = ht - b - hh; }
     else { r->l = b; r->r = wd - b - hv; r->t = ht - b - hh; r->b = ht - b; }
@@ -1039,19 +1051,26 @@ HMENU RDEXPORT u_MenuLoad(HINST inst, WORD id)
     mt[k].h = h; mt[k].task = (BYTE)TaskSelf();
     return k + 1;
 }
+static void mneu(WORD i, short alt)              /* Menue gesetzt oder frei: kam oder ging die Zeile im Fenster, Client neu (20.12.2026) */
+{
+    if (mz(i) != alt) {
+        sendi(i, M_SIZE, SIZE_NORMAL, MAKELONG(w_[i].r.r - w_[i].r.l - 2 * rand_(i), w_[i].r.b - w_[i].r.t - 2 * rand_(i) - titel(i) - mz(i)));
+        if (idx(hw(i)) && sichtbar(i)) { RECT r; wrect(i, &r); aufdecken(&r); }
+    }
+    if (i == act) leiste();
+}
 void RDEXPORT u_MenuFree(HMENU m)
 {
     WORD i;
     if (!m || m > MAXM || !mt[m - 1].h) { bad(); return; }
     ResFree(mt[m - 1].h); mt[m - 1].h = 0;
-    for (i = 1; i <= MAXW; i++) if (w_[i].used && w_[i].menu == m) { w_[i].menu = 0; if (i == act) leiste(); }
+    for (i = 1; i <= MAXW; i++) if (w_[i].used && w_[i].menu == m) { short a = mz(i); w_[i].menu = 0; mneu(i, a); }
 }
 void RDEXPORT u_MenuSet(HWND h, HMENU m)
 {
     WORD i = top(idx(h));
     if (!i) { bad(); return; }
-    w_[i].menu = m;
-    if (i == act) leiste();
+    { short a = mz(i); w_[i].menu = m; mneu(i, a); }
 }
 static WORD mflag(HMENU m, WORD id, WORD bit, BOOL an)
 {
@@ -1078,17 +1097,46 @@ WORD RDEXPORT u_MenuText(HMENU m, WORD id, LPCSTR s)   /* nur gleich lang oder k
     munlock(m);
     return x ? 1 : 0;
 }
-static void leistemenue(HDC d)                    /* Titel des aktiven Menues, Positionen merken */
+static BYTE mreihe(WORD i, HDC d, short x, short y, short ox, short oy, int mal, short *z)   /* Titel von i ab x, y (Bildschirm), d um ox, oy versetzt; z: Anfaenge */
 {
-    BYTE FAR *p; short x = 40;
-    bn = 0; bx[0] = x;
-    if (!act || !(p = mlock(w_[act].menu))) { if (act) TextOut(d, x, 1, w_[act].text, -1); return; }
-    for (; p && bn < 13; p = mnext(p)) {
-        short a;
-        x += mtxt(d, (short)(x + 6), 1, MTEXT(p), 0, &a, 1) + 12;
-        bx[++bn] = x;
-    }
-    munlock(w_[act].menu);
+    BYTE FAR *p; BYTE n = 0; short a;
+    z[0] = x;
+    if (!(p = mlock(w_[i].menu))) return 0;
+    for (; p && n < 13; p = mnext(p)) { x += mtxt(d, (short)(x + 6 - ox), (short)(y + 1 - oy), MTEXT(p), 0, &a, mal) + 12; z[++n] = x; }
+    munlock(w_[i].menu);
+    return n;
+}
+static short mstart(WORD i, HDC d)                /* Anfang der Titel von i in der Leiste: hinter denen des Schreibtischs (21.12.2026) */
+{
+    short z[14]; BYTE n;
+    if (!dsk || i == dsk || !w_[dsk].menu || !(n = mreihe(dsk, d, 40, 0, 0, 0, 0, z))) return 40;
+    return z[n] + 8;
+}
+static void leistemenue(HDC d)                    /* Leiste: Titel des Schreibtischs (Startmenues), dahinter die des aktiven Fensters, wenn sein Menue nicht im Fenster steht */
+{
+    short z[14]; BYTE n;
+    le = dse = 40;
+    if (dsk && w_[dsk].menu) { n = mreihe(dsk, d, 40, 0, 0, 0, 1, z); le = dse = z[n]; }
+    if (!act || act == dsk) return;
+    if (w_[act].menu && !mz(act)) { n = mreihe(act, d, mstart(act, d), 0, 0, 0, 1, z); le = z[n]; }
+    else if (!dsk) TextOut(d, 40, 1, w_[act].text, -1);   /* ohne Shell: Name des Fensters */
+}
+static void mbx(WORD i)                           /* bx, bn, by fuer die Menuezeile von i (Leiste oder Fenster) */
+{
+    HDC d; RECT g; short b;
+    bn = 0; bx[0] = 40; by = 0;
+    if (!i || !(d = gdc(0))) return;
+    if (mz(i)) { wrect(i, &g); b = rand_(i); by = g.t + b + titel(i); bn = mreihe(i, d, g.l + b + 2, by, 0, 0, 0, bx); }
+    else bn = mreihe(i, d, mstart(i, d), 0, 0, 0, 0, bx);
+    DCFree(d);
+}
+static int mhit(short x, short y)                 /* Titel unter x, y: 0 .. bn-1, -2 = "RD", bn = Zeile ohne Titel, -3 = keine Menuezeile */
+{
+    int k;
+    if (y < mh && x < 40) return dsk ? -2 : bn;
+    if (y < by || y >= by + mh) return -3;
+    for (k = 0; k < bn && !(x >= bx[k] && x < bx[k + 1]); k++) ;
+    return k;
 }
 /* Klappmenue: Eintraege ab q (erste Ebene der Kinder), links oben x, y. Liefert ID oder 0.
    bar: Index in der Leiste, *weiter = neuer Index (Pfeil links/rechts, anderer Titel), -1 = Ende */
@@ -1140,13 +1188,12 @@ static WORD klapp(WORD i, BYTE FAR *q, short x, short y, int bar, int *weiter, i
             if (m.pt.x >= r.l && m.pt.x < r.r && m.pt.y >= r.t && m.pt.y < r.b)
                 for (k = 0; k < n; k++) if (m.pt.y < r.t + iy[k + 1]) { if (WAEHLBAR(k)) s2 = k; break; }
             if (s2 != sel) { if (sel >= 0) InvertRect(d, ZEILE(sel)); sel = s2; if (sel >= 0) InvertRect(d, ZEILE(sel)); }
-            if (bar != -1 && m.pt.y < mh && m.msg != M_BUTTONUP) {   /* anderer Titel; -2 = "RD" (30.10.: auch per Maus erreichbar) */
-                if (m.pt.x < bx[0]) k = dsk ? -2 : bn; else for (k = 0; k < bn && !(m.pt.x >= bx[k] && m.pt.x < bx[k + 1]); k++) ;
+            if (bar != -1 && m.msg != M_BUTTONUP && (k = mhit(m.pt.x, m.pt.y)) != -3) {   /* anderer Titel; -2 = "RD" (30.10.: auch per Maus erreichbar) */
                 if (k < bn && k != bar) { *weiter = k; break; }
                 if (k == bar && m.msg == M_BUTTONDOWN) break;     /* derselbe Titel nochmal: zu */
             }
             if (m.msg == M_BUTTONUP && sel >= 0) { id = ((WORD FAR *)it[sel])[1]; break; }
-            if (m.msg == M_BUTTONDOWN && s2 < 0 && !(m.pt.x >= r.l && m.pt.x < r.r && m.pt.y >= r.t && m.pt.y < r.b) && !(bar != -1 && m.pt.y < mh)) break;
+            if (m.msg == M_BUTTONDOWN && s2 < 0 && !(m.pt.x >= r.l && m.pt.x < r.r && m.pt.y >= r.t && m.pt.y < r.b) && !(bar != -1 && mhit(m.pt.x, m.pt.y) != -3)) break;
         } else if (m.msg == M_KEY) {
             k = sel;
             if (m.p1 == K_ESC) break;
@@ -1163,9 +1210,9 @@ static WORD klapp(WORD i, BYTE FAR *q, short x, short y, int bar, int *weiter, i
                 }
                 if (s2 < n && k != sel) { if (sel >= 0) InvertRect(d, ZEILE(sel)); sel = k; InvertRect(d, ZEILE(sel)); }
             }
-            if (bar != -1 && bn && (m.p1 == K_LEFT || m.p1 == K_RIGHT)) {   /* Reihe: RD, Titel 0 .. bn-1 */
-                k = bar == -2 ? (m.p1 == K_RIGHT ? 0 : bn - 1) : bar + (m.p1 == K_RIGHT ? 1 : -1);
-                if (k < 0 || k >= bn) k = dsk ? -2 : (k < 0 ? bn - 1 : 0);
+            if (bar != -1 && (m.p1 == K_LEFT || m.p1 == K_RIGHT)) {   /* Reihe: RD, Titel des Schreibtischs, Titel des Fensters */
+                k = bar == -2 ? (m.p1 == K_RIGHT ? bn : -1) : bar + (m.p1 == K_RIGHT ? 1 : -1);
+                if (k < 0) k = -4; else if (k >= bn) k = -5;   /* aus der Reihe: links -4, rechts -5 (menulauf, MenuPopup) */
                 if (k != bar) { *weiter = k; break; }
             }
         } else if (m.msg == M_PAINT) { WORD j = idx(m.w); if (j) w_[j].flags &= ~F_PAINTQ; }   /* spaeter */
@@ -1181,28 +1228,45 @@ static WORD klapp(WORD i, BYTE FAR *q, short x, short y, int bar, int *weiter, i
 }
 static BYTE FAR *ntes(BYTE FAR *p, int k) { while (p && k--) p = mnext(p); return p; }
 static const char altz[] = "QWERTZUIOP\0\0\0\0ASDFGHJKL\0\0\0\0\0YXCVBNM";   /* Scancode 10h-32h -> Buchstabe (deutsche Belegung) */
-static void altmenu(WORD i, char c)               /* Alt+Buchstabe: Titel mit &c in der Leiste von i oeffnen */
+static int mfind_(WORD i, char c)                  /* Titel mit &c in der Reihe von i (setzt bx), -1 = keiner */
 {
-    HMENU hm = w_[i].menu; BYTE FAR *p, FAR *q = 0; int k;
-    if (!i || !hm || !bn || !(p = mlock(hm))) return;
+    BYTE FAR *p, FAR *q = 0; int k;
+    mbx(i);
+    if (!w_[i].menu || !bn || !(p = mlock(w_[i].menu))) return -1;
     for (k = 0; k < bn && (q = ntes(p, k)) != 0 && mkey((LPCSTR)(q + 4)) != c; k++) ;
-    munlock(hm);
-    if (k < bn && q) menulauf(i, k, 0);
+    munlock(w_[i].menu);
+    return k < bn && q ? k : -1;
 }
-static BYTE moffen;                               /* Menue offen: kein zweites darueber (01.12.2026, Menues lagen uebereinander) */
+static void altmenu(WORD i, char c)               /* Alt+Buchstabe: Titel mit &c von i, sonst ein Startmenue der Leiste (21.12.2026) */
+{
+    int k;
+    if (!i || moffen) return;
+    if ((k = mfind_(i, c)) >= 0) menulauf(i, k, 0);
+    else if (i != dsk && dsk && (k = mfind_(dsk, c)) >= 0) PostMessage(hw(dsk), M_NCBUTTONDOWN, HT_MENU, MAKELONG(bx[k], 0x7FFF));
+}
+static void mweiter(WORD i, int w)                /* Pfeil aus der Reihe von i (0 = "RD"): RD -> Schreibtisch -> Fenster -> RD (21.12.2026) */
+{
+    WORD j = 0, d = dsk && w_[dsk].menu ? dsk : 0, a = act && act != dsk && w_[act].menu ? act : 0;
+    if (w == -5) j = !i ? (d ? d : a) : i == dsk ? a : 0;   /* -5: erster Titel rechts davon */
+    else j = !i ? (a ? a : d) : i != dsk ? d : 0;           /* -4: letzter Titel links davon */
+    if (j) PostMessage(hw(j), M_NCBUTTONDOWN, HT_MENU, MAKELONG(w == -4 ? 0x7FFE : 0x7FFD, 0x7FFF));
+    else if (dsk) PostMessage(hw(dsk), M_SYSMENU, 0, 0);   /* ohne Shell: Menue zu */
+}
 static void menulauf(WORD i, int bar, int maus)   /* Menueleiste des Fensters i, Titel bar */
 {
     HMENU hm = w_[i].menu; BYTE FAR *p, FAR *q; HDC d; RECT r; int w; WORD id = 0;
-    if (!hm || !bn || moffen) return;
+    if (!hm || moffen) return;
+    mbx(i);
+    if (!bn) return;
     moffen = 1;
     while (bar >= 0 && bar < bn) {
         if (!(p = mlock(hm))) { moffen = 0; return; }
         sendi(i, M_MENUOPEN, (WORD)bar, hm);
         q = ntes(p, bar);
-        r.l = bx[bar]; r.r = bx[bar + 1]; r.t = 0; r.b = mh - 1;
+        r.l = bx[bar]; r.r = bx[bar + 1]; r.t = by; r.b = by + mh - 1;
         if ((d = gdc(0)) != 0) { InvertRect(d, &r); DCFree(d); }
         id = 0; w = -1;
-        if (q && (*(WORD FAR *)q & MF_POPUP)) { q += 4; while (*q++) ; id = klapp(i, q, r.l, mh - 1, bar, &w, maus); }
+        if (q && (*(WORD FAR *)q & MF_POPUP)) { q += 4; while (*q++) ; id = klapp(i, q, r.l, by + mh - 1, bar, &w, maus); }
         else if (q) { id = ((WORD FAR *)q)[1]; }  /* Titel ohne Klappmenue: gleich Befehl */
         if ((d = gdc(0)) != 0) { InvertRect(d, &r); DCFree(d); }
         munlock(hm);
@@ -1210,7 +1274,8 @@ static void menulauf(WORD i, int bar, int maus)   /* Menueleiste des Fensters i,
     }
     moffen = 0;
     if (id) PostMessage(hw(i), M_COMMAND, id, 0);
-    else if (bar == -2 && dsk) PostMessage(hw(dsk), M_SYSMENU, 0, 0);   /* weiter nach links auf "RD" */
+    else if (bar <= -4) mweiter(i, bar);
+    else if (bar == -2 && dsk) PostMessage(hw(dsk), M_SYSMENU, 0, 0);   /* Maus auf "RD" */
 }
 WORD RDEXPORT u_MenuPopup(HWND h, HMENU hm, WORD sub, short x, short y)   /* x, y: Client von h */
 {
@@ -1219,9 +1284,11 @@ WORD RDEXPORT u_MenuPopup(HWND h, HMENU hm, WORD sub, short x, short y)   /* x, 
     pt.x = x; pt.y = y; u_ClientToScreen(h, &pt);
     sendi(i, M_MENUOPEN, sub, hm);
     q = ntes(p, sub);
+    if (i == dsk && !x && y == -1 && !moffen) mbx(dsk);   /* "RD": daneben die Titel des Schreibtischs */
     if (q && (*(WORD FAR *)q & MF_POPUP)) { q += 4; while (*q++) ; id = klapp(i, q, pt.x, pt.y, i == dsk && !x && y == -1 ? -2 : -1, &w, 1); }   /* "RD" der Shell: Teil der Leiste */
     munlock(hm);
-    if (w >= 0 && act) PostMessage(hw(act), M_NCBUTTONDOWN, HT_MENU, MAKELONG(bx[w], 0x7FFF));   /* nach rechts auf einen Titel des aktiven Fensters */
+    if (w >= 0 && dsk) PostMessage(hw(dsk), M_NCBUTTONDOWN, HT_MENU, MAKELONG(bx[w], 0x7FFF));   /* Maus von "RD" auf einen Titel des Schreibtischs */
+    else if (w <= -4) mweiter(0, w);   /* "RD": rechts Schreibtisch, links Fenster */
     return id;
 }
 WORD RDEXPORT u_KeyState(WORD taste)              /* 0: KS_* der Umschalttasten */
@@ -1411,9 +1478,10 @@ DWORD RDEXPORT u_hook(WORD art, HWND h, WORD msg, WORD p1, DWORD p2)
         if (y < mh) {                             /* Menueleiste: gehoert dem aktiven Fenster */
             if (msg != M_BUTTONDOWN) return 0;
             if (x < 40 && dsk) { m->w = hw(dsk); m->msg = M_SYSMENU; m->p1 = 1; return w_[dsk].task; }   /* "RD" gehoert der Shell */
-            if (dsk && x >= bx[bn] && x >= sw / 2) { m->w = hw(dsk); m->msg = M_TRAY; m->p1 = 2; return w_[dsk].task; }   /* rechts hinter den Titeln: Uhr, Lautsprecher (09.12.2026) */
-            if (!act) return 0;
-            m->w = hw(act); m->msg = M_NCBUTTONDOWN; m->p1 = 1; return w_[act].task;
+            if (dsk && x >= le && x >= sw / 2) { m->w = hw(dsk); m->msg = M_TRAY; m->p1 = 2; return w_[dsk].task; }   /* rechts hinter den Titeln: Uhr, Lautsprecher (09.12.2026) */
+            i = dsk && x < dse ? dsk : act;               /* links die Startmenues der Shell, dahinter das aktive Fenster */
+            if (!i) return 0;
+            m->w = hw(i); m->msg = M_NCBUTTONDOWN; m->p1 = 1; m->p2 = MAKELONG(x, y); return w_[i].task;
         }
         if (!(i = bei(0, x, y))) return 0;        /* Schreibtisch: spaeter die Shell */
         for (j = i; j; j = w_[j].parent) if (w_[j].dis) return 0;   /* gesperrt (auch Eltern, z. B. unter einem Dialog) */
@@ -1442,6 +1510,7 @@ DWORD RDEXPORT u_hook(WORD art, HWND h, WORD msg, WORD p1, DWORD p2)
                 for (k = 0; k < n; k++) { feldrect(i, k, &c); if (x >= r.l + c.l - 1 && x <= r.l + c.r) m->p1 = f[k]; }
                 if (m->p1 == HT_TITLE && msg == M_DBLCLK) m->p1 = HT_DBL;
             }
+            if (mz(i) && y >= r.t + b + t && y < r.t + b + t + mh && msg == M_BUTTONDOWN) { m->p1 = HT_MENU; m->p2 = MAKELONG(x, y); }
             m->w = hw(i); return w_[i].task;
         }
     }
@@ -1466,6 +1535,8 @@ static int schirm_(void)                           /* erst beim ersten Fenster: 
     if (sw) return 1;
     if (!(d = gdc(0))) return 0;
     sw = GetCaps(d, CAPS_W); sh = GetCaps(d, CAPS_H); th = GetCaps(d, CAPS_TEXTH) + 3; mh = th + 1;
+    { SYSINFO si; char s[8]; KernInfo(&si); ProfileGetStr("RD2.INI", "System", "Menue", "AUTO", s, sizeof s);   /* Menue im Fenster: ab 386, sonst mit Menue=Fenster (20.12.2026) */
+      mfen = (BYTE)((s[0] | 32) == 'f' || ((s[0] | 32) != 'l' && si.cpu >= CPU_386)); }
     if (GetCaps(d, CAPS_FARBEN) > 2) { ktitel = RGB(0, 0, 128); kdesk = kdesk2 = RGB(0, 128, 128); }   /* bunt: Titel dunkelblau, Schreibtisch tuerkis */
     spr = LangGet();
     DCFree(d);

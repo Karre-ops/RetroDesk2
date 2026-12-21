@@ -26,11 +26,11 @@ waitn "SHELL: bereit" 1 && sleep 3 && Q "sendkey ret"
 waitn 'SHELL: Ordner A:\\ ' 1 && sleep 2 && Q "screendump obj/fen_auf.ppm"
 if [ -n "$NUR_AUF" ]; then geh ${ECKE:-121 185}; Q "mouse_button 1" sleep0.4 "mouse_move 30 30" sleep0.4 "screendump obj/fen_zeig.ppm" "mouse_button 0"; sleep 2; Q "sendkey alt-f4" sleep1 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"; wait $QP; exit 0; fi
 geh ${ECKE:-121 185}; Q "mouse_button 1" sleep0.4 "mouse_move 30 30" sleep0.3 "mouse_move 30 30" sleep0.3 "mouse_move 30 30" sleep0.5 "mouse_button 0"
-waitn "SHELL: Groesse" 1 && sleep 2 && Q "screendump obj/fen_gross.ppm"
+waitn "SHELL: Groesse" 2 && sleep 2 && Q "screendump obj/fen_gross.ppm"
 geh ${MAXI:-143 41}; Q "mouse_button 1" sleep0.2 "mouse_button 0"
-waitn "SHELL: Groesse" 2 && sleep 2 && Q "screendump obj/fen_max.ppm"
+waitn "SHELL: Groesse" 3 && sleep 2 && Q "screendump obj/fen_max.ppm"
 geh ${TITEL:-110 19}; Q "mouse_button 1" sleep0.12 "mouse_button 0" sleep0.12 "mouse_button 1" sleep0.12 "mouse_button 0"
-waitn "SHELL: Groesse" 3 && sleep 2
+waitn "SHELL: Groesse" 4 && sleep 2
 geh ${MINI:-137 41}; Q "mouse_button 1" sleep0.2 "mouse_button 0"
 waitn "SHELL: Groesse 0x00000000" 1 && sleep 2 && Q "screendump obj/fen_min.ppm"
 Q "sendkey alt-tab"
@@ -48,9 +48,9 @@ wait $QP
 L=$(tr -d '\r' < $SER)
 echo "$L" | grep -E "SHELL: (Groesse|aktiv|Ende)|RD2: (alle|Speicher voll|Fehler)"
 chk() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; ok=0; fi; }
-G=$(echo "$L" | grep "SHELL: Groesse" | sed -n 1p | awk '{print $NF}')   # vorher Client etwa 302 x 215
+G=$(echo "$L" | grep "SHELL: Groesse" | sed -n 2p | awk '{print $NF}')   # vorher Client etwa 302 x 215; die erste Meldung kommt mit der Menuezeile (21.12.2026)
 chk "Groesse geaendert ($G), breiter und hoeher" "[ -n \"$G\" ] && [ \$(( ($G & 0xFFFF) > 340 && ($G >> 16) > 225 )) = 1 ]"
-M=$(echo "$L" | grep "SHELL: Groesse" | sed -n 2p | awk '{print $NF}'); Z=$(echo "$L" | grep "SHELL: Groesse" | sed -n 3p | awk '{print $NF}')
+M=$(echo "$L" | grep "SHELL: Groesse" | sed -n 3p | awk '{print $NF}'); Z=$(echo "$L" | grep "SHELL: Groesse" | sed -n 4p | awk '{print $NF}')
 chk "maximiert ($M), fast ganzer Schirm"     "[ -n \"$M\" ] && [ \$(( ($M & 0xFFFF) > 600 && ($M >> 16) > 380 )) = 1 ]"
 chk "Doppelklick auf den Titel: alte Groesse ($Z)" "[ \"$Z\" = \"$G\" ]"
 chk "minimiert (M_SIZE SIZE_MIN), dreimal"  "[ \$(echo \"\$L\" | grep -c 'SHELL: Groesse 0x00000000') -ge 3 ]"
