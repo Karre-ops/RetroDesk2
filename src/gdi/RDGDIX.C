@@ -169,7 +169,7 @@ static void RDEXPORT x_IconColor(HDC dc, short x, short y, HBMP b, HBMP m)
     MemUnlock(b); MemUnlock(m);
 }
 /* Grafikwahl (Menue Grafik): Namen in der Reihenfolge der Kandidaten von RDGDI (kand[]) */
-static const char *const gnam[] = { "VGA", "EGA", "VESA", "Hercules", "VGA", "CGA", "EGA/VGA", "EGA", "EGA", "VGA", "EGA", "VESA", "MCGA/VGA", "VESA", "VESA", "CGA" };   /* Optionen zeigt dazu Aufloesung und Farben */
+static const char *const gnam[] = { "VGA", "EGA", "VESA", "Hercules", "VGA", "CGA", "EGA/VGA", "EGA", "EGA", "VGA", "EGA", "VESA", "MCGA/VGA", "VESA", "VESA", "CGA", "Karte" };   /* Optionen zeigt dazu Aufloesung und Farben */
 static BYTE karte(void)                           /* Kartenklasse per BIOS: 1 CGA/MDA/HGC, 2 EGA, 3 VGA/MCGA */
 {
     BYTE a = 0, b = 0;

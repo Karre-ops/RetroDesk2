@@ -135,6 +135,15 @@ Platz: RDGDI hat heute 134 Bytes Dateispielraum (18.298 von 18.432). Jedes KB me
 - Keine 2D-Einheit: `kf` = 0. Alles läuft über den Software-Weg in RDFB. Gerade das soll er prüfen.
 - Modi: 640x480, 800x600, 1024x768 in 8, 16 und 32 Bit.
 
+## T5: verworfen, ersetzt durch `docs/HARDWARE.md` (21.12.2026)
+
+Ein eigenes Programm `KARTE.EXE` mit Knopf in den Optionen war gebaut und in QEMU geprüft, ist aber verworfen (nicht
+committet). Stattdessen kommt eine Hardwareverwaltung mit Treiberdiskette; die Erkennung steckt im Treiber, der Modus
+wird auf der Grafik-Seite der Optionen gewählt. Geblieben ist nur der Name „Karte“ für die Grafikart in RDGDIX.
+
+Regel für Kartentreiber aus T5: `init(0)` und `done()` müssen auch gehen, während RDFB denselben Treiber benutzt;
+`done()` darf dabei nichts am laufenden Modus ändern.
+
 ## Reihenfolge
 
 | Schritt | Inhalt | geprüft mit |
@@ -143,7 +152,7 @@ Platz: RDGDI hat heute 134 Bytes Dateispielraum (18.298 von 18.432). Jedes KB me
 | T2 | RDGDI intern auf DWORD-Farben, Fassung 1 unverändert | alle Tests grün, Bilder gleich |
 | T3 | `RDFB.MOD` mit 8 Bit, `BOCHS.DRV` mit 8 Bit | QEMU: Bild Punkt für Punkt gleich wie mit `VESA.DRV` |
 | T4 | 16 und 32 Bit in RDFB und RDGDI: Bitmaps, Symbole, Umkehren, Ablage, `BufShow` | QEMU mit `BOCHS.DRV` in 16 und 32 Bit, eigene Vergleichsbilder |
-| T5 | Setup, Optionen, Systeminfo: Karte erkennen, Modus wählen | QEMU |
+| T5 | Karte erkennen, Modus wählen: über die Hardwareverwaltung (`docs/HARDWARE.md`, H1–H4) | QEMU |
 | T6 | `S3.DRV`, Stufen S1 bis S4 aus dem S3-Plan (805 bis Trio), gleich für 8, 16, 32 Bit | 86Box, dann echte Karte |
 | T7 | ViRGE 2D, dann 3D als `*.3DT` für RD3D | 86Box, dann echte Karte |
 
