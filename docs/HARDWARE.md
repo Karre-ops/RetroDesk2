@@ -62,6 +62,56 @@ typedef struct {
 - Bei `HE_RISKANT` fragt die Verwaltung vorher („Diese Prüfung kann den Rechner anhalten. Trotzdem prüfen?“).
 - Zu klären: ob `pruefe` reicht oder ob bei Klang auch Port/IRQ/DMA zurückkommen müssen (heute in `SB=`).
 
+## H1: Festlegungen (21.12.2026)
+
+`HWBESCHR` steht in `sdk/RD2DRV.H`. Gegenüber dem ersten Entwurf oben neu: `abschnitt` (Drucker steht in `[Drucker]`,
+nicht in `[System]`) und `flags` (`HF_GRUND`, `HF_386`). `pruefe` ist getrennt von `init`, weil `init` heute Nebenwirkungen
+hat (SB/AdLib setzen den FM-Chip zurück, Covox schreibt an den Druckerport).
+
+### Treiberliste
+
+| Datei | Bereich | Erkennung | RD2.INI | Diskette |
+|---|---|---|---|---|
+| CGA.DRV | Grafik | sicher (BIOS) | `[System] Grafik=CGA` | System, Grundtreiber |
+| HGC.DRV | Grafik | sicher (Port 3BAh) | `Grafik=HGC` | System, Grundtreiber |
+| VGAM.DRV | Grafik | sicher (BIOS 1A00h) | `Grafik=VGA` | System, Grundtreiber |
+| SPEAKER.DRV | Klang | immer da | `[System] Sound=SPEAKER` | System, Grundtreiber |
+| VGA16.DRV | Grafik | sicher | `Grafik=VGA16` | Programm, Grundtreiber |
+| EGA.DRV | Grafik | sicher (BIOS 12h) | `Grafik=EGA` | Programm, Grundtreiber |
+| EGAM, EGA4, EGA200, EGA320 | Grafik | sicher (wie EGA) | `Grafik=EGAM` usw. | Treiber |
+| VGA4, MCGA | Grafik | sicher (wie VGA) | `Grafik=VGA4`, `MCGA` | Treiber |
+| CGA4 | Grafik | sicher | `Grafik=CGA4` | Treiber |
+| VESA, VESA800, VESA1024, SVGA16 | Grafik | sicher (INT 10h 4F00h, Modus vorhanden) | `Grafik=VESA` usw. | Treiber |
+| RDFB.MOD | Teil der Kartentreiber | – | (wird mit jedem Kartentreiber kopiert) | Treiber, ab 386 |
+| BOCHS.DRV | Grafik | sicher (Port 1CEh) | `Grafik=KARTE`, `Karte=BOCHS.DRV` | Treiber, ab 386 |
+| S3.DRV (T6) | Grafik | sicher (PCI 5333h) | `Grafik=KARTE`, `Karte=S3.DRV` | Treiber, ab 386 |
+| ADLIB.DRV | Klang | sicher (Zeitgeber des OPL, Port 388h) | `Sound=ADLIB` | Treiber |
+| SB.DRV | Klang | sicher mit BLASTER= oder an 220h/240h; andere Ports riskant | `Sound=SB`, `SB=` | Treiber |
+| COVOX.DRV | Klang | von Hand | `Sound=COVOX`, `Covox=1..3` | Treiber |
+| EPSON9, ESCP24, PCL | Drucker | von Hand | `[Drucker] Treiber=EPSON9` usw. | Treiber |
+
+- Bei einer Grafikart (`Grafik=`) hält die Hardwareverwaltung sich an die Rangfolge der automatischen Wahl in RDGDI;
+  „sicher erkannt“ heißt nur, dass die Art auf dieser Karte geht.
+- RDFB.MOD ist kein eigenes Gerät. Die Verwaltung kopiert es mit, sobald ein Kartentreiber installiert wird.
+- Maus, Joystick, Netz, 3D haben heute keine `.DRV`-Dateien in diesem Sinn (RDMAUS ist ein eigenes Programm, der
+  Joystick steckt im Kern, das Netz braucht einen fremden Paketreiber, 3D ist ein Eintrag in RD2.INI). Sie erscheinen in
+  der Verwaltung mit der Erkennung aus RD2SETUP bzw. dem Kern, ohne Installieren/Entfernen.
+
+### Disketten
+
+Die Disketten heißen nach ihrem Namen, nicht nach der Nummer; Setup und INSTALL fragen nach dem Namen.
+
+| Satz | Disketten |
+|---|---|
+| 360 KB | 1 RD2SYSTEM, 2 RD2 PROG, 3 RD2 NETZ, 4 RD2 EXTRA (SDK), 5 RD2 32 (1,44 MB, ab 386), **6 RD2 TREIBER** (360 KB) |
+| 720 KB | A (System und Programme), B (Netz), C (RD2 32), **D SDK**, **E RD2 TREIBER** |
+| 1,44 MB | A, B wie heute ohne SDK, **C SDK**, **D RD2 TREIBER** |
+| CD, ZIP, USB | Ordner `TREIBER` und `SDK` |
+
+Die Treiberdiskette ist eine 360-KB-Diskette (rund 90 KB Treiber), sodass auch ein XT sie lesen kann. Die Kartentreiber
+liegen ebenfalls darauf, obwohl sie erst ab 386 laufen (`HF_386`). Die Nummern 5 und 6 bleiben so, damit sich die
+Texte „Diskette 5 (RD2 32)“ in Setup und INSTALL nicht ändern.
+
 ## Hardwareverwaltung (RD2-Programm)
 
 - Liste nach Bereichen: Grafik, Klang, Maus, Netz, Drucker, Joystick, 3D. Je Eintrag: Gerät, Treiber, Zustand
@@ -127,7 +177,7 @@ zu klären ist, wie die Bitte aussieht, bevor die Grafik läuft (Textmodus) und 
 
 | Schritt | Inhalt |
 |---|---|
-| H1 | `HWBESCHR` in `sdk/RD2DRV.H` festlegen, Treiberliste und Nummerierung der Treiberdiskette festlegen |
+| H1 | `HWBESCHR` in `sdk/RD2DRV.H`, Treiberliste, Nummerierung der Disketten (erledigt 21.12.2026) |
 | H2 | Treiberdiskette: Klasse in `budget.txt`, `mkset.sh`, `mkverteil.sh`, INSTALL, Tests |
 | H3 | `HWBESCHR` in alle vorhandenen Treiber (zuerst BOCHS, SB, AdLib, VESA) |
 | H4 | Hardwareverwaltung, „Hardware erkennen...“ in den Optionen, Modusliste der Karte auf der Grafik-Seite |

@@ -200,6 +200,37 @@ typedef struct {
     WORD  (RDAPI *send)(const BYTE FAR *frame, WORD n);
     WORD  (RDAPI *recv)(BYTE FAR *frame, WORD max);           /* 0 = nichts da */
 } NETDRV;
+
+/* ---- Hardwarebeschreibung (docs/HARDWARE.md, H1, 21.12.2026) ----------------------------------------------------------
+ * Freiwillig: ModProc(m, 2) liefert einen Zeiger auf HWBESCHR. Die Hardwareverwaltung fragt damit jeden Treiber, ob
+ * seine Hardware da ist, und weiss, welchen Eintrag in RD2.INI er braucht. Treiber ohne diese Ausfuhr gelten als HE_HAND.
+ * pruefe() darf nichts am laufenden Betrieb aendern (kein Moduswechsel, kein Ruecksetzen, keine Ausgabe an die Hardware,
+ * die man hoert oder sieht) - auch nicht, wenn derselbe Treiber gerade benutzt wird. 0 = da, sonst RD_ERR_*.
+ * text bekommt kurz, was gefunden wurde ("Trio64V+, 2 MB", "A220 I5 D1"); bei HB_KLANG ist das der Wert fuer SB=. */
+#define HB_GRAFIK  1
+#define HB_KLANG   2
+#define HB_DRUCKER 3
+#define HB_MAUS    4
+#define HB_NETZ    5
+#define HB_JOY     6
+#define HB_3D      7
+#define HE_SICHER  1                              /* Pruefung ohne Risiko, laeuft bei "Erkennen" von selbst */
+#define HE_RISKANT 2                              /* kann fremde Hardware stoeren: nur nach Rueckfrage */
+#define HE_HAND    3                              /* kann nicht erkennen (Covox, Druckermodell): nur von Hand */
+#define HF_GRUND   0x0001                         /* Grundtreiber: liegt immer im RD2-Ordner, nicht entfernbar */
+#define HF_386     0x0002                         /* nur ab 386 */
+typedef struct {
+    char  sig[4];                                 /* "RDHW" */
+    WORD  version;                                /* 0x0100 */
+    BYTE  bereich;                                /* HB_* */
+    BYTE  erkennung;                              /* HE_* */
+    WORD  flags;                                  /* HF_* */
+    char  name[32];                               /* Anzeige: "Sound Blaster", "S3 Trio64 und Vision" */
+    char  abschnitt[12];                          /* RD2.INI: "System", "Drucker" */
+    char  schluessel[12];                         /* "Grafik", "Sound", "Karte", "Treiber" */
+    char  wert[12];                               /* "VGA16", "SB", "S3.DRV", "EPSON9" */
+    WORD  (RDAPI *pruefe)(char FAR *text, WORD n);   /* NULL bei HE_HAND */
+} HWBESCHR;
 #pragma pack(pop)
 
 #endif /* RD2DRV_H */
