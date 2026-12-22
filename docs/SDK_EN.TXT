@@ -492,6 +492,11 @@ to the screen; with LFB ScreenUpdate does nothing, so call it after every
 frame. Needs a DPMI host: INSTALL adds CWSDPMI -p to CONFIG.SYS.
 ScreenUpdateZeilen(y0, y1) shows rows y0 to y1 only (both included): much
 faster than the whole picture after small changes (pointer, sprite).
+Drawing with the card's 2D engine: ScreenOpen(w, &s) takes the screen and sets the
+mode, ScreenLoad puts sprites into storage (from S2_ABLAGE), ScreenFill, ScreenCopy and
+ScreenSprite (with a transparent colour) draw into the hidden picture, ScreenFlip
+shows it, ScreenClose returns the screen. S3 cards do it in hardware, all others
+in software. 16 and 32 bit; example VOLL2D.C.
 
   wcc386 -bt=dos -mf -zl -zm -s -os FEN32.C
   wlink format raw bin name FEN32.B32 option offset=0,start=rd32_kopf,

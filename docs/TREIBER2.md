@@ -80,6 +80,8 @@ typedef struct {
     void  (RDAPI *zlage)(short x, short y);
     void  (RDAPI *zan)(BOOL an);
     void  (RDAPI *vsync)(void);
+    void  (RDAPI *durch)(short sx, short sy, short w, short h, short dx, short dy, DWORD farbe);   /* KF_DURCH 0x0080: ohne die Punkte dieser Farbe (22.12.2026, docs/VOLLBILD.md) */
+    DWORD (RDAPI *linear)(void);                  /* linearen Bildspeicher einschalten, physische Adresse oder 0 */
 } KARTE;
 ```
 

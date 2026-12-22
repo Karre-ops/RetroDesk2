@@ -9,7 +9,7 @@
 # DBX=Pfad nimmt ein anderes DOSBox-X (3D der ViRGE braucht 2026.12.01 oder neuer).
 # BES=2 schaltet den Chipweg auch fuer ungepruefte Chips an (KI_UNGEPRUEFT).
 cd "$(dirname "$0")/.."; F=0; EMU=${EMU:-dosbox}; MACH=${MACH:-svga_s3}; BES=${BES:-1}
-DRV=S3.DRV; KF=111; case $MACH in *virge*) DRV=S3V.DRV;; *928|*964|*968) KF=79;; esac   # 928, 964, 968: Zeiger in Software
+DRV=S3.DRV; KF=239; case $MACH in *virge*) DRV=S3V.DRV; KF=111;; *928|*964|*968) KF=207;; esac   # 928, 964, 968: Zeiger in Software
 pr() { if (eval "$2"); then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 X=; [ $EMU = dosbox-x ] && X='-fastlaunch -nomenu -nogui'
 lauf() {   # $1 Modus, $2 Beschleunigung, $3 Maus-Schalter

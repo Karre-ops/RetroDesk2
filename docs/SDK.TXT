@@ -492,6 +492,11 @@ Fensterklassen gehoeren einem Programm (zweite Instanz: eigener
 Name). Braucht einen DPMI-Host: INSTALL traegt CWSDPMI -p in CONFIG.SYS ein.
 ScreenUpdateZeilen(y0, y1) zeigt nur die Zeilen y0 bis y1 (beide mit): nach
 kleinen Aenderungen (Mauszeiger, Figur) viel schneller als das ganze Bild.
+Zeichnen ueber die 2D-Einheit der Karte (22.12.2026): ScreenOpen(w, &s) holt
+den Schirm und setzt den Modus, ScreenLoad legt Figuren in die Ablage (ab S2_ABLAGE),
+ScreenFill, ScreenCopy und ScreenSprite (mit durchsichtiger Farbe) zeichnen in das
+unsichtbare Bild, ScreenFlip zeigt es, ScreenClose gibt den Schirm zurueck. Mit
+S3-Karten im Chip, sonst dasselbe in Software. 16 und 32 Bit; Beispiel VOLL2D.C.
 
   wcc386 -bt=dos -mf -zl -zm -s -os FEN32.C
   wlink format raw bin name FEN32.B32 option offset=0,start=rd32_kopf,

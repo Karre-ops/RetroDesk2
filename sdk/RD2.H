@@ -854,6 +854,28 @@ WORD RDAPI ScreenModeVesa(WORD w, WORD h, WORD bpp, SCREENINFO FAR *si);   /* 16
 WORD RDAPI ScreenVesaList(VESAMODE FAR *l, WORD max);   /* Modi der Karte (8/15/16/24/32 Bit), Anzahl */
 void RDAPI ScreenPut(WORD x, WORD y, WORD b, WORD h, const BYTE FAR *q, WORD qzeile);   /* Rechteck auf den Schirm, Baenke selbst */
 #endif
+/* Vollbild ueber die 2D-Einheit (22.12.2026, docs/VOLLBILD.md). Zeile 0..h-1: das Bild, das gerade gezeichnet wird (bei
+   zwei Seiten unsichtbar bis ScreenFlip), darueber und darunter wird abgeschnitten. Zeile S2_ABLAGE + n: Ablage fuer Figuren und
+   Hintergruende, sie bleibt beim Bildwechsel stehen. */
+#define S2_ABLAGE 0x4000
+typedef struct {
+    WORD  groesse;                                /* vom Programm: sizeof(SCREEN2D) */
+    WORD  w, h, bpp;                              /* vom Programm: gewuenschter Modus; bpp 8, 16 oder 32 */
+    WORD  zeile;                                  /* Bytes je Zeile im Bildspeicher */
+    WORD  seiten;                                 /* 2 = ScreenFlip wechselt, 1 = es wird sichtbar gezeichnet */
+    WORD  ablage;                                 /* Zeilen ab y = S2_ABLAGE */
+    WORD  chip;                                   /* S2_*: was der Chip uebernimmt, der Rest laeuft in Software */
+    BYTE  rpos, rbit, gpos, gbit, bpos, bbit;     /* Lage der Farbanteile bei 16 und 32 Bit */
+    char  karte[24];                              /* "S3 Trio64", leer ohne Kartentreiber */
+    DWORD speicher, fbphys;                       /* Bildspeicher in Bytes; physische Adresse, 0 = unbekannt */
+} SCREEN2D;
+/* ScreenOpen (Bibliothek, VOLL2D.C): holt den Schirm, setzt den Modus s->w, h, bpp und fuellt s; 0 = geht nicht (LastError). Nach
+   M_SCREENBACK noch einmal rufen und die Ablage neu laden. ScreenFill, ScreenCopy, ScreenSprite, ScreenLoad, ScreenFlip: RD2API.H. */
+WORD RDAPI ScreenOpen(HWND w, SCREEN2D FAR *s);
+void RDAPI ScreenClose(HWND w);
+#define S2_FILL   0x0001
+#define S2_COPY   0x0004
+#define S2_SPRITE 0x0080
 #define RT_BEDARF 10                              /* BEDARF-Zeile in der .RC (API 2.3), Nr. 1, RDBEDARF */
 #pragma pack(push, 1)
 typedef struct {

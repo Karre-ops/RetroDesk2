@@ -132,6 +132,7 @@ typedef struct {
 #define KF_LINIE   0x0010
 #define KF_ZEIGER  0x0020
 #define KF_ROP     0x0040
+#define KF_DURCH   0x0080                         /* durch(): Kopieren mit durchsichtiger Farbe, 22.12.2026 */
 typedef struct {
     DRVHEAD h;                                    /* typ DRV_KARTE, version 0x0200; init erkennt die Karte */
     void  (RDAPI *info)(KARTEINFO FAR *ki);
@@ -154,6 +155,8 @@ typedef struct {
     void  (RDAPI *zlage)(short x, short y);       /* auch im Maus-Interrupt: Indexregister sichern */
     void  (RDAPI *zan)(BOOL an);
     void  (RDAPI *vsync)(void);
+    void  (RDAPI *durch)(short sx, short sy, short w, short h, short dx, short dy, DWORD farbe);   /* KF_DURCH: Punkte mit dieser Farbe bleiben weg; Quelle und Ziel ueberlappen nicht */
+    DWORD (RDAPI *linear)(void);                  /* linearen Bildspeicher im laufenden Modus einschalten; physische Adresse, 0 = geht nicht (NULL erlaubt) */
 } KARTE;
 
 /* ---- Sound --------------------------------------------------------------- */

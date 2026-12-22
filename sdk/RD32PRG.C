@@ -139,9 +139,40 @@ WORD ScreenVesaList(VESAMODE *l, WORD max)
         if ((mi = modinfo(nr[i])) != 0 && (b = tiefe(mi)) != 0) { l[k].nr = nr[i]; l[k].w = *(WORD __far *)(mi + 0x12); l[k].h = *(WORD __far *)(mi + 0x14); l[k].bpp = b; k++; }
     return k;
 }
+static int abbilden(DWORD phys, DWORD gr)        /* linearen Bildspeicher erreichbar machen -> lfb */
+{
+    R32 r;
+    if (!lfb || phys != lfbphys || gr > lfbgr) {  /* abbilden (DPMI 0.9 kennt kein Freigeben): nur wenn noetig, dann reichlich */
+        if (gr < 0x300000UL) gr = 0x300000UL;
+        r.eax = 0x0800; r.ebx = phys >> 16; r.ecx = phys & 0xFFFF; r.esi = gr >> 16; r.edi = gr & 0xFFFF; rd32_int31(&r);
+        if (r.cf) { SetLastError(RD_ERR_NOMEM); return 0; }
+        { DWORD l = ((r.ebx & 0xFFFF) << 16) | (r.ecx & 0xFFFF);
+          if (!rd32_grenze(l, gr)) { SetLastError(RD_ERR_NOTSUP); return 0; }   /* LFB unter dem Bild: nahe nicht erreichbar */
+          lfb = rd32_lin(l); lfbphys = phys; lfbgr = gr; }   /* geschuetzt: Grenze reicht dann bis zum LFB-Ende */
+    }
+    return 1;
+}
+/* Das BIOS kennt nur Baenke, der Modus ist gesetzt: Kann der Kartentreiber den linearen Bildspeicher einschalten (22.12.2026)? Erst glauben,
+   wenn Fenster A und die lineare Adresse dieselben Bytes zeigen, in Bank 0 und dahinter. */
+static int kartenlfb(DWORD gr)
+{
+    RMR m; HMOD h = ModLoad("RDVOLL.MOD"); DWORD phys = 0, i, off; volatile DWORD __far *z = (volatile DWORD __far *)LOWP((DWORD)wseg << 4); WORD k;
+    if (!h) return 0;
+    phys = VollLinear(); ModFree(h);
+    if (!phys || !abbilden(phys, (gr + 4095) & ~4095UL)) return 0;
+    for (k = 0; k < 2; k++) {
+        off = k ? ((DWORD)wgran << 10) * ((0x20000UL >> 10) / wgran) : 0;   /* 0 und 128 KB */
+        null(&m, sizeof m); m.eax = 0x4F05; m.ebx = 0; m.edx = off / ((DWORD)wgran << 10); if (!rmint(0x10, &m) || (WORD)m.eax != 0x004F) return 0;
+        for (i = 0; i < 16; i++) z[i] = 0x5A3C0F96UL * (i + 1 + k * 16);
+        for (i = 0; i < 16; i++) if (((volatile DWORD *)(lfb + off))[i] != 0x5A3C0F96UL * (i + 1 + k * 16)) return 0;
+        for (i = 0; i < 16; i++) ((volatile DWORD *)(lfb + off))[i] = ~i;
+        for (i = 0; i < 16; i++) { if (z[i] != ~i) return 0; z[i] = 0; }
+    }
+    return 1;
+}
 static int vesa(WORD w, WORD h, WORD bpp)         /* VESA-Modus nach Groesse und Farbtiefe: linear, sonst mit Baenken */
 {
-    RMR m; R32 r; WORD nr[128], n = modliste(nr, 128), i = n; BYTE __far *mi = 0; DWORD phys, gr; BYTE zw = (BYTE)(bpp >> 15);
+    RMR m; WORD nr[128], n = modliste(nr, 128), i = n; BYTE __far *mi = 0; DWORD phys, gr; BYTE zw = (BYTE)(bpp >> 15);
     bpp &= 0xFF;
     if (!zw) for (i = 0; i < n; i++)
         if ((mi = modinfo(nr[i])) != 0 && *(WORD __far *)(mi + 0x12) == w && *(WORD __far *)(mi + 0x14) == h && tiefe(mi) == bpp) break;
@@ -160,19 +191,13 @@ static int vesa(WORD w, WORD h, WORD bpp)         /* VESA-Modus nach Groesse und
         null(&m, sizeof m); m.eax = 0x4F02; m.ebx = nr[i];
         if (!rmint(0x10, &m) || (WORD)m.eax != 0x004F) { SetLastError(RD_ERR_NOTSUP); return 0; }
         vw = w; vh = h; vb = bpp; bank = 1;
+        if (!zw && kartenlfb((DWORD)lfbz * h)) { bank = 0; rd32_free(schat); schat = 0; schgr = 0; DbgPrint("RD2/32: linear ueber den Kartentreiber"); }
         return 1;
     }
     phys = *(DWORD __far *)(mi + 0x28); lfbz = *(WORD __far *)(mi + 0x10);
     if (*(WORD __far *)mi & 0x0400 && *(WORD __far *)(mi + 0x32)) lfbz = *(WORD __far *)(mi + 0x32);   /* VBE 3: Zeilenbytes linear */
     gr = ((DWORD)lfbz * h + 4095) & ~4095UL;
-    if (!lfb || phys != lfbphys || gr > lfbgr) {  /* abbilden (DPMI 0.9 kennt kein Freigeben): nur wenn noetig, dann reichlich */
-        if (gr < 0x300000UL) gr = 0x300000UL;
-        r.eax = 0x0800; r.ebx = phys >> 16; r.ecx = phys & 0xFFFF; r.esi = gr >> 16; r.edi = gr & 0xFFFF; rd32_int31(&r);
-        if (r.cf) { SetLastError(RD_ERR_NOMEM); return 0; }
-        { DWORD l = ((r.ebx & 0xFFFF) << 16) | (r.ecx & 0xFFFF);
-          if (!rd32_grenze(l, gr)) { SetLastError(RD_ERR_NOTSUP); return 0; }   /* LFB unter dem Bild: nahe nicht erreichbar */
-          lfb = rd32_lin(l); lfbphys = phys; lfbgr = gr; }   /* geschuetzt: Grenze reicht dann bis zum LFB-Ende */
-    }
+    if (!abbilden(phys, gr)) return 0;
     null(&m, sizeof m); m.eax = 0x4F02; m.ebx = 0x4000 | nr[i];
     if (!rmint(0x10, &m) || (WORD)m.eax != 0x004F) { SetLastError(RD_ERR_NOTSUP); return 0; }
     vw = w; vh = h; vb = bpp; bank = 0;
@@ -314,3 +339,4 @@ void rd32_modfree(void *mod)
     rd32_free(mod);
 }
 static void alle_mods(void) { while (nmod) rd32_modfree(mods[nmod - 1]); }
+#include "VOLL2D.C"                              /* ScreenOpen, ScreenClose (Vollbild ueber die 2D-Einheit) */

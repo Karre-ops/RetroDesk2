@@ -109,7 +109,8 @@ static void einrichten(void)
     if (PLATZ(5)) return;
     farbe(WMASKE, 0xFFFFFFFFUL); farbe(RMASKE, 0xFFFFFFFFUL);
 }
-#define KF2D (KF_FUELL | KF_MUSTER | KF_KOPIE | KF_EXPAND | KF_ROP)
+#define FVERGL   0xB2E8                            /* Farbe, die beim Kopieren wegbleibt (MULTI E100h) */
+#define KF2D (KF_FUELL | KF_MUSTER | KF_KOPIE | KF_EXPAND | KF_ROP | KF_DURCH)
 static KARTE tab;
 static WORD RDEXPORT k_setmode(WORD nr)
 {
@@ -145,6 +146,14 @@ static void RDEXPORT k_kopie(short sx, short sy, short w, short h, short dx, sho
     if (sy >= dy) c |= 0x80; else { sy += h - 1; dy += h - 1; }
     outpw(DEST_X, dx); outpw(DEST_Y, dy);
     rechteck(sx, sy, w, h, c);
+}
+static void RDEXPORT k_durch(short sx, short sy, short w, short h, short dx, short dy, DWORD f)   /* Vergleich mit der Quelle; danach wieder aus */
+{
+    if (w <= 0 || h <= 0 || PLATZ(7)) return;
+    outpw(MULTI, 0xA000); outpw(FRGDMIX, 0x67); outpw(MULTI, 0xE100); farbe(FVERGL, f);
+    outpw(DEST_X, dx); outpw(DEST_Y, dy);
+    rechteck(sx, sy, w, h, C_KOPIE | 0xA0);
+    if (!PLATZ(1)) outpw(MULTI, 0xE000);
 }
 /* 1 Bit je Punkt von der CPU: Farben und Verknuepfung setzen, Rechteck beginnen. ROP_MASK: Nullen lassen das Bild stehen */
 static BYTE anfang(short x, short y, short w, short h, DWORD fg, DWORD bg, WORD rop)
@@ -187,7 +196,7 @@ static KARTE tab = {
     0xA000, 64, k_bank,
     KF2D,
     k_warte, k_fuell, k_muster, k_kopie, k_expand, 0,
-    64, k_zform, k_zlage, k_zan, 0
+    64, k_zform, k_zlage, k_zan, 0, k_durch, k_linear
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
 HWB(HB_GRAFIK, HE_SICHER, HF_386, "S3 805, 928, Vision, Trio", "System", "Karte", "S3.DRV", k_pruefe, HV_VGA, 0, 0)

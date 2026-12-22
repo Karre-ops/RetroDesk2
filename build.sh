@@ -15,6 +15,7 @@ wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_WAV.obj sdk/WAV.C  
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_JOY.obj sdk/JOY.C   # Joystick (Gameport 201h, PIT)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VOLL.obj sdk/VOLL.C   # Vollbild: Modus, Palette (API 2.3)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VESA16.obj sdk/VESA16.C   # VESA fuer 16 Bit: ScreenModeVesa, ScreenPut (24.11.2026)
+wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VOLL2D.obj sdk/VOLL2D.C   # ScreenOpen, ScreenClose (22.12.2026)
 wlib -q -n -p=16 $O/RD2.LIB obj/lib_*.obj   # Seitengroesse 16 statt 512: Bibliothek ca. 4x kleiner (SDK-Diskette, 20.11.2026)
 $W -fo=obj/notsup.obj   src/kern/NOTSUP.ASM
 $W -fpi87 -fo=obj/kasm.obj src/kern/KASM.ASM
@@ -71,6 +72,7 @@ modul src/ctl/RDEIGEN.C RDEIGEN.MOD "Eigenschaften" 0x0080 M "-mc -r"   # FileJo
 for z in INFLATE DEFLATE CRC; do wcc -0 -mc -zu -os -s -zq -w4 -bt=dos -zl -r -i=sdk -fo=obj/zm_$z.obj apps/zip/$z.C || exit 1; done   # ZIP-Kern fuer das Modul
 MODOBJ=",obj/zm_INFLATE.obj,obj/zm_DEFLATE.obj,obj/zm_CRC.obj" modul src/ctl/RDPACK.C RDPACK.MOD "ZIP" 0x0080 M "-mc -r -i=apps/zip"   # FileJob: ZIP packen, entpacken, pruefen (API 2.6)
 modul src/disk/RDDISK.C RDDISK.MOD "Laufwerke" 0x0080 M -i=disk
+modul src/gdi/RDVOLL.C RDVOLL.MOD "Vollbild 2D" 0 M   # Zeichnen im Vollbild ueber den Kartentreiber (22.12.2026)
 modul src/hw/RDHW.C RDHW.MOD "Hardware" 0x0080 M   # Hardwareverwaltung: TREIBER.LST, Erkennen, Installieren (H4, 21.12.2026)
 modul src/drv/GFX1.C CGA.DRV "CGA" 0 D -dCGA
 modul src/drv/GFX1.C HGC.DRV "Hercules" 0 D "-dHGC -oa"   # -oa: haelt HGC.DRV unter 6144 Bytes (6 KB auf der Systemdiskette)
@@ -193,6 +195,8 @@ app32 apps/test32/VESA32.C VESA32.EXE "Vesa32"
 app32 apps/test32/FEN32.C FEN32.EXE "Fen32"
 app32 apps/test32/WUERFEL.C WUERFEL.EXE "Wuerfel"
 app32 apps/tafel3d/TAFEL3D.C TAFEL3D.EXE "3D-Testtafel"   # alle 3D-Funktionen in einem Bild (22.12.2026)
+app apps/test/VOLL2D.C VOLL2D.EXE "Vollbild 2D"   # ScreenOpen, ScreenSprite, ScreenFlip (22.12.2026)
+app32 apps/test/VOLL2D.C VOLL2D32.EXE "Vollbild 2D"
 app32 apps/test32/ZEILEN32.C ZEILEN32.EXE "Zeilentest"   # ScreenUpdateZeilen (22.12.2026)
 app32 apps/test32/SCHUTZ32.C SCHUTZ32.EXE "Schutz32"
 app32 apps/test32/GESAMT32.C GESAMT32.EXE "Gesamt32"

@@ -1,5 +1,6 @@
 /* ZEILEN32.C - prueft ScreenUpdateZeilen (test/zeilen32.sh): Bild A ganz zeigen, dann Bild B nur in einigen Zeilen.
  * Befehlszeile: Z = Zeilen einzeln, E = dasselbe Ergebnis im Schatten gebaut und mit ScreenUpdate gezeigt, A = nur Bild A;
+ * dahinter L = Baenke nicht erzwingen (linear, wenn BIOS oder Kartentreiber es koennen);
  * dazu 1 = 800x600 16 Bit statt 640x480 8 Bit (Bankgrenze mitten in einer Zeile). Wartet danach, bis der Test abbricht. */
 /* SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include <stdio.h>
@@ -9,10 +10,10 @@ static void bild(WORD y0, WORD y1, BYTE m) { WORD y, x; for (y = y0; y <= y1 && 
 static DWORD RDCALLBACK proc(HWND w, WORD msg, WORD p1, DWORD p2) { if (msg == M_DESTROY) { PostQuit(0); return 0; } return DefWindowProc(w, msg, p1, p2); }
 short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
 {
-    static const WORD b[][2] = { { 0, 0 }, { 95, 130 }, { 300, 299 }, { 410, 410 }, { 470, 9999 }, { 9000, 9001 } }; WNDCLASS wc; MSG m; HWND f; WORD i, n = 0; DWORD t, g; char art = cmd[0], gr = cmd[1];
+    static const WORD b[][2] = { { 0, 0 }, { 95, 130 }, { 300, 299 }, { 410, 410 }, { 470, 9999 }, { 9000, 9001 } }; WNDCLASS wc; MSG m; HWND f; WORD i, n = 0; DWORD t, g; char art = cmd[0], gr = cmd[1]; WORD zw = cmd[1] && cmd[2] == 'L' ? 0 : VESA_BANK;
     (void)show; wc.name = "Zeil32"; wc.proc = proc; wc.stil = 0; wc.daten = 0; wc.inst = inst; wc.symbol = 0; wc.hinter = RD_DEFAULT;
     if (!RegisterClass(&wc) || !(f = CreateWindow("Zeil32", "Zeilen", WS_TITLE | WS_VISIBLE, 0, 0, 200, 60, 0, 0, inst)) || !ScreenAcquire(f)) return 1;
-    if (!(gr == '1' ? ScreenModeVesa(800, 600, 16 | VESA_BANK, &si) : ScreenModeVesa(640, 480, 8 | VESA_BANK, &si))) { ScreenRelease(f); return 2; }
+    if (!(gr == '1' ? ScreenModeVesa(800, 600, 16 | zw, &si) : ScreenModeVesa(640, 480, 8 | zw, &si))) { ScreenRelease(f); return 2; }
     bild(0, 9999, 0); ScreenUpdate();
     if (art == 'E') for (i = 0; i < 6; i++) if (b[i][0] <= b[i][1]) bild(b[i][0], b[i][1], 0x5A);
     if (art == 'E') ScreenUpdate();

@@ -58,11 +58,36 @@ static WORD erkenne(void)
 static WORD speicher(void) { static const WORD mb[8] = { 4096, 0, 3072, 8192, 2048, 6144, 1024, 512 }; return mb[cr(0x36) >> 5]; }
 static WORD RDEXPORT k_init(WORD param) { (void)param; return erkenne() ? 0 : RD_ERR_NOTSUP; }
 static void RDEXPORT k_done(void) { }
+/* PCI: Adresse des Bildspeichers aus dem Konfigurationsraum (INT 1Ah B1h), 0 = kein PCI (VLB, ISA) */
+WORD pciw(WORD bx, WORD reg);                     /* Konfigurationswort: BX Bus/Geraet, DI Register; 0xFFFF = nichts */
+#pragma aux pciw = "mov ax,0B109h" "int 1Ah" "jnc g" "mov cx,0FFFFh" "g:" parm [bx] [di] value [cx] modify [ax bx dx si di]
+WORD pcida(void);                                 /* 1 = PCI-BIOS vorhanden */
+#pragma aux pcida = "mov ax,0B101h" "int 1Ah" "jc n" "or ah,ah" "jnz n" "cmp dx,4350h" "jnz n" "mov ax,1" "jmp short e" "n: xor ax,ax" "e:" value [ax] modify [bx cx dx si di]
+static DWORD bilda(void)
+{
+    WORD b, d;
+    if (!pcida()) return 0;
+    for (b = 0; b < 3; b++) for (d = 0; d < 32; d++) {
+        WORD x = b << 8 | d << 3;
+        if (pciw(x, 0) == 0x5333 && pciw(x, 10) == 0x0300 && !(pciw(x, 16) & 1)) return (DWORD)(pciw(x, 18) & 0xFF80) << 16;
+    }
+    return 0;
+}
+/* Fenster des linearen Bildspeichers: CR59/5A Adresse, CR58 Groesse (3 = 4 MB) und Bit 4 an. Wer es benutzt, prueft nach (RDVOLL) */
+static DWORD RDEXPORT k_linear(void)
+{
+    DWORD a = bilda();
+    if (!a) return 0;
+    auf();
+    cw(0x59, (BYTE)(a >> 24)); cw(0x5A, (BYTE)(a >> 16));
+    cw(0x58, (cr(0x58) & 0xFC) | 0x10 | (spk >= 4096 ? 3 : spk >= 2048 ? 2 : 1));
+    return a;
+}
 static void RDEXPORT k_info(KARTEINFO FAR *ki)
 {
     _fmemset(ki, 0, sizeof *ki);
     if (name) _fmemcpy(ki->chip, name, strlen(name) + 1);
-    ki->speicher = (DWORD)spk << 10; ki->flags = unge;
+    ki->speicher = (DWORD)spk << 10; ki->flags = unge; ki->fbphys = bilda();
 }
 static WORD RDEXPORT k_pruefe(char FAR *t, WORD n)
 {

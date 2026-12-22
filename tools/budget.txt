@@ -120,6 +120,7 @@ ESCP24.DRV       2048    6   H  Epson ESC/P 24 Nadeln und ESC/P2 (LQ, Stylus, NE
 PCL.DRV          3072    3   H  HP PCL 3/5 (LaserJet ab IIP, DeskJet ab 500), 300 dpi, PackBits (PLAN_API 7, 24.11.2026)
 TREIBER.LST      4096    0   H  Liste der Treiber (tools/mktlst.py): Bedingungen fuer Setup und Hardwareverwaltung (21.12.2026)
 RDDISK.MOD       4096    4   P  Laufwerkszugriff fuer RDFORMAT/RD2SETUP: INT 13h, INT 21h IOCTL 44xxh, 60h, INT 25h/26h (24.10.)
+RDVOLL.MOD       7168   12   P  Vollbild 2D (ScreenOpen, ScreenSprite, ScreenFlip ...) ueber den Kartentreiber oder in Software; nur waehrend des Vollbilds geladen (22.12.2026)
 RDHW.MOD         5120    7   P  Hardwareverwaltung: TREIBER.LST lesen, Bedingungen, pruefe(), Installieren/Entfernen (H4, 21.12.2026)
 ZENTRALE.EXE    12288   12   P  Optionen-Fenster: sieben Bereiche, startet die Programme dazu (22.12.2026)
 HWVERW.EXE      12288   14   P  Hardwareverwaltung: erkennen, installieren, entfernen, Modus der Karte (H4, 21.12.2026)
@@ -159,13 +160,13 @@ DOPPFMT.EXE      4096    0   T  Test: RDFORMAT doppelt starten (Audit M4)
 
 SWAPTEST.EXE     4096    0   T  SDK-Beispiel: kontrollierter Speicherfehler, Statistik, Inhaltspruefung; V zeigt Last im Taskmanager
 RD32.MOD        12800   12.75 Z  (16.12.2026: Joystick aus RD2.LIB fuer 32-Bit-Programme) RD2/32-Programme (PLAN_32BIT 4a, ab 386; 21.11.: 5 KB fuer Abmelden beim Host): DPMI-Anmeldung, 32-Bit-Bild laden, Bruecke API/Rueckrufe (20.11.2026); 30.11.2026 +1280: Fehlerprotokoll RD2FEHL.LOG
-VOLL32.EXE       9216    0   Z  Beispiel RD2/32: Fenster, 1 MB Feld, Vollbild 13h (test/rd32.sh)
+VOLL32.EXE      10240    0   Z  Beispiel RD2/32: Fenster, 1 MB Feld, Vollbild 13h (test/rd32.sh)
 RD32C0.OBJ       2048    0   Z  SDK RD2/32: Startcode (Kopf, Umschaltung)
 RD32C0V.OBJ      2048    0   Z  SDK RD2/32: Startcode mit Vollzugriff (4 GB, ohne Speicherschutz)
 RD32LIB.OBJ     12288    0   Z  SDK RD2/32: Bibliothek (Bruecke, Rueckrufe, Puffer-Bitmap), Programm und Modul
 RD32PRG.OBJ     11264    0   Z  SDK RD2/32: nur Programm (DPMI-Speicher, Einsprung, Vollbild 13h/LFB, Module laden)
 RD32M0.OBJ       2048    0   Z  SDK RD2/32: Startcode fuer 32-Bit-Module (.M32)
-RD32API.OBJ     44032    0   Z  SDK RD2/32: alle einfachen API-Funktionen (tools/mk32api.py, Stufe 4b)
+RD32API.OBJ     46080    0   Z  SDK RD2/32: alle einfachen API-Funktionen (tools/mk32api.py, Stufe 4b)
 FEN32.EXE       16384    0   Z  Beispiel RD2/32 Stufe 4b: Fenster, Zeichnen, Puffer-Bitmap, Dialog, Datei, zwei Tasks (test/rd32.sh)
 RD32STUB.OBJ     2048    0   Z  SDK RD2/32: 16-Bit-Vorspann (laedt RD32.MOD), unter DOS: RDRC ... /32:BILD.B32
 RD3D.LIB        45056    0   Z  SDK RD2/32: RD3D Software-3D (PLAN_32BIT Schritt 5a): Dreiecke, Z-Puffer, Textur, Gouraud, Nebel, Alpha, Vollbild/Fenster
@@ -181,6 +182,8 @@ RDFB.MOD       11264   23.5 H  Treiberfassung 2: Software-Weg fuer Kartentreiber
 BOCHS.DRV       2048    2.5 H  Kartentreiber Bochs-VBE (QEMU -vga std), Fassung 2 (T3, 21.12.2026)
 S3.DRV          6144    6   H  Kartentreiber S3 805 bis Trio (2D-Einheit, Zeiger in Hardware), Fassung 2 (T6, 22.12.2026)
 S3V.DRV         6144    6   H  Kartentreiber S3 ViRGE und Trio3D (T7, 22.12.2026)
+VOLL2D.EXE       6144    0   T  Pruefprogramm Vollbild 2D (test/voll2d.sh)
+VOLL2D32.EXE    24576    0   T  dasselbe als RD2/32-Programm
 ZEILEN32.EXE    24576    0   T  Pruefprogramm ScreenUpdateZeilen (test/zeilen32.sh)
 VESA32.EXE      20480    0   Z  Pruefprogramm VESA-Modi RD2/32 (test/rd32.sh)
 TAKT32.EXE      20480    0   Z  Pruefprogramm Systemtakt RD2/32 (PLAN_API 2b, test/takt.sh)

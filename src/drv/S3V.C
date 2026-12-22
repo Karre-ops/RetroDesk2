@@ -191,7 +191,7 @@ static KARTE tab = {
     0xA000, 64, k_bank,
     0,
     k_warte, k_fuell, k_muster, k_kopie, k_expand, 0,
-    64, k_zform, k_zlage, k_zan, 0
+    64, k_zform, k_zlage, k_zan, 0, 0, k_linear
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
 HWB(HB_GRAFIK, HE_SICHER, HF_386, "S3 ViRGE, Trio3D", "System", "Karte", "S3V.DRV", k_pruefe, HV_VGA, 0, 0)

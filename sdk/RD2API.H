@@ -283,6 +283,17 @@ RDF(0x140, WORD,    NetClose,       (HSOCK s))
 RDF(0x141, WORD,    NetState,       (HSOCK s))                    /* NS_* */
 RDF(0x142, DWORD,   NetLocalIP,     (void))
 
+/* Vollbild ueber die 2D-Einheit der Karte (RDVOLL.MOD, 22.12.2026, docs/VOLLBILD.md); ohne passende Karte dasselbe in Software */
+RDF(0x145, WORD,    VollOpen,       (HWND w, SCREEN2D FAR *s))    /* intern: ScreenOpen (Bibliothek) laedt RDVOLL.MOD und ruft es */
+RDF(0x146, void,    ScreenFill,     (short x, short y, short w, short h, DWORD farbe))
+RDF(0x147, void,    ScreenCopy,     (short sx, short sy, short w, short h, short dx, short dy))
+RDF(0x148, void,    ScreenSprite,   (short sx, short sy, short w, short h, short dx, short dy, DWORD durch))   /* Punkte der Farbe durch bleiben weg */
+RDF(0x149, void,    ScreenLoad,     (short x, short y, short w, short h, const BYTE FAR *q, WORD zeile, WORD n))   /* aus dem Speicher; n = Bytes ab q */
+RDF(0x14A, WORD,    ScreenFlip,     (WORD warten))                /* gezeichnetes Bild zeigen, 1 = auf den Bildruecklauf warten */
+RDF(0x14B, WORD,    VollClose,      (HWND w))                     /* intern: ScreenClose (Bibliothek) */
+
+RDF(0x150, DWORD,   VollLinear,     (void))                       /* intern (RD32PRG.C): linearen Bildspeicher ueber den Kartentreiber einschalten; physische Adresse, 0 = geht nicht */
+
 /* ---- Drucker ------------------------------------------------------------- */
 RDF(0x14C, HDC,     PrnOpen,        (HWND owner, PRNJOB FAR *job)) /* zeigt Druckdialog wenn PJ_DIALOG */
 RDF(0x14D, WORD,    PrnPage,        (HDC dc))                     /* Band fertig: PRN_NOCHMAL = Seite noch einmal zeichnen, 0 = Seite gedruckt */
