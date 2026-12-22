@@ -191,12 +191,12 @@ void cli(void);
 void sti(void);
 #pragma aux sti = "sti"
 
-static void zweg(void)                            /* Zeiger entfernen */
+static void zweg(void)                            /* Zeiger entfernen (auch wenn er schon weg ist: der Treiber merkt es) */
 {
-    if (!con) return;
-    drv->cursorhide(1);                           /* Zeiger zeichnet der Treiber (Pflicht ab 22.10.2026) */
+    drv->cursorhide(2);                           /* Zeiger zeichnet der Treiber (Pflicht ab 22.10.2026); 2 = nur wegen Zeichnen: im Chip bleibt er stehen (22.12.2026) */
     con = 0;
 }
+static void zaus(void) { cli(); drv->cursorhide(1); con = cvis = 0; sti(); }   /* wirklich ausblenden */
 static void zhin(void)                            /* Zeiger an (mx, my) zeichnen */
 {
     if (con || !cvis || !drv) return;
@@ -251,7 +251,7 @@ static void mausaus(void)
 {
     if (!maus) return;
     m33bx(0);                                     /* Zuruecksetzen entfernt auch den Handler */
-    cli(); zweg(); cvis = 0; sti();
+    zaus();
     maus = 0;
 }
 /* fuer den Kern: naechstes Ereignis. e[0] 1 bewegt / 2 gedrueckt / 3 losgelassen / 4 Rad (e[1] Raststufen),
@@ -699,7 +699,7 @@ static void blitrows(DCX *dd, short x, short y, short w, short h, DCX *sd, short
             goto aus;
         }
     }
-    if (!sw && rop == ROP_COPY && !sd->typ && !dd->typ && drv->copy && !((x ^ sx) & (gk.kopie == 1 && gm.bpp > 1 ? 0 : 7)) && (y != sy || x < sx) && nec == 1 && x >= ec[0].l && y >= ec[0].t && x + w <= ec[0].r && y + n <= ec[0].b) {
+    if (!sw && rop == ROP_COPY && !sd->typ && !dd->typ && drv->copy && ((gk.kopie & bunt) || (!((x ^ sx) & 7) && (y != sy || x < sx))) && nec == 1 && x >= ec[0].l && y >= ec[0].t && x + w <= ec[0].r && y + n <= ec[0].b) {
         drv->copy(sx, sy, w, n, x, y); goto aus;   /* Fenster verschieben, Rollen: der Treiber kopiert im Bildspeicher */
     }
     if (!sd->typ && !dd->typ && gm.bpp > 1) goto aus;   /* bunt Schirm auf Schirm geht nur ueber copy (der Zeilenweg unten ist 1 Bit) */
@@ -1239,7 +1239,7 @@ static WORD cgamod(void) { return (WORD)((0x10 | (ProfileGetInt("RD2.INI", "Farb
 void RDEXPORT g_Pause(WORD an)
 {
     if (an != 1 && drv && !pause_) {             /* 0 RunDos: Maus abgeben; 2 Vollbild: Maus bleibt, ohne Zeiger (ScreenMouse) */
-        if (an) { cli(); zweg(); cvis = 0; sti(); } else mausaus();
+        if (an) zaus(); else mausaus();
         drv->textmode(); pause_ = 1;
     }
     else if (an == 1 && pause_) { drv->setmode(gfxtyp == GFX_CGA ? cgamod() : 0); mausan(); pause_ = 0; }

@@ -390,7 +390,7 @@ static void crest(void)
 static void RDEXPORT d_cursorhide(BOOL aus)
 {
 #if defined(RDFB)
-    if (kf & KF_ZEIGER) { if (aus) kt->zan(0); return; }
+    if (kf & KF_ZEIGER) { if (aus == 1) kt->zan(0); return; }   /* 2 = nur wegen Zeichnen: der Zeiger im Chip bleibt stehen */
 #endif
     TIEF(if (aus) t_crest())
     if (aus) crest();

@@ -110,6 +110,10 @@ Abweichend von `GFXDRV2` unten: RDGDI hatte nur noch 26 Bytes Platz in der Datei
 - Folge: Zeichenfarben sind höchstens 240 verschiedene zugleich (außer den 16 festen); Bilder haben alle Farben. `GetCaps(CAPS_FARBEN)` liefert bei 16/32 Bit 32767, `PaletteSet` geht nicht.
 - `BmpCreate` lässt jetzt auch 16 und 32 Bit als Gerätebild zu (vorher wurde daraus 1 Bit). RD2/32 `BufShow` legt bei 16/32 Bit seine Streifen mit 8 Bit an, RDFB rechnet beim Zeigen über die VESA-Farben um.
 - Ablage im Bildspeicher seit 22.12.2026 (`vrneu`/`vrfrei` in RDFB): 12 Blöcke, Streifen ganzer Zeilen unter dem Bild, das letzte KB bleibt für den Zeiger in Hardware.
+- Zeiger im Chip (22.12.2026): `cursorhide(2)` heißt „nur wegen Zeichnen“, dann bleibt er stehen; `cursorhide(1)` blendet ihn wirklich aus. Alte Treiber behandeln beides gleich.
+- Kopieren waagrecht nach rechts in derselben Zeile geht jetzt an Treiber mit `GD_KOPIE1` (RDFB, VESA, MCGA). Deren `copy` muss jede Überlappung können.
+- Kleine Symbole (RDSYMB, RDLISTE) sind bei 16/32 Bit 8 Bit tief und werden beim Zeigen umgerechnet, das Bild beim Ziehen (RDZIEH) hat 16 oder 32 Bit. Bis 22.12.2026 waren die kleinen Symbole dort falsch (schwarz).
+- `symput` liest den Bildspeicher nicht mehr, sondern schreibt nur die deckenden Stücke.
 - Chipweg seit 22.12.2026: RDFB gibt Füllen, Muster, 1-Bit-Ausgabe, Text, Kopieren und Zeiger an den Kartentreiber (`KF_*`). `RD2.INI [System] Beschleunigung=`: 0 = aus, 1 = geprüfte Chips (Vorgabe), 2 = auch Karten mit `KI_UNGEPRUEFT`.
 - RDGDI wächst dabei um 32 Bytes. Die DWORD-Schnittstelle (`GFXDRV2`) kommt erst, wenn ein Chip mehr braucht.
 

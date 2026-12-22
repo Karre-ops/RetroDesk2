@@ -102,7 +102,7 @@ static HMEM anlegen(HWND h, WORD gross, BYTE typen)   /* Block eines Fensters, m
     if (!m) return 0;
     if (!(g = (GEM FAR *)MemLock(m))) { MemFree(m); return 0; }
     SetWindowData(h, 0, m);
-    if ((d = GetDC(h)) != 0) { g->th = GetCaps(d, CAPS_TEXTH); g->cw = TextWidth(d, "M", 1); g->bunt = (BYTE)(GetCaps(d, CAPS_BPP) > 1); ReleaseDC(h, d); }
+    if ((d = GetDC(h)) != 0) { g->th = GetCaps(d, CAPS_TEXTH); g->cw = TextWidth(d, "M", 1); g->bunt = (BYTE)GetCaps(d, CAPS_BPP); if (g->bunt == 1) g->bunt = 0; else if (g->bunt > 8) g->bunt = 8; ReleaseDC(h, d); }   /* bunt: Farbtiefe der Symbole, 0 = 1 Bit; 16/32 Bit: 8 (22.12.2026) */
     if (g->th < 1) g->th = 8; if (g->cw < 1) g->cw = 8;
     symbole(g);
     if (typen && (f = symbmod(g, 2)) != 0) g->fb = ((HBMP (RDAPI *)(short))f)(g->th);
@@ -341,7 +341,7 @@ DWORD RDEXPORT l_Tabelle(HWND h, WORD msg, WORD p1, DWORD p2)
     case TA_KOPF: rc = T->kopf; break;
     case TA_SYMBOL: {
         FARPROC f; SZEILE FAR *s;
-        if (p1 >= SYM_PLATZ || !p2 || !(T->g.eb || (T->g.eb = BmpCreate(SYM_PLATZ * SYB, (WORD)T->g.th, 0)) != 0) || !(f = symbmod(&T->g, 3))) break;
+        if (p1 >= SYM_PLATZ || !p2 || !(T->g.eb || (T->g.eb = BmpCreate(SYM_PLATZ * SYB, (WORD)T->g.th, T->g.bunt)) != 0) || !(f = symbmod(&T->g, 3))) break;
         rc = ((WORD (RDAPI *)(HBMP, WORD, LPCSTR))f)(T->g.eb, p1, (LPCSTR)p2);
         if (T->hs && (s = (SZEILE FAR *)MemLock(T->hs)) != 0) { for (i = 0; i < T->scap; i++) if (s[i].sym == SYM_EIGEN + p1) s[i].sym = 0xFF; MemUnlock(T->hs); }   /* Platz neu belegt */
         break; }

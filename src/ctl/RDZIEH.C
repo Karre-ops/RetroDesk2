@@ -89,7 +89,7 @@ static BYTE bild(HBMP *b, HDC *d, WORD w, WORD h, WORD bpp, COLOR c)
     if (!(*b = BmpCreate(w, h, bpp)) || !(*d = BmpDC(*b))) return 0;
     fl(*d, 0, 0, (short)w, (short)h, c); return 1;
 }
-/* Bunte Bitmaps kennt BitBlt nur zum und vom Schirm (4 oder 8 Bit je Punkt). Hier von Bitmap zu Bitmap;
+/* Bunte Bitmaps kennt BitBlt nur zum und vom Schirm (4, 8, 16 oder 32 Bit je Punkt). Hier von Bitmap zu Bitmap;
  * mit m nur die Punkte, die in q und m gleich sind (Symbol auf Schwarz und auf Weiss: gleich = deckend). */
 static BYTE farb;
 static void punkte(HBMP zb, short x, short y, HBMP qb, short ax, short ay, short w, short h, HBMP m)
@@ -98,6 +98,13 @@ static void punkte(HBMP zb, short x, short y, HBMP qb, short ax, short ay, short
     if (d && e && g) for (; h > 0; h--, y++, ay++) {
         BYTE FAR *a = (BYTE FAR *)(d + 1) + (WORD)y * d->bpr; const BYTE FAR *b = (const BYTE FAR *)(e + 1) + (WORD)ay * e->bpr, FAR *c = (const BYTE FAR *)(g + 1) + (WORD)ay * g->bpr;
         if (farb == 8) { for (i = 0; i < w; i++) if ((v = b[ax + i]) == c[ax + i]) a[x + i] = v; }
+        else if (farb > 8) {                      /* 16/32 Bit (Kartentreiber): Punkt gleich, wenn alle Bytes gleich sind (22.12.2026) */
+            WORD n = farb >> 3, k, o = (WORD)ax * n, t = (WORD)x * n;
+            for (i = 0; i < w; i++, o += n, t += n) {
+                for (k = 0; k < n && b[o + k] == c[o + k]; k++) ;
+                if (k == n) for (k = 0; k < n; k++) a[t + k] = b[o + k];
+            }
+        }
         else for (i = 0; i < w; i++) {
             v = b[(ax + i) >> 1]; u = c[(ax + i) >> 1]; if ((ax + i) & 1) { v <<= 4; u <<= 4; }
             if ((v ^ u) & 0xF0) continue;
@@ -110,7 +117,7 @@ static void bunt(void)                            /* Symbol auf Schwarz und auf 
 {
     BMPH FAR *k = (BMPH FAR *)MemLock(bs); WORD b = k ? k->bpp & 0xFF : 0; BYTE i;
     if (k) MemUnlock(bs);
-    farb = (BYTE)b; if (b != 4 && b != 8) { stufe = 2; return; }
+    farb = (BYTE)b; if (b != 4 && b != 8 && b != 16 && b != 32) { stufe = 2; return; }
     vx = sx + GB > W ? W - GB : sx; vy = sy + GH > H ? H - GH : sy;
     BitBlt(sh, 0, 0, GB, GH, ds, vx, vy, ROP_COPY);
     for (i = 0; i < 2; i++) {

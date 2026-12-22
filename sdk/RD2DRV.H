@@ -66,7 +66,7 @@ typedef struct {
     void  (RDAPI *glyphs)(short x, short y, const WORD FAR *offs, WORD seg, WORD h, WORD n, WORD fg, WORD bg, WORD rop);
     void  (RDAPI *palette)(WORD first, WORD n, const COLOR FAR *c);
     void  (RDAPI *cursor)(short x, short y, const BYTE FAR *maske_bild); /* NULL bei GD_HWCURSOR */
-    void  (RDAPI *cursorhide)(BOOL aus);
+    void  (RDAPI *cursorhide)(BOOL aus);          /* 1 = ausblenden, 2 = nur waehrend darunter gezeichnet wird (Zeiger im Chip: nichts tun), 22.12.2026 */
     void  (RDAPI *vsync)(void);
     /* ab 22.10.2026 Pflicht fuer Schirmtreiber (RDGDI prueft h.groesse, cursor, box):
        box = ganzes Rechteck x0..x1, y0..y1 (inklusive) in einem Aufruf, Zeilen in Assembler.

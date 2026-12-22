@@ -275,15 +275,13 @@ static void RDEXPORT d_rohput(short qx, short qy, short qw, short qh, const BYTE
 /* Symbol: Quelle 8 Bit (VESA-Farben, RDKX legt Symbole bei 8, 16, 32 Bit so an), nur Punkte mit Maskenbit */
 static void RDEXPORT d_symput(short x, short y, short w, short h, const BYTE FAR *s, WORD sbpr, WORD unten, const BYTE FAR *m, WORD mbpr, WORD mbit)
 {
-    WORD r, i, b;
+    WORD r, i, b, n;
     (void)unten;
     for (r = 0; r < (WORD)h; r++, s += sbpr, m += mbpr) {
-        lies(x * pb, y + r, kz, (WORD)w * pb);
-        for (i = 0; i < (WORD)w; i++) {
+        for (i = n = 0; i <= (WORD)w; i++) {       /* deckende Stuecke am Stueck schreiben, nie lesen: Lesen ist auf PCI-Karten viel langsamer (22.12.2026) */
             b = i + mbit;
-            if (!(m[b >> 3] & (0x80 >> (b & 7)))) continue;
-            if (pb == 1) kz[i] = s[i]; else setv(kz, i, pal8[s[i]]);
+            if (i < (WORD)w && (m[b >> 3] & (0x80 >> (b & 7)))) { if (pb == 1) kz[n] = s[i]; else setv(kz, n, pal8[s[i]]); n++; }
+            else if (n) { schreibf((x + i - n) * pb, y + r, kz, n * pb); n = 0; }
         }
-        schreibf(x * pb, y + r, kz, (WORD)w * pb);
     }
 }

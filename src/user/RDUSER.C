@@ -557,7 +557,7 @@ void RDEXPORT u_ShowWindow(HWND h, WORD art)
 }
 static int kopierbar(HDC d, short dx, short dy, int roll)   /* BitBlt Schirm auf Schirm um dx, dy lohnt (1 Bit immer; bunt laut Treiber, 18.12.2026) */
 {   /* Rollen bunt nur bei gepacktem Bildspeicher (kopie 1): auf EGA/VGA-Ebenen ist Neuzeichnen kleiner Flaechen schneller (gemessen) */
-    return GetCaps(d, CAPS_BPP) == 1 || (gk->kopie && !(dx & (gk->kopie - 1)) && (dy || dx < 0) && (!roll || gk->kopie == 1));
+    return GetCaps(d, CAPS_BPP) == 1 || (gk->kopie && !(dx & (gk->kopie - 1)) && (gk->kopie == 1 || ((dy || dx < 0) && !roll)));
 }
 static int imschirm(const RECT *r) { return r->l >= 0 && r->t >= mh && r->r <= sw && r->b <= sh; }
 void RDEXPORT u_MoveWindow(HWND h, short x, short y, short b, short hh, BOOL neu)

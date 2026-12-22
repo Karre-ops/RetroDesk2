@@ -122,6 +122,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
         BmpFree(bm);
     }
     ende(6, t0);
+    DbgHex("S3TEST: Zeiger nach dem Zeichnen", cr(0x45) & 1);   /* wurde ueberall uebermalt, ohne auf Eingaben zu warten: im Chip bleibt er an */
     ReleaseDC(0, dc); DbgPrint("S3TEST: fertig");
     return 0;
 }

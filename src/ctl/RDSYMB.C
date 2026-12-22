@@ -34,10 +34,12 @@ static void fest(BMPH FAR *k, WORD x0, WORD nr)    /* Symbol nr (SYM_*) ab Spalt
         }
     }
 }
+/* Farbtiefe der Symbolbitmaps: wie der Schirm, bei 16/32 Bit 8 Bit mit VESA-Farben (RDFB rechnet beim Zeigen um), 22.12.2026 */
+static WORD tiefe(void) { HDC d = GetDC(0); WORD b = d ? (WORD)GetCaps(d, CAPS_BPP) : 1; if (d) ReleaseDC(0, d); return b > 8 ? 8 : b; }
 /* Alle festen Symbole: ein Streifen, Platz (SYM_* - 1) * 16, h Punkte hoch; 0 = kein Speicher */
 static HBMP RDEXPORT s_Typen(short h)
 {
-    HBMP b = BmpCreate(SYM_ALLE * SYB, (WORD)h, 0); BMPH FAR *k; WORD i;
+    HBMP b = BmpCreate(SYM_ALLE * SYB, (WORD)h, tiefe()); BMPH FAR *k; WORD i;
     if (!b || !(k = (BMPH FAR *)MemLock(b))) return 0;
     for (i = 0; i < NSYM; i++) fest(k, (snr[i] - 1) * SYB, snr[i]);
     MemUnlock(b); return b;
@@ -96,7 +98,7 @@ static WORD RDEXPORT s_FileIcon(HDC d, short x, short y, LPCSTR p, WORD attr, WO
         Line(d, (short)(x + 19), w.t, (short)(x + 19), (short)(y + u - 1)); Line(d, (short)(x + 13), y, (short)(x + 13), w.t); Line(d, (short)(x + 13), w.t, (short)(x + 19), w.t); Line(d, (short)(x + 13), y, (short)(x + 19), w.t);
         x += 2; y = (short)(u == 30 ? y + 11 : y + 4); r = 1;
     }
-    if (!(b = BmpCreate(SYB, (WORD)h, 0))) return r;
+    if (!(b = BmpCreate(SYB, (WORD)h, tiefe()))) return r;
     if (t == SYM_PROG) for (q = p; *q && *q != '\\'; q++) ;   /* eigenes Symbol nur mit Pfad: sonst liefe bei jedem Zeichnen das Laufwerk */
     if (t != SYM_PROG || !*q || !s_Datei(b, 0, p)) { if ((k = (BMPH FAR *)MemLock(b)) != 0) { fest(k, 0, t); MemUnlock(b); } }
     if ((s = BmpDC(b)) != 0) { BitBlt(d, x, y, SYB, h, s, 0, 0, ROP_COPY); DCFree(s); r = 1; }

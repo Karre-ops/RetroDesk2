@@ -4,7 +4,7 @@
 #   rechte Taste, in sich selbst, gleicher Ordner, Baum als Quelle, Aufklappen und Rollen beim Warten
 # B Schreibtisch (Symbol wandert): Ordnerfenster, Dateimanager in beide Richtungen, hineingezogen in Editor, ZIP und Muell
 # C FTP: Laufwerk -> Server, Server -> Laufwerk, Server -> Server, aus dem Ordnerfenster auf den Server (test/ftpserver.py)
-# D Bilder: Farbe (VGA 16, VESA 256, MCGA), CGA, nur Zeiger (Ziehen=1); nach dem Abbruch ist der Schirm wie vorher
+# D Bilder: Farbe (VGA 16, VESA 256, MCGA, Kartentreiber mit 16 und 32 Bit samt kleinen Symbolen), CGA, nur Zeiger (Ziehen=1); nach dem Abbruch ist der Schirm wie vorher
 # Bilder obj/zieh_*.ppm, Referenzen test/ref/zieh_*.png. RDMAUS: 1 Einheit = 1 Punkt waagrecht, 0,5 senkrecht.
 cd "$(dirname "$0")/.."
 LAEUFE=${*:-A B C D}; D=obj/zieh; F=0
@@ -148,10 +148,10 @@ lauf_c; for b in ftp1 ftp2; do bild $b; done
 [ -n "$HALT" ] || { sleep 1; kill $QP 2>/dev/null; kill $HP; }; echo $HP > obj/zieh.hp
 fi
 if [[ " $LAEUFE " == *" D "* ]]; then
-for c in "vga16 VGA16 3 230 148" "vesa VESA 3 230 148" "mcga MCGA 3 60 68" "cga CGA 3 230 78" "ega4 EGA4 2 230 130" "zeichen VGA16 1 230 148" "hand VGA 0 230 148"; do set -- $c
-IMG=obj/zieh_d.img; SER=obj/zieh_d_com1.txt; SOCK=/tmp/qmon_zieh_d.sock; S=; [ $2 = CGA ] && S=/CGA; [ $2 = VGA ] && S=/VGA; G="Grafik=$2\r\n"; [ -n "$S" ] && G=
+for c in "vga16 VGA16 3 230 148" "vesa VESA 3 230 148" "k16 KARTE:640x480x16 3 230 148" "k32 KARTE:640x480x32 3 230 148" "mcga MCGA 3 60 68" "cga CGA 3 230 78" "ega4 EGA4 2 230 130" "zeichen VGA16 1 230 148" "hand VGA 0 230 148"; do set -- $c
+IMG=obj/zieh_d.img; SER=obj/zieh_d_com1.txt; SOCK=/tmp/qmon_zieh_d.sock; S=; [ $2 = CGA ] && S=/CGA; [ $2 = VGA ] && S=/VGA; G="Grafik=$2\r\n"; [ -n "$S" ] && G=; case $2 in KARTE:*) G="Grafik=KARTE\r\nKarte=BOCHS.DRV\r\nModus=${2#*:}\r\n";; esac
 printf '@echo off\nrem RDKOPIE.MOD\nA:\\RDMAUS.COM\nA:\\RD2\\RD2.EXE '$S' A:\\RD2\\RDDATEI.EXE T A:\\Q\\\nA:\\FDAPM.COM POWEROFF\n' > $D/ae_d.txt
-platte $D/ae_d.txt "[System]\r\nZiehen=$3\r\n$G"; mdel -i $IMG ::/Q/ARCH.ZIP; mcopy -o -i $IMG out/{VGA16,VESA,MCGA,CGA,EGA4}.DRV out/FARBSYM.DAT ::/RD2/; qemu
+platte $D/ae_d.txt "[System]\r\nZiehen=$3\r\n$G"; mdel -i $IMG ::/Q/ARCH.ZIP; mcopy -o -i $IMG out/{VGA16,VESA,MCGA,CGA,EGA4,BOCHS}.DRV out/RDFB.MOD out/FARBSYM.DAT ::/RD2/; qemu
 if waitn "DATEI: bereit" 1; then sleep 2
   klick $4 $5; Q "sendkey shift-kp_2" sleep0.4
   geh $4 $5; Q "mouse_button 1" sleep0.3 "screendump obj/zieh_vor.ppm"; weg 21 -7; weg 30 41; weg -9 -20; Q "screendump obj/zieh_d_$1.ppm" "sendkey esc" sleep1 "mouse_button 0" sleep0.5

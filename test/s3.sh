@@ -6,6 +6,7 @@
 # Aufruf: bash test/s3.sh [Modus ...]
 # EMU=dosbox (Vorgabe, nur Trio64, 2 MB) oder EMU=dosbox-x (4 MB) mit MACH=svga_s3trio64|svga_s3trio32|svga_s3trio64v+|
 # svga_s386c928|svga_s3vision864|svga_s3vision868|svga_s3vision964|svga_s3vision968 (S3.DRV) oder svga_s3virge|svga_s3virgevx (S3V.DRV).
+# DBX=Pfad nimmt ein anderes DOSBox-X (3D der ViRGE braucht 2026.12.01 oder neuer).
 # BES=2 schaltet den Chipweg auch fuer ungepruefte Chips an (KI_UNGEPRUEFT).
 cd "$(dirname "$0")/.."; F=0; EMU=${EMU:-dosbox}; MACH=${MACH:-svga_s3}; BES=${BES:-1}
 DRV=S3.DRV; KF=111; case $MACH in *virge*) DRV=S3V.DRV;; *928|*964|*968) KF=79;; esac   # 928, 964, 968: Zeiger in Software
@@ -16,7 +17,7 @@ lauf() {   # $1 Modus, $2 Beschleunigung, $3 Maus-Schalter
   cp out/RD2.EXE out/*.MOD out/$DRV out/VGA16.DRV out/VGAM.DRV out/SPEAKER.DRV out/*.FNT out/S3TEST.EXE $R/RD2/
   printf '[System]\r\nGrafik=KARTE\r\nProfil=KOMFORT\r\nKarte=%s\r\nModus=%s\r\nBeschleunigung=%s\r\n' $DRV $1 $2 > $R/RD2/RD2.INI
   printf '[sdl]\nfullscreen=false\n[dosbox]\nmachine=%s\nvmemsize=4\nmemsize=4\n[cpu]\ncore=normal\ncputype=386\ncycles=fixed 60000\n[mixer]\nnosound=true\n[speaker]\npcspeaker=false\n' $MACH > $R/dbx.conf
-  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 300 $EMU $X -conf $R/dbx.conf -c "mount c $R" -c "c:" -c "cd \\RD2" \
+  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 300 ${DBX:-$EMU} $X -conf $R/dbx.conf -c "mount c $R" -c "c:" -c "cd \\RD2" \
     -c "C:\\RD2\\RD2.EXE /D $3 S3TEST.EXE > C:\\LOG.TXT" -c exit > $R/dosbox.txt 2>&1
   tr -d '\r' < $R/LOG.TXT > $R/log.txt
 }
@@ -50,5 +51,6 @@ ok=r[0x45]&1 and abs(x-320)<9 and abs(y-240)<9 and not r[0x4e] and not r[0x4f]
 ok=ok and f[:16]==b'\\x7f\\xff\\0\\0'+b'\\xff\\xff\\0\\0'*3 and f[32:36]==b'\\x1f\\xff\\x40\\0' and f[256:]==b'\\xff\\xff\\0\\0'*192
 sys.exit(not ok)
 P"
+pr "Zeiger bleibt beim Zeichnen darunter stehen" "[ \"\$(hex 'Zeiger nach dem Zeichnen' $Z/log.txt)\" = '1 ' ]"
 fi
 [ $F = 0 ] && echo "s3: alle ok"; exit $F
