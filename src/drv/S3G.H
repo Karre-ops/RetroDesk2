@@ -99,19 +99,28 @@ static WORD RDEXPORT k_pruefe(char FAR *t, WORD n)
 }
 
 /* ---- Modi: VBE-Nummern, Zeilenlaenge und Farblage aus dem BIOS ------------------------------------------------------ */
+#ifndef TIEF3                                      /* dritte Farbtiefe: 32, bei ViRGE 15 (1555: das einzige 16-Bit-Format ihrer 3D-Einheit) */
+#define TIEF3 32
+#endif
+#if TIEF3 == 15
+static const WORD vn[9] = { 0x101, 0x103, 0x105, 0x111, 0x114, 0x117, 0x110, 0x113, 0x116 };
+#else
 static const WORD vn[9] = { 0x101, 0x103, 0x105, 0x111, 0x114, 0x117, 0x112, 0x115, 0x118 };
+#endif
 static KMODE mi;                                   /* zuletzt gelesener bzw. gesetzter Modus */
 static BYTE lies(WORD i)                           /* Modus i -> mi */
 {
     static const WORD bx[3] = { 640, 800, 1024 }, hy[3] = { 480, 600, 768 };
-    WORD b = i < 3 ? 8 : i < 6 ? 16 : 32;
+    WORD b = i < 3 ? 8 : i < 6 ? 16 : TIEF3;
     memset(vb, 0, sizeof vb);
     if (vbe(0x4F01, vn[i], vb) != 0x004F || !(vb[0] & 1)) return 0;
-    mi.w = bx[i % 3]; mi.h = hy[i % 3]; mi.bpp = b; mi.zeile = mi.w * (b / 8); mi.nr = i;
-    if (*(WORD *)(vb + 18) != mi.w || *(WORD *)(vb + 20) != mi.h || vb[25] != b || *(WORD *)(vb + 16) != mi.zeile) return 0;   /* anderes Format (24 Bit, 1555) oder andere Zeilenlaenge */
+    mi.w = bx[i % 3]; mi.h = hy[i % 3]; mi.bpp = b; mi.zeile = mi.w * ((b + 7) / 8); mi.nr = i;
+    if (*(WORD *)(vb + 18) != mi.w || *(WORD *)(vb + 20) != mi.h || (vb[25] != b && !(b == 15 && vb[25] == 16)) || *(WORD *)(vb + 16) != mi.zeile) return 0;   /* anderes Format (24 Bit, 1555) oder andere Zeilenlaenge */
     mi.rpos = mi.rbit = mi.gpos = mi.gbit = mi.bpos = mi.bbit = 0;
     if (b == 16) { mi.rpos = 11; mi.rbit = 5; mi.gpos = 5; mi.gbit = 6; mi.bbit = 5; }
+    if (b == 15) { mi.rpos = 10; mi.rbit = 5; mi.gpos = 5; mi.gbit = 5; mi.bbit = 5; }
     if (b == 32) { mi.rpos = 16; mi.rbit = 8; mi.gpos = 8; mi.gbit = 8; mi.bbit = 8; }
+    if (b == 15 && vb[33] != 5) return 0;
     if (b > 8 && vb[31] && (vb[31] != mi.rbit || vb[32] != mi.rpos || vb[33] != mi.gbit || vb[34] != mi.gpos || vb[36] != 0)) return 0;
     return (BYTE)((DWORD)mi.zeile * mi.h + 1024 <= (DWORD)spk << 10);   /* 1 KB fuer den Zeiger */
 }
@@ -165,7 +174,7 @@ static WORD setzen(WORD nr)
     auf();
     if (!altda) { for (i = 0; i < 6; i++) alt[i] = cr(altr[i]); altda = 1; }
     if (vmode(vn[nr]) != 0x004F) return RD_ERR_NOTSUP;
-    pb = (BYTE)(mi.bpp / 8); breite = mi.w; akt = 0;
+    pb = (BYTE)((mi.bpp + 7) / 8); breite = mi.w; akt = 0;
     auf();
     cw(0x31, cr(0x31) | 0x09);                     /* Baenke an, Bildspeicher ueber 256 KB */
     cw(0x45, cr(0x45) & 0xF2);                     /* Zeiger aus */

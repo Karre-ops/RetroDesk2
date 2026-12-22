@@ -1,12 +1,12 @@
 /* RD3D.H - 3D fuer RD2/32-Programme (PLAN_32BIT Schritt 5, ab 386), Stufe 5a: Software-Treiber.
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING
  * Schlanke API: Dreiecke mit Z-Puffer, Textur, Gouraud-Schattierung, Nebel und Alpha (50 % Raster), Doppelpuffer.
- * Laeuft im Vollbild (SM_13H, SM_LFB, VESA linear in jeder Groesse und Farbtiefe 8/15/16/24/32) und im Fenster
+ * * Laeuft im Vollbild (SM_13H, SM_LFB, VESA linear in jeder Groesse und Farbtiefe 8/15/16/24/32) und im Fenster
  * (Puffer-Bitmap). Ganzzahlig (16.16), braucht keinen 387.
  * Farben: 256 Eintraege = 16 Rampen (R3dRampe) zu je 16 Helligkeiten. Helligkeit 0 ist die Nebelfarbe, 15 die volle
  * Farbe. Texel = Rampe * 16 + Helligkeit. Im Fenster wird auf die feste Systempalette abgebildet, in 15/16/24/32 Bit
  * beim Zeigen ueber eine Tabelle in Echtfarben umgesetzt (die 256 Farben ohne Palette, 23.11.2026).
- * Treiber austauschbar (R3DDRV): Software und S3 ViRGE (RD3DS3.C, 22.12.2026: Vollbild, RD3D waehlt dann 15 Bit); Glide
+ * Treiber austauschbar (R3DDRV): Software und S3 ViRGE (RD3DS3.C, 22.12.2026: Vollbild in 15 Bit, Fenster auf einem 15-Bit-Schreibtisch); Glide
  * (3dfx) und weitere folgen (PLAN_32BIT). */
 #ifndef RD3D_H
 #define RD3D_H

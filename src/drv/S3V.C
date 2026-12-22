@@ -2,12 +2,13 @@
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING
  * Eigene 2D-Einheit, nur ueber MMIO: 64-KB-Fenster bei A000h, eingeschaltet mit CR53 Bit 4 (Art der Trio64). Es liegt an der
  * Stelle des Bildspeicherfensters und ist deshalb nur waehrend eines Auftrags an (mm/bs). Register immer als DWORD schreiben.
- * 8 und 16 Bit; 32 Bit kann die 2D-Einheit nicht, 24 Bit kann RDFB nicht.
+ * 8, 15 und 16 Bit (15: fuer 3D im Fenster, sdk/RD3DS3.C); 32 Bit kann die 2D-Einheit nicht, 24 Bit kann RDFB nicht.
  * Bedeutung der Register nach X.Org xf86-video-s3virge 1.11.1 (regs3v.h, s3v_accel.c, s3v_driver.c; MIT/X11) und der
  * Nachbildung in DOSBox-X (vga_xga.cpp, vga_memory.cpp; GPL-2.0); kein Code uebernommen. Geprueft nur in DOSBox-X (ViRGE und
  * ViRGE/VX), nie auf echter Karte. Ob echte ViRGE die 2D-Register im Fenster bei A000h zeigen, ist offen: zeigen sie sie
  * nicht, merkt es der Selbsttest in RDFB und zeichnet in Software. */
-#define MODI 6
+#define MODI 9
+#define TIEF3 15
 #include "S3G.H"
 
 #define SRC_BASE  0xA4D4
@@ -84,7 +85,8 @@ static void einrichten(void)
     BYTE r = (BYTE)(vx ? 0x63 : 0x66);
     auf();
     cw(0x35, cr(0x35) & 0xF0); cw(0x51, cr(0x51) & 0xF3); bankreg(akt);
-    s53 = (BYTE)(cr(0x53) & ~0x30);                /* Bit 5 = 0: Fenster bei A000h, nicht B800h */
+    s53 = (BYTE)((cr(0x53) & ~0x30) | 0x08);       /* Bit 3: Register zusaetzlich ueber dem linearen Bildspeicher, RD3D braucht sie dort */
+                  /* Bit 5 = 0: Fenster bei A000h, nicht B800h */
     cw(0x40, cr(0x40) | 0x01);
     cw(r, cr(r) | 0x01);                           /* erweiterte Funktionen an */
     tot = 0;

@@ -12,6 +12,7 @@
 #include <conio.h>
 #include <string.h>
 #include "RD2DRV.H"
+#include "RD2ORD.H"
 #include "HWB.H"
 
 #if defined(RDFB)                                 /* RDFB.MOD: Software-Weg fuer Kartentreiber (Fassung 2, 21.12.2026); Groesse aus KMODE */
@@ -68,6 +69,8 @@ static BYTE offen;                                 /* der Chip arbeitet vielleic
 static KARTEINFO ki;
 static void fertig(void) { offen = 0; if (kt->warte()) kf &= KF_ZEIGER; }   /* Zeitgrenze: Rest der Sitzung in Software (der Zeiger braucht die 2D-Einheit nicht) */
 static void vrneuan(void);
+extern FARPROC FAR *_rd2api;
+WORD RDEXPORT d_ablage(HBMP b, short x, short y, ABLAGE FAR *a);
 static void selbsttest(void);
 #elif !defined(MCGA)
 static BYTE vb[512];                               /* VBE-Infoblock / Modusinfo */
@@ -130,14 +133,15 @@ static WORD RDEXPORT d_init(WORD param)
     if (!kt || kt->h.typ != DRV_KARTE || kt->h.version < 0x0200 || kt->h.groesse < sizeof(KARTE) || !kt->bank || kt->h.init(0)) { kt = 0; d_done(); return RD_ERR_NOTSUP; }
     k = kt->modes((KMODE FAR *)km2, 16);
     for (i = 0; i < k && i < 16; i++)
-        if (km2[i].w <= WMAX && (km2[i].bpp == 8 || km2[i].bpp == 16 || km2[i].bpp == 32)) {
+        if (km2[i].w <= WMAX && (km2[i].bpp == 8 || km2[i].bpp == 15 || km2[i].bpp == 16 || km2[i].bpp == 32)) {
             if (!km.w && km2[i].bpp == 8) km = km2[i];               /* sonst der erste 8-Bit-Modus */
             if (km2[i].w == w && km2[i].h == h && km2[i].bpp == b) { km = km2[i]; break; }
         }
     if (!km.w || !kt->schritt || kt->schritt > 64) { d_done(); return RD_ERR_NOTSUP; }
-    fbw = km.w; fbh = km.h; bpl = km.zeile; pb = (BYTE)(km.bpp / 8); seg = kt->fenster; schritt = (BYTE)(64 / kt->schritt);
+    fbw = km.w; fbh = km.h; bpl = km.zeile; pb = (BYTE)((km.bpp + 7) / 8); seg = kt->fenster; schritt = (BYTE)(64 / kt->schritt);
     altmodus = (BYTE)(int10(0x0F00) & 0x7F);
     if (altmodus > 3 && altmodus != 7) altmodus = 3;
+    _rd2api[RDO_VollAblage] = (FARPROC)d_ablage;   /* RD3D im Fenster (22.12.2026) */
     return 0;
 }
 #else
@@ -167,7 +171,7 @@ static WORD RDEXPORT d_modes(GFXMODE FAR *m, WORD max)
 {
     if (max) { m->w = W; m->h = H; m->bpp = 8; m->farben = 256; m->aspx = 100; m->aspy = ASPY; m->zeilenbytes = W; m->flags = GD_PALETTE | GD_KOPIE1; }
 #if defined(RDFB)
-    if (max && pb > 1) { m->bpp = km.bpp; m->farben = 32767; m->zeilenbytes = W * pb; m->flags = GD_KOPIE1; }   /* GetCaps liefert short */
+    if (max && pb > 1) { m->bpp = pb * 8; m->farben = 32767; m->zeilenbytes = W * pb; m->flags = GD_KOPIE1; }   /* GetCaps liefert short */
 #endif
     return 1;
 }

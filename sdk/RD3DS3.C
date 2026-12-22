@@ -1,6 +1,6 @@
 /* RD3DS3.C - RD3D-Treiber fuer S3 ViRGE (3D-Einheit "S3d"), 22.12.2026 (docs/S3.md, Stufe S6).
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING
- * Vollbild mit linearem Bildspeicher in 15 Bit (1555, die einzige Tiefe mit Nebel, Mischen und eigener Z-Pruefung, die der
+ * Vollbild und Fenster (Schreibtisch mit S3V.DRV in 15 Bit), linearer Bildspeicher in 15 Bit (1555, die einzige Tiefe mit Nebel, Mischen und eigener Z-Pruefung, die der
  * Chip und VESA gemeinsam haben). Bildspeicher: sichtbares Bild, Rueckpuffer, Z-Puffer (je zeile * h), dahinter Texturen.
  * Farbregel von RD3D: Farbe = Nebelfarbe + (Rampe - Nebelfarbe) * hell * s * nebel. Das ist genau die Nebelrechnung des
  * Chips: Texel = Rampenfarbe mit hell, Alpha der Ecke = s * nebel, Nebelfarbe im Register. Ohne Textur: Farbe je Ecke.
@@ -24,7 +24,15 @@ static void cw(BYTE i, BYTE v) { outw(0x3D4, (WORD)(i | (WORD)v << 8)); }
 /* ---- Speicher: eigene Selektoren fuer Register und Bildspeicher (geht auch in Modulen und mit Speicherschutz) ---------- */
 typedef struct { DWORD edi, esi, ebp, res, ebx, edx, ecx, eax; WORD fl, es, ds, fs, gs, ip, cs, sp, ss; } RMR;
 static WORD selm, selv; static DWORD vlen;         /* Register (64 KB), Bildspeicher */
-static BYTE vx, tot, a53, a66; static DWORD back, zpuf, texan;
+static BYTE vx, tot, a53, a66; static DWORD back, zpuf, texan, texend;
+/* Fenster (22.12.2026): Rueckpuffer, Z und Texturen liegen in einem Block der Ablage von RDFB (BMP_ROH), der Schreibtisch laeuft in
+   15 Bit. Der Chip zeichnet abwechselnd fuer den Schreibtisch; beide teilen sich die Basisregister, deshalb vor jedem Dreieck neu
+   setzen und dabei nicht umschalten lassen (aus_, an_). */
+static BYTE fen, still; static HBMP blk; static short bx, by;
+DWORD aus_(void);
+#pragma aux aus_ = "pushfd" "cli" "pop eax" value [eax];
+void an_(DWORD f);
+#pragma aux an_ = "push eax" "popfd" parm [eax];
 static WORD zeile, hoehe, breite;
 #define MM(o) (*(volatile DWORD __far *)(selm :> (void __near *)(DWORD)(o)))
 #define VW(o) (*(volatile WORD __far *)(selv :> (void __near *)(DWORD)(o)))
@@ -82,7 +90,7 @@ static int warten(BYTE n)                          /* n freie Eintraege, 0 = fer
     WORD t, s; DWORD k; BYTE reg = (BYTE)(vx ? 0x63 : 0x66), v;
     if (tot) return 1;
     t = TAKT;
-    for (k = 0; k < 20000000UL; k++) {
+    for (k = 0; k < (fen ? 2000000UL : 20000000UL); k++) {   /* Fenster: Interrupts sind aus, der Takt steht */
         s = (WORD)MM(0x8504); if (n ? ((s >> 8) & 31) >= n : (s & 0x2000)) return 0;
         if ((WORD)(TAKT - t) > 10) break;
     }
@@ -99,10 +107,12 @@ static void an(void)                               /* Register einschalten (auch
 /* ---- 2D-Einheit: Flaeche fuellen, kopieren (16 Bit je Punkt) ------------------------------------------------------------ */
 static void fuell(DWORD basis, DWORD f)
 {
-    if (warten(9)) return;
+    DWORD i = aus_();
+    if (warten(9)) { an_(i); return; }
     MM(0xA4D8) = basis; MM(0xA4E4) = (DWORD)zeile << 16 | zeile; MM(0xA4E8) = 0xFFFFFFFFUL; MM(0xA4EC) = 0xFFFFFFFFUL;
     MM(0xA4F4) = f; MM(0xA504) = (DWORD)(breite - 1) << 16 | hoehe; MM(0xA50C) = 0;
     if (!warten(1)) MM(0xA500) = 0x06000124UL | 0xF0UL << 17;
+    an_(i);
 }
 static void kopiere(DWORD von, DWORD nach)
 {
@@ -126,8 +136,8 @@ static int textur(R3D *r, BYTE halb)               /* Platz der Textur, -1 = pas
     for (i = 0; i < n / 4; i++) s = (s << 1 | s >> 31) + q[i];   /* Inhalt kann sich unter derselben Adresse aendern */
     for (i = 0; i < ntx; i++) if (tx[i].t == r->tex && tx[i].lg == r->tl && tx[i].sum == s && tx[i].halb == halb) break;
     if (i == ntx) {
-        if (ntx == NTEX || texfrei + 2 * n > vram) { texweg(); i = 0; }
-        if (texfrei + 2 * n > vram || warten(0)) return -1;
+        if (ntx == NTEX || texfrei + 2 * n > texend) { texweg(); i = 0; }
+        if (texfrei + 2 * n > texend || warten(0)) return -1;
         t = &tx[ntx]; t->t = r->tex; t->lg = r->tl; t->sum = s; t->halb = halb; t->off = texfrei; texfrei += (2 * n + 7) & ~7UL; ntx++;
         for (s = 0; s < n; s++) { WORD c = (WORD)r->tc[r->tex[s]];
             VW(t->off + s * 2) = (halb & 4) && r->tex[s] == r->loch ? 0 : (halb & 1) ? (WORD)(0x8000 | (c >> 3 & 0xF00) | (c >> 2 & 0xF0) | (c >> 1 & 15)) : (WORD)(0x8000 | c); }
@@ -192,6 +202,11 @@ static void dreieck(const ECK *p, const ECK *q, const ECK *s, DWORD cmd, BYTE lg
     MM(0xB578) = ys; MM(0xB57C) = (ri > 0 ? 0x80000000UL : 0) | (DWORD)n01 << 16 | n12;
     MM(0xB500) = cmd;
 }
+static void basis(R3D *r)
+{
+    MM(0xB4D4) = zpuf; MM(0xB4D8) = back; MM(0xB4DC) = breite - 1; MM(0xB4E0) = hoehe - 1; MM(0xB4E8) = zeile;
+    MM(0xB4F4) = (DWORD)r->nf[0] << 16 | (DWORD)r->nf[1] << 8 | r->nf[2];
+}
 static long faktor(R3D *r, const R3DVERT *v, FIX s)   /* Helligkeit mal Nebel: 0..32640 (255 in S8.7) */
 {
     __int64 f = s < 0 ? 0 : s > FX(15) ? FX(15) : s;
@@ -217,7 +232,7 @@ static WORD schneide(const ECK *q, WORD n, ECK *z, FIX x, int links)   /* Vielec
 static void s3_tri(R3D *r, const R3DVERT *a, const R3DVERT *b, const R3DVERT *c)
 {
     static ECK e[8], g[8]; const R3DVERT *v[3]; WORD i, k, n = 3, z = r->zustand; int t = -1; DWORD cmd; FIX um, vm, lv[3]; BYTE lg = 0xFF, per = (BYTE)((z & R3S_TEXTUR) && (z & R3S_PERSP)), ta = (BYTE)(((z & R3S_ALPHA) ? 1 : 0) | ((z & R3S_MIP) ? 2 : 0) | ((z & R3S_LOCH) ? 4 : 0));
-    if (tot) return;
+    if (tot || still) return;
     v[0] = a; v[1] = b; v[2] = c;
     if ((z & R3S_TEXTUR) && (t = textur(r, ta)) < 0) return;
     cmd = 0x80000000UL | 1UL << 2 | 2;             /* 3D, 16 Bit je Punkt, am Bild abschneiden */
@@ -242,7 +257,11 @@ static void s3_tri(R3D *r, const R3DVERT *a, const R3DVERT *b, const R3DVERT *c)
     }
     for (i = 0, k = 0; i < 3; i++) if (e[i].e.x < FX(-1900) || e[i].e.x > FX(1900)) k = 1;
     if (k) { n = schneide(e, n, g, FX(-8), 1); n = schneide(g, n, e, (FIX)(breite + 8) << 16, 0); }   /* x hat nur 11 Bit vor dem Komma */
-    for (i = 2; i < n; i++) dreieck(&e[0], &e[i - 1], &e[i], cmd, lg, t >= 0 ? tx[t].off : 0);
+    for (i = 2; i < n; i++) {
+        DWORD fl = 0; if (fen) { if (warten(15)) return; fl = aus_(); if (!warten(15)) basis(r); }
+        dreieck(&e[0], &e[i - 1], &e[i], cmd, lg, t >= 0 ? tx[t].off : 0);
+        if (fen) an_(fl);
+    }
 }
 
 static void s3_linie(R3D *r, const R3DVERT *a, const R3DVERT *b)   /* zwei schmale Dreiecke: der Linienbefehl kennt weniger Zustaende */
@@ -251,15 +270,24 @@ static void s3_linie(R3D *r, const R3DVERT *a, const R3DVERT *b)   /* zwei schma
     for (i = 0; i < 4; i++) { q[i] = i == 0 || i == 3 ? *a : *b; if (flach) q[i].y += i < 2 ? -0x8000 : 0x8000; else q[i].x += i < 2 ? -0x8000 : 0x8000; }
     r->zustand = z & ~(R3S_TEXTUR | R3S_ALPHA); s3_tri(r, &q[0], &q[1], &q[2]); s3_tri(r, &q[0], &q[2], &q[3]); r->zustand = z;
 }
+void r3ds3_neu(R3D *r);
 /* ---- Oeffnen, Selbsttest, Zeigen ---------------------------------------------------------------------------------------------- */
-static void s3_clear(R3D *r, BYTE farbe) { fuell(back, r->tc[farbe] & 0x7FFF); fuell(zpuf, 0xFFFF); }
+static void s3_clear(R3D *r, BYTE farbe)
+{
+    if (fen) {                                     /* gehoert der Schirm gerade RD2? Ist der Block noch heil? */
+        HDC d = GetDC(r->fenster); still = (BYTE)!d; if (d) ReleaseDC(r->fenster, d);
+        if (still) return;
+        if (VW(texend) != 0x5A3C) r3ds3_neu(r);
+    }
+    fuell(back, r->tc[farbe] & 0x7FFF); fuell(zpuf, 0xFFFF); }
 void r3ds3_neu(R3D *r)                             /* nach R3dPalette: Farben und Texturen neu, Register wieder an (M_SCREENBACK) */
 {
+    DWORD fl; int w;
     if (tot) return;
-    an(); if (warten(8)) return;
-    MM(0xB4D4) = zpuf; MM(0xB4D8) = back; MM(0xB4DC) = breite - 1; MM(0xB4E0) = hoehe - 1; MM(0xB4E8) = zeile;
-    MM(0xB4F4) = (DWORD)r->nf[0] << 16 | (DWORD)r->nf[1] << 8 | r->nf[2];
+    fl = aus_(); an(); w = warten(8); an_(fl); if (w) return;
+    basis(r);
     texweg();
+    if (fen) VW(texend) = 0x5A3C;                  /* Merkzeichen: nach DOS-Programm oder Vollbild ist der Block leer */
 }
 static int nah15(WORD a, WORD b)                   /* gleich bis auf eine Stufe je Farbe */
 {
@@ -285,23 +313,50 @@ static int selbsttest(R3D *r)
 static void s3_close(R3D *r)
 {
     (void)r;
-    if (selm) { warten(0); cw(0x53, a53); cw((BYTE)(vx ? 0x63 : 0x66), a66); }
+    if (selm && fen) warten(0);                    /* die uebrigen Einstellungen gehoeren dem Schreibtisch */
+    else if (selm) { warten(0); cw(0x53, a53); cw((BYTE)(vx ? 0x63 : 0x66), a66); }
     selweg(&selm); selweg(&selv);
+    if (blk) { BmpFree(blk); blk = 0; }
+    fen = still = 0;
 }
 static int s3_open(R3D *r)                         /* Modus ist gesetzt; r->zeile, w, h, tc gelten */
 {
-    DWORD phys = lfbadr(r->w, r->h);
+    DWORD phys = fen ? lfbadr(640, 480) : lfbadr(r->w, r->h);
     tot = 0; selm = selv = 0; zeile = r->zeile; hoehe = r->h; breite = r->w; aktt = -1;
-    back = ((DWORD)zeile * hoehe + 7) & ~7UL; zpuf = back * 2; texan = back * 3; vlen = vram;
-    if (!phys || (zeile & 7) || zeile > 0xFF8 || texan + 32768UL > vram) return 0;   /* zu wenig Bildspeicher */
+    if (!fen) { back = ((DWORD)zeile * hoehe + 7) & ~7UL; zpuf = back * 2; texan = back * 3; texend = vram; }
+    vlen = vram;
+    if (!phys || (zeile & 7) || zeile > 0xFF8 || texan + 32768UL > texend) { if (fen) s3_close(r); return 0; }   /* zu wenig Bildspeicher */
     cw(0x38, 0x48); cw(0x39, 0xA5); a53 = cr(0x53); a66 = cr((BYTE)(vx ? 0x63 : 0x66)); an();
     if (!(selm = selneu(phys + 0x1000000UL, 0x10000UL)) || !(selv = selneu(phys, vram))) { s3_close(r); return 0; }
     r3ds3_neu(r);
     if (tot || !selbsttest(r)) { s3_close(r); return 0; }
-    fuell(0, 0);
+    if (!fen) fuell(0, 0);
     return 1;
 }
-static void s3_flip(R3D *r) { (void)r; kopiere(back, 0); warten(0); }
+/* Vor s3_open: Block in der Ablage holen; 0 = kein 15-Bit-Schreibtisch ueber den Kartentreiber oder kein Platz */
+int r3ds3_fenster(R3D *r)
+{
+    ABLAGE a; WORD k, t; WORD gr = 0; HDC d = GetDC(r->fenster);
+    if (d) { if (GetCaps(d, CAPS_FARBEN) > 256) gr = GetCaps(d, CAPS_W); ReleaseDC(r->fenster, d); }
+    if (!gr || r->w > gr) return 0;
+    for (k = 0; k < 4 && !blk; k++) { t = (WORD)((262144UL >> k) / (gr * 2UL)) + 2; if ((DWORD)r->h * 2 + t < 4000) blk = BmpCreate(r->w, (WORD)(r->h * 2 + t), BMP_ROH | BMP_NURVR); }
+    if (!blk) return 0;
+    bx = by = 0;
+    if (!VollAblage(blk, 0, 0, &a) || a.bpp != 16 || a.gruen != 5) { BmpFree(blk); blk = 0; return 0; }
+    r->zeile = a.zeile; back = a.adr; zpuf = back + (DWORD)a.zeile * r->h; texan = zpuf + (DWORD)a.zeile * r->h; texend = back + (DWORD)a.zeile * (a.zeilen - 1);
+    fen = 1; still = 0; return 1;
+}
+static void s3_flip(R3D *r)
+{
+    HDC d, s; POINT p;
+    if (!fen) { kopiere(back, 0); warten(0); return; }
+    if (still || warten(0)) return;
+    p.x = r->fx; p.y = r->fy; ClientToScreen(r->fenster, &p);
+    if (p.x != bx || p.y != by) { if (!VollAblage(blk, p.x, p.y, 0)) return; bx = p.x; by = p.y; }   /* Fenster verschoben */
+    if (!(d = GetDC(r->fenster))) return;
+    if ((s = BmpDC(blk)) != 0) { BitBlt(d, r->fx, r->fy, r->w, r->h, s, 0, 0, ROP_COPY); DCFree(s); }   /* RDGDI schneidet an verdeckten Teilen ab, der Chip kopiert */
+    ReleaseDC(r->fenster, d);
+}
 int r3ds3_tot(void) { return tot; }
 BYTE r3ds3_punkt(R3D *r, WORD x, WORD y)           /* naechste Farbnummer (Tests) */
 {

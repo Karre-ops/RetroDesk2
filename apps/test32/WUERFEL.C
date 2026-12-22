@@ -3,11 +3,13 @@
  * H = VESA 800x600 64K Farben, T = VESA 640x480 16,7 Mio. Farben (32 Bit), X = VESA 1024x768 256 Farben,
  * B dazu = Bankumschaltung erzwingen (wie Karten ohne linearen Bildspeicher),
  * S dazu = nach 10 Bildern stehen bleiben (Bildvergleich, test/s3d.sh),
+ * FSZ = Pruefung im Fenster: startet einen zweiten Wuerfel (FSV, rechts unten), verschiebt und verdeckt das Fenster, geht kurz ins Vollbild;
+ *   beide stehen nach 60 Bildern wieder wie bei FS (test/s3d.sh),
  * sonst Vollbild 13h; A dazu = nach 40 Bildern beenden. Esc beendet, Alt+Tab parkt (Vollbild). */
 /* SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD3D.H"
 
-static R3D *r; static BYTE tex[64 * 64]; static BYTE ende, geparkt, voll;
+static HWND haupt; static R3D *r; static BYTE tex[64 * 64]; static BYTE ende, geparkt, voll;
 static const R3DVEC ecke[8] = { {FX(-1),FX(-1),FX(-1)}, {FX(1),FX(-1),FX(-1)}, {FX(1),FX(1),FX(-1)}, {FX(-1),FX(1),FX(-1)},
                                 {FX(-1),FX(-1),FX(1)},  {FX(1),FX(-1),FX(1)},  {FX(1),FX(1),FX(1)},  {FX(-1),FX(1),FX(1)} };
 static const BYTE seite[6][4] = { {0,1,2,3}, {5,4,7,6}, {4,0,3,7}, {1,5,6,2}, {3,2,6,7}, {4,5,1,0} };
@@ -71,24 +73,25 @@ static DWORD RDCALLBACK proc(HWND w, WORD msg, WORD p1, DWORD p2)
     case M_SCREENLOST: geparkt = 1; DbgPrint("WUERFEL: SCREENLOST"); return 0;
     case M_SCREENBACK: ScreenRestore(); R3dPalette(r); geparkt = 0; DbgPrint("WUERFEL: SCREENBACK"); return 0;
     case M_KEY: if (p1 == K_ESC) { ende = 1; return 0; } break;
-    case M_DESTROY: PostQuit(0); return 0;
+    case M_DESTROY: if (w == haupt) PostQuit(0); return 0;
     case M_PAINT: { PAINT ps; BeginPaint(w, &ps); EndPaint(w, &ps); } return 0;
     }
     return DefWindowProc(w, msg, p1, p2);
 }
 short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
 {
-    WNDCLASS wc; MSG m; HWND w; WORD art = R3D_VOLL13, x, y, a = 0, vw = 0, vh = 0, vb = 0; DWORD t0 = 0; BYTE auto_ = 0, steh = 0; const char *c;
+    WNDCLASS wc; MSG m; HWND w; WORD art = R3D_VOLL13, x, y, a = 0, vw = 0, vh = 0, vb = 0; DWORD t0 = 0; BYTE auto_ = 0, steh = 0, zwei = 0, zw = 0; HWND uw = 0; SCREENINFO si; const char *c;
     (void)show;
-    for (c = cmd; *c; c++) { if (*c == 'L') art = R3D_VOLLLFB; if (*c == 'F') art = R3D_FENSTER; if (*c == 'A') auto_ = 1; if (*c == 'S') steh = 1;
+    for (c = cmd; *c; c++) { if (*c == 'L') art = R3D_VOLLLFB; if (*c == 'F') art = R3D_FENSTER; if (*c == 'A') auto_ = 1; if (*c == 'S') steh = 1; if (*c == 'V') zw = 1; if (*c == 'Z') zwei = 1;
         if (*c == 'H') art = R3D_VESA, vw = 800, vh = 600, vb = 16;
         if (*c == 'T') art = R3D_VESA, vw = 640, vh = 480, vb = 32;
         if (*c == 'X') art = R3D_VESA, vw = 1024, vh = 768, vb = 8; }
     for (c = cmd; *c; c++) if (*c == 'B') vb |= VESA_BANK;
     voll = (BYTE)(art != R3D_FENSTER);
-    wc.name = "Wuerfel"; wc.proc = proc; wc.stil = 0; wc.daten = 0; wc.inst = inst; wc.symbol = 0; wc.hinter = RGB(0, 0, 0);
+    wc.name = zw ? "Wuerfe2" : "Wuerfel"; wc.proc = proc; wc.stil = 0; wc.daten = 0; wc.inst = inst; wc.symbol = 0; wc.hinter = RGB(0, 0, 0);
     if (!RegisterClass(&wc)) return 1;
-    w = CreateWindow("Wuerfel", "RD3D Wuerfel", WS_TITLE | WS_BORDER | WS_VISIBLE, 40, 40, voll ? 200 : 268, voll ? 60 : 228, 0, 0, inst);
+    w = CreateWindow(wc.name, "RD3D Wuerfel", WS_TITLE | WS_BORDER | WS_VISIBLE, zw ? 420 : 40, zw ? 300 : 40, voll ? 200 : 268, voll ? 60 : 228, 0, 0, inst);
+    haupt = w;
     if (!w || (voll && !ScreenAcquire(w))) { DbgHex("WUERFEL: Fenster/Vollbild Fehler", LastError()); return 2; }
     if (!(r = art == R3D_VESA ? R3dOpenVesa(w, vw, vh, vb) : R3dOpen(art, w, 256, 192))) { DbgPrint("WUERFEL: R3dOpen Fehler"); if (voll) ScreenRelease(w); DestroyWindow(w); return 3; }
     { char z[48] = "WUERFEL: Treiber "; WORD i = 17; const char *q = R3dTreiber(r); while (*q && i < 46) z[i++] = *q++; z[i] = 0; DbgPrint(z); }
@@ -98,13 +101,24 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     R3dRampe(r, 8, 40, 40, 90); R3dRampe(r, 12, 255, 60, 40); R3dRampe(r, 14, 255, 230, 60);
     selbsttest();
     R3dNebel(r, 40, 40, 90, 20000, FX(1)); R3dPalette(r); R3dTextur(r, tex, 6);
+    if (zwei && !TaskExec("WUERFEL.EXE", "FSV", SW_SHOW)) DbgPrint("WUERFEL: zweiter FEHLER");
     t0 = TickCount();
     while (!ende) {
         while (PeekMessage(&m, 1)) { if (m.msg == M_QUIT) { ende = 1; break; } DispatchMessage(&m); }
         if (ende) break;
         if (geparkt) { WaitMessage(); continue; }
-        if (steh && r->bilder >= 10) { if (steh == 1) { DbgPrint("WUERFEL: steht"); steh = 2; } WaitMessage(); continue; }
+        if (steh && r->bilder >= (zwei || zw ? 60UL : 10UL)) { if (steh == 1) { DbgPrint("WUERFEL: steht"); steh = 2; } WaitMessage(); continue; }
+        if (steh) a = (WORD)(r->bilder % 10 * 12);
         bild(a); a = (WORD)(a + 12);
+        if (zwei) switch ((WORD)r->bilder) {
+        case 15: MoveWindow(w, 300, 200, 268, 228, TRUE); break;   /* ueberdeckt den zweiten */
+        case 25: uw = CreateWindow("Wuerfel", "davor", WS_TITLE | WS_BORDER | WS_VISIBLE, 350, 250, 150, 100, 0, 0, inst); break;
+        case 35: DestroyWindow(uw); while (PeekMessage(&m, 1)) if (m.msg != M_QUIT) DispatchMessage(&m); break;
+        case 40: if (ScreenAcquire(w) && ScreenModeVesa(640, 480, 8, &si)) { BYTE *q = ScreenPtr(); DWORD i; for (i = 0; i < 307200UL; i++) q[i] = (BYTE)i; ScreenUpdate(); }
+            for (x = 0; x < 20; x++) { bild(a); TaskYield(); }   /* gehoert uns der Schirm, darf 3D im Fenster nichts mehr zeichnen */
+            ScreenRelease(w); r->bilder = 40; DbgPrint("WUERFEL: Vollbild zurueck"); break;
+        case 45: MoveWindow(w, 40, 40, 268, 228, TRUE); break;
+        }
         if (r->bilder == 20) { DbgHex("WUERFEL: 20 Bilder in ms", TickCount() - t0); DbgPrint("WUERFEL: gezeichnet"); }
         if (auto_ && r->bilder >= 40) ende = 1;
         TaskYield();

@@ -24,10 +24,10 @@ lauf() {   # $1 Modus, $2 Beschleunigung, $3 Maus-Schalter
 hex() { grep "$1" $2 | grep -o '0x[0-9A-Fa-f]*' | while read v; do printf '%d ' $v; done; }
 ALLE='640x480x8 640x480x16 640x480x32 800x600x8 800x600x16 800x600x32 1024x768x8 1024x768x16'
 [ $EMU = dosbox-x ] && ALLE="$ALLE 1024x768x32"   # braucht mehr als 2 MB
-[ $DRV = S3V.DRV ] && ALLE='640x480x8 640x480x16 800x600x8 800x600x16 1024x768x8 1024x768x16'   # die 2D-Einheit kann kein 32 Bit
+[ $DRV = S3V.DRV ] && ALLE='640x480x8 640x480x15 640x480x16 800x600x8 800x600x15 800x600x16 1024x768x8 1024x768x15 1024x768x16'   # die 2D-Einheit kann kein 32 Bit
 for m in ${@:-$ALLE}; do
   lauf $m 0 /NOMAUS; lauf $m $BES /NOMAUS; A=obj/s3/$EMU-$MACH/${m}_0/NOMAUS; B=obj/s3/$EMU-$MACH/${m}_$BES/NOMAUS
-  b=${m##*x}
+  b=${m##*x}; [ $b = 15 ] && b=16   # 15 Bit: zwei Bytes je Punkt, GetCaps meldet 16
   pr "$m: beide Laeufe bis Ende, $b Bit, Speicher zurueck" "for l in $A $B; do grep -q 'S3TEST: fertig' \$l/log.txt && grep -q 'Speicher vollstaendig zurueck' \$l/log.txt && [ \"\$(hex 'S3TEST: Bit' \$l/log.txt)\" = '$b ' ] || exit 1; done"
   pr "$m: Chip aus (0) und an (1)" "[ \"\$(hex 'RDFB: Chipteile' $A/log.txt)\" = '0 ' ] && [ \"\$(hex 'RDFB: Chipteile' $B/log.txt)\" = '$KF ' ]"
   for i in 1 2 3 4 5 6; do pr "$m: Bild $i mit Chip gleich Software" "cmp -s $A/RD2/BILD$i.BIN $B/RD2/BILD$i.BIN"; done

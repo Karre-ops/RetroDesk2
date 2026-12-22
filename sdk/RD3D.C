@@ -290,7 +290,7 @@ static void sw_flip(R3D *r)
     if (r->art == R3D_VESA || r->art == R3D_VOLLLFB || r->art == R3D_VOLL13) ScreenUpdate();   /* 13h geschuetzt: Schatten */   /* ohne LFB: Schatten ueber Baenke zeigen */
 }
 /* S3 ViRGE (RD3DS3.C, 22.12.2026): nur Vollbild mit linearem Bildspeicher */
-extern const R3DDRV r3ds3; int r3ds3_da(void); int r3ds3_tot(void); void r3ds3_neu(R3D *r); BYTE r3ds3_punkt(R3D *r, WORD x, WORD y);
+extern const R3DDRV r3ds3; int r3ds3_da(void); int r3ds3_tot(void); void r3ds3_neu(R3D *r); BYTE r3ds3_punkt(R3D *r, WORD x, WORD y); int r3ds3_fenster(R3D *r);
 static void sw_tri_(R3D *r, const R3DVERT *a, const R3DVERT *b, const R3DVERT *c) { if ((r->zustand & R3S_TEXTUR) && (r->zustand & (R3S_PERSP | R3S_GLATT | R3S_MIP | R3S_LOCH))) sw_tri2(r, a, b, c); else sw_tri(r, a, b, c); }
 static const R3DDRV sw = { "Software", sw_open, sw_close, sw_clear, sw_tri_, sw_flip, sw_linie };
 
@@ -304,6 +304,12 @@ static void vorgabe(R3D *r)                        /* Farben und Zustand nach de
     r->nah = 0; r->fern = FX(1); r->farbe = 0xFF; r->zustand = R3S_ZTEST | R3S_ZWRITE;
 }
 static void R3dPaletteTab(R3D *r);
+static int puffer(R3D *r)                          /* Fenster in Software: Puffer-Bitmap */
+{
+    WORD __far *bh;
+    r->bpp = 8; if (!BufCreate(&r->buf, r->w, r->h)) return 0;
+    bh = MemLock(r->buf.bmp); r->dbpp = bh[2] & 0xFF; MemUnlock(r->buf.bmp); return 1;
+}
 static R3D *oeffne(WORD art, HWND fenster, WORD w, WORD h, WORD bpp)
 {
     R3D *r = rd32_alloc(sizeof(R3D)); SCREENINFO si; BYTE *z; DWORD i;
@@ -323,8 +329,12 @@ static R3D *oeffne(WORD art, HWND fenster, WORD w, WORD h, WORD bpp)
         r->w = (WORD)(si.w & ~3); r->h = si.h; r->zeile = si.zeilenbytes; r->schirm = ScreenPtr(); r->bpp = si.bpp;
     } else {
         r->w = (WORD)((w + 3) & ~3); r->h = h;
-        if (!BufCreate(&r->buf, r->w, r->h)) { rd32_free(r); return 0; }
-        { WORD __far *bh = MemLock(r->buf.bmp); r->dbpp = bh[2] & 0xFF; MemUnlock(r->buf.bmp); }
+        if (ProfileGetInt("RD2.INI", "System", "Beschleunigung", 1) && r3ds3_da() && r3ds3_fenster(r)) {   /* ViRGE, Schreibtisch in 15 Bit */
+            r->bpp = 15; vorgabe(r); r->drv = &r3ds3; R3dPaletteTab(r);
+            if (r3ds3.open(r)) return r;
+            r->drv = &sw;
+        }
+        if (!puffer(r)) { rd32_free(r); return 0; }
     }
     if (!r->drv->open(r)) { R3dClose(r); return 0; }
     vorgabe(r);
@@ -354,7 +364,7 @@ static void R3dPaletteTab(R3D *r)
         f = ((long)i << 8);
         r->nebel[i] = (BYTE)(f <= r->nah ? 15 : f >= r->fern ? 0 : 15 - (15L * (f - r->nah) / (r->fern - r->nah)));
     }
-    if (r->art != R3D_FENSTER && r->bpp > 8) {      /* Echtfarben: Tabelle Farbnummer -> Bildpunkt (6 Bit je Farbe -> 8 Bit) */
+    if (r->bpp > 8) {      /* Echtfarben: Tabelle Farbnummer -> Bildpunkt (6 Bit je Farbe -> 8 Bit) */
         for (i = 0; i < 256; i++) {
             DWORD R = r->pal[i * 3] * 255UL / 63, G = r->pal[i * 3 + 1] * 255UL / 63, B = r->pal[i * 3 + 2] * 255UL / 63;
             r->tc[i] = r->bpp == 15 ? (R >> 3) << 10 | (G >> 3) << 5 | B >> 3 : r->bpp == 16 ? (R >> 3) << 11 | (G >> 2) << 5 | B >> 3 : R << 16 | G << 8 | B;
@@ -379,7 +389,7 @@ void R3dTri(R3D *r, const R3DVERT *a, const R3DVERT *b, const R3DVERT *c) { r->d
 void R3dFlip(R3D *r)
 {
     r->drv->flip(r); r->bilder++;
-    if (r->drv == &r3ds3 && r3ds3_tot()) { r->drv->close(r); if (sw.open(r)) { r->drv = &sw; sw.clear(r, 0); } }   /* Chip haengt: Rest in Software (ohne Speicher dafuer zeichnet niemand mehr) */
+    if (r->drv == &r3ds3 && r3ds3_tot()) { r->drv->close(r); if (sw.open(r) && (r->art != R3D_FENSTER || puffer(r))) { r->drv = &sw; R3dPaletteTab(r); sw.clear(r, 0); } }   /* Chip haengt: Rest in Software (ohne Speicher dafuer zeichnet niemand mehr) */
 }
 BYTE R3dPunkt(R3D *r, WORD x, WORD y) { return x >= r->w || y >= r->h ? 0 : r->drv == &r3ds3 ? r3ds3_punkt(r, x, y) : r->bild[(DWORD)y * r->w + x]; }
 void R3dLinie(R3D *r, const R3DVERT *a, const R3DVERT *b) { r->drv->linie(r, a, b); }

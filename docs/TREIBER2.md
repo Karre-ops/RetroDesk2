@@ -171,7 +171,7 @@ Ein Kartentreiber meldet nur die Modi, die sein Chip beschleunigen kann. Quellen
 | Bochs-VBE (QEMU) | ja | ja (565) | ja | keine 2D-Einheit, nur Software-Weg |
 | S3 805, 928 | ja | zu klären | zu klären | |
 | S3 864, 964, Trio | ja | ja | ja | 32 Bit: Farbregister als zwei WORDs |
-| S3 ViRGE, Trio3D | ja | ja | **nein** | 2D kann 8/16/24, 3D 8 Bit mit Palette, 1555 und 24 Bit. Für 3D im Fenster bei 16 Bit muss der Schreibtisch 1555 nutzen |
+| S3 ViRGE, Trio3D | ja | ja (565 und 1555) | **nein** | 2D kann 8/16/24, 3D 8 Bit mit Palette, 1555 und 24 Bit. Für 3D im Fenster bei 16 Bit muss der Schreibtisch 1555 nutzen |
 
 Folge für RDFB und RDGDI: 16 Bit gibt es als 565 und als 1555. Beide müssen gehen, die Lage der Farbanteile kommt aus `KMODE`.
 

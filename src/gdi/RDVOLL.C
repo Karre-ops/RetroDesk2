@@ -192,7 +192,7 @@ WORD RDEXPORT v_Open(HWND w, SCREEN2D FAR *s)
         if (!war) eintragen(0);                   /* sonst raeumt ScreenClose auf */
         ScreenRelease(w); SetLastError(RD_ERR_NOTSUP); return 0;
     }
-    bank = 0xFFFF; pb = (BYTE)(km.bpp / 8); H = km.h; wer = w;
+    bank = 0xFFFF; pb = (BYTE)((km.bpp + 7) / 8); H = km.h; wer = w;
     z = ki.speicher / km.zeile; vh = z > 4095 ? 4095 : (WORD)z;   /* die 2D-Einheiten rechnen mit 12 Bit */
     if (vh < H) vh = H;
     seiten = vh >= 2 * H && vstart(0) == 0x004F ? 2 : 1; hinten = seiten == 2 ? H : 0; abl = seiten * H;

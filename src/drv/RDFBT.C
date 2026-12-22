@@ -241,7 +241,17 @@ static void vrneuan(void)
 {
     DWORD z = ki.speicher > 1024 ? (ki.speicher - 1024) / bpl : 0;       /* letztes KB: Zeiger in Hardware */
     vrend = z > 4095 ? 4095 : (WORD)z;             /* die 2D-Einheiten rechnen mit 12 Bit */
-    memset(vs, 0, sizeof vs); zda = 0;
+    zda = 0;                                       /* vs bleibt: Bloecke gehoeren ihren Bitmaps auch nach DOS-Programm und Vollbild, nur der Inhalt ist weg */
+}
+/* Block einer BMP_ROH-Bitmap im Bildspeicher (RD3D im Fenster): Lage und Format melden; BitBlt zeigt ihn danach bei x, y (Schirm) */
+WORD RDEXPORT d_ablage(HBMP b, short x, short y, ABLAGE FAR *a)
+{
+    WORD FAR *h = (WORD FAR *)MemLock(b); WORD r = h && (h[3] & 0x8000) ? (h[3] & 0xFF) - 1 : NVS;   /* Kopf: w, h, bpp, bpr */
+    if (h) MemUnlock(b);
+    if (r >= NVS || !vs[r].h) return 0;
+    vs[r].x0 = x; vs[r].y0 = y;
+    if (a) { a->adr = mul32(vs[r].y, bpl); a->zeile = bpl; a->zeilen = vs[r].h; a->bpp = pb * 8; a->gruen = km.gbit; }
+    return 1;
 }
 static WORD RDEXPORT d_vrneu(short w, short h)
 {

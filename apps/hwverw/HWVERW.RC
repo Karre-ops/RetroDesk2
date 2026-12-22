@@ -28,6 +28,7 @@ TEXTE
  25 "Netz"
  26 "Joystick"
  27 "Modus gibt es nur bei einem installierten Kartentreiber."
+ 28 "15 Bit, 32.768 Farben, 3D im Fenster"
 ENDE
 DIALOG 10 "Hardware" 0 0 300 166
   STATIC   "&Quelle:"     -1   8   7  40 10
@@ -75,6 +76,7 @@ TEXTE
  25 "Network"
  26 "Joystick"
  27 "Mode is only available for an installed card driver."
+ 28 "15 bit, 32,768 colours, 3D in windows"
 ENDE
 DIALOG 10 "Hardware" 0 0 300 166
   STATIC   "&Source:"     -1   8   7  40 10

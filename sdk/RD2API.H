@@ -293,6 +293,7 @@ RDF(0x14A, WORD,    ScreenFlip,     (WORD warten))                /* gezeichnete
 RDF(0x14B, WORD,    VollClose,      (HWND w))                     /* intern: ScreenClose (Bibliothek) */
 
 RDF(0x150, DWORD,   VollLinear,     (void))                       /* intern (RD32PRG.C): linearen Bildspeicher ueber den Kartentreiber einschalten; physische Adresse, 0 = geht nicht */
+RDF(0x151, WORD,    VollAblage,     (HBMP b, short x, short y, ABLAGE FAR *a))   /* intern (RD3D im Fenster): Block einer BMP_ROH-Bitmap im Bildspeicher; 0 = keiner */
 
 /* ---- Drucker ------------------------------------------------------------- */
 RDF(0x14C, HDC,     PrnOpen,        (HWND owner, PRNJOB FAR *job)) /* zeigt Druckdialog wenn PJ_DIALOG */

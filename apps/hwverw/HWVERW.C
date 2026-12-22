@@ -75,15 +75,33 @@ static void zeige(HWND d, WORD i)                 /* Zustand des gewaehlten Eint
 }
 static void neustart(void) { if (test) { DbgPrint("HWVERW: Neustart"); return; } RunDos("", "", RD_DOS_NEU); }
 static void melde(const char *was, WORD e) { char *p = kopie(z, "HWVERW: "); p = kopie(p, was); p = kopie(p, " "); zahl(p, e); DbgPrint(z); }
+/* Modus in km, der vorausgewaehlt wird: der eingestellte, sonst der erste mit 15 Bit (ViRGE: 3D auch im Fenster im Chip), sonst der erste */
+static WORD vorwahl(void)
+{
+    char t[16], a[16]; WORD k, v = 0xFFFF;
+    ProfileGetStr(ini, "System", "Modus", "", a, sizeof a);
+    for (k = 0; k < nk; k++) { wxh(t, k); if (gleich(t, a)) return k; if (v == 0xFFFF && km[k].bpp == 15) v = k; }
+    return v == 0xFFFF ? 0 : v;
+}
 static void installieren(HWND d, WORD i)
 {
-    WORD e; HWFUND *f;
+    WORD e; HWFUND *f; BYTE neu;
     if (i >= nf) return;
     f = &fu[i];
     if (!test && f->bereich == HB_GRAFIK && MsgBox(d, StrGet(hi, 6), StrGet(hi, 1), MB_OKCANCEL | MB_INFO) != ID_OK) return;
     if (!test && f->status != HS_DA && MsgBox(d, StrGet(hi, 9), StrGet(hi, 1), MB_OKCANCEL | MB_WARN) != ID_OK) return;
+    neu = (BYTE)!(f->inst & HI_GEWAEHLT);
     e = inst(quelle, f);
     if (test) melde("installiert", e);
+    if (!e && neu && gleich(f->schluessel, "Karte")) {   /* neue Karte mit 15 Bit: diese Tiefe vorgeben, Aufloesung moeglichst wie bisher */
+        char t[16], a[16]; WORD k, v = 0xFFFF, n;
+        nk = modi(f->datei, km, MMAX); ProfileGetStr(ini, "System", "Modus", "", a, sizeof a);
+        for (k = 0; k < nk; k++) if (km[k].bpp == 15) {
+            wxh(t, k); for (n = 0; t[n] && t[n] == a[n]; n++) ;
+            if (v == 0xFFFF || (t[n] && n > 7)) v = k;   /* gleich bis zur Farbtiefe */
+        }
+        if (v != 0xFFFF) { wxh(t, v); ProfileSetStr(ini, "System", "Modus", t); if (test) { kopie(kopie(z, "HWVERW: vorgewaehlt "), t); DbgPrint(z); } }
+    }
     if (e) { if (!test) MsgBox(d, StrGet(hi, 7), StrGet(hi, 1), MB_OK | MB_ERROR); return; }
     if (f->bereich == HB_GRAFIK) { neustart(); return; }
     if (!test) { MsgBox(d, StrGet(hi, 8), StrGet(hi, 1), MB_OK | MB_INFO); fuellen(d); }
@@ -115,10 +133,10 @@ static BOOL RDCALLBACK mproc(HWND d, WORD msg, WORD p1, DWORD p2)
         l = DlgItem(d, ID_LISTE);
         for (i = 0; i < nk; i++) {
             p = zahl(t, km[i].w); *p++ = 'x'; p = zahl(p, km[i].h); p = kopie(p, ", ");
-            kopie(p, StrGet(hi, (WORD)(km[i].bpp == 8 ? 3 : km[i].bpp == 16 ? 4 : 2)));
+            kopie(p, StrGet(hi, (WORD)(km[i].bpp == 8 ? 3 : km[i].bpp == 15 ? 28 : km[i].bpp == 16 ? 4 : 2)));
             SendMessage(l, L_ADD, 0, (DWORD)(LPSTR)t);
         }
-        if (nk) SendMessage(l, L_SETSEL, 0, 0);
+        if (nk) SendMessage(l, L_SETSEL, vorwahl(), 0);
         return FALSE;
     }
     if (msg != M_COMMAND) return FALSE;

@@ -876,6 +876,7 @@ void RDAPI ScreenClose(HWND w);
 #define S2_FILL   0x0001
 #define S2_COPY   0x0004
 #define S2_SPRITE 0x0080
+typedef struct { DWORD adr; WORD zeile, zeilen, bpp, gruen; } ABLAGE;   /* VollAblage: Byteadresse, Bytes je Zeile, Zeilen, 8/16/32 Bit, Bits fuer Gruen (5 = 1555) */
 #define RT_BEDARF 10                              /* BEDARF-Zeile in der .RC (API 2.3), Nr. 1, RDBEDARF */
 #pragma pack(push, 1)
 typedef struct {
