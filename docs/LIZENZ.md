@@ -34,7 +34,7 @@ Weil FDISK nur GPL v2 erlaubt, stehen alle drei Werkzeuge einheitlich unter **GP
 - **§2 letzter Absatz** („mere aggregation“): Kern, Module, Shell und alle anderen eigenständigen RD2-Programme liegen nur auf derselben Diskette. Sie werden dadurch **nicht** GPL.
 - **§3, ganzer Quelltext**: Zum Quelltext gehören alle Teile, die im Programm stecken, plus Build-Skripte. Die Ausnahme für „Bestandteile des Betriebssystems“ gilt nicht für Teile, die mitgeliefert werden. Deshalb muss **RD2.LIB** (wird in die Werkzeuge gebunden) und der Startcode `RD2START.OBJ` GPL-verträglich lizenziert sein: **MIT**. Der RD2-Kern selbst wird nur zur Laufzeit über die API aufgerufen, nicht eingebunden.
 - **§3 a/b, Quelltext bei Disketten**: Ein bloßer Link reicht bei Disketten **nicht** (das erlaubt §3 nur, wenn die Programme selbst zum Herunterladen angeboten werden). Also entweder
-  - a) Quelltext der GPL-Teile auf einer mitgelieferten Diskette (geplant: Diskette 4, gepackt), oder
+  - a) Quelltext der GPL-Teile auf einer mitgelieferten Diskette (geplant: SDK-Diskette, gepackt), oder
   - b) ein schriftliches Angebot, den Quelltext mindestens 3 Jahre lang zum Selbstkostenpreis zu liefern (`QUELLEN.TXT`).
   Für die Weitergabe über GitHub/Download genügt es, den Quelltext am selben Ort anzubieten.
 - **§1**: Jeder Kopie liegt der GPL-Text bei (`COPYING` auf Diskette 1 und 2).
@@ -43,6 +43,6 @@ Weil FDISK nur GPL v2 erlaubt, stehen alle drei Werkzeuge einheitlich unter **GP
 
 - Ordner `rd2/gpl/` mit `COPYING`, darin `fdisk/`, `format/`, `sys/` (nur die übernommenen Teile, Herkunft und Stand im Kopf jeder Datei).
 - `sdk/RD2START.ASM` und die Quellen von `RD2.LIB` bekommen einen MIT-Kopf.
-- Diskette 1: `COPYING`, `LIZENZ.TXT` (diese Übersicht kurz, für Nutzer). Diskette 4: Quelltext der GPL-Teile.
+- Diskette 1: `COPYING`, `LIZENZ.TXT` (diese Übersicht kurz, für Nutzer). SDK-Diskette: Quelltext der GPL-Teile.
 
 Das ist eine sorgfältige Lesart des Lizenztexts, keine Rechtsberatung.

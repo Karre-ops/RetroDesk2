@@ -1,4 +1,4 @@
-RetroDesk 2 - SDK (disk 4)
+RetroDesk 2 - SDK (disk RD2 SDK)
 ==========================
 
 With the SDK you write your own programs for RetroDesk 2 (RD2) in C

@@ -29,8 +29,8 @@ p('BOCHS: Karte=BOCHS.DRV, ab 386', e['BOCHS.DRV'][4:6] == ('Karte', 'BOCHS.DRV'
 p('Drucker in [Drucker] Treiber=, von Hand', all(e[x][3:5] == ('Drucker', 'Treiber') and e[x][1] == 3 for x in ('EPSON9.DRV', 'ESCP24.DRV', 'PCL.DRV')))
 exit(f)
 P
-pr "auf der Treiberdiskette (360-KB-Satz)" "mdir -b -i out/set/RD2_6.IMG ::/TREIBER/TREIBER.LST >/dev/null 2>&1"
-pr "auf der Treiberdiskette (1,44 MB, D)" "mdir -b -i $V/2_386_144MB/RD2_386D.IMG ::/TREIBER/TREIBER.LST >/dev/null 2>&1"
-pr "auf der Treiberdiskette (720 KB, E)" "mdir -b -i $V/5_XT_720KB/RD2_720E.IMG ::/TREIBER/TREIBER.LST >/dev/null 2>&1"
-pr "auf der Treiberdiskette gleich out/TREIBER.LST" "mtype -i out/set/RD2_6.IMG ::/TREIBER/TREIBER.LST 2>/dev/null | cmp -s - out/TREIBER.LST"
+pr "auf der Treiberdiskette (360-KB-Satz)" "mdir -b -i out/set/RD2_4.IMG ::/TREIBER/TREIBER.LST >/dev/null 2>&1"
+pr "auf der Treiberdiskette (1,44 MB, B)" "mdir -b -i $V/2_386_144MB/RD2_386B.IMG ::/TREIBER/TREIBER.LST >/dev/null 2>&1"
+pr "auf der Treiberdiskette (720 KB, B)" "mdir -b -i $V/5_XT_720KB/RD2_720B.IMG ::/TREIBER/TREIBER.LST >/dev/null 2>&1"
+pr "auf der Treiberdiskette gleich out/TREIBER.LST" "mtype -i out/set/RD2_4.IMG ::/TREIBER/TREIBER.LST 2>/dev/null | cmp -s - out/TREIBER.LST"
 [ $F = 0 ] && echo "treiberliste: alle ok"; exit $F

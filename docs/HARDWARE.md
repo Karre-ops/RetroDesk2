@@ -15,7 +15,7 @@ Stand 21.12.2026, nur Plan, noch nichts umgesetzt. Ersetzt den Weg über `KARTE.
 Weitere Entscheidungen (Karsten, 21.12.2026, Antworten auf die offenen Punkte):
 1. VGA 16 Farben und EGA bleiben als Grundtreiber auf der **Programmdiskette**.
 2. Von Disketten ohne Installation: RD2 bittet um die **Treiberdiskette, wenn ein Treiber gebraucht wird**.
-3. Das SDK bleibt auf **Diskette 4**, die Treiber bekommen ihre eigene Diskette.
+3. *(Seit 22.12.2026 überholt: SDK ganz hinten, Netz und Treiber bei 720 KB und 1,44 MB zusammen auf B, siehe SPEC.md Abschnitt 12.)* Das SDK bleibt auf **Diskette 4**, die Treiber bekommen ihre eigene Diskette.
 4. Im 720-KB- und 1,44-MB-Satz ebenso: SDK auf einer eigenen Diskette 4, Treiber auf einer eigenen Diskette
    (so verstanden; die Nummerierung der Treiberdiskette in diesen Sätzen ist noch festzulegen).
 
@@ -103,13 +103,13 @@ Die Disketten heißen nach ihrem Namen, nicht nach der Nummer; Setup und INSTALL
 
 | Satz | Disketten |
 |---|---|
-| 360 KB | 1 RD2SYSTEM, 2 RD2 PROG, 3 RD2 NETZ, 4 RD2 EXTRA (SDK), 5 RD2 32 (1,44 MB, ab 386), **6 RD2 TREIBER** (360 KB) |
-| 720 KB | A (System und Programme), B (Netz), C (RD2 32), **D SDK**, **E RD2 TREIBER** |
-| 1,44 MB | A, B wie heute ohne SDK, **C SDK**, **D RD2 TREIBER** |
+| 360 KB | 1 RD2SYSTEM, 2 RD2 PROG, 3 RD2 NETZ, **4 RD2 TREIBER** (360 KB), 5 RD2 32 (1,44 MB, ab 386), **6 RD2 SDK** |
+| 720 KB | A (System und Programme), **B (Netz und Treiber)**, C (RD2 32), **D SDK** |
+| 1,44 MB | A (System, Programme, RD2 32), **B (Netz und Treiber)**, **C SDK** |
 | CD, ZIP, USB | Ordner `TREIBER` und `SDK` |
 
 Die Treiberdiskette ist eine 360-KB-Diskette (rund 90 KB Treiber), sodass auch ein XT sie lesen kann. Die Kartentreiber
-liegen ebenfalls darauf, obwohl sie erst ab 386 laufen (`HF_386`). Die Nummern 5 und 6 bleiben so, damit sich die
+liegen ebenfalls darauf, obwohl sie erst ab 386 laufen (`HF_386`). Bis 22.12.2026 blieben die Nummern 5 und 6 so, damit sich die
 Texte „Diskette 5 (RD2 32)“ in Setup und INSTALL nicht ändern.
 
 ## Hardwareverwaltung (RD2-Programm)
@@ -159,11 +159,11 @@ Module wie RDMIX, RDMUS, RDPRN sind keine Hardwaretreiber und bleiben, wo sie si
 (16 KB nötig, 7 KB frei).
 
 **Größe:** Die Treiberdiskette passt auf eine 360-KB-Diskette (rund 85 KB 16-Bit-Treiber plus Kartentreiber). Die SDK-Diskette
-bleibt trotzdem eigene Diskette 4 (entschieden).
+bekam trotzdem eine eigene Diskette (seit 22.12.2026 die letzte des Satzes).
 
 **Folgen:**
 - Programmdiskette rund 85 KB frei.
-- 360-KB-Satz: eine Diskette mehr. 720-KB- und 1,44-MB-Satz: eigene Treiberdiskette und eigene SDK-Diskette 4.
+- 360-KB-Satz: eine Diskette mehr. 720-KB- und 1,44-MB-Satz: seit 22.12.2026 Treiber mit auf der Netzdiskette, SDK als letzte Diskette.
   CD, Festplatten-ZIP und USB: Ordner `TREIBER`.
 - INSTALL und Text-Installation kopieren nur noch die Grundtreiber und die erkannten oder gewählten Treiber.
 - `tools/budget.txt` bekommt eine neue Diskettenklasse (Vorschlag `H`), `mkset.sh`, `mkverteil.sh`, INSTALL und viele
@@ -177,9 +177,9 @@ zu klären ist, wie die Bitte aussieht, bevor die Grafik läuft (Textmodus) und 
 
 - `tools/budget.txt`: Klasse **H** (RD2 TREIBER, 360 KB) für alle Treiber außer den Grundtreibern. Grundtreiber
   bleiben: CGA, HGC, VGAM, SPEAKER auf der Systemdiskette, VGA16 und EGA auf der Programmdiskette.
-- `tools/mkset.sh`: neue Diskette `RD2_6.IMG` „RD2 TREIBER“ mit Ordner `\TREIBER`. Auf Diskette 4 (SDK) liegen die
+- `tools/mkset.sh`: neue Diskette `RD2_4.IMG` (bis 22.12.2026 `RD2_6.IMG`) „RD2 TREIBER“ mit Ordner `\TREIBER`. Auf der SDK-Diskette liegen die
   größeren Beispiele jetzt gepackt in `SDK\BEISPIEL\MEHR.ZIP`, sonst war sie voll.
-- `tools/mkverteil.sh`: 1,44 MB A, B, **C SDK**, **D RD2 TREIBER**; 720 KB A, B, C, **D SDK**, **E RD2 TREIBER**;
+- `tools/mkverteil.sh`: seit 22.12.2026 1,44 MB A, B mit Treibern, **C SDK**; 720 KB A, B mit Treibern, C, **D SDK**;
   CD, USB und ZIP mit Ordner `TREIBER`.
 - Kern (`src/kern/MOD.C`): fehlt ein Treiber im RD2-Ordner, lädt `ModLoad` ihn aus `<Laufwerk>:\TREIBER\`. Auf
   Diskette bittet RD2 um „RD2 TREIBER“ und danach um die vorige Diskette.

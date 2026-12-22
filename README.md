@@ -14,8 +14,8 @@ Unter [Releases](../../releases), je Verteilform eine Datei:
 | Datei | Für |
 |---|---|
 | `RD2_XT_360KB.ZIP` | 8088 bis 286: fünf 360-KB-Disketten |
-| `RD2_XT_720KB.ZIP` | 8088 bis 286 mit 3,5-Zoll-Laufwerk: fünf 720-KB-Disketten (eine davon nur ab 386) |
-| `RD2_386_144MB.ZIP` | ab 386: vier 1,44-MB-Disketten mit RD2/32 und FAT32 |
+| `RD2_XT_720KB.ZIP` | 8088 bis 286 mit 3,5-Zoll-Laufwerk: vier 720-KB-Disketten (eine davon nur ab 386) |
+| `RD2_386_144MB.ZIP` | ab 386: drei 1,44-MB-Disketten mit RD2/32 und FAT32 |
 | `RD2_HDD.ZIP` | jeder PC mit DOS 5: Ordner zum Kopieren, Installation mit `RD2INST` |
 | `RD2_CD.ISO`, `RD2_USB.ZIP` | Start von CD oder USB-Stick |
 

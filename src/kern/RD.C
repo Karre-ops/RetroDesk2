@@ -6,7 +6,7 @@
 KREGS kr;
 WORD  k_lasterr;
 char  k_home[66];
-static const char k_ini[] = "RD2.INI", k_ms[] = "Maus";   /* einmal fuer alle RD2.INI-Zugriffe */
+const char k_ini[] = "RD2.INI"; static const char k_ms[] = "Maus";   /* einmal fuer alle RD2.INI-Zugriffe */
 static WORD k_maus;                               /* Maustasten, 0 = keine Maus */
 WORD  k_gfx;
 BYTE  k_fpu, k_cpu;

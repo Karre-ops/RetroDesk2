@@ -59,6 +59,7 @@ WORD k_stub(WORD mode)                            /* Block ganz oben, RDSWAP.BIN
     cpy(s->rdp, k_home, 66);
     return seg;
 }
+void k_stubhome(void) { if (k_wseg) cpy(((STUB __far *)MK_FP(k_wseg, 0))->rdp, k_home, 66); }   /* KernHome: der Rest startet RD2 aus dem neuen Ordner */
 /* Ende als Shell (29.10.2026, Karsten): statt "RetroDesk ist beendet" COMMAND.COM starten, EXIT holt RD2 zurueck.
  * Sucht (ohne COMSPEC: unter SHELL=RD2.EXE unzuverlaessig) Startlaufwerk \ und \DOS, das RD2-Verzeichnis. 0xD5 = im Rest eingetragen, 0 = keins gefunden. */
 static int gibt(const char *p) { d21(0x4300, 0, 0, (WORD)p); return !CARRY; }

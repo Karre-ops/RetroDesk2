@@ -5,7 +5,7 @@
 # Regel (Karsten, 18.12.2026): Grenzen je Datei duerfen steigen, wenn der Gewinn an Tempo es wert ist; Messung (Zaehltreiber, fenbench, mit Rechner/Karte/BIOS) hier vermerken.
 #   Hart bleiben: Platz auf den 360-KB-Disketten (@SYSTEM_DISK, @DISK) und @RESIDENT_SCHNELL. Bis zur naechsten 1-KB-Clustergrenze kostet eine Datei keinen Diskettenplatz.
 @RESIDENT_SCHNELL  122880   # Profil Schnell: Kern + RDGDI + RDUSER + RDSND + Lautsprecher + groesster 1-Bit-Treiber
-RD2.EXE          32768 46.5   S  (21.12.2026: Treiber aus \TREIBER bzw. von der Treiberdiskette, docs/HARDWARE.md; +1 KB Systemdiskette) (17.12.2026: 16 statt 12 Module zugleich, dazu FileType und FileIcon) Kern: Speicher, Tasks, Nachrichten, Dateien, Profile, Module (20.10.: 16 -> 24 KB, 21.10.: 26 KB fuer XMS); Speicher 40 -> 44 KB (21.10., API-Tabelle 4 KB, Tasks 4 KB); 23.10.: Datei 28 KB (Nachrichten, ExitRD, InstRes; Befehlszeile aus der Tasktabelle in Taskblock); 26.10.: 44,25 KB fuer den Klang-Takt im INT 8 und RunDos-Pause (RDSND); 19.11.2026: Datei 30 KB (Platzplan K4, RDSYS weg von Diskette 1); 24.11.2026: Datei 30,5 KB, Speicher 44,94 KB (Audit: INT-15h-Tastentabelle, Taskende-Haken, sicheres Schreiben); 29.11.2026 +256: DOS-Platz fuer Seitentabellen des DPMI-Hosts nach XMS-Groesse; 09.12.2026 +128: USB-Speicher beim Beenden trennen
+RD2.EXE          32768 46.75  S  (22.12.2026: KernHome, bei der Installation keine Frage nach der Treiberdiskette) (21.12.2026: Treiber aus \TREIBER bzw. von der Treiberdiskette, docs/HARDWARE.md; +1 KB Systemdiskette) (17.12.2026: 16 statt 12 Module zugleich, dazu FileType und FileIcon) Kern: Speicher, Tasks, Nachrichten, Dateien, Profile, Module (20.10.: 16 -> 24 KB, 21.10.: 26 KB fuer XMS); Speicher 40 -> 44 KB (21.10., API-Tabelle 4 KB, Tasks 4 KB); 23.10.: Datei 28 KB (Nachrichten, ExitRD, InstRes; Befehlszeile aus der Tasktabelle in Taskblock); 26.10.: 44,25 KB fuer den Klang-Takt im INT 8 und RunDos-Pause (RDSND); 19.11.2026: Datei 30 KB (Platzplan K4, RDSYS weg von Diskette 1); 24.11.2026: Datei 30,5 KB, Speicher 44,94 KB (Audit: INT-15h-Tastentabelle, Taskende-Haken, sicheres Schreiben); 29.11.2026 +256: DOS-Platz fuer Seitentabellen des DPMI-Hosts nach XMS-Groesse; 09.12.2026 +128: USB-Speicher beim Beenden trennen
 RD2SETUP.EXE    37888    0   S  Einrichtung und Installation (eigenes DOS-Programm, Erkennung nur hier; +1 KB Sound Blaster 26.10.); +1 KB Mehrdisketten-Installation 27.10.; +1 KB Mausauswahl (12 Arten), Klang keine, Texte 29.10.; +1 KB I startet die grafische Installation (Installieren=1), T Text-Notweg 29.10.; 19.11.2026: 36 KB fuer die 3D-Kartenerkennung per PCI (PLAN_32BIT); 25.11.2026: +1 KB Kernwahl FAT16/FAT32 (PLAN_FS 5)
 INSTALL.EXE     17408    0   S  (21.12.2026: nur gebrauchte Treiber von der Treiberdiskette, +1 KB) Grafische Installation auf Festplatte (Variante B, 29.10.): Disketten 1-3 mit Fortschrittsbalken, CONFIG.SYS, RDSYS per RunDos; +1 KB Formatieren, Schlussmeldung nach RDSYS ohne XMS 31.10.; +1 KB FAT16/FAT32-Wahl, Fortsetzen nach Typwechsel, Kernwahl K16 25.11.2026 (PLAN_FS 5)
 RDSYS.EXE       24576    0   N  FreeDOS SYS 3.6 (GPL v2), unveraendert; RD2SETUP: Festplatte startfaehig (24.10.); 19.11.2026: auf Diskette 3 (Platzplan D1), INSTALL/RD2SETUP starten es aus dem Zielordner
@@ -115,7 +115,7 @@ RDZIP.EXE       10240   12   N  (24.11.: auf Diskette 3, Diskette 2 voll) ZIP: z
 RDPRN.MOD        6144    8   P  Drucken (und HelpShow -> HILFE.EXE): Druckdialog, Baender (48 Zeilen), LPT direkt/Datei (Punkt 7; RDKX laedt es bei PrnOpen, 27.10.)
 HILFE.EXE        8192   16   P  Hilfeanzeige (F1, Punkt 10): Themen, Verweise, Zurueck; startet ueber HelpShow
 RD2.HLP         16384    0   P  Hilfetext RD2 (deutsch), Format docs/HILFE.md
-EPSON9.DRV       3072    3   H
+EPSON9.DRV       3072    3   P  (22.12.2026: Vorgabe-Drucker auf Diskette 2, damit die Installation Diskette 4 nur bei Bedarf braucht)
 ESCP24.DRV       2048    6   H  Epson ESC/P 24 Nadeln und ESC/P2 (LQ, Stylus, NEC, Star, OKI, Canon BJ), 180 dpi (PLAN_API 7, 24.11.2026)
 PCL.DRV          3072    3   H  HP PCL 3/5 (LaserJet ab IIP, DeskJet ab 500), 300 dpi, PackBits (PLAN_API 7, 24.11.2026)
 TREIBER.LST      4096    0   H  Liste der Treiber (tools/mktlst.py): Bedingungen fuer Setup und Hardwareverwaltung (21.12.2026)
@@ -165,7 +165,7 @@ RD32C0V.OBJ      2048    0   Z  SDK RD2/32: Startcode mit Vollzugriff (4 GB, ohn
 RD32LIB.OBJ     12288    0   Z  SDK RD2/32: Bibliothek (Bruecke, Rueckrufe, Puffer-Bitmap), Programm und Modul
 RD32PRG.OBJ     10240    0   Z  SDK RD2/32: nur Programm (DPMI-Speicher, Einsprung, Vollbild 13h/LFB, Module laden)
 RD32M0.OBJ       2048    0   Z  SDK RD2/32: Startcode fuer 32-Bit-Module (.M32)
-RD32API.OBJ     43008    0   Z  SDK RD2/32: alle einfachen API-Funktionen (tools/mk32api.py, Stufe 4b)
+RD32API.OBJ     44032    0   Z  SDK RD2/32: alle einfachen API-Funktionen (tools/mk32api.py, Stufe 4b)
 FEN32.EXE       16384    0   Z  Beispiel RD2/32 Stufe 4b: Fenster, Zeichnen, Puffer-Bitmap, Dialog, Datei, zwei Tasks (test/rd32.sh)
 RD32STUB.OBJ     2048    0   Z  SDK RD2/32: 16-Bit-Vorspann (laedt RD32.MOD), unter DOS: RDRC ... /32:BILD.B32
 RD3D.LIB        45056    0   Z  SDK RD2/32: RD3D Software-3D (PLAN_32BIT Schritt 5a): Dreiecke, Z-Puffer, Textur, Gouraud, Nebel, Alpha, Vollbild/Fenster

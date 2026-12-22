@@ -4,9 +4,7 @@ TEXTE
   1 "RetroDesk 2 installieren"
   2 "Die Einstellungen aus der Einrichtung werden Åbernommen."
   3 "Kopiere "
-  4 "Bitte Diskette 2 (RD2 PROG) in das Startlaufwerk einlegen."
-  5 "Bitte Diskette 3 (RD2 NETZ) in das Startlaufwerk einlegen."
-  6 "Bitte Diskette 1 (RD2SYSTEM) wieder einlegen."
+  4 "Bitte Diskette %s in das Startlaufwerk einlegen."
   7 "Der Zielordner kann nicht angelegt werden."
   8 "Das Ziel ist das Quellverzeichnis."
   9 "RD2 als Shell in CONFIG.SYS eintragen? Die alte Fassung wird als CONFIG.RDA gesichert."
@@ -14,7 +12,7 @@ TEXTE
   11 "Fertig: "
   12 " Dateien kopiert, FEHLER beim Kopieren."
   13 "Zum Schluss wird die Festplatte startfÑhig gemacht (FreeDOS-Kern). RetroDesk verlÑsst dazu kurz die Grafik."
-  14 "Jetzt wird C: startfÑhig gemacht. Diskette 1 drin lassen! RD2 endet kurz, danach startet es von Diskette neu."
+  14 "Jetzt wird C: startfÑhig gemacht. RD2 endet kurz, danach startet es von Diskette neu."
   15 "Hinweis: SET- und PATH-Zeilen der AUTOEXEC.BAT gelten mit RD2 als Shell nicht."
   16 "Bitte einen Ordner auf der Festplatte angeben, z. B. C:\\RD2."
   17 "Diese Diskette auslassen?"
@@ -27,9 +25,6 @@ TEXTE
   24 "RetroDesk 2 ist installiert. Diskette herausnehmen (falls eingelegt). Jetzt neu starten? RD2 startet dann von der Festplatte."
   25 "ACHTUNG: Festplatte C: formatieren? ALLE Daten auf C: gehen verloren (auch DOS, Programme und Treiber). Danach wird RD2 mit dem FreeDOS-Kern installiert."
   26 "C: wurde nicht formatiert. Die Installation ist abgebrochen."
-  27 "Bitte Diskette 5 (RD2 32) einlegen: 32-Bit-Programme, ab 386."
-  28 "Bitte Diskette 2 (RD2 386 2) in das Startlaufwerk einlegen: Netz."
-  29 "Bitte die Treiberdiskette (RD2 TREIBER) einlegen: Treiber fÅr die gewÑhlte Hardware."
 ENDE
 DIALOG 10 "RetroDesk 2 installieren" 0 0 260 156
   STATIC   "&Ziel auf der Festplatte:" -1 8 6 200 10
@@ -49,9 +44,7 @@ TEXTE
   1 "Install RetroDesk 2"
   2 "The settings from the setup are used."
   3 "Copying "
-  4 "Please insert disk 2 (RD2 PROG) into the boot drive."
-  5 "Please insert disk 3 (RD2 NETZ) into the boot drive."
-  6 "Please insert disk 1 (RD2SYSTEM) again."
+  4 "Please insert disk %s into the boot drive."
   7 "The target folder cannot be created."
   8 "The target is the source folder."
   9 "Make RD2 the shell in CONFIG.SYS? The old version is saved as CONFIG.RDA."
@@ -59,7 +52,7 @@ TEXTE
   11 "Done: "
   12 " files copied, ERROR while copying."
   13 "Finally the hard disk is made bootable (FreeDOS kernel). RetroDesk briefly leaves graphics mode."
-  14 "Now C: is made bootable. Keep disk 1 inserted! RD2 ends briefly, then restarts from the disk."
+  14 "Now C: is made bootable. RD2 ends briefly, then restarts from the disk."
   15 "Note: SET and PATH lines of AUTOEXEC.BAT do not apply with RD2 as the shell."
   16 "Please enter a folder on the hard disk, e.g. C:\\RD2."
   17 "Skip this disk?"
@@ -72,9 +65,6 @@ TEXTE
   24 "RetroDesk 2 is installed. Remove the disk (if any). Restart now? RD2 then starts from the hard disk."
   25 "WARNING: Format hard disk C:? ALL data on C: is lost (including DOS, programs and drivers). RD2 is then installed with the FreeDOS kernel."
   26 "C: was not formatted. The installation is cancelled."
-  27 "Please insert disk 5 (RD2 32): 32-bit programs, 386 and up."
-  28 "Please insert disk 2 (RD2 386 2) into the boot drive: network."
-  29 "Please insert the driver disk (RD2 TREIBER): drivers for the chosen hardware."
 ENDE
 DIALOG 10 "Install RetroDesk 2" 0 0 260 156
   STATIC   "&Target on the hard disk:" -1 8 6 200 10

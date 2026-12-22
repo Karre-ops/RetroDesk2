@@ -4,33 +4,34 @@ RetroDesk 2.4 - Verteilformen
 Jeder Ordner ist fuer sich vollstaendig. Man braucht nur den, der zum Rechner
 passt. Installation immer: starten, im Setup "I" waehlen.
 
+Die Disketten kommen der Reihe nach dran, zurueck zur ersten muss man nicht
+(nur mit "C: vorher formatieren" beim 360-KB-Satz einmal). Das SDK liegt
+hinten und wird fuer die Installation nicht gebraucht.
+
 1_XT_360KB     PC XT, 8088/V20, 286 (16 Bit), 360-KB-Laufwerk
   RD2_1.IMG    Diskette 1 RD2SYSTEM: bootfaehig, FreeDOS-Kern, RD2, Setup
   RD2_2.IMG    Diskette 2 RD2 PROG: Programme, FDISK, FORMAT, Grundtreiber
   RD2_3.IMG    Diskette 3 RD2 NETZ: Netzwerk, Dateimanager, ZIP, IRC, FreeCOM
-  RD2_4.IMG    Diskette 4 RD2 EXTRA: SDK fuer C und Pascal
-  RD2_6.IMG    Diskette 6 RD2 TREIBER: weitere Treiber (Grafik, Klang, Drucker).
-               Installiert wird nur, was erkannt oder gewaehlt ist; RD2 bittet
-               um diese Diskette, wenn es einen Treiber braucht.
-  (Diskette 5 RD2 32 gibt es nur im 1,44-MB-Format, siehe 2_386_144MB.)
+  RD2_4.IMG    Diskette 4 RD2 TREIBER: weitere Treiber (Grafik, Klang, Drucker).
+               Nur noetig, wenn RD2 einen davon braucht; es fragt dann danach.
+  RD2_6.IMG    Diskette 6 RD2 SDK: SDK fuer C und Pascal
+  (Diskette 5 RD2 32 gibt es nur im 1,44-MB-Format, siehe 2_386_144MB.
+  Auf einem 386 fragt das Setup danach: Esc.)
 
 2_386_144MB    386, 486, Pentium (16 und 32 Bit), 1,44-MB-Laufwerk
-  RD2_386A.IMG Diskette 1 RD2SYSTEM: bootfaehig (FAT32-Kern), System,
+  RD2_386A.IMG Diskette A RD2SYSTEM: bootfaehig (FAT32-Kern), System,
                Programme, Grundtreiber, RD2/32, CWSDPMI
-  RD2_386B.IMG Diskette 2 RD2 386 2: Netzwerk
-  RD2_386C.IMG Diskette 3 RD2 SDK: SDK und SDK32
-  RD2_386D.IMG Diskette 4 RD2 TREIBER: weitere Treiber, auch Kartentreiber
+  RD2_386B.IMG Diskette B RD2 TREIBER: Netzwerk und weitere Treiber
+  RD2_386C.IMG Diskette C RD2 SDK: SDK und SDK32
   Laeuft auch auf 8088 und 286, dann ohne 32-Bit-Teile.
 
 5_XT_720KB     PC XT, 8088/V20, 286 mit 720-KB-Laufwerk (3,5 Zoll DD)
-  RD2_720A.IMG Diskette 1 RD2SYSTEM: bootfaehig, FreeDOS-Kern, RD2, Setup,
+  RD2_720A.IMG Diskette A RD2SYSTEM: bootfaehig, FreeDOS-Kern, RD2, Setup,
                Programme, FDISK, FORMAT, Grundtreiber
-  RD2_720B.IMG Diskette 2 RD2 NETZ: Netzwerk, Dateimanager, ZIP, IRC,
-               FreeCOM. Das Setup fragt nach "Diskette 3 (RD2 NETZ)".
-  RD2_720C.IMG Diskette 3 RD2 32: RD2/32 und SDK32, nur ab 386. Das Setup
-               fragt nach "Diskette 5 (RD2 32)".
-  RD2_720D.IMG Diskette 4 RD2 EXTRA: SDK fuer C und Pascal
-  RD2_720E.IMG Diskette 5 RD2 TREIBER: weitere Treiber
+  RD2_720B.IMG Diskette B RD2 TREIBER: Netzwerk, Dateimanager, ZIP, IRC,
+               FreeCOM und weitere Treiber
+  RD2_720C.IMG Diskette C RD2 32: RD2/32, nur ab 386
+  RD2_720D.IMG Diskette D RD2 SDK: SDK fuer C und Pascal, SDK32
 
 3_FESTPLATTE   Jeder Rechner mit DOS 5 oder neuer
   RD2_HDD.ZIP  Ordner RD2 mit allem (Treiber in RD2\TREIBER) und RD2INST.BAT. Ordner auf den Ziel-PC

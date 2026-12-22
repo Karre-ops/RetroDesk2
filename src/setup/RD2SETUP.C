@@ -619,21 +619,25 @@ static void alle(const char *ziel, int y, int *k, int *fehl)       /* alle RD2-D
         } while (!_dos_findnext(&ft));
     }
 }
-static void weitere(const char *ziel, int y)      /* SPEC 12: Disketten 2 (Programme), 3 (Netz), ab 386 auch 5 (RD2 32) */
+static void treiber(const char *ziel, int y, int gr);
+static void weitere(const char *ziel, int y)      /* SPEC 12: Disketten 2 (Programme), 3 (Netz), Treiber, ab 386 auch RD2 32 (Reihenfolge 22.12.2026) */
 {
-    static const char *nm[] = { "2 (RD2 PROG)", "3 (RD2 NETZ)", "5 (RD2 32)" }, *mk[] = { "RDFDISK.EXE", "RDNET.EXE", "RD32.MOD" };   /* 5 nur ab 386 */
-    char p[80], z[80]; int d, k, fehl; WORD t;
-    if ((quelle[0] & 0xDF) > 'B') return;         /* Quelle Festplatte: alles lag schon im Ordner */
-    for (d = 0; d < (cpu >= 5 ? 3 : 2); d++) {
+    static const char *nm[2][3] = { { "2 (RD2 PROG)", "3 (RD2 NETZ)", "5 (RD2 32)" }, { "", "B (RD2 TREIBER)", "C (RD2 32)" } }, *mk[] = { "RDFDISK.EXE", "RDNET.EXE", "RD32.MOD" };   /* 5 nur ab 386 */
+    char p[80], z[80]; int d, k, fehl, gr, da32; WORD t;
+    if ((quelle[0] & 0xDF) > 'B') { treiber(ziel, y, 0); return; }   /* Quelle Festplatte: alles lag schon im Ordner */
+    sprintf(p, "%s%s", quelle, mk[0]); gr = gibts(p);   /* 720 KB, 1,44 MB: Programme schon auf A */
+    sprintf(p, "%s%s", quelle, mk[2]); da32 = gibts(p);
+    for (d = 0; d < 3; d++) {
+        if (d == 2) { treiber(ziel, y, gr); if (cpu < 5 || da32) break; }   /* Treiber vor RD2 32 */
         sprintf(p, "%s%s", quelle, mk[d]);
         if (gibts(p)) continue;                   /* lag schon mit Diskette 1 vor (grosse Diskette) */
         while (!gibts(p)) {
-            sprintf(z, "Diskette %s einlegen: Enter = weiter, Esc = auslassen", nm[d]); zeile(y, z);
+            sprintf(z, "Diskette %s einlegen: Enter = weiter, Esc = auslassen", nm[gr][d]); zeile(y, z);
             if (((t = taste()) & 0xFF) == 27) break;
         }
         if (!gibts(p)) continue;
         k = fehl = 0; alle(ziel, y, &k, &fehl);
-        sprintf(z, "Diskette %s: %d Dateien kopiert%s.", nm[d], k, fehl ? ", FEHLER" : ""); zeile(y, z);
+        sprintf(z, "Diskette %s: %d Dateien kopiert%s.", nm[gr][d], k, fehl ? ", FEHLER" : ""); zeile(y, z);
     }
 }
 static void tpfad(char *v, const char *n)        /* Treiber: quelle\TREIBER\ (Festplattenordner), sonst X:\TREIBER\ (docs/HARDWARE.md) */
@@ -642,19 +646,20 @@ static void tpfad(char *v, const char *n)        /* Treiber: quelle\TREIBER\ (Fe
     if (_dos_getfileattr(v, &a)) sprintf(v, "%c:\\TREIBER", quelle[0]);
     strcat(v, "\\"); strcat(v, n);
 }
-static void treiber(const char *ziel, int y)     /* nur gebrauchte Treiber: Grafik, Klang, Drucker (Vorgabe EPSON9) */
+static void treiber(const char *ziel, int y, int gr)   /* nur gebrauchte Treiber: Grafik, Klang */
 {
-    const char *w[3]; char n[13], v[80], z[80]; int i, frag = 1;
-    w[0] = p[P_GRAFIK].wert[p[P_GRAFIK].v]; w[1] = p[P_KLANG].wert[p[P_KLANG].v]; w[2] = "EPSON9";
-    for (i = 0; i < 3; i++) {
+    const char *w[2]; char n[13], v[80], z[80]; int i, frag = 1;
+    w[0] = p[P_GRAFIK].wert[p[P_GRAFIK].v]; w[1] = p[P_KLANG].wert[p[P_KLANG].v];   /* Vorgabe-Drucker EPSON9 kommt mit den Programmen */
+    for (i = 0; i < 2; i++) {
         sprintf(z, " %s ", w[i]); if (strstr(" AUTO CGA HGC VGA VGA16 EGA SPEAKER KEINE ", z)) continue;   /* Grundtreiber */
         sprintf(n, "%.8s.DRV", w[i]); sprintf(z, "%s%s", ziel, n);
         if (gibts(z)) continue;
         tpfad(v, n);
         while (!gibts(v) && (quelle[0] & 0xDF) <= 'B' && frag) {
-            zeile(y, "Treiberdiskette (RD2 TREIBER) einlegen: Enter = weiter, Esc = auslassen");
+            sprintf(z, "Diskette %s einlegen: Enter = weiter, Esc = auslassen", gr ? "B (RD2 TREIBER)" : "4 (RD2 TREIBER)"); zeile(y, z);
             if ((taste() & 0xFF) == 27) frag = 0;
         }
+        sprintf(z, "%s%s", ziel, n);            /* die Meldung oben stand in z */
         sprintf(z, kopieren(v, z) ? "Treiber %s kopiert." : "Treiber %s: FEHLER", n); zeile(y, z);
     }
 }
@@ -682,7 +687,6 @@ static void installieren(void)
         sprintf(nach, "%c:\\RD2\\K16\\KERNEL.SYS", quelle[0]); if (!gibts(nach) || fat32c()) sprintf(nach, "%c:\\KERNEL.SYS", quelle[0]);
         if (!gibts(nach) || !kopieren(nach, z)) z[0] = 0; } else z[0] = 0;
     weitere(ziel, y + 5);
-    treiber(ziel, y + 5);
     if (z[0]) { startfaehig('C', y + 4, ziel); remove(z); }   /* G24: nur C: startet (aktive Partition der 1. Platte) */
     sprintf(nach, "%sRD2.INI", ziel);
     sprintf(z, "%sPAPIERK.EXE", ziel);           /* Papierkorb-Symbol auf den Schreibtisch (nur neue PROGRAMM.LST) */

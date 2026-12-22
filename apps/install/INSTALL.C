@@ -84,6 +84,7 @@ static BOOL kopieren(const char *von, const char *nach, DWORD gr)
     (void)gr;
     return ok;
 }
+static BYTE ohne;                                 /* ohne CPU-Pruefung (BedarfCheck): RDINFO.MOD laege auf Diskette 1; auf Diskette 2 laeuft alles ab 8088 */
 static BYTE alt;                                  /* Rechner unter 386: fremde 32-Bit-Teile (CWSDPMI) auch weglassen */
 static void diskette(void)                        /* alle RD2-Dateien aus quelle nach ziel, Balken dnr */
 {
@@ -95,7 +96,7 @@ static void diskette(void)                        /* alle RD2-Dateien aus quelle
             if (FileFindFirst(pfad, 0, &fd)) continue;
             do {
                 cpy(pfad, quelle); cat(pfad, fd.name);
-                if (i < 3 && ((BedarfCheck(pfad) & BD_CPU) || (alt && fd.name[0] == 'C' && fd.name[1] == 'W' && fd.name[2] == 'S'))) {   /* EXE/MOD/DRV fuer neuere CPU (32-Bit-Teile unter 386) nicht mitkopieren */
+                if (i < 3 && !ohne && ((BedarfCheck(pfad) & BD_CPU) || (alt && fd.name[0] == 'C' && fd.name[1] == 'W' && fd.name[2] == 'S'))) {   /* EXE/MOD/DRV fuer neuere CPU (32-Bit-Teile unter 386) nicht mitkopieren */
                     if (pass) { DbgPrint("INSTALL: weggelassen"); DbgPrint(fd.name); }
                     continue;
                 }
@@ -107,7 +108,7 @@ static void diskette(void)                        /* alle RD2-Dateien aus quelle
         }
     fertig = gesamt; balken();
 }
-/* Universalpaket (alles in einem Festplattenordner): Unterordner samt Inhalt, z. B. SDK von Diskette 4.
+/* Universalpaket (alles in einem Festplattenordner): Unterordner samt Inhalt, z. B. das SDK.
    q und z (pfad, z2) enden mit '\', werden erweitert und am Ende wieder hergestellt */
 static void baum(char *q, char *z)
 {
@@ -135,43 +136,54 @@ static void sdk(void)                             /* SDK und (ab 386) SDK32 mitn
         cat(pfad, "\\"); cpy(z2, ziel); cat(z2, n[i]); cat(z2, "\\"); baum(pfad, z2);
     }
 }
-static BOOL einlegen(const char *marke, WORD txt) /* Diskette mit der Datei marke in quelle; FALSE = auslassen */
+/* Reihenfolge (Karsten, 22.12.2026): 360 KB 1 System, 2 Programme, 3 Netz, 4 Treiber, 5 RD2/32, 6 SDK; 720 KB und 1,44 MB haben Programme
+   schon auf A und Netz mit Treibern auf B. Nach Diskette 1 zieht RD2 auf die Festplatte um (KernHome): sie wird nicht noch einmal gebraucht. */
+static BOOL gr;                                   /* Satz mit Programmen auf der ersten Diskette (720 KB, 1,44 MB) */
+static const char *const dn[2][4] = { { "2 (RD2 PROG)", "3 (RD2 NETZ)", "5 (RD2 32)", "4 (RD2 TREIBER)" }, { "A (RD2SYSTEM)", "B (RD2 TREIBER)", "C (RD2 32)", "B (RD2 TREIBER)" } };
+static BOOL bitte(const char *name)               /* "Bitte Diskette %s einlegen"; FALSE = Abbrechen */
+{
+    static char t[90]; LPCSTR q = StrGet(hi, 4); WORD n = 0;
+    while (*q && n < 88) if (q[0] == '%') { const char *a = name; while (*a && n < 88) t[n++] = *a++; q += 2; } else t[n++] = *q++;
+    t[n] = 0; DbgPrint(t);
+    n = MsgBox(dl, t, StrGet(hi, 1), MB_OKCANCEL | MB_INFO) == ID_OK;
+    malen();                                      /* Meldung weg, Balken wieder sichtbar */
+    return n;
+}
+static BOOL einlegen(const char *marke, const char *name)   /* Diskette mit der Datei marke in quelle; FALSE = auslassen */
 {
     cpy(pfad, quelle); cat(pfad, marke);
-    while (!gibts(pfad)) {
-        DbgPrint(StrGet(hi, txt));
-        if (MsgBox(dl, StrGet(hi, txt), StrGet(hi, 1), MB_OKCANCEL | MB_INFO) != ID_OK &&
-            MsgBox(dl, StrGet(hi, 17), StrGet(hi, 1), MB_YESNO | MB_WARN) == ID_YES) { malen(); return FALSE; }
-        malen();                                  /* Meldung weg, Balken wieder sichtbar */
-    }
+    while (!gibts(pfad))
+        if (!bitte(name) && MsgBox(dl, StrGet(hi, 17), StrGet(hi, 1), MB_YESNO | MB_WARN) == ID_YES) { malen(); return FALSE; }
     return TRUE;
 }
 /* Nur gebrauchte Treiber (docs/HARDWARE.md, 21.12.2026): RD2.INI der Quelle sagt, welche. Sie liegen in quelle\TREIBER\
    (Festplattenordner) oder X:\TREIBER\ (CD-Abzug, Treiberdiskette "RD2 TREIBER", nach der gefragt wird). */
-static void treiber(void)
+static char tn[4][13]; static WORD tk;            /* gebrauchte Treiber */
+static void treibernamen(void)                    /* gleich am Anfang lesen, solange Diskette 1 mit RD2.INI eingelegt ist */
 {
-    static const char *const grund[] = { "AUTO", "CGA", "HGC", "VGA", "VGA16", "EGA", "SPEAKER", 0 };
-    char n[4][13], w[13], q[80]; WORD i, k = 0, j; BOOL frag = TRUE;
+    static const char *const grund[] = { "AUTO", "CGA", "HGC", "VGA", "VGA16", "EGA", "SPEAKER", "EPSON9", 0 };
+    char w[13]; WORD i, k = 0, j;
     cpy(z2, quelle); cat(z2, "RD2.INI");
     for (i = 0; i < 3; i++) {
         ProfileGetStr(z2, i == 2 ? "Drucker" : "System", i == 0 ? "Grafik" : i == 1 ? "Sound" : "Treiber", i == 0 ? "AUTO" : i == 1 ? "SPEAKER" : "EPSON9", w, 9);
         strupr(w);
-        if (i == 0 && !strcmp(w, "KARTE")) { cpy(n[k++], "RDFB.MOD"); ProfileGetStr(z2, "System", "Karte", "", n[k], 13); if (n[k][0]) k++; continue; }
+        if (i == 0 && !strcmp(w, "KARTE")) { cpy(tn[k++], "RDFB.MOD"); ProfileGetStr(z2, "System", "Karte", "", tn[k], 13); if (tn[k][0]) k++; continue; }
         for (j = 0; grund[j] && strcmp(w, grund[j]); j++) ;
-        if (!grund[j] && w[0]) { cpy(n[k], w); cat(n[k++], ".DRV"); }
+        if (!grund[j] && w[0]) { cpy(tn[k], w); cat(tn[k++], ".DRV"); }
     }
-    for (i = 0; i < k; i++) {
-        cpy(z2, ziel); cat(z2, n[i]);
+    tk = k;
+}
+static void treiber(void)
+{
+    char q[80]; WORD i; BOOL frag = TRUE;
+    for (i = 0; i < tk; i++) {
+        cpy(z2, ziel); cat(z2, tn[i]);
         if (gibts(z2)) continue;
         cpy(q, quelle); cat(q, "TREIBER");
         if (FileAttr(q, 0, 0) == 0xFFFF) { q[0] = quelle[0]; q[1] = ':'; q[2] = 0; cat(q, "\\TREIBER"); }
-        cat(q, "\\"); cat(q, n[i]);
-        while (!gibts(q) && (quelle[0] & 0xDF) <= 'B' && frag) {
-            DbgPrint(StrGet(hi, 29));
-            if (MsgBox(dl, StrGet(hi, 29), StrGet(hi, 1), MB_OKCANCEL | MB_INFO) != ID_OK) frag = FALSE;
-            malen();
-        }
-        DbgPrint("INSTALL: Treiber"); DbgPrint(n[i]);
+        cat(q, "\\"); cat(q, tn[i]);
+        while (!gibts(q) && (quelle[0] & 0xDF) <= 'B' && frag) frag = bitte(dn[gr][3]);
+        DbgPrint("INSTALL: Treiber"); DbgPrint(tn[i]);
         if (kopieren(q, z2, 0)) ndat++; else { nfehl++; DbgPrint("INSTALL: Fehler"); }
     }
 }
@@ -314,7 +326,7 @@ static BOOL formatieren(void)                     /* C: mit RDFORMAT (Diskette 2
     HTASK t; FINDDATA fd;
     DbgPrint("INSTALL: Frage"); DbgPrint(StrGet(hi, 25));
     if (!test && MsgBox(dl, StrGet(hi, 25), StrGet(hi, 1), MB_YESNO | MB_WARN | MB_DEFNO) != ID_YES) return FALSE;   /* Formatieren: Nein vorgewaehlt */
-    if (!einlegen("RDFORMAT.EXE", 4)) return FALSE;
+    if (!einlegen("RDFORMAT.EXE", dn[0][0])) return FALSE;
     DbgPrint("INSTALL: RDFORMAT");
     cpy(z2, "C:");                                /* ab 386 mit FAT32-Startkern: Wunsch FAT16/FAT32; bei Wechsel startet RDFORMAT neu */
     if (k32m) { cat(z2, DlgChecked(dl, ID_F32) ? " /FS:32 /I:" : " /FS:16 /I:"); cat(z2, quelle); cat(z2, "INSTALL.EXE W"); cat(z2, ziel); }
@@ -326,7 +338,6 @@ static BOOL formatieren(void)                     /* C: mit RDFORMAT (Diskette 2
         TaskYield();
     }
     ShowWindow(dl, SW_SHOW); SetActive(dl); malen();
-    einlegen("RD2.EXE", 6);
     return FileFindFirst("C:\\*.*", FA_DIR | FA_HIDDEN | FA_SYSTEM | FA_RDONLY, &fd) != 0;   /* nichts mehr auf C: */
 }
 typedef WORD (RDAPI *DINT)(WORD nr, union REGS FAR *ein, union REGS FAR *aus, struct SREGS FAR *s);
@@ -346,9 +357,17 @@ static BOOL ziel_fat32(void)                      /* Ziellaufwerk FAT32? Startse
     ModFree(h);
     return e;
 }
+static void kern(void)                            /* passenden DOS-Kern von Diskette 1 nach ziel, RDSYS nimmt ihn am Schluss von dort */
+{
+    cpy(pfad, quelle); cat(pfad, "K16\\KERNEL.SYS");   /* 386-Medien: Startkern FAT32, FAT16-Kern in RD2\K16 (Vorgabe auf der Platte) */
+    if (gibts(pfad) && !ziel_fat32()) DbgPrint("INSTALL: Kern FAT16");
+    else { if (gibts(pfad)) DbgPrint("INSTALL: Kern FAT32"); cpy(pfad, "A:\\KERNEL.SYS"); pfad[0] = quelle[0]; }
+    cpy(z2, ziel); cat(z2, "KERNEL.SYS");
+    if (!kopieren(pfad, z2, 0)) { nfehl++; DbgPrint("INSTALL: Fehler Kern"); }
+}
 static void install2(void)
 {
-    WORD n; short c; char t[100]; BOOL sys;
+    WORD n; short c; char t[100]; BOOL sys, umgezogen = FALSE, zwei = FALSE;
     DlgGetText(dl, ID_ZIEL, ziel, sizeof ziel - 1); strupr(ziel);
     n = (WORD)strlen(ziel); if (n && ziel[n - 1] != '\\') cat(ziel, "\\");
     if (strlen(ziel) < 4 || ziel[1] != ':' || (ziel[0] & 0xDF) < 'C') { meldung(16, MB_ERROR); return; }
@@ -361,31 +380,36 @@ static void install2(void)
         DbgPrint("INSTALL: formatiert"); DlgCheck(dl, ID_SYS, 1);   /* leere Platte: FreeDOS-Kern drauf */
     }
     if (!ordner()) { meldung(7, MB_ERROR); return; }
-    sys = DlgChecked(dl, ID_SYS) && sys_moeglich(FALSE);
     EnableWindow(DlgItem(dl, ID_OK), FALSE); EnableWindow(DlgItem(dl, ID_CANCEL), FALSE);
     CursorBusy(TRUE);
     ndat = nfehl = 0; dnr = 0;
+    cpy(pfad, quelle); cat(pfad, "RD2.EXE");      /* nach dem Formatieren liegt noch Diskette 2 im Laufwerk: gleich kopieren */
+    if ((quelle[0] & 0xDF) <= 'B' && !gibts(pfad)) { dnr = 1; ohne = 1; diskette(); ohne = 0; dnr = 0; zwei = !nfehl; CursorBusy(FALSE); einlegen("RD2.EXE", "1 (RD2SYSTEM)"); CursorBusy(TRUE); }
+    sys = DlgChecked(dl, ID_SYS) && sys_moeglich(FALSE);
+    treibernamen();
     diskette();                                   /* Diskette 1 (oder alles, wenn die Quelle eine Festplatte ist) */
     sdk();                                        /* Festplattenordner, 2,88-MB-Abzug (CD): SDK und SDK32 liegen schon da */
+    ini();
     if ((quelle[0] & 0xDF) <= 'B') {
-        static const char *const mk[] = { "RDFDISK.EXE", "RDNET.EXE", "RD32.MOD" };   /* Diskette 5 (RD2 32, 1,44 MB) nur ab 386 */
-        BOOL gross;                               /* 1,44-MB-Satz (ab 386): RD32.MOD schon auf Diskette 1, Netz und SDK auf Diskette 2 */
-        cpy(pfad, quelle); cat(pfad, mk[2]); gross = gibts(pfad);
-        for (n = 0; n < 3 - alt; n++) {
-            dnr = n + 1; balken();
-            cpy(pfad, quelle); cat(pfad, mk[n]);
-            if (gibts(pfad) || (n == 2 && gross)) continue;   /* lag schon auf Diskette 1 (grosse Diskette) */
-            CursorBusy(FALSE);
-            if (einlegen(mk[n], gross ? 28 : n < 2 ? 4 + n : 27)) { CursorBusy(TRUE); diskette(); sdk(); } else CursorBusy(TRUE);
-        }
+        static const char *const mk[] = { "RDFDISK.EXE", "RDNET.EXE", "RD32.MOD" };   /* RD2 32 nur ab 386 */
+        BOOL da32;                                /* 1,44-MB-Satz: RD32.MOD schon auf Diskette A */
+        cpy(pfad, quelle); cat(pfad, mk[0]); gr = gibts(pfad);
+        cpy(pfad, quelle); cat(pfad, mk[2]); da32 = gibts(pfad);
+        if (sys) kern();                          /* DOS-Kern jetzt mitnehmen */
+        umgezogen = !nfehl && !KernHome(ziel);    /* RD2 laeuft ab hier von der Festplatte */
         CursorBusy(FALSE);
-        treiber();                                /* Treiberdiskette nur, wenn ein Treiber gebraucht wird */
-        einlegen("RD2.EXE", 6);                    /* RD2 laeuft von Diskette 1: zurueck, bevor es weitergeht */
+        for (n = 0; n < 3; n++) {
+            dnr = n + 1; balken();
+            if (n == 2) { treiber(); if (alt) break; }   /* Treiber vor RD2/32: XT und 286 brauchen nur die ersten Disketten */
+            cpy(pfad, quelle); cat(pfad, mk[n]);
+            if (gibts(pfad) || (n == 2 && da32) || (!n && zwei)) continue;   /* lag schon auf einer frueheren Diskette */
+            if (einlegen(mk[n], dn[gr][n])) { CursorBusy(TRUE); diskette(); sdk(); CursorBusy(FALSE); }
+        }
+        if (!umgezogen) einlegen("RD2.EXE", gr ? dn[1][0] : "1 (RD2SYSTEM)");   /* Umzug ging nicht: RD2 braucht Diskette 1 noch */
         CursorBusy(TRUE);
     }
     else treiber();                               /* Festplattenordner: quelle\TREIBER\ */
     dnr = 3; gesamt = fertig = 0; balken();
-    ini();
     c = DlgChecked(dl, ID_CFG) ? config() : -2;
     CursorBusy(FALSE);
     SendMessage(DlgItem(dl, ID_BALKEN), C_SETPOS, 0, 4L * TEIL);   /* fertig: Balken ganz voll */
@@ -400,14 +424,15 @@ static void install2(void)
     text(t);
     DbgHex("INSTALL: Dateien", ndat); DbgHex("INSTALL: Fehler", nfehl); DbgHex("INSTALL: CONFIG", (WORD)c);
     if (verloren) meldung(15, MB_INFO);
-    cpy(pfad, ziel); cat(pfad, "RDSYS.EXE");      /* von Diskette 3 kopiert; KERNEL.SYS von Diskette 1 (liegt wieder im Laufwerk) */
+    cpy(pfad, ziel); cat(pfad, "RDSYS.EXE");      /* von Diskette 3 bzw. B kopiert; KERNEL.SYS liegt schon in ziel (kern) */
     if (sys && !gibts(pfad)) { DbgPrint("INSTALL: RDSYS fehlt"); sys = FALSE; }
     if (sys) {                                    /* zuletzt: RD2 verlaesst kurz die Grafik (ohne XMS: Neustart von RD2) */
         char a[8];
         meldung(13, MB_INFO); malen();
         a[0] = quelle[0]; a[1] = ':'; a[2] = '\\'; a[3] = 0;
+        if ((quelle[0] & 0xDF) <= 'B') cpy(t, ziel); else {
         cpy(z2, quelle); cat(z2, "K16\\KERNEL.SYS");   /* 386-Medien: Startkern FAT32, FAT16-Kern in RD2\K16 (Vorgabe auf der Platte) */
-        if (gibts(z2) && !ziel_fat32()) { cpy(t, quelle); cat(t, "K16\\"); DbgPrint("INSTALL: Kern FAT16"); } else { cpy(t, a); if (gibts(z2)) DbgPrint("INSTALL: Kern FAT32"); }
+        if (gibts(z2) && !ziel_fat32()) { cpy(t, quelle); cat(t, "K16\\"); DbgPrint("INSTALL: Kern FAT16"); } else { cpy(t, a); if (gibts(z2)) DbgPrint("INSTALL: Kern FAT32"); } }
         a[0] = ' '; a[1] = ziel[0]; a[2] = ':'; a[3] = 0; cat(t, a); cat(t, " /UPDATE");
         DbgPrint("INSTALL: RDSYS");
         if (RunDos(pfad, t, RD_DOS_KEEP) == 0xFFFF && LastError() == RD_ERR_NOTSUP) {
@@ -417,6 +442,7 @@ static void install2(void)
             RunDos(pfad, t, 0);
             ProfileSetStr(z2, "System", "Installieren", "0");
         }
+        if ((quelle[0] & 0xDF) <= 'B') { cpy(z2, ziel); cat(z2, "KERNEL.SYS"); FileDelete(z2); }   /* nur fuer RDSYS gebraucht */
     }
     DbgPrint("INSTALL: fertig");
     DbgPrint(StrGet(hi, 24));

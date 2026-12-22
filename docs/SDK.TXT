@@ -1,4 +1,4 @@
-RetroDesk 2 - SDK (Diskette 4)
+RetroDesk 2 - SDK (Diskette RD2 SDK)
 ==============================
 
 Mit dem SDK schreiben Sie eigene Programme fuer RetroDesk 2 (RD2) in C

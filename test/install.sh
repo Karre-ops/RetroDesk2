@@ -1,7 +1,7 @@
 #!/bin/bash
 # Grafische Installation (Variante B): von RD2_1.IMG booten, in RD2SETUP "I" -> RD2 startet INSTALL.EXE.
-# Enter = Installieren nach C:\RD2, Disketten 2 und 3 und wieder 1 per Meldung, Festplatte startfaehig
-# (RDSYS per RunDos, ohne XMS mit Neustart von RD2), danach ohne Diskette von C: bis zur Oberflaeche.
+# Enter = Installieren nach C:\RD2, Disketten 2, 3, 4 (nur wenn ein Treiber gebraucht wird) und 5 (ab 386) der Reihe nach, nie
+# zurueck zu Diskette 1: RD2 zieht nach ihr auf C: um (KernHome, 22.12.2026). Festplatte startfaehig (RDSYS per RunDos), danach ohne Diskette von C: bis zur Oberflaeche.
 # FALL=2: bestehendes DOS (CONFIG.SYS mit SHELL=COMMAND.COM, AUTOEXEC.BAT mit LH MOUSE.COM): Fragen als Dialog
 #         (Shell eintragen: Ja, Maustreiber uebernehmen: Ja), Hinweis SET/PATH, kein RDMAUS, CONFIG.RDA, kein SYS.
 # Bilder: obj/inst_dialog.png (Dialog), obj/inst_balken.png (waehrend Diskette 2), obj/inst_c.png (Start von C:).
@@ -14,7 +14,7 @@ waitser() { for i in $(seq ${3:-60}); do [ "$(tr -d '\r' < $SER | grep -c "$1")"
 png() { python3 -c "from PIL import Image; Image.open('$1.ppm').save('$1.png')" 2>/dev/null; }
 for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*) grep -qa "${S:-$SOCK}" $p/cmdline 2>/dev/null && kill ${p#/proc/} 2>/dev/null;; esac; done
 bash tools/mkset.sh >/dev/null 2>&1 || { echo "FEHLER mkset"; exit 1; }
-for i in 1 2 3 6; do cp out/set/RD2_$i.IMG obj/inst$i.img; done
+for i in 1 2 3 4; do cp out/set/RD2_$i.IMG obj/inst$i.img; done
 . test/xbedarf.sh; xbedarf obj/inst1.img   # Diskette 1: 2 und 3 sind voll (3 seit JOYSTICK.EXE, 18.12.2026)
 HD=obj/inst_hd.img; bash tools/mkhd.sh $HD >/dev/null
 dd if=test/daten/mbr_rdfdisk.bin of=$HD conv=notrunc 2>/dev/null
@@ -26,7 +26,8 @@ if [ $FALL = 2 ]; then
   printf 'x' > obj/io.tmp; mcopy $C obj/io.tmp ::/IO.SYS   # Platte hat schon ein DOS: kein SYS
 fi
 rm -f $S $SER; touch $SER
-timeout 200 qemu-system-i386 -cpu 486 -m 1 -display none -no-reboot -drive file=obj/inst1.img,format=raw,if=floppy,index=0 \
+SB="-audiodev none,id=a -device sb16,audiodev=a"; [ $FALL = 2 ] && SB=   # Fall 1 mit Sound Blaster: braucht SB.DRV von Diskette 4; Fall 2 ohne: keine Frage nach Diskette 4
+timeout 200 qemu-system-i386 $SB -cpu 486 -m 1 -display none -no-reboot -drive file=obj/inst1.img,format=raw,if=floppy,index=0 \
   -drive file=$HD,format=raw,if=ide,index=0 -boot a -serial file:$SER -monitor unix:$S,server,nowait >/dev/null 2>&1 &
 QP=$!
 waitscr "Erster Start" 90 && echo "ok     Diskette 1 startet, Einrichtung erscheint" || { echo "FEHLER keine Einrichtung"; F=1; }
@@ -40,12 +41,12 @@ for d in 2 3; do
     [ $d = 2 ] && { sleep 4; Q "screendump obj/inst_balken.ppm"; png obj/inst_balken; }
   else echo "FEHLER keine Meldung fuer Diskette $d"; F=1; fi
 done
+if [ $FALL = 1 ]; then
+  if waitser "Diskette 4 (RD2 TREIBER)" 1 120; then echo "ok     Meldung: Diskette 4 (Treiber) einlegen"; Q "change floppy0 obj/inst4.img"; sleep 2; Q "sendkey ret"
+  else echo "FEHLER keine Meldung fuer Diskette 4"; F=1; fi
+fi
 if waitser "Diskette 5 (RD2" 1 120; then echo "ok     Meldung: Diskette 5 (ab 386) einlegen, ausgelassen"; Q "sendkey esc"; sleep 2; Q "sendkey ret"
 else echo "FEHLER keine Meldung fuer Diskette 5 auf dem 486"; F=1; fi
-if waitser "Treiberdiskette (RD2 TREIBER)" 1 120; then echo "ok     Meldung: Treiberdiskette einlegen"; Q "change floppy0 obj/inst6.img"; sleep 2; Q "sendkey ret"   # nur gebrauchte Treiber (H2, 21.12.2026)
-else echo "FEHLER keine Meldung fuer die Treiberdiskette"; F=1; fi
-if waitser "Diskette 1 (RD2SYSTEM)" 1 120; then echo "ok     Meldung: Diskette 1 wieder einlegen"; Q "change floppy0 obj/inst1.img"; sleep 2; Q "sendkey ret"
-else echo "FEHLER keine Meldung fuer Diskette 1"; F=1; fi
 if [ $FALL = 2 ]; then
   for q in "als Shell in CONFIG.SYS" "MOUSE.COM /S50"; do
     waitser "$q" 1 60 && { echo "ok     Frage als Dialog: $q"; sleep 1; Q "sendkey ret"; } || { echo "FEHLER keine Frage: $q"; F=1; }
@@ -53,11 +54,12 @@ if [ $FALL = 2 ]; then
   waitser "PATH-Zeilen" 1 30 && { echo "ok     Hinweis SET/PATH"; sleep 1; Q "sendkey ret"; } || { echo "FEHLER kein Hinweis SET/PATH"; F=1; }
 fi
 waitser "INSTALL: Dateien" 1 60 && echo "       $(tr -d '\r' < $SER | grep "INSTALL: Dateien\|INSTALL: Fehler\|INSTALL: CONFIG" | tr '\n' ' ')"
+tr -d '\r' < $SER | grep -q "Bitte Diskette.*RD2SYSTEM\|Diskette 1 " && { echo "FEHLER Diskette 1 noch einmal verlangt"; F=1; } || echo "ok     Diskette 1 nicht noch einmal gebraucht"
+[ $FALL = 2 ] && { tr -d '\r' < $SER | grep -q "Diskette 4 (RD2" && { echo "FEHLER Diskette 4 ohne Bedarf verlangt"; F=1; } || echo "ok     Diskette 4 nicht gebraucht, nicht verlangt"; }
 grep -q "INSTALL: Fehler 0x00000000" <(tr -d '\r' < $SER) && echo "ok     Kopieren ohne Fehler" || { echo "FEHLER beim Kopieren"; F=1; }
 if [ $FALL = 1 ]; then
   waitser "startf" 1 30 && { sleep 1; Q "sendkey ret"; }
-  waitser "Diskette 1 drin lassen" 1 60 && { sleep 1; Q "sendkey ret"; }
-  waitser "SHELL: bereit" 2 90 && echo "ok     RDSYS gelaufen, RD2 wieder da" || { echo "FEHLER kein Neustart von RD2 nach RDSYS"; F=1; }
+  waitser "ist installiert" 1 90 && { echo "ok     RDSYS gelaufen, RD2 laeuft weiter"; sleep 1; } || { echo "FEHLER keine Fertigmeldung nach RDSYS"; F=1; }
 else
   waitser "ist installiert" 1 60 && { echo "ok     fertig ohne SYS (Platte hat schon ein System)"; sleep 1; Q "sendkey ret"; } || { echo "FEHLER keine Fertigmeldung"; F=1; }
   grep -q "INSTALL: RDSYS" <(tr -d '\r' < $SER) && { echo "FEHLER RDSYS trotz System"; F=1; }
@@ -70,7 +72,9 @@ for f in $K CONFIG.SYS RD2/RD2.EXE RD2/SHELL.EXE RD2/RDMAUS.COM RD2/RD2.INI RD2/
 done
 [ $F = 0 ] && echo "ok     Dateien aller drei Disketten${K:+ und KERNEL.SYS} auf C:"
 xbpruef "-i $P" RD2
-mdir -i $P ::/RD2/SB.DRV >/dev/null 2>&1 || mdir -i $P ::/RD2/VESA800.DRV >/dev/null 2>&1 && { echo "FEHLER ungebrauchte Treiber installiert"; F=1; } || echo "ok     nur gebrauchte Treiber (EPSON9 ja, SB und VESA800 nein)"
+[ $FALL = 1 ] && { mdir -i $P ::/RD2/SB.DRV >/dev/null 2>&1 && echo "ok     SB.DRV von Diskette 4" || { echo "FEHLER SB.DRV fehlt"; F=1; }; }
+mdir -i $P ::/RD2/KERNEL.SYS >/dev/null 2>&1 && { echo "FEHLER C:\\RD2\\KERNEL.SYS uebrig"; F=1; }
+mdir -i $P ::/RD2/ADLIB.DRV >/dev/null 2>&1 || mdir -i $P ::/RD2/VESA800.DRV >/dev/null 2>&1 && { echo "FEHLER ungebrauchte Treiber installiert"; F=1; } || echo "ok     nur gebrauchte Treiber (EPSON9 ja, AdLib und VESA800 nein)"
 grep -q "INSTALL: weggelassen" <(tr -d '\r' < $SER) && echo "ok     INSTALL meldet weggelassen" || { echo "FEHLER keine Meldung weggelassen"; F=1; }
 mtype -i $P ::/CONFIG.SYS | tr -d '\r' > obj/inst_config.sys
 if [ $FALL = 1 ]; then

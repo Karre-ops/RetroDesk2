@@ -93,6 +93,7 @@ RDF(0x02F, WORD,    SysInfo,        (RDSYSDATA FAR *sd))          /* 0 = ok; vor
 RDF(0x030, WORD,    BedarfCheck,    (LPCSTR datei))               /* BD_* was fehlt, 0 = passt oder kein BEDARF */
 
 /* ---- Speicher ------------------------------------------------------------ */
+RDF(0x144, WORD,    KernHome,       (LPCSTR ordner))              /* RD2 laeuft ab jetzt aus diesem Ordner (gleiche Dateien), z. B. "C:\\RD2\\"; nur fuer INSTALL, 22.12.2026 */
 RDF(0x037, HMEM,    MemAlloc,       (DWORD size, WORD flags))     /* MEM_* */
 RDF(0x038, HMEM,    MemFree,        (HMEM h))                     /* 0 = ok */
 RDF(0x039, LPLOW,   MemLock,     (HMEM h))                     /* 0 = verworfen/Fehler */

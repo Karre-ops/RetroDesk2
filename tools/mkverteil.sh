@@ -1,10 +1,10 @@
 #!/bin/bash
 # mkverteil.sh - alle Verteilformen von RetroDesk 2 in out/verteilung (23.11.2026):
-#   1_XT_360KB    RD2_1..4.IMG   360-KB-Satz (8088 bis 286, 16 Bit), wie tools/mkset.sh
+#   1_XT_360KB    RD2_1..4,6.IMG   360-KB-Satz (8088 bis 286, 16 Bit), wie tools/mkset.sh
 #   2_386_144MB   RD2_386A.IMG   1,44 MB bootfaehig: System, Programme, Treiber, RD2/32 (ab 386)
-#                 RD2_386B.IMG   1,44 MB: Netz, SDK, SDK32
-#   5_XT_720KB    RD2_720A..C    720 KB (18.12.2026): A bootfaehig mit FAT16-Kern wie der 360-KB-Satz (System, Programme),
-#                                B Netz und SDK, C RD2/32 mit SDK32 (nur ab 386); Setup fragt wie beim 360-KB-Satz
+#                 RD2_386B.IMG   Netz und Treiber, C: SDK, SDK32
+#   5_XT_720KB    RD2_720A..D    720 KB (18.12.2026): A bootfaehig mit FAT16-Kern wie der 360-KB-Satz (System, Programme),
+#                                B Netz und Treiber, C RD2/32 (nur ab 386), D SDK und SDK32 (22.12.2026)
 #   3_FESTPLATTE  RD2_HDD.ZIP    Ordner RD2 zum Kopieren auf den Ziel-PC, Installation mit RD2INST (tools/mkftp.sh)
 #   4_CD_USB      RD2_CD.ISO     CD, bootet einen 2,88-MB-Diskettenabzug (El Torito, alles drauf) und enthaelt den
 #                                Ordner RD2 wie das ZIP; RD2_USB.IMG  USB-Stick als Festplatte (FAT16, MBR, 64 MB)
@@ -40,22 +40,20 @@ PY
   done
 }
 # 1: 360 KB
-cp out/set/RD2_1.IMG out/set/RD2_2.IMG out/set/RD2_3.IMG out/set/RD2_4.IMG out/set/RD2_6.IMG $V/1_XT_360KB/   # 6: RD2 TREIBER (21.12.2026)
+cp out/set/RD2_1.IMG out/set/RD2_2.IMG out/set/RD2_3.IMG out/set/RD2_4.IMG out/set/RD2_6.IMG $V/1_XT_360KB/   # 4: RD2 TREIBER, 6: RD2 SDK (22.12.2026)
 # 2: 1,44 MB (ab 386)
 diskette $V/2_386_144MB/RD2_386A.IMG 1440 RD2SYSTEM 1 $T/d1/RD2 $T/d2/RD2 $T/d5/RD2
-diskette $V/2_386_144MB/RD2_386B.IMG 1440 "RD2 386 2" 0 $T/d3/RD2
-diskette $V/2_386_144MB/RD2_386C.IMG 1440 "RD2 SDK" 0 $T/d4/SDK $T/d5/SDK32   # SDK eigene Diskette, Treiber eigene Diskette (docs/HARDWARE.md, 21.12.2026)
-diskette $V/2_386_144MB/RD2_386D.IMG 1440 "RD2 TREIBER" 0 $T/d6/TREIBER
+diskette $V/2_386_144MB/RD2_386B.IMG 1440 "RD2 TREIBER" 0 $T/d3/RD2 $T/d4/TREIBER   # Netz und Treiber zusammen: ein Wechsel weniger
+diskette $V/2_386_144MB/RD2_386C.IMG 1440 "RD2 SDK" 0 $T/d6/SDK $T/d5/SDK32   # SDK hinten, eigene Diskette (22.12.2026)
 # 5: 720 KB (8088 bis 286 mit 3,5-Zoll-DD-Laufwerk; C nur ab 386)
 diskette $V/5_XT_720KB/RD2_720A.IMG 720 RD2SYSTEM 2 $T/d1/RD2 $T/d2/RD2
-diskette $V/5_XT_720KB/RD2_720B.IMG 720 "RD2 NETZ" 0 $T/d3/RD2
-diskette $V/5_XT_720KB/RD2_720C.IMG 720 "RD2 32" 0 $T/d5/RD2 $T/d5/SDK32
-diskette $V/5_XT_720KB/RD2_720D.IMG 720 "RD2 EXTRA" 0 $T/d4/SDK
-diskette $V/5_XT_720KB/RD2_720E.IMG 720 "RD2 TREIBER" 0 $T/d6/TREIBER
+diskette $V/5_XT_720KB/RD2_720B.IMG 720 "RD2 TREIBER" 0 $T/d3/RD2 $T/d4/TREIBER
+diskette $V/5_XT_720KB/RD2_720C.IMG 720 "RD2 32" 0 $T/d5/RD2
+diskette $V/5_XT_720KB/RD2_720D.IMG 720 "RD2 SDK" 0 $T/d6/SDK $T/d5/SDK32
 # 3: Festplatte (ZIP)
 R=$T/ftp bash tools/mkftp.sh >/dev/null; cp $T/ftp/RD2_HDD.ZIP $V/3_FESTPLATTE/
 # 4: CD (2,88-MB-Abzug + Ordner RD2) und USB (Festplattenabbild)
-diskette $T/RD2_288.IMG 2880 RD2SYSTEM 1 $T/d1/RD2 $T/d2/RD2 $T/d3/RD2 $T/d5/RD2 $T/d4/SDK $T/d5/SDK32 $T/d6/TREIBER
+diskette $T/RD2_288.IMG 2880 RD2SYSTEM 1 $T/d1/RD2 $T/d2/RD2 $T/d3/RD2 $T/d5/RD2 $T/d6/SDK $T/d5/SDK32 $T/d4/TREIBER
 python3 - $T/RD2_288.IMG obj/hd $V/4_CD_USB/RD2_CD.ISO <<'PY'
 import sys, os, pycdlib
 boot, baum, aus = sys.argv[1:4]
@@ -84,7 +82,7 @@ open(img, 'wb').write(bytes(mbr) + bytes(62*512) + bytes(p))
 PY
 rm -f $T/usb.part
 mcopy -i $P $K32 ::/KERNEL.SYS; mcopy -i $P $T/CONFIG.C ::/CONFIG.SYS; mcopy -i $P $T/d1/COPYING $T/d1/LIZENZ.TXT $T/d1/QUELLEN.TXT ::/
-mmd -i $P ::/RD2; mmd -i $P ::/RD2/K16; mcopy -i $P $T/d1/KERNEL.SYS ::/RD2/K16/KERNEL.SYS; for d in 1 2 3 5; do mcopy -o -i $P $T/d$d/RD2/* ::/RD2/; done; mcopy -s -i $P $T/d4/SDK $T/d5/SDK32 $T/d6/TREIBER ::/
+mmd -i $P ::/RD2; mmd -i $P ::/RD2/K16; mcopy -i $P $T/d1/KERNEL.SYS ::/RD2/K16/KERNEL.SYS; for d in 1 2 3 5; do mcopy -o -i $P $T/d$d/RD2/* ::/RD2/; done; mcopy -s -i $P $T/d6/SDK $T/d5/SDK32 $T/d4/TREIBER ::/
 sed 's/$/\r/' tools/dist/VERTEIL.TXT > $V/LIESMICH.TXT
 (cd $V && find . -type f ! -name SHA256.TXT ! -name LIESMICH.TXT | sort | sed 's|^\./||' | xargs sha256sum > SHA256.TXT)
 for f in $(cd $V && find . -type f | sort); do printf '%-34s %9d\n' "${f#./}" $(stat -c %s $V/$f); done

@@ -12,7 +12,7 @@ waitser() { for i in $(seq ${3:-60}); do [ "$(tr -d '\r' < $SER | grep -c "$1")"
 schritt() { if waitser "$1" ${3:-1} ${4:-90}; then echo "ok     $2"; return 0; else echo "FEHLER $2"; tr -d '\r' < $SER | tail -4; F=1; return 1; fi; }
 for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*) grep -qa "${S:-$SOCK}" $p/cmdline 2>/dev/null && kill ${p#/proc/} 2>/dev/null;; esac; done
 bash tools/mkset.sh >/dev/null 2>&1 || { echo "FEHLER mkset"; exit 1; }
-for i in 1 2 3 6; do cp out/set/RD2_$i.IMG obj/ifmt$i.img; done
+for i in 1 2 3 4; do cp out/set/RD2_$i.IMG obj/ifmt$i.img; done
 HD=obj/ifmt_hd.img; bash tools/mkhd.sh $HD >/dev/null
 dd if=test/daten/mbr_rdfdisk.bin of=$HD conv=notrunc 2>/dev/null
 C="-i $HD@@32256"
@@ -31,16 +31,13 @@ schritt "Diskette 2 (RD2" "Diskette 2 fuer RDFORMAT" && { Q "change floppy0 obj/
 schritt "RDFORMAT: bereit" "RDFORMAT startet fuer C:" && { sleep 2; Q "sendkey ret"; }
 schritt "RDFORMAT: Meldung 22" "RDFORMAT fragt nach" && { sleep 2; Q "sendkey tab" sleep0.3 "sendkey ret"; }
 schritt "RDFORMAT: fertig" "C: formatiert" 1 120 && { sleep 2; Q "sendkey ret"; }
-schritt "Diskette 1 (RD2SYSTEM)" "Diskette 1 zurueck" && { Q "change floppy0 obj/ifmt1.img"; sleep 2; Q "sendkey ret"; }
-schritt "INSTALL: formatiert" "Installer sieht leere Platte"
-for d in 2 3; do schritt "Diskette $d (RD2" "Diskette $d" $([ $d = 2 ] && echo 2 || echo 1) && { Q "change floppy0 obj/ifmt$d.img"; sleep 2; Q "sendkey ret"; }; done
+schritt "INSTALL: formatiert" "Installer sieht leere Platte"   # Diskette 2 liegt noch drin und wird gleich kopiert (22.12.2026): 1, 2, 1, 3
+schritt "Diskette 1 (RD2SYSTEM)" "Diskette 1 zurueck" 1 120 && { Q "change floppy0 obj/ifmt1.img"; sleep 2; Q "sendkey ret"; }
+schritt "Diskette 3 (RD2" "Diskette 3" 1 120 && { Q "change floppy0 obj/ifmt3.img"; sleep 2; Q "sendkey ret"; }
+[ "$(tr -d '\r' < $SER | grep -c "Diskette 2 (RD2")" = 1 ] && echo "ok     Diskette 2 nur einmal" || { echo "FEHLER Diskette 2 mehrfach"; F=1; }
 schritt "Diskette 5 (RD2" "Diskette 5 (ab 386) ausgelassen" && { Q "sendkey esc"; sleep 2; Q "sendkey ret"; }   # QEMU-Vorgabe-CPU ist ein 386+
-schritt "Treiberdiskette (RD2 TREIBER)" "Treiberdiskette" 1 120 && { Q "change floppy0 obj/ifmt6.img"; sleep 2; Q "sendkey ret"; }   # H2, 21.12.2026
-schritt "Diskette 1 (RD2SYSTEM)" "Diskette 1 wieder" 2 && { Q "change floppy0 obj/ifmt1.img"; sleep 2; Q "sendkey ret"; }
 waitser "startf" 1 60 && { sleep 1; Q "sendkey ret"; }
-waitser "Diskette 1 drin lassen" 1 60 && { sleep 1; Q "sendkey ret"; }
-schritt "SHELL: bereit" "RDSYS gelaufen, RD2 wieder da" 2 90
-schritt "INSTALL: Schluss" "nach dem Neustart: Schlussmeldung mit Neustart-Frage" 1 30
+schritt "ist installiert" "RDSYS gelaufen, Schlussmeldung mit Neustart-Frage" 1 90
 sleep 2; Q quit; wait $QP 2>/dev/null
 P=$HD@@32256
 for f in KERNEL.SYS CONFIG.SYS RD2/RD2.EXE RD2/SHELL.EXE RD2/RDFORMAT.EXE RD2/RDNET.EXE; do mdir -i $P ::/$f >/dev/null 2>&1 || { echo "FEHLER C:\\$f fehlt"; F=1; }; done

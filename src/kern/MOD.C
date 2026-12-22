@@ -188,7 +188,7 @@ static WORD treiber(WORD m)
     while (*q) *p++ = *q++;
     for (i = 0; nm[i]; ) *p++ = nm[i++];
     *p = 0; d = (WORD)((x->path[0] | 0x20) - 'a');
-    if (d < 2) k_media(d, &sn, lab);
+    if (d < 2) { k_media(d, &sn, lab); if (ProfileGetInt(k_ini, "System", "Installieren", 0)) still = 1; }   /* RD2SETUP "I": mit den Grundtreibern laufen, INSTALL holt den Treiber spaeter */
     while ((e = load(m)) == RD_ERR_NOTFOUND && d < 2 && !still)
         if (!k_askdisk(d, "RD2 TREIBER")) { e = RD_ERR_NODISK; break; }
     if (d < 2) {
@@ -226,6 +226,29 @@ HMOD RDK ModLoad(LPCSTR name)
     }
     if ((e = load(m)) != 0 && (e != RD_ERR_NOTFOUND || *s || (e = treiber(m)) != 0)) { x->used = 0; return FAIL(e); }
     return m;
+}
+/* KernHome (22.12.2026): Die Installation hat Diskette 1 kopiert, RD2 laeuft ab jetzt von der Festplatte. Module, Programme und der
+ * Rest fuer den Neustart zeigen danach auf den neuen Ordner; niemand fragt mehr nach Diskette 1. */
+static void umzug(char __far *p, LPCSTR neu)      /* p liegt im alten Ordner: Pfad umschreiben */
+{
+    char t[80]; WORD i = 0, n = 0;
+    while (k_home[i] && (p[i] | 0x20) == (k_home[i] | 0x20)) i++;
+    if (k_home[i]) return;
+    while (*neu && n < 60) t[n++] = *neu++;
+    while (p[i] && n < 65) t[n++] = p[i++];
+    t[n] = 0;
+    for (i = 0; i <= n; i++) p[i] = t[i];
+}
+WORD RDK KernHome(LPCSTR neu)
+{
+    WORD i;
+    profile_flush();
+    for (i = 1; i <= MAXMOD; i++) if (md[i].used) { umzug(md[i].path, neu); if (md[i].path[0] == neu[0]) md[i].drive = 0; }
+    for (i = 1; i < MAXTASK; i++) if (k_task[i].state != T_FREE && k_task[i].xs) umzug(TX(&k_task[i])->path, neu);
+    for (i = 0; neu[i] && i < 64; i++) k_home[i] = neu[i];
+    k_home[i] = 0; k_stubhome();
+    k_out(k_home, 2);
+    return 0;
 }
 /* Modul wirklich entfernen, wenn niemand es mehr braucht und kein Aufruf darin laeuft */
 static void unload(WORD m)
@@ -332,5 +355,5 @@ void k_sysend(HMOD m)
 void mod_api(void)
 {
     mem_mod_discard = mdiscard; mem_mod_stamp = mstamp;
-    KAPI(ModLoad, ModLoad); KAPI(ModFree, ModFree); KAPI(ModProc, ModProc);
+    KAPI(KernHome, KernHome); KAPI(ModLoad, ModLoad); KAPI(ModFree, ModFree); KAPI(ModProc, ModProc);
 }
