@@ -266,6 +266,12 @@ typedef struct {
     BYTE res;
 } INSTR;
 
+/* CD-Laufwerke (Bibliothek, CD.C, 22.12.2026, docs/CDROM.md): Zeiten in 1/75 s ab CD-Anfang, lw 0 = A:. Braucht RDCD.COM oder MSCDEX. Funktionen Cd* in RD2API.H */
+#define CD_KEINE  0
+#define CD_STEHT  1
+#define CD_SPIELT 2
+#define CD_PAUSE  3
+typedef struct { BYTE zustand, erst, letzt, titel; DWORD laenge, stelle, imtitel; } CDSTAND;   /* Titelnummern erst..letzt; titel, stelle, imtitel nur bei Musik */
 typedef struct { short x, y; WORD tasten; } JOYSTATE;
 typedef struct {                                  /* JoyReadEx (ab API 2.5) */
     WORD art;                                     /* JA_*: 1 analog, 2 SideWinder 3D Pro, 3 Precision Pro, 4 Force Feedback Pro */

@@ -10,12 +10,13 @@ W="wasm -q -0"
 $W -fo=obj/rd2start.obj sdk/RD2START.ASM
 $W -fo=obj/rd2mod.obj   sdk/RD2MOD.ASM
 rm -f obj/lib_*.obj $O/RD2.LIB
-for a in sdk/lib/F*.ASM; do b=$(basename $a .ASM); case $b in F12F|F130|F131) continue;; esac; $W -fo=obj/lib_$b.obj $a; done   # F12F/F130/F131 (JoyRead/JoyCalibrate/JoyReadEx): Joystick in C (JOY.C)
+for a in sdk/lib/F*.ASM; do b=$(basename $a .ASM); case $b in F12F|F13[0-8]) continue;; esac; $W -fo=obj/lib_$b.obj $a; done   # F12F/F130/F131 (JoyRead/JoyCalibrate/JoyReadEx): Joystick in C (JOY.C), F132 bis F138 (Cd*): CD.C
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_WAV.obj sdk/WAV.C   # Hilfen in C (laufen im Programm)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_JOY.obj sdk/JOY.C   # Joystick (Gameport 201h, PIT)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VOLL.obj sdk/VOLL.C   # Vollbild: Modus, Palette (API 2.3)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VESA16.obj sdk/VESA16.C   # VESA fuer 16 Bit: ScreenModeVesa, ScreenPut (24.11.2026)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VOLL2D.obj sdk/VOLL2D.C   # ScreenOpen, ScreenClose (22.12.2026)
+wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_CD.obj sdk/CD.C   # CD-Musik, Auswerfen (22.12.2026)
 wlib -q -n -p=16 $O/RD2.LIB obj/lib_*.obj   # Seitengroesse 16 statt 512: Bibliothek ca. 4x kleiner (SDK-Diskette, 20.11.2026)
 $W -fo=obj/notsup.obj   src/kern/NOTSUP.ASM
 $W -fpi87 -fo=obj/kasm.obj src/kern/KASM.ASM
@@ -137,6 +138,7 @@ app apps/rdsetup/RDSETUP.C RDSETUP.EXE "Paket installieren"   # SETUP.INF (PLAN_
 app apps/install/INSTALL.C INSTALL.EXE "Installation"
 app apps/hallo/HALLO.C HALLO.EXE "Hallo"
 app apps/dpruef/DPRUEF.C DPRUEF.EXE "Datentraeger pruefen"
+app apps/cdspiel/CDSPIEL.C CDSPIEL.EXE "CD-Spieler"   # Musik-CDs, Auswerfen (22.12.2026)
 app apps/usb/RDUSB.C RDUSB.EXE "USB-Sticks"   # USB-Sticks suchen/auswerfen, Gegenstueck zu RDUSB.SYS (09.12.2026)
 app apps/joystick/JOYSTICK.C JOYSTICK.EXE "Joystick"   # Anzeige, Kalibrierung, Protokoll (16.12.2026)
 app apps/zentrale/ZENTRALE.C ZENTRALE.EXE "Optionen"   # ein Fenster fuer alle Einstellungen (22.12.2026)
@@ -205,6 +207,7 @@ app32 apps/test32/GESAMT32.C GESAMT32.EXE "Gesamt32"
 app32 apps/test32/TESTC32.C TESTC32.EXE "TestC32"
 app32 apps/test32/GROSS32.C GROSS32.EXE "Gross32"   # Test speicher32.sh: 4 MB BSS, malloc bis NULL
 app32 apps/test32/TAKT32.C TAKT32.EXE "Takt32"
+app32 apps/test32/CD32.C CD32.EXE "CD-Musik 32"   # Cd* aus 32 Bit (22.12.2026)
 mod32() {   # $1 Quelle  $2 .M32  $3 Exporte (Komma): 32-Bit-Modul, RD32M0 zuerst, ohne RD32PRG (das stellt das ladende Programm)
   local b=obj/$2; wcc386 -bt=dos -mf -zl -s -os -fpc -zq -w4 -3r -i=sdk/rd32c -i=sdk -fo=$b.o32 $1
   python3 tools/rd32mod.py $O/$2 "$3" $O/RD32M0.OBJ,$b.o32,$O/RD32LIB.OBJ,$O/RD32API.OBJ $O/RD3D.LIB,$O/RD32C.LIB,$WATCOM/lib386/math3r.lib,$WATCOM/lib386/dos/clib3r.lib >/dev/null || exit 1

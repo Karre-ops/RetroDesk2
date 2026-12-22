@@ -5,6 +5,8 @@
  * Module laufen mit SS != DS (-zu): alles, was als Zeiger weitergeht, ist static.
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include <i86.h>
+#include <conio.h>
+#pragma intrinsic(inp)
 #include "RD2.H"
 #include "RD2DRV.H"
 
@@ -106,15 +108,43 @@ static WORD fragen(LPCSTR q, HWFUND FAR *f)       /* Treiber laden und pruefe() 
     ModFree(m);
     return e ? HS_NICHT : HS_DA;
 }
+/* Grundtreiber der Systemdiskette: haben aus Platzgruenden keine eigene Beschreibung (HWB.H), stehen also hier (22.12.2026) */
+WORD int11(void);
+#pragma aux int11 = "int 11h" value [ax]
+static BYTE hgc(void)                              /* wie HGC.DRV: Bit 7 von 3BAh wechselt mit dem Bild (nur an einer Mono-Karte) */
+{
+    BYTE a; WORD i;
+    if (vga() || (int11() & 0x30) != 0x30) return 0;
+    a = (BYTE)(inp(0x3BA) & 0x80); for (i = 0; i < 0x8000U; i++) if ((inp(0x3BA) & 0x80) != a) return 1;
+    return 0;
+}
+static const struct { char *datei, *name, *wert; BYTE bereich; } gr[4] = {
+    { "CGA.DRV", "CGA (640x200)", "CGA", HB_GRAFIK }, { "HGC.DRV", "Hercules (720x348)", "HGC", HB_GRAFIK },
+    { "VGAM.DRV", "VGA schwarzweiss", "VGA", HB_GRAFIK }, { "SPEAKER.DRV", "PC-Lautsprecher", "SPEAKER", HB_KLANG } };
+static WORD grund(HWFUND FAR *f, WORD max)
+{
+    WORD i, k; BYTE FAR *p, da;
+    for (i = 0; i < 4 && i < max; i++, f++) {
+        for (p = (BYTE FAR *)f, k = 0; k < sizeof *f; k++) p[k] = 0;
+        fkopie(f->datei, (BYTE *)gr[i].datei, 13); fkopie(f->name, (BYTE *)gr[i].name, 32); fkopie(f->abschnitt, (BYTE *)"System", 12);
+        fkopie(f->schluessel, (BYTE *)(i == 3 ? "Sound" : "Grafik"), 12); fkopie(f->wert, (BYTE *)gr[i].wert, 12);
+        f->bereich = gr[i].bereich; f->erkennung = HE_SICHER; f->flags = HF_GRUND;
+        da = (BYTE)(i == 0 ? (int11() & 0x30) != 0x30 : i == 1 ? hgc() : i == 2 ? vga() : 1);
+        f->status = da ? HS_DA : HS_NICHT; zustand(f);
+        if (i == 3) { ProfileGetStr(ini, "System", "Sound", "", w, sizeof w); if (!w[0]) f->inst |= HI_GEWAEHLT; }   /* Vorgabe */
+    }
+    return i;
+}
 static WORD RDEXPORT d_Suche(LPCSTR q, HWFUND FAR *f, WORD max, WORD art)
 {
     short d; WORD n = 0, k, i;
     home();
+    if (art & HA_GRUND) { SetLastError(0); return grund(f, max); }
     inquelle(pz, q, "TREIBER.LST");
     if ((d = FileOpen(pz, FO_READ | FO_DENYNONE)) < 0) { SetLastError(RD_ERR_NOTFOUND); return 0; }
     if (FileRead(d, satz, 10) != 10 || satz[0] != 'R' || satz[1] != 'D' || satz[2] != 'T' || satz[3] != 'L' || w16(8) != SATZ)
         { FileClose(d); SetLastError(RD_ERR_FORMAT); return 0; }
-    k = w16(6);
+    k = w16(6); n = grund(f, max);
     for (i = 0; i < k && n < max; i++) {
         if (FileRead(d, satz, SATZ) != SATZ) break;
         eintragen(&f[n]); zustand(&f[n]);

@@ -94,5 +94,15 @@ from PIL import Image; import sys
 for n in ('shell','ordner'): Image.open('$T/'+n+'.ppm').convert('RGB').save('$T/'+n+'.png')
 a=Image.open('$T/shell.png').crop((20,148,52,182)); b=Image.open('$T/shell.png').crop((20,88,52,122))
 sys.exit(0 if a.tobytes()!=b.tobytes() and len(a.getcolors())>5 else 1)" && echo "ok     eigenes CD-Symbol" || { echo "FEHLER CD-Symbol"; F=1; }
+echo "=== Laufwerksmenue: Auswerfen (Rechtsklick auf die CD)"
+printf '@echo off\r\nA:\\RD2\\RDCD.COM\r\nA:\\RD2\\RDMAUS.COM /P\r\nA:\\RD2\\RD2.EXE A:\\RD2\\SHELL.EXE\r\n' > $T/ae.txt; mcopy -o -i $T/a.img $T/ae.txt ::/AUTOEXEC.BAT; mcopy -o -i $T/a.img out/CDSPIEL.EXE ::/RD2/
+start 2; W "SHELL: bereit"; sleep 2; M=(); for i in $(seq 60); do M+=("mouse_move -8 -8" sleep0.04); done; for i in $(seq 8); do M+=("mouse_move 4 0" sleep0.05); done; for i in $(seq 79); do M+=("mouse_move 0 4" sleep0.05); done
+timeout 40 python3 test/qemu/qmon.py "${M[@]}" sleep0.5 "mouse_button 2" sleep0.3 "mouse_button 0" sleep2 "screendump $T/menue.ppm" "sendkey a" >/dev/null 2>&1
+ok "CDSPIEL A D: gestartet" "W 'CDSPIEL: ausgeworfen' 60"
+ok "Schublade offen" "python3 - $S <<'P'
+import socket,sys,time
+s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(.3); s.recv(9999); s.send(b'info block cdr\n'); time.sleep(.5); sys.exit(b'tray open' not in s.recv(9999))
+P"
+Q quit; wait $QP 2>/dev/null
 rm -f $T/x
 [ $F = 0 ] && echo "CD-ROM: alles ok"; exit $F

@@ -255,7 +255,7 @@ Grund: Alle Treiber von Diskette zu laden, um sie zu fragen, dauert auf dem XT g
 - **Test** `test/hwverw.sh` über den Testbetrieb von HWVERW (Befehlszeile `T`, `I`, `E`, `M`, `S`, `Q`).
 
 Zu klären:
-- Die Grundtreiber der Systemdiskette (CGA, HGC, VGA s/w, Lautsprecher) haben keine Beschreibung und fehlen in der Liste.
+- Erledigt am 22.12.2026: Die Grundtreiber der Systemdiskette (CGA, HGC, VGA s/w, Lautsprecher) stehen in der Liste. Sie haben aus Platzgründen keine eigene Beschreibung, `RDHW.MOD` kennt sie fest. Ohne `TREIBER.LST` zeigt die Verwaltung wenigstens diese vier.
 - Für riskante Prüfungen (`HA_RISKANT`) gibt es noch kein Bedienelement; heute ist kein Treiber riskant.
 - `HV_PCI` ist gebaut, aber ungeprüft, weil es noch keinen Treiber mit PCI-Bedingung gibt (kommt mit `S3.DRV`).
 - Enter im Dialog schließt ihn, statt den gewählten Eintrag zu installieren.

@@ -270,6 +270,14 @@ RDF(0x12D, WORD,    SndTonePlay,    (HMEM daten, WORD flags))     /* Tonfolge: W
 RDF(0x12F, WORD,    JoyRead,        (WORD nr, JOYSTATE FAR *js))   /* RD2.LIB (JOY.C): x/y -100..100, Tasten Bit 0/1 */
 RDF(0x130, WORD,    JoyCalibrate,   (WORD nr))                     /* RD2.LIB: jetzige Lage = Mitte */
 RDF(0x131, WORD,    JoyReadEx,      (WORD nr, JOYEX FAR *je))      /* RD2.LIB (API 2.5): bis 4 Achsen, Rundblick, 9 Tasten, SideWinder digital; 0 = ok */
+/* CD-Laufwerke (22.12.2026, RD2.LIB CD.C, fuer 32 Bit in RD32.MOD, docs/CDROM.md): Zeiten in 1/75 s ab CD-Anfang, lw 0 = A: */
+RDF(0x132, WORD,    CdDrives,       (WORD FAR *erstes))            /* Zahl der Laufwerke, erstes Laufwerk */
+RDF(0x133, WORD,    CdState,        (WORD lw, CDSTAND FAR *s))     /* CD_KEINE, CD_STEHT, CD_SPIELT, CD_PAUSE */
+RDF(0x134, WORD,    CdTrack,        (WORD lw, WORD nr, DWORD FAR *start))   /* 0 gibt es nicht, 1 Musik, 2 Daten */
+RDF(0x135, WORD,    CdPlay,         (WORD lw, DWORD von, DWORD bis))   /* 1 = ok */
+RDF(0x136, WORD,    CdPause,        (WORD lw, BOOL an))
+RDF(0x137, WORD,    CdStop,         (WORD lw))
+RDF(0x138, WORD,    CdEject,        (WORD lw, BOOL auf))           /* TRUE auswerfen, FALSE einziehen */
 
 /* ---- Netz (RDNET) ---------------------------------------------------- */
 RDF(0x139, WORD,    NetCaps,        (NETINFO FAR *ni))            /* 0 = Netz bereit */

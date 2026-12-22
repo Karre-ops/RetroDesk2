@@ -68,6 +68,7 @@ static char lw[26], lt[26]; static short nlw, lsel;   /* Laufwerke: Buchstabe, T
 static BYTE ue, un; static WORD musb, mst, mdat;            /* RDUSB.SYS: erstes Laufwerk (0 = A:), Anzahl; Nachricht "RD2_USB" von RDUSB.EXE */
 extern DWORD u2f(WORD ax, WORD bx, void __far *p);   /* INT 2Fh AH=D5h; liefert DX:AX */
 #pragma aux u2f = "int 2Fh" parm [ax] [bx] [es di] value [dx ax] modify [cx];
+static const char *zn[] = { "UHR.EXE", "NOTIZ.EXE", "RECHNER.EXE", "OPTIONEN.EXE", "RDNET.EXE", "RDDATEI.EXE", "RDIRC.EXE", "RDSHELL.EXE", "PAPIERK.EXE", "TASKMAN.EXE", "MAUS.EXE", "SCHONER.EXE", "INSTALL.EXE", "RDEDIT.EXE", "RD2AVERW.EXE", "RDUSB.EXE", "CDSPIEL.EXE" };   /* Zubehoer ab CM_ZUB */
 static void lwlesen(void)                         /* Laufwerke, nur Typ; USB-Laufwerke nur mit lesbarem Stick (RDUSB.SYS Info Byte 0) */
 {
     DRIVEINFO di; short k; BYTE b[32];
@@ -965,7 +966,7 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
             else if (msg == M_DBLCLK) ordner_auf(lw[i], 0, 0);
             else if ((p1 & 0xFF) == 2) {
                 char p[80]; WORD an = (lt[i] == DT_FLOPPY || lt[i] == DT_HARD) && rdformat(p);
-                MenuEnable(mlw, CM_FORMAT, an); MenuEnable(mlw, CM_DKOP, lt[i] == DT_FLOPPY); MenuEnable(mlw, CM_UAUS, lt[i] == DT_USB);
+                MenuEnable(mlw, CM_FORMAT, an); MenuEnable(mlw, CM_DKOP, lt[i] == DT_FLOPPY); MenuEnable(mlw, CM_UAUS, lt[i] == DT_USB || lt[i] == DT_CDROM);
                 MenuEnable(mlw, CM_FDISK, werkzeug(p, "RDFDISK.EXE"));
                 y = (short)MenuPopup(w, mlw, 0, (short)LOWORD(p2), (short)HIWORD(p2));
                 if (y) PostMessage(w, M_COMMAND, y, 0);
@@ -1002,13 +1003,13 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
         else if (p1 == CM_LWINFO && lsel < nlw) lwinfo();
         else if (p1 == CM_DKOP) { char p[80]; if (werkzeug(p, "DKOPIE.EXE")) starten(p); }
         else if ((p1 == CM_PRUEF || p1 == CM_UAUS) && lsel < nlw) { char p[80], c[5]; c[0] = 'A'; c[1] = ' '; c[2] = lw[lsel]; c[3] = ':'; c[4] = 0;
-            if (werkzeug(p, p1 == CM_UAUS ? "RDUSB.EXE" : "DPRUEF.EXE")) TaskExec(p, p1 == CM_UAUS ? c : c + 2, SW_SHOW); }
+            if (werkzeug(p, p1 != CM_UAUS ? "DPRUEF.EXE" : lt[lsel] == DT_CDROM ? zn[16] : zn[15])) TaskExec(p, p1 == CM_UAUS ? c : c + 2, SW_SHOW); }
         else if (p1 == CM_LSUCH && lsel < nlw) { char a[4]; a[0] = lw[lsel]; a[1] = ':'; a[2] = '\\'; a[3] = 0; suchen(a); }
         else if (p1 == CM_FORMAT && lsel < nlw) formatieren();
         else if (p1 == CM_PSTART && lsel >= nlw) starten(prg[psy[lsel - nlw]]);
         else if (p1 == CM_PWEG && lsel >= nlw) pdesk(prgn[psy[lsel - nlw]], 0);
         else if (p1 == CM_FDISK) einrichten();
-        else if (p1 >= CM_ZUB && p1 < CM_ZUB + 16) { static const char *zn[] = { "UHR.EXE", "NOTIZ.EXE", "RECHNER.EXE", "OPTIONEN.EXE", "RDNET.EXE", "RDDATEI.EXE", "RDIRC.EXE", "RDSHELL.EXE", "PAPIERK.EXE", "TASKMAN.EXE", "MAUS.EXE", "SCHONER.EXE", "INSTALL.EXE", "RDEDIT.EXE", "RD2AVERW.EXE", "RDUSB.EXE" }; char p[80];
+        else if (p1 >= CM_ZUB && p1 < CM_ZUB + 17) { char p[80];
             if (p1 == CM_ZUB + 3 && werkzeug(p, "ZENTRALE.EXE")) starten(p); else if (werkzeug(p, zn[p1 - CM_ZUB])) starten(p); }
         else if (p1 == CM_SYMB || p1 == CM_LISTE) ansicht(p1 == CM_LISTE);
         else if (p1 >= CM_SORT && p1 < CM_SORT + 4) sortwahl((BYTE)(p1 - CM_SORT));
@@ -1073,6 +1074,7 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
       MenuEnable(msys, CM_ZUB + 14, werkzeug(u, "RD2AVERW.EXE"));   /* Softwareverwaltung (RDP-Pakete, 08.12.2026) */
       MenuEnable(msys, CM_ZUB + 15, un && werkzeug(u, "RDUSB.EXE"));   /* USB-Sticks suchen (09.12.2026) */
       if (werkzeug(u, "ZENTRALE.EXE")) { MenuText(msys, CM_ZUB + 14, 0); MenuText(msys, CM_ZUB + 15, 0); }   /* steht im Optionen-Fenster (22.12.2026) */
+      { WORD k = nlw; while (k && lt[k - 1] != DT_CDROM) k--; if (!k || !werkzeug(u, zn[16])) MenuText(msys, CM_ZUB + 16, 0); }   /* CD-Spieler nur mit CD-Laufwerk (22.12.2026) */
       if ((si.home[0] | 0x20) >= 'c') MenuText(msys, CM_ZUB + 12, 0);   /* Installation: nur von Diskette sichtbar */
       if (fweiter) ;                              /* Formatieren laeuft weiter, INSTALL kommt danach von RDFORMAT */
       else if (instneu && werkzeug(u, "INSTALL.EXE")) TaskExec(u, "", SW_SHOW);

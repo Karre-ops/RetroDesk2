@@ -15,24 +15,33 @@
 | `/U` | entfernt den Treiber |
 
 - `INSTALL.EXE` und `RD2SETUP.EXE` tragen die Zeile ein, wenn ein Laufwerk da ist (`src/cd/CDDA.H`) und kein anderer CD-Treiber (MSCDEX, SHSUCDX) übernommen wurde.
-- Ohne Laufwerk bleibt nichts im Speicher. Mit Laufwerk sind es rund 16 KB, davon 6 KB Sektorpuffer.
+- Ohne Laufwerk bleibt nichts im Speicher. Mit Laufwerk sind es rund 19 KB, davon 6 KB Sektorpuffer.
 - Schreibversuche lehnt der Treiber mit „Zugriff verweigert“ ab.
 
 ## In RD2
 - `DriveInfo` meldet `DT_CDROM`, auch mit MSCDEX. Der Schreibtisch zeigt ein eigenes Symbol (`tools/logo/cdsym.py`).
 - `FileJob` nimmt Kopien von der CD den Schreibschutz weg.
 
+## Musik und Auswerfen
+- `CDSPIEL.EXE` (RD-Menü „CD-Spieler“, nur mit CD-Laufwerk): kleines Fenster mit Anzeige (Zeit, laufender Titel und Zahl der Titel, Länge) und fünf Symboltasten. Mit der Tastatur: Leertaste oder Eingabe Abspielen/Pause, S Stopp, Pfeile Zurück und Vor, A Auswerfen, Esc Schließen. Nach dem Schließen läuft die Musik weiter.
+- Rechtsklick auf die CD, „Auswerfen“: startet `CDSPIEL.EXE A D:`.
+- Eigene Programme, 16 und 32 Bit: `CdDrives`, `CdState`, `CdTrack`, `CdPlay`, `CdPause`, `CdStop`, `CdEject` (`sdk/CD.C`, API 0x132 bis 0x138). Bei 16 Bit stecken sie in `RD2.LIB`, bei 32 Bit in `RD32.MOD`. Sie gehen auch mit MSCDEX.
+- Der Ton kommt analog aus dem Laufwerk. Ohne das Audiokabel zur Soundkarte bleibt es still.
+
 ## Aufbau
 - `src/cd/CDHDR.ASM`: Start, Haken an INT 2Fh, eigener Stapel.
 - `src/cd/RDCD.C`: ATAPI ohne Interrupt (die Festplatte am selben Kabel behält ihren), ISO 9660, DOS-Netzlaufwerk (INT 2Fh AH=11h).
-- MSCDEX-Aufrufe (AH=15h): 00h Anzahl, 0Bh Prüfung, 0Ch Fassung (2.23), 0Dh Buchstaben, 08h Sektoren lesen.
+- MSCDEX-Aufrufe (AH=15h): 00h bis 05h, 08h, 0Bh bis 10h. Fassung 2.23.
+- Aufträge über 1510h oder direkt über den Gerätekopf: IOCTL lesen 0, 1, 4, 6 bis 12, 15; IOCTL schreiben 0 bis 3, 5; Sektoren lesen (2048 und 2352 Bytes), Spielen, Anhalten, Weiter.
+- Bekannte Lücke: Der Gerätekopf hängt nicht in der DOS-Kette. Programme, die `MSCD001` als Datei öffnen, finden ihn nicht.
 - Eigene Kennung: AX=D600h, BX=5244h.
 - Namen aus dem Hauptverzeichnis (Primary Volume Descriptor), auf 8.3 gekürzt. Joliet und Rock Ridge kommen mit den langen Dateinamen.
 
-## Geprüft (`test/cdrom.sh`, nur QEMU)
-DIR, TYPE, COPY, Suche in 200 Dateien, CD-Wechsel, leeres Laufwerk, CD und Festplatte am selben Kabel, MSCDEX-Aufrufe, Entfernen, Kopieren mit RD2.
+## Geprüft (nur Emulator)
+- `test/cdrom.sh` (QEMU): DIR, TYPE, COPY, Suche in 200 Dateien, CD-Wechsel, leeres Laufwerk, CD und Festplatte am selben Kabel, MSCDEX-Aufrufe, Entfernen, Kopieren mit RD2, Auswerfen.
+- `test/cdmusik.sh` (DOSBox-X): alle Musikaufrufe, der CD-Spieler und ein 32-Bit-Programm (`CD32.EXE`), der ausgegebene Ton wird gemessen.
+- Nicht geprüft: Lautstärke (IOCTL 3), rohes Lesen mit 2352 Bytes, 1502h bis 1505h, 150Eh, 150Fh.
 
 ## Fehlt noch
-- Audio-CD und Auswerfen (MSCDEX 1510h), dazu 1501h bis 1505h, 150Eh und 150Fh. Spiele, die Musik von der CD abspielen, brauchen 1510h.
-- Mehrere Laufwerke, Mehrfachsitzungen.
+- Mehrere Laufwerke, Mehrfachsitzungen, UPC-Nummer (IOCTL 14).
 - Zu klären: echte Laufwerke, MS-DOS 5 und 6, CD-Zugriff nach dem Start von der RD2-CD selbst.

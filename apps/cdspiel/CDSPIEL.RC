@@ -1,0 +1,27 @@
+; Ressourcen fuer CDSPIEL.EXE (CD-Spieler, 22.12.2026)
+SPRACHE DE
+TEXTE
+  1 "CD-Spieler"
+  2 "Titel "
+  3 "Daten"
+  4 "Auf dieser CD ist keine Musik."
+  5 "Keine CD"
+  6 "Bereit"
+  7 "   Pause"
+  10 "Die CD l„sst sich nicht abspielen."
+  11 "Kein CD-Laufwerk gefunden. RDCD.COM muss in CONFIG.SYS eingetragen sein."
+  12 "Das Laufwerk wirft die CD nicht aus."
+ENDE
+SPRACHE EN
+TEXTE
+  1 "CD Player"
+  2 "Track "
+  3 "Data"
+  4 "There is no music on this CD."
+  5 "No CD"
+  6 "Ready"
+  7 "   Paused"
+  10 "The CD cannot be played."
+  11 "No CD drive found. RDCD.COM must be loaded in CONFIG.SYS."
+  12 "The drive does not eject the CD."
+ENDE

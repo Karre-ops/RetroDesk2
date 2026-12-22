@@ -258,6 +258,7 @@ typedef struct {
  *   3 HWWEG    WORD HwEntfernen(HWFUND FAR *f)                0 = ok; nicht bei Grundtreibern und dem gewaehlten
  *   4 HWMODI   WORD HwModi(LPCSTR datei, KMODE FAR *m, WORD max)   Modi eines installierten Kartentreibers
  * quelle ist ein Ordner mit TREIBER.LST und den Treibern, etwa "A:\TREIBER". */
+#define HA_GRUND   0x0002                         /* art: nur die Grundtreiber der Systemdiskette, ohne TREIBER.LST */
 #define HA_RISKANT 0x0001                         /* art: auch riskante Pruefungen (nach Rueckfrage) */
 #define HS_DA      0                              /* status: gefunden */
 #define HS_NICHT   1                              /* Bedingung passt nicht, CPU zu klein oder pruefe findet nichts */

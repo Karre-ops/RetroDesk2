@@ -492,6 +492,9 @@ Fensterklassen gehoeren einem Programm (zweite Instanz: eigener
 Name). Braucht einen DPMI-Host: INSTALL traegt CWSDPMI -p in CONFIG.SYS ein.
 ScreenUpdateZeilen(y0, y1) zeigt nur die Zeilen y0 bis y1 (beide mit): nach
 kleinen Aenderungen (Mauszeiger, Figur) viel schneller als das ganze Bild.
+CD-Laufwerke (22.12.2026, 16 und 32 Bit): CdDrives(&lw), CdState(lw, &s), CdTrack,
+CdPlay(lw, von, bis), CdPause, CdStop, CdEject; Zeiten in 1/75 s ab CD-Anfang.
+Braucht RDCD.COM oder MSCDEX. Beispiel: apps/cdspiel/CDSPIEL.C.
 Zeichnen ueber die 2D-Einheit der Karte (22.12.2026): ScreenOpen(w, &s) holt
 den Schirm und setzt den Modus, ScreenLoad legt Figuren in die Ablage (ab S2_ABLAGE),
 ScreenFill, ScreenCopy und ScreenSprite (mit durchsichtiger Farbe) zeichnen in das

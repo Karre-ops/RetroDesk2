@@ -23,7 +23,7 @@ typedef struct { char name[11]; BYTE attr, frei[10]; WORD zeit, datum, start; DW
 
 /* ---- ATAPI ------------------------------------------------------------------------------------------------------ */
 static WORD io, st; static BYTE sl, lw;            /* Ports, 0 oder 10h (Slave), Laufwerk 0 = A: */
-static BYTE sinn[18]; static BYTE neu;             /* letzte Fehlerangaben; neu: CD gewechselt */
+static BYTE sinn[18]; static BYTE neu, gew;        /* letzte Fehlerangaben; neu: CD gewechselt; gew: fuer MSCDEX-Frage 9 */
 void insw_(WORD port, void FAR *z, WORD n);
 #pragma aux insw_ = ".186" "cld" "rep insw" parm [dx] [es di] [cx] modify [di cx];
 void outsw_(WORD port, void *q, WORD n);
@@ -53,7 +53,8 @@ static BYTE paket(BYTE *cdb, void FAR *z, DWORD n, WORD takte)
         s = (BYTE)inp(io + 7);
         if (!(s & 8)) { r = (BYTE)(s & 1); break; }
         k = inp(io + 4) | (WORD)inp(io + 5) << 8; w = (k + 1) >> 1;
-        if (da + k <= n) { insw_(io, p, w); p = (BYTE FAR *)MK_FP(FP_SEG(p) + (k >> 4), FP_OFF(p) + (k & 15)); da += k; }
+        if (!(inp(io + 2) & 2)) { outsw_(io, (void *)FP_OFF(p), w); p += k; }   /* zum Laufwerk (nur aus dem eigenen Segment) */
+        else if (da + k <= n) { insw_(io, p, w); p = (BYTE FAR *)MK_FP(FP_SEG(p) + (k >> 4), FP_OFF(p) + (k & 15)); da += k; }
         else for (; w; w--) { WORD v = inpw(io); if (da + 2 <= n) { *(WORD FAR *)p = v; p += 2; da += 2; } }
         kurz();
     }
@@ -61,26 +62,31 @@ aus:
     outp(st, 0x08);
     return r;
 }
-static BYTE befehl(BYTE op, DWORD lba, WORD anz, void FAR *z, DWORD n, WORD takte)   /* 10-Byte-Befehle, bei Fehler Sense holen */
+static BYTE cb[12];                                /* Paket, das senden() schickt */
+static BYTE senden(void FAR *z, DWORD n, WORD takte)   /* cb schicken, bei Fehler Sense holen */
 {
-    static BYTE c[12]; BYTE r;
-    memset(c, 0, 12); c[0] = op;
-    c[2] = (BYTE)(lba >> 24); c[3] = (BYTE)(lba >> 16); c[4] = (BYTE)(lba >> 8); c[5] = (BYTE)lba; c[7] = (BYTE)(anz >> 8); c[8] = (BYTE)anz;
-    if ((r = paket(c, z, n, takte)) != 1) return r;
-    memset(sinn, 0, sizeof sinn); memset(c, 0, 12); c[0] = 3; c[4] = 18; paket(c, sinn, 18, 36);
+    static BYTE c[12]; BYTE r = paket(cb, z, n, takte); DWORD d = da;
+    if (r != 1) return r;
+    memset(sinn, 0, sizeof sinn); memset(c, 0, 12); c[0] = 3; c[4] = 18; paket(c, sinn, 18, 36); da = d;
     return 1;
+}
+static BYTE befehl(BYTE op, DWORD lba, WORD anz, void FAR *z, DWORD n, WORD takte)   /* 10-Byte-Befehle */
+{
+    memset(cb, 0, 12); cb[0] = op;
+    cb[2] = (BYTE)(lba >> 24); cb[3] = (BYTE)(lba >> 16); cb[4] = (BYTE)(lba >> 8); cb[5] = (BYTE)lba; cb[7] = (BYTE)(anz >> 8); cb[8] = (BYTE)anz;
+    return senden(z, n, takte);
 }
 static BYTE bereit(void)                           /* 0 = CD da; wartet auf das Anlaufen (gut 15 s), meldet Wechsel in neu */
 {
     WORD t = TAKT, w; BYTE r, leer = 0;
     for (;;) {
         if (!(r = befehl(0, 0, 0, 0, 0, 90))) return 0;
-        if (r == 2) { neu = 1; return 1; }         /* keine Antwort */
+        if (r == 2) { neu = gew = 1; return 1; }         /* keine Antwort */
         if ((sinn[2] & 15) == 2 && sinn[12] == 0x3A) {   /* keine CD: kurz nach dem Einlegen melden manche Laufwerke das noch einmal */
-            neu = 1; if (++leer == 4) return 1;
+            neu = gew = 1; if (++leer == 4) return 1;
             for (w = TAKT; (WORD)(TAKT - w) < 3; ) ;
         }
-        if ((sinn[2] & 15) == 6) neu = 1;          /* gewechselt oder zurueckgesetzt */
+        if ((sinn[2] & 15) == 6) neu = gew = 1;          /* gewechselt oder zurueckgesetzt */
         if ((WORD)(TAKT - t) > 280) return 1;
     }
 }
@@ -163,8 +169,10 @@ static void name11(const BYTE *q, BYTE n, char *z)
 }
 typedef struct { DWORD lba, gr; BYTE attr; WORD zeit, datum; char name[11]; } FUND;
 static FUND fu;
+static const BYTE *satzp;                          /* zuletzt gelesener Satz (150Fh) */
 static void satz(const BYTE *p)                    /* Verzeichnissatz -> fu */
 {
+    satzp = p;
     fu.lba = *(DWORD *)(p + 2) + p[1]; fu.gr = *(DWORD *)(p + 10); fu.attr = (BYTE)(1 | ((p[25] & 2) ? 0x10 : 0) | ((p[25] & 1) ? 2 : 0));
     fu.datum = p[18] < 80 ? 0x21 : (WORD)(p[18] - 80) << 9 | (WORD)p[19] << 5 | p[20]; fu.zeit = (WORD)p[21] << 11 | (WORD)p[22] << 5 | p[23] >> 1;
     if (p[32] == 1 && p[33] < 2) { memset(fu.name, ' ', 11); fu.name[0] = '.'; if (p[33]) fu.name[1] = '.'; }
@@ -280,6 +288,97 @@ static BYTE meins(REGS_ FAR *r, BYTE f)            /* betrifft der Aufruf unser 
     default: return (BYTE)((FN1[0] & 0xDF) == 'A' + lw && FN1[1] == ':');
     }
 }
+/* ---- MSCDEX 1510h: Auftraege an den Geraetetreiber, Musik ------------------------------------------------------------- */
+extern BYTE kopf[];                                /* Geraetekopf in CDHDR.ASM */
+static BYTE sq[16], tb[12], kan[8] = { 0, 255, 1, 255, 2, 0, 3, 0 };   /* Q-Kanal, Titelangabe, Kanaele und Lautstaerke */
+static BYTE spielt, halt; static DWORD von, bis;   /* laufende Musik in 1/75 s ab CD-Anfang (LBA + 150) */
+static BYTE mach(void FAR *z, WORD n, WORD takte)  /* cb schicken; "CD gewechselt" zur Kenntnis nehmen und wiederholen */
+{
+    BYTE i, r = 1;
+    for (i = 0; i < 3; i++) { if ((r = senden(z, n, takte)) != 1 || (sinn[2] & 15) != 6) return r; neu = gew = 1; }
+    return r;
+}
+static BYTE kurzb(BYTE op, BYTE b4, BYTE b8) { memset(cb, 0, 12); cb[0] = op; cb[4] = b4; cb[8] = b8; return mach(0, 0, 280); }
+static BYTE sub(void)                              /* Q-Kanal lesen; Musikzustand 11h spielt, 12h Pause, 13h fertig, 0 unbekannt */
+{
+    memset(cb, 0, 12); memset(sq, 0, 16); cb[0] = 0x42; cb[1] = 2; cb[2] = 0x40; cb[3] = 1; cb[8] = 16;
+    return (BYTE)(mach(sq, 16, 90) ? 0 : sq[1]);
+}
+static BYTE toc(BYTE t) { memset(cb, 0, 12); cb[0] = 0x43; cb[1] = 2; cb[6] = t; cb[8] = 12; return (BYTE)(mach(tb, 12, 280) || (tb[6] != t && t)); }
+static DWORD bild(const BYTE *m) { return ((DWORD)m[0] * 60 + m[1]) * 75 + m[2]; }   /* M, S, F -> 1/75 s */
+static void msf(BYTE *z, DWORD f) { z[2] = (BYTE)(f % 75); f /= 75; z[1] = (BYTE)(f % 60); z[0] = (BYTE)(f / 60); }
+static void rot(BYTE FAR *z, const BYTE *m) { z[0] = m[2]; z[1] = m[1]; z[2] = m[0]; z[3] = 0; }   /* Red Book: F, S, M */
+static DWORD stelle(BYTE FAR *p, BYTE art) { return art ? ((DWORD)p[2] * 60 + p[1]) * 75 + p[0] : *(DWORD FAR *)p + 150; }
+static BYTE spiele(void)
+{
+    memset(cb, 0, 12); cb[0] = 0x47; msf(cb + 3, von); msf(cb + 6, bis); spielt = halt = 0;
+    if (mach(0, 0, 280)) return 1;
+    spielt = 1; return 0;
+}
+static BYTE laut(void)                             /* Kanaele und Lautstaerke (Mode Page 0Eh) */
+{
+    static BYTE m[24]; BYTE i;
+    memset(cb, 0, 12); cb[0] = 0x5A; cb[2] = 0x0E; cb[8] = 24; memset(m, 0, 24);
+    if (mach(m, 24, 90) || (m[8] & 0x3F) != 0x0E) return 1;
+    for (i = 0; i < 2; i++) { m[16 + 2 * i] = (BYTE)(kan[2 * i] < 4 ? 1 << kan[2 * i] : 0); m[17 + 2 * i] = kan[2 * i + 1]; }
+    m[0] = m[1] = 0; m[8] &= 0x3F;
+    memset(cb, 0, 12); cb[0] = 0x55; cb[1] = 0x10; cb[8] = 24; return mach(m, 24, 90);
+}
+static WORD ioctl_ein(BYTE FAR *p)
+{
+    DWORD d;
+    switch (p[0]) {
+    case 0: *(void FAR * FAR *)(p + 1) = (void FAR *)kopf; return 0;
+    case 1: if (!sub()) return 0x8002; if (p[1]) rot(p + 2, sq + 9); else { d = bild(sq + 9); *(DWORD FAR *)(p + 2) = d < 150 ? 0 : d - 150; } return 0;
+    case 4: _fmemcpy(p + 1, kan, 8); return 0;
+    case 6: *(DWORD FAR *)(p + 1) = 0x0316 | (bereit() ? 0x0800 : 0); return 0;   /* roh lesen, Musik, Lautstaerke, HSG und Red Book; Bit 11 = keine CD */
+    case 7: *(WORD FAR *)(p + 2) = p[1] ? 2352 : 2048; return 0;
+    case 8: if (toc(0xAA)) return 0x8002; *(DWORD FAR *)(p + 1) = bild(tb + 9) - 150; return 0;
+    case 9: if (bereit() || gew) { gew = 0; p[1] = 0xFF; } else p[1] = 1; return 0;
+    case 10: if (toc(0xAA)) return 0x8002; p[1] = tb[2]; p[2] = tb[3]; rot(p + 3, tb + 9); return 0;
+    case 11: if (toc(p[1])) return 0x8008; rot(p + 2, tb + 9); p[6] = (BYTE)(tb[5] << 4 | tb[5] >> 4); return 0;
+    case 12: if (!sub()) return 0x8002; p[1] = (BYTE)(sq[5] << 4 | sq[5] >> 4); p[2] = (BYTE)(sq[6] / 10 << 4 | sq[6] % 10); p[3] = sq[7];
+        _fmemcpy(p + 4, sq + 13, 3); p[7] = 0; _fmemcpy(p + 8, sq + 9, 3); return 0;
+    case 15: { BYTE m[3]; p[1] = halt; p[2] = 0; msf(m, von); rot(p + 3, m); msf(m, bis); rot(p + 7, m); } return 0;
+    }
+    return 0x8003;
+}
+static WORD ioctl_aus(BYTE FAR *p)
+{
+    switch (p[0]) {
+    case 0: kurzb(0x1E, 0, 0); spielt = halt = 0; neu = gew = 1; gut = 0; return kurzb(0x1B, 2, 0) ? 0x800C : 0;   /* entriegeln, auswerfen */
+    case 1: return kurzb(0x1E, (BYTE)(p[1] & 1), 0) ? 0x800C : 0;
+    case 2: neu = gew = 1; return 0;
+    case 3: _fmemcpy(kan, p + 1, 8); return laut() ? 0x800C : 0;
+    case 5: neu = gew = 1; return kurzb(0x1B, 3, 0) ? 0x800C : 0;
+    }
+    return 0x8003;
+}
+static WORD auftrag(BYTE FAR *q)                   /* Auftrag ausfuehren; Ergebnis fuer das Statuswort */
+{
+    BYTE FAR *z = *(BYTE FAR * FAR *)(q + 14); DWORD n;
+    switch (q[2]) {
+    case 3: return ioctl_ein(z);
+    case 12: return ioctl_aus(z);
+    case 7: case 11: case 13: case 14: case 130: case 131: return 0;   /* leeren, oeffnen, schliessen, vorauslesen, suchen */
+    case 128:
+        n = stelle(q + 20, q[13]) - 150; if (bereit()) return 0x8002;
+        if (!q[24]) return lesen(n, *(WORD FAR *)(q + 18), z) ? 0x800B : 0;
+        memset(cb, 0, 12); cb[0] = 0xBE; cb[2] = (BYTE)(n >> 24); cb[3] = (BYTE)(n >> 16); cb[4] = (BYTE)(n >> 8); cb[5] = (BYTE)n; cb[7] = q[19]; cb[8] = q[18]; cb[9] = 0xF8;
+        return senden(z, 2352UL * *(WORD FAR *)(q + 18), 280) ? 0x800B : 0;   /* roh, 2352 Bytes */
+    case 132: von = stelle(q + 14, q[13]); bis = von + *(DWORD FAR *)(q + 18); if (bereit()) return 0x8002; return spiele() ? 0x800C : 0;
+    case 133: if (spielt && !halt) { halt = 1; return kurzb(0x4B, 0, 0) ? 0x800C : 0; }
+        if (halt) { spielt = halt = 0; von = bis = 0; kurzb(0x4E, 0, 0); } return 0;   /* zweites Anhalten beendet */
+    case 136: if (!halt) return 0x800C; halt = 0; return kurzb(0x4B, 0, 1) ? 0x800C : 0;
+    }
+    return 0x8003;
+}
+static void ausfuehren(BYTE FAR *q)
+{
+    WORD e = auftrag(q);
+    if (spielt && !halt && sub() != 0x11) spielt = 0;
+    *(WORD FAR *)(q + 3) = e | 0x0100 | (spielt && !halt ? 0x0200 : 0);
+}
 static union REGS x;
 #define EIGEN 0x5244                               /* "RD" */
 WORD haken(REGS_ FAR *r)
@@ -292,7 +391,22 @@ WORD haken(REGS_ FAR *r)
         case 0x0B: r->bx = 0xADAD; r->ax = r->cx == lw ? 0x15FF : 0; return 1;
         case 0x0C: r->bx = 0x0217; return 1;       /* wie MSCDEX 2.23 */
         case 0x0D: *(BYTE FAR *)MK_FP(r->es, r->bx) = lw; return 1;
-        case 0x08: if (r->cx != lw) return 0;
+        case 0x01: *(BYTE FAR *)MK_FP(r->es, r->bx) = 0; *(void FAR * FAR *)MK_FP(r->es, r->bx + 1) = (void FAR *)kopf; return 1;
+        }
+        if ((BYTE)r->cx != lw) return 0;
+        switch (f) {
+        case 0x02: case 0x03: case 0x04: case 0x05: {   /* Namen der Copyright-, Inhalts- und Literaturdatei; Beschreibungssektor DX */
+            BYTE FAR *z = (BYTE FAR *)MK_FP(r->es, r->bx), *p = 0; BYTE i;
+            if (!(e = medium()) && !(p = sektor(f == 5 ? 16UL + r->dx : 16UL))) e = 30;
+            if (e) { r->ax = 21; r->fl |= 1; return 1; }
+            if (f == 5) { _fmemcpy(z, p, 2048); r->ax = p[0] == 1 ? 1 : p[0] == 255 ? 255 : 0; }
+            else { p += 702 + 37 * (f - 2); for (i = 0; i < 37 && p[i] > ' '; i++) z[i] = p[i]; z[i] = 0; }
+            r->fl &= ~1; return 1; }
+        case 0x0E: if (!r->bx) r->dx = 0x0100; r->fl &= ~1; return 1;   /* immer Hauptverzeichnis */
+        case 0x0F: satzp = 0; if (!(e = aufloesen((char FAR *)MK_FP(r->es, r->bx), 0)) && !satzp) e = 2;
+            if (e) { r->ax = e; r->fl |= 1; } else { _fmemcpy(MK_FP(r->si, r->di), satzp, satzp[0]); r->ax = 1; r->fl &= ~1; } return 1;
+        case 0x10: ausfuehren((BYTE FAR *)MK_FP(r->es, r->bx)); r->fl &= ~1; return 1;
+        case 0x08:
             if (medium() || lesen((DWORD)r->si << 16 | r->di, r->dx, MK_FP(r->es, r->bx))) { r->ax = 21; r->fl |= 1; } else r->fl &= ~1; return 1;
         }
         return 0;
@@ -351,7 +465,7 @@ void main(void)
     if ((v & 0xFF) < 4) { aus("RDCD braucht DOS 4 oder neuer.\r\n$"); return; }
     if (alt_cpu()) { aus("RDCD braucht mindestens einen 286.\r\n$"); return; }
     if (!suche()) { aus("RDCD: kein CD-Laufwerk an den IDE-Anschluessen.\r\n$"); return; }
-    neu = 1;
+    neu = gew = 1;
     segread(&sr); x.h.ah = 0x52; intdosx(&x, &x, &sr); lol = (BYTE FAR *)MK_FP(sr.es, x.x.bx);
     cds = *(CDS FAR * FAR *)(lol + 0x16); max = lol[0x21];
     if (wl != 0xFF) { if (wl < 2 || wl >= max || cds[wl].fl & 0xC000) { aus("RDCD: Laufwerksbuchstabe belegt oder ueber LASTDRIVE.\r\n$"); return; } }
@@ -359,6 +473,7 @@ void main(void)
     lw = wl; cds += wl;
     segread(&sr); x.x.ax = 0x5D06; intdosx(&x, &x, &sr); sda = (BYTE FAR *)MK_FP(sr.ds, x.x.si);
     _fmemset(cds, 0, sizeof(CDS)); cds->pfad[0] = (char)('A' + lw); cds->pfad[1] = ':'; cds->pfad[2] = '\\'; cds->fl = 0xC000; cds->wurzel = 2; cds->net = 0x80;
+    kopf[20] = (BYTE)(lw + 1);
     segread(&sr); x.x.ax = 0x352F; intdosx(&x, &x, &sr); alt2f = (DWORD)sr.es << 16 | x.x.bx;
     segread(&sr); x.x.ax = 0x252F; x.x.dx = (WORD)int2f; intdosx(&x, &x, &sr);
     m[18] = (char)('A' + lw); aus(m); aus("\r\n$");

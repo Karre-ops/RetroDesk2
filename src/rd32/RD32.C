@@ -99,6 +99,14 @@ static void __far __pascal __loadds taskende(WORD t);
 static WORD RDEXPORT j_read(WORD nr, JOYSTATE FAR *js) { return JoyRead(nr, js); }
 static WORD RDEXPORT j_kal(WORD nr) { return JoyCalibrate(nr); }
 static WORD RDEXPORT j_ex(WORD nr, JOYEX FAR *je) { return JoyReadEx(nr, je); }
+/* CD-Musik (sdk/CD.C) genauso, 22.12.2026 */
+static WORD RDEXPORT c_dr(WORD FAR *e) { return CdDrives(e); }
+static WORD RDEXPORT c_st(WORD lw, CDSTAND FAR *s) { return CdState(lw, s); }
+static WORD RDEXPORT c_ti(WORD lw, WORD nr, DWORD FAR *a) { return CdTrack(lw, nr, a); }
+static WORD RDEXPORT c_sp(WORD lw, DWORD a, DWORD b) { return CdPlay(lw, a, b); }
+static WORD RDEXPORT c_pa(WORD lw, BOOL an) { return CdPause(lw, an); }
+static WORD RDEXPORT c_so(WORD lw) { return CdStop(lw); }
+static WORD RDEXPORT c_au(WORD lw, BOOL auf) { return CdEject(lw, auf); }
 static WORD dpmi(void)
 {
     WORD paras = 0, eo = 0, es_ = 0, ok = 0, seg; BYTE fl = 0; HMEM h; BYTE FAR *p;
@@ -127,7 +135,8 @@ static WORD dpmi(void)
         seg = FP_SEG(p) + ((FP_OFF(p) + 15) >> 4);
     }
     *(void (__far __pascal * __far *)(WORD))(void __far *)((FARPROC __far *)_rd2api)[0x036] = taskende;   /* RDO_TASKENDE: Kern meldet jedes Taskende */
-    { FARPROC __far *t = (FARPROC __far *)_rd2api; t[0x12F] = (FARPROC)j_read; t[0x130] = (FARPROC)j_kal; t[0x131] = (FARPROC)j_ex; }
+    { FARPROC __far *t = (FARPROC __far *)_rd2api; t[0x12F] = (FARPROC)j_read; t[0x130] = (FARPROC)j_kal; t[0x131] = (FARPROC)j_ex;
+      t[0x132] = (FARPROC)c_dr; t[0x133] = (FARPROC)c_st; t[0x134] = (FARPROC)c_ti; t[0x135] = (FARPROC)c_sp; t[0x136] = (FARPROC)c_pa; t[0x137] = (FARPROC)c_so; t[0x138] = (FARPROC)c_au; }
     g.api = _rd2api; g.svcsp = (WORD)&g_stktop;
     mcbs(0);
     dpmi_enter(seg);

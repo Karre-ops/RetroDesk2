@@ -6,7 +6,7 @@ DGROUP group _TEXT, CONST, CONST2, _DATA, _BSS, ENDE
 _TEXT segment para public use16 'CODE'
 assume cs:DGROUP, ds:DGROUP
 extrn main_:near, haken_:near
-public _alt2f, _ende, int2f_, _cstart_
+public _alt2f, _ende, int2f_, _cstart_, _kopf
 org 100h
 _cstart_:
     mov  sp, offset DGROUP:stapel_ende
@@ -77,6 +77,38 @@ mein:
     jz   fremd
     iret
 int2f_ endp
+; Geraetekopf fuer Programme, die den Treiber direkt rufen (MSCDEX 1501h und IOCTL 0): laeuft ueber 1510h.
+_kopf   db 4 dup (0FFh)
+        dw 0C800h, strat, intr
+        db 'MSCD001 '
+        dw 0
+        db 0                        ; Laufwerk (1 = A:), traegt main ein
+        db 1
+auftr   dd 0
+strat proc far
+    mov  word ptr cs:auftr, bx
+    mov  word ptr cs:auftr+2, es
+    ret
+strat endp
+intr proc far
+    push ax
+    push bx
+    push cx
+    push es
+    mov  ax, 1510h
+    mov  cl, cs:_kopf+20
+    xor  ch, ch
+    dec  cx
+    les  bx, cs:auftr
+    pushf
+    push cs
+    call near ptr int2f_
+    pop  es
+    pop  cx
+    pop  bx
+    pop  ax
+    ret
+intr endp
 _TEXT ends
 CONST segment word public 'DATA'
 CONST ends

@@ -36,8 +36,9 @@ static BYTE laden(HWND d)                         /* TREIBER.LST lesen; auf Disk
     for (;;) {
         CursorBusy(TRUE); nf = suche(quelle, fu, NMAX, 0); CursorBusy(FALSE);
         if (nf) { ProfileSetStr(ini, "Hardware", "Quelle", quelle); return 1; }
-        if (test || !(quelle[1] == ':' && (quelle[0] | 32) <= 'b')) return 0;
-        if (MsgBox(d, StrGet(hi, 10), StrGet(hi, 1), MB_OKCANCEL | MB_INFO) != ID_OK) return 0;
+        if (test) return 0;
+        if (!(quelle[1] == ':' && (quelle[0] | 32) <= 'b') || MsgBox(d, StrGet(hi, 10), StrGet(hi, 1), MB_OKCANCEL | MB_INFO) != ID_OK) {
+            nf = suche(quelle, fu, NMAX, HA_GRUND); return 0; }   /* ohne Liste wenigstens die Grundtreiber (22.12.2026) */
     }
 }
 static void zeile(char *t, WORD i)                /* Liste: hoechstens 32 Zeichen */
@@ -153,11 +154,11 @@ static void modus(HWND d, WORD i)
 }
 static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
 {
-    if (msg == M_INITDIALOG) { DlgSetText(d, ID_QUELLE, quelle); if (laden(d)) fuellen(d); else DlgSetText(d, ID_TEXT, StrGet(hi, 12)); if (nz) zeige(d, zu[0]); return FALSE; }
+    if (msg == M_INITDIALOG) { DlgSetText(d, ID_QUELLE, quelle); { BYTE ok = laden(d); fuellen(d); if (nz) zeige(d, zu[0]); if (!ok) DlgSetText(d, ID_TEXT, StrGet(hi, 12)); } return FALSE; }
     if (msg != M_COMMAND) return FALSE;
     switch (p1) {
     case ID_LISTE: if (HIWORD(p2) == N_DBLCLK || HIWORD(p2) == N_ENTER) installieren(d, gewaehlt(d)); else zeige(d, gewaehlt(d)); return TRUE;
-    case ID_SUCHEN: DlgGetText(d, ID_QUELLE, quelle, sizeof quelle); if (laden(d)) fuellen(d); else { nf = 0; fuellen(d); } return TRUE;
+    case ID_SUCHEN: DlgGetText(d, ID_QUELLE, quelle, sizeof quelle); { BYTE ok = laden(d); fuellen(d); if (!ok) DlgSetText(d, ID_TEXT, StrGet(hi, 12)); } return TRUE;
     case ID_INST: installieren(d, gewaehlt(d)); return TRUE;
     case ID_WEG: entfernen(d, gewaehlt(d)); return TRUE;
     case ID_MODUS: modus(d, gewaehlt(d)); return TRUE;
