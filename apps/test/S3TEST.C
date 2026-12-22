@@ -61,7 +61,12 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     /* 0: Zeiger (nur wenn eine Maus da ist) */
     for (i = 0; i < 11; i++) { rg[i] = cr((BYTE)(0x45 + i)); if (i != 5 && i != 6) DbgHex("S3TEST: CR45+", (DWORD)i << 8 | rg[i]); }
     { static const WORD mb[8] = { 4096, 0, 3072, 8192, 2048, 6144, 1024, 512 }; k = mb[cr(0x36) >> 5] - 1; }   /* letztes KB (CR4C/4D liest DOSBox nicht zurueck) */
-    if (rg[0] & 1) ablegen(d, (DWORD)k << 10, 1024);
+    if (rg[0] & 1) {                               /* das BIOS kann weniger Speicher melden: Form von oben suchen */
+        BYTE b = cr(0x6A);
+        for (i = 0; k; k--) { WORD FAR *p = (WORD FAR *)(0xA0000000UL + ((k & 63) << 10)); bank((BYTE)(k >> 6)); if (p[0] == 0xFF7F && !p[1] && p[2] == 0xFFFF && !p[3]) break; }
+        bank(b); DbgHex("S3TEST: Zeigerform bei KB", k);
+        ablegen(d, (DWORD)k << 10, 1024);
+    }
     /* 1: Rechtecke, Muster, Verknuepfungen, Umkehren */
     t0 = TickCount(); grund(); rechtecke(300); ende(1, t0);
     /* 2: Text deckend und durchsichtig, abgeschnitten, umgekehrt */
@@ -89,7 +94,9 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     t0 = TickCount();
     for (i = 0; i < 80; i++) {
         short b = (short)(20 + zuf(300)), h = (short)(20 + zuf(200)), x = (short)(40 + zuf(W - b - 80)), y = (short)(40 + zuf(H - h - 80));
-        BitBlt(dc, (short)(x + zuf(80) - 40), (short)(y + zuf(80) - 40), b, h, dc, x, y, ROP_COPY);
+        short dx = (short)(x + zuf(80) - 40), dy = (short)(y + zuf(80) - 40);
+        if (i % 4 == 1) dy = y; else if (i % 4 == 2) dx = x;   /* rein waagrecht (Reihenfolge der Punkte zaehlt), rein senkrecht */
+        BitBlt(dc, dx, dy, b, h, dc, x, y, ROP_COPY);
     }
     ende(4, t0);
     /* 5: Chip und Software im Wechsel: Linien, Punkte, Ellipsen, Symbole ueber Flaechen */

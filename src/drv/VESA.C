@@ -68,6 +68,7 @@ static BYTE offen;                                 /* der Chip arbeitet vielleic
 static KARTEINFO ki;
 static void fertig(void) { offen = 0; if (kt->warte()) kf &= KF_ZEIGER; }   /* Zeitgrenze: Rest der Sitzung in Software (der Zeiger braucht die 2D-Einheit nicht) */
 static void vrneuan(void);
+static void selbsttest(void);
 #elif !defined(MCGA)
 static BYTE vb[512];                               /* VBE-Infoblock / Modusinfo */
 #endif
@@ -181,6 +182,7 @@ static WORD RDEXPORT d_setmode(WORD nr)
     bank = 0xFF; offen = 0; kt->info((KARTEINFO FAR *)&ki);
     i = (WORD)ProfileGetInt("RD2.INI", "System", "Beschleunigung", 1);   /* 0 aus, 1 nur gepruefte Chips, 2 auch ungepruefte */
     kf = !i || !kt->warte || ((ki.flags & KI_UNGEPRUEFT) && i < 2) ? 0 : kt->kf;
+    if (kf & ~KF_ZEIGER) selbsttest();
     DbgHex("RDFB: Chipteile", kf);
     vrneuan();
     if (pb > 1) { t_farben(); return 0; }

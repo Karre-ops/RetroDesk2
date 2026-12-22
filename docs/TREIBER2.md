@@ -154,8 +154,8 @@ Regel für Kartentreiber aus T5: `init(0)` und `done()` müssen auch gehen, wäh
 | T3 | `RDFB.MOD` mit 8 Bit, `BOCHS.DRV` mit 8 Bit | QEMU: Bild Punkt für Punkt gleich wie mit `VESA.DRV` |
 | T4 | 16 und 32 Bit in RDFB und RDGDI: Bitmaps, Symbole, Umkehren, Ablage, `BufShow` | QEMU mit `BOCHS.DRV` in 16 und 32 Bit, eigene Vergleichsbilder |
 | T5 | Karte erkennen, Modus wählen: über die Hardwareverwaltung (`docs/HARDWARE.md`, H1–H4) | QEMU |
-| T6 | `S3.DRV`, Stufen S1 bis S4 aus dem S3-Plan (805 bis Trio), gleich für 8, 16, 32 Bit. Trio umgesetzt 22.12.2026, siehe `docs/S3.md` | DOSBox und DOSBox-X, dann echte Karte |
-| T7 | ViRGE 2D, dann 3D als `*.3DT` für RD3D | 86Box, dann echte Karte |
+| T6 | `S3.DRV`, Stufen S1 bis S4 aus dem S3-Plan (805 bis Trio), gleich für 8, 16, 32 Bit. Umgesetzt 22.12.2026, siehe `docs/S3.md` | DOSBox und DOSBox-X, dann echte Karte |
+| T7 | ViRGE 2D (`S3V.DRV`, umgesetzt 22.12.2026), dann 3D als `*.3DT` für RD3D | DOSBox-X, dann echte Karte |
 
 ## Farbtiefen je Karte
 Ein Kartentreiber meldet nur die Modi, die sein Chip beschleunigen kann. Quellen und Einzelheiten in `docs/S3.md`.
@@ -171,6 +171,6 @@ Folge für RDFB und RDGDI: 16 Bit gibt es als 565 und als 1555. Beide müssen ge
 
 ## Zu klären
 - Welche Farbtiefen die 2D-Einheit von 805 und 928 kann (keine der gelesenen Quellen unterstützt diese Chips).
-- Wie ein 16-Bit-Treiber an die Register der ViRGE kommt. In X.Org und Linux liegen sie nur bei Bildspeicher + 16 MB.
+- Ob echte ViRGE ihre 2D-Register im Fenster bei `A0000h` zeigen (`CR53` Bit 4, in DOSBox-X geht es).
 - Ob `RDFB.MOD` und RDGDI zusammen in das Speicherbudget des Profils Komfort passen.
 - Ob der Zeiger in Hardware farbig sein soll (heute nur UND/XOR).

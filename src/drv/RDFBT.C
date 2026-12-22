@@ -195,6 +195,34 @@ static BYTE c_glyphs(short x, short y, const WORD FAR *offs, WORD gseg, WORD h, 
     }
     offen = 1; return 1;
 }
+/* Selbsttest nach jedem Moduswechsel (22.12.2026): der Chip zeichnet links oben ein paar Punkte, die CPU liest sie zurueck.
+   Stimmt etwas nicht (falscher Chip, Register nicht erreichbar, Zeitgrenze), zeichnet RDFB alles in Software. */
+static void selbsttest(void)
+{
+    static const BYTE b[8] = { 0xA5, 0x3C, 0x5A, 0xC3, 0x0F, 0x96, 0xF0, 0x69 }; DWORD f = pb == 1 ? 0xC3 : pb == 2 ? 0x5AC3UL : 0x00A55AC3UL, g = f >> 1, v, s; WORD x, y; BYTE ok;
+    memset(kz, 0, 48 * pb);
+    for (y = 0; y < 6; y++) schreib(0, y, kz, 48 * pb);
+    if (kf & KF_FUELL) kt->fuell(3, 1, 20, 1, f, ROP_COPY);
+    if (kf & KF_KOPIE) { kt->kopie(0, 1, 12, 1, 30, 2); kt->kopie(30, 2, 12, 1, 34, 2); }   /* zweites ueberlappt nach rechts */
+    if (kf & KF_EXPAND) { kt->expand(5, 3, 13, 2, b, 2, f, g, ROP_COPY); kt->expand(21, 3, 13, 2, b, 2, f, g, ROP_MASK); }
+    if (kf & KF_MUSTER) kt->muster(2, 5, 17, 5, b, f, g, ROP_COPY);
+    ok = (BYTE)!kt->warte(); bank = 0xFF;
+    for (y = 0; y < 6 && ok; y++) {
+        lies(0, y, (BYTE FAR *)kz, 48 * pb);
+        for (x = 0; x < 48; x++) {
+            v = pb == 1 ? kz[x] : holv(kz, x); s = 0;
+            if (y == 1 && (kf & KF_FUELL) && x >= 3 && x <= 20) s = f;
+            if (y == 2 && (kf & KF_FUELL) && (kf & KF_KOPIE) && (x == 33 || (x >= 37 && x < 46))) s = f;
+            if ((y == 3 || y == 4) && (kf & KF_EXPAND)) {
+                if (x >= 5 && x < 18) s = (b[(y - 3) * 2 + ((x - 5) >> 3)] & (0x80 >> ((x - 5) & 7))) ? f : g;
+                if (x >= 21 && x < 34) s = (b[(y - 3) * 2 + ((x - 21) >> 3)] & (0x80 >> ((x - 21) & 7))) ? f : 0;
+            }
+            if (y == 5 && (kf & KF_MUSTER) && x >= 2 && x <= 17) s = (b[5] & (0x80 >> (x & 7))) ? f : g;
+            if (v != s) { ok = 0; break; }
+        }
+    }
+    if (!ok) { kf &= KF_ZEIGER; DbgPrint("RDFB: Chip besteht den Selbsttest nicht, alles in Software"); }
+}
 static BYTE zalt[64], zda;                         /* geladene Zeigerform */
 static void c_cursor(short x, short y, const BYTE FAR *mb)              /* auch im Maus-Interrupt */
 {
