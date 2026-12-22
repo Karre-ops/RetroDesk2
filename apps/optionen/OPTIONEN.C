@@ -473,6 +473,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     scpy(ini, home, sizeof ini); scat(ini, "RD2.INI", sizeof ini);   /* im RD2-Verzeichnis wie RD2SETUP */
     ord[0] = (char)('@' + (si.bootlw ? si.bootlw : 3)); ord[1] = ':'; ord[2] = '\\'; ord[3] = 0;
     if (cmd && cmd[0] == 'B') { test = (BYTE)(cmd[1] == 'T'); behalten(); return 0; }
+    if (cmd && *cmd >= '1' && *cmd <= '0' + NS) seite = (BYTE)(*cmd - '1');   /* Karte zuerst (ZENTRALE.EXE) */
     if (cmd && cmd[0] == 'T') {
         test = 1; cmd++;
         if (*cmd >= '1' && *cmd <= '0' + NS) seite = (BYTE)(*cmd++ - '1');

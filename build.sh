@@ -78,7 +78,7 @@ modul src/drv/VGA16.C VGA16.DRV "VGA 16 Farben" 0 D -dVGA16
 modul src/drv/VGA16.C EGA.DRV "EGA 16 Farben" 0 D -dEGA
 modul src/drv/VGA16.C EGA320.DRV "EGA 320x200 16 Farben" 0 D -dEGA320
 modul src/drv/VESA.C VESA.DRV "VESA 256 Farben" 0 D -3
-python3 tools/mkfarbsym.py $O/FARBSYM.DAT SHELL:1:src/shell/farbe/FLOPPY.TXT SHELL:2:src/shell/farbe/HDISK.TXT SHELL:3:src/shell/farbe/ORDNER.TXT SHELL:4:src/shell/farbe/PROG.TXT SHELL:5:src/shell/farbe/DOK.TXT RDEDIT:1:src/shell/farbe/prog/RDEDIT.TXT NOTIZ:1:src/shell/farbe/prog/NOTIZ.TXT RECHNER:1:src/shell/farbe/prog/RECHNER.TXT UHR:1:src/shell/farbe/prog/UHR.TXT RDZIP:1:src/shell/farbe/prog/RDZIP.TXT RDDATEI:1:src/shell/farbe/prog/RDDATEI.TXT RDIRC:1:src/shell/farbe/prog/RDIRC.TXT RDNET:1:src/shell/farbe/prog/RDNET.TXT RDSHELL:1:src/shell/farbe/prog/RDSHELL.TXT TASKMAN:1:src/shell/farbe/prog/TASKMAN.TXT DPRUEF:1:src/shell/farbe/prog/DPRUEF.TXT DKOPIE:1:src/shell/farbe/prog/DKOPIE.TXT HILFE:1:src/shell/farbe/prog/HILFE.TXT OPTIONEN:1:src/shell/farbe/prog/OPTIONEN.TXT RDBILD:1:src/shell/farbe/prog/RDBILD.TXT RDQR:1:src/shell/farbe/prog/RDQR.TXT RDTRON:1:src/shell/farbe/prog/RDTRON.TXT RD2AVERW:1:src/shell/farbe/prog/RD2AVERW.TXT >/dev/null || exit 1   # farbige Symbole (Diskette 2)
+python3 tools/mkfarbsym.py $O/FARBSYM.DAT SHELL:1:src/shell/farbe/FLOPPY.TXT SHELL:2:src/shell/farbe/HDISK.TXT SHELL:3:src/shell/farbe/ORDNER.TXT SHELL:4:src/shell/farbe/PROG.TXT SHELL:5:src/shell/farbe/DOK.TXT RDEDIT:1:src/shell/farbe/prog/RDEDIT.TXT NOTIZ:1:src/shell/farbe/prog/NOTIZ.TXT RECHNER:1:src/shell/farbe/prog/RECHNER.TXT UHR:1:src/shell/farbe/prog/UHR.TXT RDZIP:1:src/shell/farbe/prog/RDZIP.TXT RDDATEI:1:src/shell/farbe/prog/RDDATEI.TXT RDIRC:1:src/shell/farbe/prog/RDIRC.TXT RDNET:1:src/shell/farbe/prog/RDNET.TXT RDSHELL:1:src/shell/farbe/prog/RDSHELL.TXT TASKMAN:1:src/shell/farbe/prog/TASKMAN.TXT DPRUEF:1:src/shell/farbe/prog/DPRUEF.TXT DKOPIE:1:src/shell/farbe/prog/DKOPIE.TXT HILFE:1:src/shell/farbe/prog/HILFE.TXT  OPTIONEN:1:src/shell/farbe/prog/OPTIONEN.TXT ZENTRALE:1:apps/zentrale/farbe/ZENTRALE.TXT ZENTRALE:2:apps/zentrale/farbe/ANZEIGE.TXT ZENTRALE:3:apps/zentrale/farbe/KLANG.TXT ZENTRALE:4:apps/zentrale/farbe/EINGABE.TXT ZENTRALE:5:apps/zentrale/farbe/GERAETE.TXT ZENTRALE:6:apps/zentrale/farbe/NETZ.TXT ZENTRALE:7:apps/zentrale/farbe/PROGRAMM.TXT ZENTRALE:8:apps/zentrale/farbe/SYSTEM.TXT RDBILD:1:src/shell/farbe/prog/RDBILD.TXT RDQR:1:src/shell/farbe/prog/RDQR.TXT RDTRON:1:src/shell/farbe/prog/RDTRON.TXT RD2AVERW:1:src/shell/farbe/prog/RD2AVERW.TXT >/dev/null || exit 1   # farbige Symbole (Diskette 2)
 modul src/drv/GFX1.C VGAM.DRV "VGA mono" 0 D "-dVGAM -oa"   # -oa: 11 Bytes, haelt VGAM.DRV bei 4 KB (ein Cluster auf der Systemdiskette)
 modul src/drv/GFX1.C EGAM.DRV "EGA mono" 0 D "-dEGAM -oa"
 modul src/drv/VGA16.C EGA4.DRV "EGA 4 Farben" 0 D -dEGA4
@@ -135,6 +135,7 @@ app apps/hallo/HALLO.C HALLO.EXE "Hallo"
 app apps/dpruef/DPRUEF.C DPRUEF.EXE "Datentraeger pruefen"
 app apps/usb/RDUSB.C RDUSB.EXE "USB-Sticks"   # USB-Sticks suchen/auswerfen, Gegenstueck zu RDUSB.SYS (09.12.2026)
 app apps/joystick/JOYSTICK.C JOYSTICK.EXE "Joystick"   # Anzeige, Kalibrierung, Protokoll (16.12.2026)
+app apps/zentrale/ZENTRALE.C ZENTRALE.EXE "Optionen"   # ein Fenster fuer alle Einstellungen (22.12.2026)
 app apps/hwverw/HWVERW.C HWVERW.EXE "Hardware"   # Hardwareverwaltung (Optionen > System > Hardware erkennen, H4, 21.12.2026)
 app apps/schoner/SCHONER.C SCHONER.EXE "Bildschirmschoner"
 app apps/edit/RDEDIT.C RDEDIT.EXE "Editor"
@@ -177,7 +178,7 @@ wcc386 -bt=dos -mf -zl -zm -s -os -zq -w4 -3r -i=sdk -fo=$O/RD32LIB.OBJ sdk/RD32
 wcc386 -bt=dos -mf -zl -zm -s -os -zq -w4 -3r -i=sdk -fo=$O/RD32PRG.OBJ sdk/RD32PRG.C   # nur Programme: DPMI-Speicher, Einsprung, Vollbild, Module laden
 wasm -q -3 -fo=$O/RD32M0.OBJ sdk/RD32M0.ASM   # Startcode fuer 32-Bit-Module (.M32)
 python3 tools/mk32api.py sdk/RD2API.H obj/RD32API.C >/dev/null && wcc386 -bt=dos -mf -zl -zm -s -os -zq -w4 -3r -i=sdk -fo=$O/RD32API.OBJ obj/RD32API.C   # Stufe 4b: alle einfachen API-Funktionen
-wcc386 -bt=dos -mf -zl -zm -s -otexan -zq -w4 -3r -i=sdk -fo=$O/RD3D.OBJ sdk/RD3D.C && rm -f $O/RD3D.LIB && wlib -q -n $O/RD3D.LIB +$O/RD3D.OBJ   # RD3D (Schritt 5a): Software-3D, auf Tempo uebersetzt; als .LIB nur in Programmen, die es benutzen
+wcc386 -bt=dos -mf -zl -zm -s -otexan -zq -w4 -3r -i=sdk -fo=$O/RD3D.OBJ sdk/RD3D.C && rm -f $O/RD3D.LIB && wcc386 -bt=dos -mf -zl -zm -s -otexan -zq -w4 -3r -i=sdk -fo=$O/RD3DS3.OBJ sdk/RD3DS3.C && wlib -q -n $O/RD3D.LIB +$O/RD3D.OBJ +$O/RD3DS3.OBJ   # RD3D (Schritt 5a): Software-3D, auf Tempo uebersetzt; als .LIB nur in Programmen, die es benutzen
 wcc -0 -mm -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=$O/RD32STUB.OBJ sdk/RD32STUB.C
 wcc386 -bt=dos -mf -zl -zm -s -os -fpc -zq -w4 -3r -i=sdk -fo=$O/RD32C.OBJ sdk/RD32C.C && rm -f $O/RD32C.LIB && wlib -q -n $O/RD32C.LIB +$O/RD32C.OBJ   # C-Laufzeit fuer RD2/32 (string, stdlib, stdio, printf, time)
 app32() {   # $1 Quelle  $2 EXE  $3 Anzeigename: 32-Bit-Bild (raw) + 16-Bit-Vorspann + .RC (BEDARF CPU 386); C-Laufzeit: sdk/rd32c vor Watcoms Headern, Gleitkomma -fpc

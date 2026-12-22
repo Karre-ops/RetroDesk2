@@ -2,6 +2,7 @@
  * Gouraud-Licht, Nebel und einer halb durchsichtigen Seite. Befehlszeile: L = VESA linear 640x480, F = im Fenster,
  * H = VESA 800x600 64K Farben, T = VESA 640x480 16,7 Mio. Farben (32 Bit), X = VESA 1024x768 256 Farben,
  * B dazu = Bankumschaltung erzwingen (wie Karten ohne linearen Bildspeicher),
+ * S dazu = nach 10 Bildern stehen bleiben (Bildvergleich, test/s3d.sh),
  * sonst Vollbild 13h; A dazu = nach 40 Bildern beenden. Esc beendet, Alt+Tab parkt (Vollbild). */
 /* SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD3D.H"
@@ -31,7 +32,8 @@ static void selbsttest(void)                      /* drei Pruefungen im Rueckpuf
     punkt(FX(-10), FX(-10), 100, FX(15), &a); punkt(FX(r->w * 3), FX(-10), 100, FX(15), &b); punkt(FX(-10), FX(r->h * 3), 100, FX(15), &c);
     R3dTri(r, &a, &b, &c);
     p1 = R3dPunkt(r, 10, 10); p2 = R3dPunkt(r, 11, 10);
-    DbgPrint(p1 == 0x2F && p2 == 0 ? "WUERFEL: Alpha-Raster ok" : "WUERFEL: Alpha-Raster FEHLER");
+    if (r->bpp == 15 && R3dTreiber(r)[0] == 'S' && R3dTreiber(r)[1] == '3') DbgPrint(p1 == p2 && p1 != 0x2F && p1 ? "WUERFEL: Alpha gemischt ok" : "WUERFEL: Alpha FEHLER");   /* der Chip mischt echt */
+    else DbgPrint(p1 == 0x2F && p2 == 0 ? "WUERFEL: Alpha-Raster ok" : "WUERFEL: Alpha-Raster FEHLER");
     R3dNebel(r, 0, 0, 0, 10000, 60000); R3dPalette(r);
     R3dClear(r, 0); R3dZustand(r, R3S_NEBEL); R3dFarbe(r, 0x3F);
     punkt(FX(-10), FX(-10), 2000, FX(15), &a); punkt(FX(r->w * 3), FX(-10), 2000, FX(15), &b); punkt(FX(-10), FX(r->h * 3), 2000, FX(15), &c);
@@ -76,9 +78,9 @@ static DWORD RDCALLBACK proc(HWND w, WORD msg, WORD p1, DWORD p2)
 }
 short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
 {
-    WNDCLASS wc; MSG m; HWND w; WORD art = R3D_VOLL13, x, y, a = 0, vw = 0, vh = 0, vb = 0; DWORD t0 = 0; BYTE auto_ = 0; const char *c;
+    WNDCLASS wc; MSG m; HWND w; WORD art = R3D_VOLL13, x, y, a = 0, vw = 0, vh = 0, vb = 0; DWORD t0 = 0; BYTE auto_ = 0, steh = 0; const char *c;
     (void)show;
-    for (c = cmd; *c; c++) { if (*c == 'L') art = R3D_VOLLLFB; if (*c == 'F') art = R3D_FENSTER; if (*c == 'A') auto_ = 1;
+    for (c = cmd; *c; c++) { if (*c == 'L') art = R3D_VOLLLFB; if (*c == 'F') art = R3D_FENSTER; if (*c == 'A') auto_ = 1; if (*c == 'S') steh = 1;
         if (*c == 'H') art = R3D_VESA, vw = 800, vh = 600, vb = 16;
         if (*c == 'T') art = R3D_VESA, vw = 640, vh = 480, vb = 32;
         if (*c == 'X') art = R3D_VESA, vw = 1024, vh = 768, vb = 8; }
@@ -101,6 +103,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
         while (PeekMessage(&m, 1)) { if (m.msg == M_QUIT) { ende = 1; break; } DispatchMessage(&m); }
         if (ende) break;
         if (geparkt) { WaitMessage(); continue; }
+        if (steh && r->bilder >= 10) { if (steh == 1) { DbgPrint("WUERFEL: steht"); steh = 2; } WaitMessage(); continue; }
         bild(a); a = (WORD)(a + 12);
         if (r->bilder == 20) { DbgHex("WUERFEL: 20 Bilder in ms", TickCount() - t0); DbgPrint("WUERFEL: gezeichnet"); }
         if (auto_ && r->bilder >= 40) ende = 1;

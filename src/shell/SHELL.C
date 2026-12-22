@@ -433,6 +433,7 @@ static short lwbei(short x, short y);
 /* Ziehen mit der Maus: RD2 fuehrt es (DragFiles, M_ZIEHT, docs/ZIEHEN.md), hier nur Quelle und Ziele */
 static void lwfeld(short i, RECT *r);
 static short muell(short i);
+static short istprg(short i, LPCSTR n);
 static WORD ziel_hier(HWND w, ZIEHEN FAR *z)      /* Ordnerfenster w oder Schreibtisch: was liegt unter dem Zeiger? */
 {
     ORDNER *o = ord(w); char t[80]; short i, k = -1; EINTRAG FAR *e; RECT r; LPCSTR p;
@@ -560,7 +561,7 @@ static void prgladen(void)                        /* PROGRAMM.LST lesen, Menue P
     npm = ndm = 0;
     for (i = 0; i < nprg; i++) {                  /* Papierkorb steht im RD-Menue (Symbol bleibt) */
         BYTE r, *z; WORD id;
-        if (muell(i)) continue;
+        if (muell(i) || istprg(i, "ZENTRALE.EXE")) continue;   /* beide stehen im RD-Menue */
         r = rd2prg(prg[i]); z = r ? &npm : &ndm; id = (r ? CM_PRG : CM_DPRG) + *z;   /* RD2-Programm: eigenes Menue */
         t[0] = '&'; t[1] = (char)(*z < 9 ? '1' + *z : 'A' + *z - 9); t[2] = ' '; scpy(t + 3, prgn[i], sizeof t - 3);
         (r ? pm : dm)[*z] = (BYTE)i; (*z)++; MenuText(mbar, id, t);
@@ -808,7 +809,8 @@ static void lwfeld(short k, RECT *r)              /* Laufwerke, darunter Program
     r->l = 8 + (k / nr) * 64; r->r = r->l + 56; r->t = 8 + (k % nr) * (zh + 6); r->b = r->t + zh;
 }
 static BYTE mvoll;                                /* Muell hat Eintraege (X:\PAPIERK\PAPIERK.LST auf einer Festplatte) */
-static short muell(short i) { LPCSTR b = prg[i], q; for (q = b; *q; q++) if (*q == '\\' || *q == ':') b = q + 1; return gleichi(b, "PAPIERK.EXE"); }
+static short istprg(short i, LPCSTR n) { LPCSTR b = prg[i], q; for (q = b; *q; q++) if (*q == '\\' || *q == ':') b = q + 1; return gleichi(b, n); }
+static short muell(short i) { return istprg(i, "PAPIERK.EXE"); }
 static BYTE muellvoll(void)
 {
     short i; FINDDATA f; char p[24];
@@ -965,7 +967,7 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
         else if (p1 == CM_PWEG && lsel >= nlw) pdesk(prgn[psy[lsel - nlw]], 0);
         else if (p1 == CM_FDISK) einrichten();
         else if (p1 >= CM_ZUB && p1 < CM_ZUB + 16) { static const char *zn[] = { "UHR.EXE", "NOTIZ.EXE", "RECHNER.EXE", "OPTIONEN.EXE", "RDNET.EXE", "RDDATEI.EXE", "RDIRC.EXE", "RDSHELL.EXE", "PAPIERK.EXE", "TASKMAN.EXE", "MAUS.EXE", "SCHONER.EXE", "INSTALL.EXE", "RDEDIT.EXE", "RD2AVERW.EXE", "RDUSB.EXE" }; char p[80];
-            if (werkzeug(p, zn[p1 - CM_ZUB])) starten(p); }
+            if (p1 == CM_ZUB + 3 && werkzeug(p, "ZENTRALE.EXE")) starten(p); else if (werkzeug(p, zn[p1 - CM_ZUB])) starten(p); }
         else if (p1 == CM_SYMB || p1 == CM_LISTE) ansicht(p1 == CM_LISTE);
         else if (p1 >= CM_SORT && p1 < CM_SORT + 4) sortwahl((BYTE)(p1 - CM_SORT));
         else if (p1 == CM_VERST) { verst ^= 1; MenuCheck(mord, CM_VERST, verst); dbgh("versteckte", verst); alle_neu(); }
@@ -1026,6 +1028,8 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
       MenuEnable(msys, CM_ZUB + 13, werkzeug(u, "RDEDIT.EXE"));     /* Editor liegt auf der Programmdiskette */
       MenuEnable(msys, CM_ZUB + 14, werkzeug(u, "RD2AVERW.EXE"));   /* Softwareverwaltung (RDP-Pakete, 08.12.2026) */
       MenuEnable(msys, CM_ZUB + 15, un && werkzeug(u, "RDUSB.EXE"));   /* USB-Sticks suchen (09.12.2026) */
+      if (werkzeug(u, "ZENTRALE.EXE")) { MenuText(msys, CM_ZUB + 14, 0); MenuText(msys, CM_ZUB + 15, 0); }   /* steht im Optionen-Fenster (22.12.2026) */
+      if ((si.home[0] | 0x20) >= 'c') MenuText(msys, CM_ZUB + 12, 0);   /* Installation: nur von Diskette sichtbar */
       if (fweiter) ;                              /* Formatieren laeuft weiter, INSTALL kommt danach von RDFORMAT */
       else if (instneu && werkzeug(u, "INSTALL.EXE")) TaskExec(u, "", SW_SHOW);
       else if (werkzeug(p, "RD2.INI") && (n = ProfileGetInt(p, "System", "Installieren", 0)) >= 1 && n <= 2 && werkzeug(u, "INSTALL.EXE"))

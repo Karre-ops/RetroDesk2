@@ -47,7 +47,7 @@ VESA800.DRV     6144    7   H  VESA 800x600 256 Farben, Modus 103h (30.10.)
 VESA1024.DRV    6144    7   H  VESA 1024x768 256 Farben, Modus 105h (30.10.)
 CGA4.DRV        6144    6.5 H  (30.10.: ohne Tabellen) CGA 320x200 4 Farben, Modus 4, byteweise mit Tabellen und Assembler-Schleifen, 1,7 KB Tabellen (30.10.)
 VESA.DRV         6144    6   H  VESA 640x480 256 Farben, Modus 101h, Bankumschaltung (Punkt 9, 27.10.)
-FARBSYM.DAT     16384 0   P  farbige Symbole (16 Farben, Maske) fuer SHELL, nur bei buntem Schirm; fehlt sie: S/W; 12.11.2026: eigenes Symbol
+FARBSYM.DAT     24576 0   P  farbige Symbole (16 Farben, Maske) fuer SHELL, nur bei buntem Schirm; fehlt sie: S/W; 12.11.2026: eigenes Symbol
 VGAM.DRV         6144    6   S
 SPEAKER.DRV      2048    2   S
 ADLIB.DRV        2048    2   H
@@ -121,6 +121,7 @@ PCL.DRV          3072    3   H  HP PCL 3/5 (LaserJet ab IIP, DeskJet ab 500), 30
 TREIBER.LST      4096    0   H  Liste der Treiber (tools/mktlst.py): Bedingungen fuer Setup und Hardwareverwaltung (21.12.2026)
 RDDISK.MOD       4096    4   P  Laufwerkszugriff fuer RDFORMAT/RD2SETUP: INT 13h, INT 21h IOCTL 44xxh, 60h, INT 25h/26h (24.10.)
 RDHW.MOD         5120    7   P  Hardwareverwaltung: TREIBER.LST lesen, Bedingungen, pruefe(), Installieren/Entfernen (H4, 21.12.2026)
+ZENTRALE.EXE    12288   12   P  Optionen-Fenster: sieben Bereiche, startet die Programme dazu (22.12.2026)
 HWVERW.EXE      12288   14   P  Hardwareverwaltung: erkennen, installieren, entfernen, Modus der Karte (H4, 21.12.2026)
 RDFDISK.EXE     40960    0   P  Partitionieren (GPL v2, aus Free FDISK)
 RDFORMAT.EXE    73728    0   P  Formatieren Disketten und Festplatte: FreeDOS FORMAT 0.92a (GPL v2) mit RD2-Oberflaeche; englische FreeDOS-Texte bleiben fuers Protokoll (24.10., Karsten: Option 1, 72 KB)
@@ -167,8 +168,8 @@ RD32M0.OBJ       2048    0   Z  SDK RD2/32: Startcode fuer 32-Bit-Module (.M32)
 RD32API.OBJ     43008    0   Z  SDK RD2/32: alle einfachen API-Funktionen (tools/mk32api.py, Stufe 4b)
 FEN32.EXE       16384    0   Z  Beispiel RD2/32 Stufe 4b: Fenster, Zeichnen, Puffer-Bitmap, Dialog, Datei, zwei Tasks (test/rd32.sh)
 RD32STUB.OBJ     2048    0   Z  SDK RD2/32: 16-Bit-Vorspann (laedt RD32.MOD), unter DOS: RDRC ... /32:BILD.B32
-RD3D.LIB        16384    0   Z  SDK RD2/32: RD3D Software-3D (PLAN_32BIT Schritt 5a): Dreiecke, Z-Puffer, Textur, Gouraud, Nebel, Alpha, Vollbild/Fenster
-WUERFEL.EXE     21504    0   Z  Beispiel RD3D: drehender Wuerfel, Selbsttest Z/Alpha/Nebel (test/rd3d.sh)
+RD3D.LIB        28672    0   Z  SDK RD2/32: RD3D Software-3D (PLAN_32BIT Schritt 5a): Dreiecke, Z-Puffer, Textur, Gouraud, Nebel, Alpha, Vollbild/Fenster
+WUERFEL.EXE     32768    0   Z  Beispiel RD3D: drehender Wuerfel, Selbsttest Z/Alpha/Nebel (test/rd3d.sh)
 SCHUTZ32.EXE     8192    0   Z  Beispiel RD2/32: Zeitscheiben und Absturzschutz (test/rd32.sh)
 GESAMT32.EXE    16384    0   Z  Test RD2/32: wie GESAMT.EXE, dazu neunmal Kind mit TaktSet per TaskKill (test/gesamt.sh)
 RD32C.LIB       40960    0   Z  SDK RD2/32: C-Laufzeit (string, stdlib, stdio, printf mit Gleitkomma, sscanf, time), Header in SDK32\RD32C

@@ -260,6 +260,17 @@ Zu klären:
 - `HV_PCI` ist gebaut, aber ungeprüft, weil es noch keinen Treiber mit PCI-Bedingung gibt (kommt mit `S3.DRV`).
 - Enter im Dialog schließt ihn, statt den gewählten Eintrag zu installieren.
 
+## Optionen-Fenster (22.12.2026)
+
+`ZENTRALE.EXE` (`apps/zentrale`, Programmdiskette) bündelt alle Einstellungen in sieben Bereichen: Anzeige, Klang, Eingabe,
+Geräte, Netzwerk, Programme, System. Jeder Eintrag startet ein vorhandenes Programm (`OPTIONEN.EXE` mit der Nummer der Karte,
+`HWVERW`, `RD2AVERW`, `RDNET`, `RDUSB`, `JOYSTICK`, `LAUT`, `RDSETUP`, `TASKMAN`, `INSTALL`). Was fehlt, steht nicht in der Liste.
+- Aufruf: Symbol „Optionen“ (Logo A) auf dem Schreibtisch und RD-Menü „Optionen...“. Fehlt `ZENTRALE.EXE` (nur Systemdiskette),
+  öffnet das Menü wie bisher `OPTIONEN.EXE`, und Softwareverwaltung und USB-Suche bleiben im RD-Menü.
+- „Installation auf Festplatte...“ steht im RD-Menü nur noch, wenn RD2 von Diskette läuft.
+- Das Symbol legen INSTALL und RD2SETUP mit einer neuen `PROGRAMM.LST` an, vorhandene Installationen bekommen es nicht von selbst.
+- Logos und Symbole: `tools/logo/` (Logo A und B, Symbole der Bereiche), Test `test/zentrale.sh`.
+
 ## Reihenfolge
 
 | Schritt | Inhalt |

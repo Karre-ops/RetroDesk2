@@ -1,7 +1,9 @@
+<p align="center"><img src="docs/bilder/logo.png" width="192" height="192" alt="Logo von RetroDesk 2: ein alter Monitor mit dem Schriftzug RD2"></p>
+
 # RetroDesk 2
 
 Grafische Mehrprogramm-Oberfläche und DOS-kompatibles System für PCs vom 8088 mit 512 KB und Diskettenlaufwerk
-bis zum Pentium. CGA, Hercules, EGA, VGA und VESA, Maus, AdLib und Sound Blaster, Drucker (9 und 24 Nadeln, PCL),
+bis zum Pentium. CGA, Hercules, EGA, VGA und VESA, beschleunigt auf S3-Karten (ab 386, bisher nur im Emulator geprüft), Maus, AdLib und Sound Blaster, Drucker (9 und 24 Nadeln, PCL),
 Netz über Paketreiber (FTP, IRC, Netzzeit). Ab 386 zusätzlich 32-Bit-Programme (RD2/32) und FAT32. Läuft ab DOS 5,
 bringt den FreeDOS-Kern mit, keine Festplatte nötig.
 
@@ -11,8 +13,9 @@ Unter [Releases](../../releases), je Verteilform eine Datei:
 
 | Datei | Für |
 |---|---|
-| `RD2_XT_360KB.ZIP` | 8088 bis 286: vier 360-KB-Disketten |
-| `RD2_386_144MB.ZIP` | ab 386: zwei 1,44-MB-Disketten mit RD2/32 und FAT32 |
+| `RD2_XT_360KB.ZIP` | 8088 bis 286: fünf 360-KB-Disketten |
+| `RD2_XT_720KB.ZIP` | 8088 bis 286 mit 3,5-Zoll-Laufwerk: fünf 720-KB-Disketten (eine davon nur ab 386) |
+| `RD2_386_144MB.ZIP` | ab 386: vier 1,44-MB-Disketten mit RD2/32 und FAT32 |
 | `RD2_HDD.ZIP` | jeder PC mit DOS 5: Ordner zum Kopieren, Installation mit `RD2INST` |
 | `RD2_CD.ISO`, `RD2_USB.ZIP` | Start von CD oder USB-Stick |
 
@@ -23,7 +26,7 @@ Von Diskette, CD oder Stick starten und im Setup „I“ wählen. Einzelheiten i
 | Ordner | Inhalt |
 |---|---|
 | `src/` | System: `kern` (RD2.EXE), `gdi`, `user`, `ctl`, `shell`, `drv`, `snd`, `net`, `prn`, `rd32`, `disk` (FORMAT, FDISK, SYS auf FreeDOS-Grundlage), `setup`, `lng` |
-| `apps/` | Programme: Editor, Rechner, ZIP, Netz, Uhr, Optionen, Taskmanager und weitere |
+| `apps/` | Programme: Editor, Rechner, ZIP, Netz, Uhr, Optionen, Hardware- und Softwareverwaltung, Taskmanager und weitere |
 | `sdk/` | Header, Startcode und Bibliotheken für eigene Programme in C, Pascal und 32 Bit |
 | `tools/` | Bauwerkzeuge, Diskettensatz (`mkset.sh`), Verteilformen (`mkverteil.sh`), Größengrenzen (`budget.txt`) |
 | `test/` | automatische Tests in QEMU und DOSBox, Referenzbilder in `test/ref/` |
@@ -51,6 +54,7 @@ bash test/voll.sh         # voller Testsatz, Ergebnis in obj/voll/ERGEBNIS.txt
 
 Dokumentation: [Spezifikation](docs/SPEC.md), [Funktionsliste](docs/FUNKTIONEN.md), [SDK](docs/SDK.TXT)
 ([English](docs/SDK_EN.TXT)), [Hilfe-Format](docs/HILFE.md), [Softwareverwaltung und RDP-Pakete](docs/SOFTWAREVERWALTUNG.md),
+[Hardwareverwaltung](docs/HARDWARE.md), [Kartentreiber](docs/TREIBER2.md), [S3-Karten](docs/S3.md),
 offener Plan [DOS-Fenster per V86](docs/PLAN_V86.md).
 
 ## Lizenz

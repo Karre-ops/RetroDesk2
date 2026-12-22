@@ -1,0 +1,32 @@
+                                
+ ############################## 
+ #............................# 
+ #g##########################g# 
+ #g#bbbbbbbbbbbbbbbbbbbbbbbb#g# 
+ #g#bb........bbbbbbbbbbb..b#g# 
+ #g#bbbbbbbbbbbbbbbbbbbbbbbb#g# 
+ #g#cccccccccccccccccccccccc#g# 
+ #g#cccccccccccccccccccccccc#g# 
+ #g#cc....cc....cccyyycccccc#g# 
+ #g#cc.ccc.c.ccc.cycccyccccc#g# 
+ #g#cc.ccc.c.ccc.cccccyccccc#g# 
+ #g#cc....cc.ccc.ccccycccccc#g# 
+ #g#cc.c.ccc.ccc.cccyccccccc#g# 
+ #g#cc.cc.cc.ccc.ccycccccccc#g# 
+ #g#cc.ccc.c.ccc.cyccccccccc#g# 
+ #g#cc.ccc.c....ccyyyyyccccc#g# 
+ #g#cccccccccccccccccccccccc#g# 
+ #g#cccccccccccccccccccccccc#g# 
+ #g##########################g# 
+ #gggggggggggggggggggggggggggg# 
+ #gggggggggggggggggggggggGGGgg# 
+ ############################## 
+            #dddddd#            
+            ########            
+      ####################      
+      #gggggggggggggggggg#      
+      #gggggggggggg#####g#      
+      #gggggggggggggggggg#      
+      ####################      
+                                
+                                

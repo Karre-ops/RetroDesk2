@@ -6,7 +6,8 @@
  * Farben: 256 Eintraege = 16 Rampen (R3dRampe) zu je 16 Helligkeiten. Helligkeit 0 ist die Nebelfarbe, 15 die volle
  * Farbe. Texel = Rampe * 16 + Helligkeit. Im Fenster wird auf die feste Systempalette abgebildet, in 15/16/24/32 Bit
  * beim Zeigen ueber eine Tabelle in Echtfarben umgesetzt (die 256 Farben ohne Palette, 23.11.2026).
- * Treiber austauschbar (R3DDRV): Software jetzt; Glide (3dfx) und eigene Treiber folgen (PLAN_32BIT). */
+ * Treiber austauschbar (R3DDRV): Software und S3 ViRGE (RD3DS3.C, 22.12.2026: Vollbild, RD3D waehlt dann 15 Bit); Glide
+ * (3dfx) und weitere folgen (PLAN_32BIT). */
 #ifndef RD3D_H
 #define RD3D_H
 #include "RD2_32.H"
@@ -50,6 +51,7 @@ struct R3D {
     BYTE map[256]; RDBUF buf; WORD dbpp;          /* Fenster: Abbildung auf die Systempalette */
     const R3DDRV *drv; DWORD bilder;
     WORD bpp; DWORD tc[256];                       /* Vollbild: Farbtiefe; ab 15 Bit Farbnummer -> Bildpunkt */
+    WORD texnr;                                    /* zaehlt R3dTextur: der Treiber merkt daran neue Texturen */
 };
 
 R3D  *R3dOpen(WORD art, HWND fenster, WORD w, WORD h);   /* Vollbild: vorher ScreenAcquire; w,h nur fuer Fenster */
