@@ -668,22 +668,26 @@ DWORD RDEXPORT c_Dialog(HWND h, WORD msg, WORD p1, DWORD p2)
 
 /* ---- Klassen anmelden --------------------------------------------------------------- */
 #define EXP_KLASSEN 0x22                           /* Export-Nummer von c_Button, dann der Reihe nach */
-static const char * const kn[] = { CL_BUTTON, CL_CHECK, CL_RADIO, CL_STATIC, CL_GROUP, CL_EDIT, "RDDIALOG", CL_LIST, CL_PROGRESS };
-static const char * const kx[] = { CL_TEXT, CL_COMBO, CL_SCROLL, CL_REGISTER, CL_TABELLE, CL_BAUM, CL_LEISTE };   /* 0..3 RDCTLX, 4..6 RDLISTE */
+/* Namen hintereinander statt Zeigertabellen: 8 Bytes je Eintrag gespart (22.12.2026) */
+#define KN 9
+static const char kn[] = CL_BUTTON "\0" CL_CHECK "\0" CL_RADIO "\0" CL_STATIC "\0" CL_GROUP "\0" CL_EDIT "\0RDDIALOG\0" CL_LIST "\0" CL_PROGRESS;
+static const char kx[] = CL_TEXT "\0" CL_COMBO "\0" CL_SCROLL "\0" CL_REGISTER "\0" CL_TABELLE "\0" CL_BAUM "\0" CL_LEISTE;   /* 0..3 RDCTLX, 4..6 RDLISTE */
+static LPCSTR ueber(LPCSTR s) { while (*s) s++; return s + 1; }
+static LPCSTR nter(LPCSTR s, WORD n) { while (n--) s = ueber(s); return s; }
 static int gl(LPCSTR a, LPCSTR b) { while (*a && *a == *b) a++, b++; return *a == *b; }
 void RDEXPORT c_CtlInit(LPCSTR kl)
 {
     WNDCLASS wc; HMOD m; WORD i, j, a;
     if (!(m = ModLoad("RDCTL.MOD"))) return;      /* schon geladen: nur Zaehler */
-    for (i = 0; i < sizeof kn / sizeof kn[0]; i++) {
-        wc.name = kn[i]; wc.proc = (WNDPROC)ModProc(m, EXP_KLASSEN + i); wc.stil = CS_SYSTEM; wc.daten = 0;
+    for (i = 0; i < KN; i++) {
+        wc.name = nter(kn, i); wc.proc = (WNDPROC)ModProc(m, EXP_KLASSEN + i); wc.stil = CS_SYSTEM; wc.daten = 0;
         wc.inst = 0; wc.symbol = 0; wc.hinter = i == 4 || i == 6 ? C_WHITE : RD_NOBG;   /* nur GROUP und der Dialog fuellen nicht selbst */
         if (wc.proc) RegisterClass(&wc);
     }
     ModFree(m);
-    for (j = 0; kl && j < 7; j++) if (gl(kl, kx[j])) {    /* stehen in eigenen Modulen */
+    for (j = 0; kl && j < 7; j++) if (gl(kl, nter(kx, j))) {    /* stehen in eigenen Modulen */
         a = j < 4 ? 0 : 4; wc.hinter = a ? C_WHITE : RD_NOBG; if (!(m = ModLoad(a ? "RDLISTE.MOD" : "RDCTLX.MOD"))) return;
-        for (i = 0; i < (WORD)(a ? 3 : 4); i++) { wc.name = kx[a + i]; wc.proc = (WNDPROC)ModProc(m, (a ? 2 : 3) + i); wc.inst = i ? 0 : (0x8000 | m); if (wc.proc) RegisterClass(&wc); }
+        for (i = 0; i < (WORD)(a ? 3 : 4); i++) { wc.name = nter(kx, a + i); wc.proc = (WNDPROC)ModProc(m, (a ? 2 : 3) + i); wc.inst = i ? 0 : (0x8000 | m); if (wc.proc) RegisterClass(&wc); }
         return;                                   /* Referenz behalten (verwerfbar bleibt es), RDUSER gibt sie am Ende frei */
     }
 }
@@ -691,7 +695,6 @@ void RDEXPORT c_CtlInit(LPCSTR kl)
 /* ---- Dialog aus Vorlage ------------------------------------------------------------ */
 /* Vorlage wie RT_DIALOG: DWORD stil, short x,y,w,h, WORD n, Titel\0, je Element
    Klasse\0 Text\0 WORD id, short x,y,w,h, DWORD stil. Masse in Dialogeinheiten. */
-static LPCSTR ueber(LPCSTR s) { while (*s) s++; return s + 1; }
 static void mass(short *cw, short *ch) { HDC d = GetDC(0); *cw = 8; *ch = 16; if (d) { *cw = TextWidth(d, "0", 1); *ch = GetCaps(d, CAPS_TEXTH); ReleaseDC(0, d); } }
 static void elemente(HWND dlg, const BYTE FAR *v, HINST inst, DWORD st)   /* Elemente der Vorlage v anlegen */
 {
@@ -817,8 +820,8 @@ static void kernt(char *d, WORD n) { LPCSTR t = StrGet(0, n); WORD c = 0; while 
 short RDEXPORT c_MsgBox(HWND owner, LPCSTR text, LPCSTR titel, WORD fl)
 {
     HMEM hm; BYTE FAR *v, FAR *p; short FAR *q; HDC d; short cw, tw, zw, zeilen, w, h, bx, n, i; LPCSTR s;
-    static const WORD knr[6][4] = { { 2 }, { 2, 3 }, { 4, 5, 3 }, { 4, 5 }, { 4, 17, 5, 3 }, { 4, 17, 5 } };   /* Texte in DE.LNG */
-    static const WORD kid[6][4] = { { ID_OK }, { ID_OK, ID_CANCEL }, { ID_YES, ID_NO, ID_CANCEL }, { ID_YES, ID_NO }, { ID_YES, ID_ALLE, ID_NO, ID_CANCEL }, { ID_YES, ID_ALLE, ID_NO } };
+    static const BYTE knr[6][4] = { { 2 }, { 2, 3 }, { 4, 5, 3 }, { 4, 5 }, { 4, 17, 5, 3 }, { 4, 17, 5 } };   /* Texte in DE.LNG */
+    static const BYTE kid[6][4] = { { ID_OK }, { ID_OK, ID_CANCEL }, { ID_YES, ID_NO, ID_CANCEL }, { ID_YES, ID_NO }, { ID_YES, ID_ALLE, ID_NO, ID_CANCEL }, { ID_YES, ID_ALLE, ID_NO } };
     WORD j, k = fl & 7, art = k == MB_YESNO ? 3 : k == MB_YESNOCANCEL ? 2 : k == MB_OKCANCEL ? 1 : k == MB_YESALLNOCANCEL ? 4 : k == MB_YESALLNO ? 5 : 0, dn = art >= 4 ? 2 : 1;   /* dn: Platz von Nein */
     char kt[4][16]; short erg;
     if (!text) text = "";

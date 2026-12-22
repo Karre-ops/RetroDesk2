@@ -857,7 +857,49 @@ static void formatieren(void)                     /* Laufwerksmenue: Formatieren
     if (!TaskExec(p, c, SW_SHOW)) { fmt(buf, StrGet(inst, 3), p, 0); MsgBox(0, buf, "RD", MB_OK | MB_ERROR); }
 }
 static void lwinfo(void) { FILEJOB a; char o[4]; o[0] = lw[lsel]; o[1] = ':'; o[2] = '\\'; o[3] = 0; eigen(FJ_PROPS, &a, o); }
-static void info(void) { short wh[2]; wh[0] = W; wh[1] = H; shx(1, (LPSTR)wh, 0, 0); }   /* Prozessor, Takt, Speicher, DOS, Grafik, Sound */
+/* Logo B2 (22.12.2026): 52 Rechtecke statt eines Bildes, in jeder Aufloesung und Farbtiefe; Startbild und Info-Fenster */
+#include "LOGO.H"
+static void logo(HDC d, short x, short y, short m)   /* 64 * m Punkte breit, bei 200 Zeilen halb so hoch */
+{
+    static const COLOR f[6] = { C_BLACK, C_WHITE, RGB(0,0,170), RGB(0,170,170), RGB(255,255,85), C_WHITE };
+    BYTE bunt = GetCaps(d, CAPS_FARBEN) > 2, k = H <= 200; const BYTE *p = logo_r[0]; WORD i; RECT r;
+    for (i = 0; i < sizeof logo_r / 5; i++, p += 5) {
+        if (!bunt && p[4] == 3) continue;             /* s/w: Flaeche ist schon weiss */
+        r.l = x + p[0] * m; r.r = r.l + p[2] * m; r.t = y + (p[1] * m >> k); r.b = y + ((p[1] + p[3]) * m >> k); if (r.b == r.t) r.b++;
+        SetBrush(d, bunt ? f[p[4]] : p[4] == 1 ? C_WHITE : C_BLACK, PAT_SOLID); FillRect(d, &r);   /* s/w: Schrift schwarz auf weiss */
+    }
+}
+static void startbild(HDC d)                       /* steht, bis der Schreibtisch sich das erste Mal zeichnet; wartet nicht */
+{
+    SYSINFO si; short m, h, b; RECT r;
+    KernInfo(&si); m = H >= 400 && si.cpu >= CPU_286 ? 2 : 1; h = H <= 200 ? 32 : 64 * m; b = 64 * m + 48;   /* 8088: klein, damit der Start nicht laenger dauert */
+    r.l = (W - b) / 2; r.r = r.l + b; r.t = (H - h - th - 24) / 2; r.b = r.t + h + th + 24;
+    SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &r);   /* der Schirm ist noch schwarz */
+    logo(d, (short)((W - 64 * m) / 2), (short)(r.t + 8), m);
+    r.t += h + 15; SetTextColor(d, C_BLACK); SetBkColor(d, C_WHITE); TextBox(d, &r, "RetroDesk 2", TB_CENTER);
+}
+static LPCSTR itext;
+static DWORD RDEXPORT logoproc(HWND w, WORD msg, WORD p1, DWORD p2)   /* Steuerelement im Info-Dialog (DIALOG 10): Logo und Text */
+{
+    PAINT ps; HDC d; RECT r;
+    if (msg != M_PAINT) return DefWindowProc(w, msg, p1, p2);
+    if ((d = BeginPaint(w, &ps)) != 0) {
+        GetClientRect(w, &r); SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &r); logo(d, 0, 0, 1);
+        r.l = 76; SetTextColor(d, C_BLACK); SetBkColor(d, C_WHITE); if (itext) TextBox(d, &r, itext, TB_WRAP);
+    }
+    EndPaint(w, &ps); return 0;
+}
+static void info(void)                             /* Prozessor, Takt, Speicher, DOS, Grafik, Sound: Text von SHELLX */
+{
+    short wh[2]; HMEM h = MemAlloc(640, MEM_MOVABLE); LPSTR t;
+    if (!h || !(t = (LPSTR)MemLock(h))) return;
+    wh[0] = W; wh[1] = H;
+    if (shx(1, (LPSTR)wh, t, 640) != 0xFFFF) {
+        if (W < 480) MsgBox(GetActive(), t, StrGet(inst, 5), MB_OK | MB_INFO);   /* 320 Punkte: kein Platz neben dem Text */
+        else { itext = t; DialogRun(inst, 10, GetActive(), 0, 0); itext = 0; }
+    }
+    MemUnlock(h); MemFree(h);
+}
 /* ---- Lautstaerke (09.12.2026): Lautsprecher links neben der Uhr, Klick startet den Schieberegler LAUT.EXE.
    RD2.INI [System] Lautstaerke= 0..100 (Prozent); RDSND liest sie beim Laden. LAUT meldet Aenderungen mit M_TRAY 1. */
 static short lx = -100; static BYTE lproz = 100;
@@ -1002,7 +1044,7 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
         char p[80]; short f = werkzeug(p, "RD2.INI") ? ProfileGetInt(p, "Farben", "Schreibtisch", -1) : -1;
         dvorn = dhint = f >= 0 && f < 16 ? f16[f] : RGB(0, 128, 128);
     }
-    ReleaseDC(0, d);
+    startbild(d); ReleaseDC(0, d); dbg("Startbild");
     mh = th + 4; ih = H <= 200 ? 16 : 32; zh = ih + th + 6;
     { DWORD r = u2f(0xD500, 0, 0); if ((BYTE)r == 0xFF) { ue = (BYTE)(r >> 16); un = (BYTE)(r >> 24); } }   /* RDUSB.SYS geladen? */
     lwlesen();                                    /* nur Typ, keine Diskette anfassen */
@@ -1010,6 +1052,8 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
     wc.name = "RDDesk"; wc.proc = deskproc; wc.stil = CS_DBLCLKS; wc.daten = 0; wc.inst = inst; wc.symbol = 0; wc.hinter = RD_NOBG;   /* beide fuellen selbst (ps.neu) */
     RegisterClass(&wc);
     wc.name = "RDOrdner"; wc.proc = ordproc;
+    RegisterClass(&wc);
+    wc.name = "RDLOGO"; wc.proc = logoproc; wc.stil = 0;
     RegisterClass(&wc);
     desk = CreateWindow("RDDesk", "RD", WS_DESKTOP | WS_VISIBLE, 0, mh, W, H - mh, 0, 0, inst);
     if (!desk) return 1;

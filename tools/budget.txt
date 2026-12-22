@@ -60,7 +60,7 @@ SYS16.FNT        4608    0   S
 DE.LNG           4096    2   S
 EN.LNG           4096    0   S
 SHELL.EXE        40960 32.25 S  (09.12.2026: 32 KB fuer den Lautsprecher in der Menueleiste, 32,25 KB fuer USB-Laufwerke und Menue "USB-Sticks suchen") Desktop, Dateimanager (Teile verwerfbar) (29.10.: 31 KB fuer Sortieren, Programme-Zuordnung, Editor im RD-Menue; 08.12.2026: 31,5 KB fuer Menue RD2-Programme und RDP-Zuordnung der Softwareverwaltung)
-SHELLX.MOD       3072    3   S  Info-Fenster der SHELL (verwerfbar, 30.10.); Eigenschaften und Suchen seit 17.12.2026 in RDEIGEN.MOD
+SHELLX.MOD       4096    4   S  (22.12.2026: neues Info-Fenster mit RAM, HDD, FPU und Texten in beiden Sprachen; +1 KB Systemdiskette, dafuer LIZENZ.TXT unter 2 KB) Info-Fenster der SHELL (verwerfbar, 30.10.); Eigenschaften und Suchen seit 17.12.2026 in RDEIGEN.MOD
 LAUT.EXE         4096    7   P  Lautstaerkeregler: die Shell startet ihn per Klick auf den Lautsprecher in der Menueleiste (09.12.2026)
 UHR.EXE          9216 12   P  Zubehoer (4 KB Stapel: Nachladen laeuft darauf), Netzzeit per SNTP (Datumsrechnung mit long: +2,6 KB); 12.11.2026: eigenes Symbol
 NOTIZ.EXE       10240   10   P  Zubehoer
@@ -126,7 +126,7 @@ HWVERW.EXE      12288   14   P  Hardwareverwaltung: erkennen, installieren, entf
 RDFDISK.EXE     40960    0   P  Partitionieren (GPL v2, aus Free FDISK)
 RDFORMAT.EXE    73728    0   P  Formatieren Disketten und Festplatte: FreeDOS FORMAT 0.92a (GPL v2) mit RD2-Oberflaeche; englische FreeDOS-Texte bleiben fuers Protokoll (24.10., Karsten: Option 1, 72 KB)
 # Summen
-@SYSTEM_DISK   358400        (17.12.2026: 350 KB fuer RDKOPIE.MOD und Dateitypen, mit DOS 5 bleiben 4 KB fuer RD2.INI/RD2.STA) 360-KB-Systemdiskette: S-Dateien + DOS 5 (@DOS) hoechstens 343 KB (01.11.: +1 KB Lizenzzeile im Info-Fenster) (27.10. Karsten: 360 KB ausnutzen, Rest fuer RD2.INI/RD2.STA); vorher 302 KB (27.10.: +1 KB farbige Symbole, +1 KB RD2SETUP Mehrdisketten), Rest (>= 50 KB) fuer RD2.INI, RD2.STA, Daten
+@SYSTEM_DISK   359424        (22.12.2026: +1 KB fuer SHELLX.MOD, ausgeglichen durch LIZENZ.TXT: auf der echten Diskette bleiben 4 KB) (17.12.2026: 350 KB fuer RDKOPIE.MOD und Dateitypen, mit DOS 5 bleiben 4 KB fuer RD2.INI/RD2.STA) 360-KB-Systemdiskette: S-Dateien + DOS 5 (@DOS) hoechstens 343 KB (01.11.: +1 KB Lizenzzeile im Info-Fenster) (27.10. Karsten: 360 KB ausnutzen, Rest fuer RD2.INI/RD2.STA); vorher 302 KB (27.10.: +1 KB farbige Symbole, +1 KB RD2SETUP Mehrdisketten), Rest (>= 50 KB) fuer RD2.INI, RD2.STA, Daten
 @DOS            73728        DOS 5: IO.SYS + MSDOS.SYS (kein COMMAND.COM, SHELL=RD2.EXE), je auf 1-KB-Cluster gerundet (28.10.: CTMOUSE entfaellt, RDMAUS zaehlt als S-Datei)
 ICO2RDB.EXE     15360    0   D  SDK: Windows-Symbole (.ICO) in RD2-Symbole (RDB) umwandeln (17.12.2026)
 RDRC.EXE        26624    0   D  SDK: Ressourcen-Compiler und Linker (DOS-Fassung von rdrc.py + rd2link.py, byte-gleich, test/rdrc.sh) (28.10.); 29.10.: +2 KB fuer /PAS (Vorspann fuer Pascal-Programme)

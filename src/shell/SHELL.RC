@@ -118,26 +118,21 @@ MENU 5
     ITEM "&Neu einlesen"       201
   ENDE
 ENDE
+; Info mit Logo B2: RDLOGO zeichnet SHELL.C
+DIALOG 10 "Info" 0 0 232 168
+  EIGEN    "RDLOGO"  -1  8  6 220 138
+  BUTTON   "OK"  1  96 148 40 14 STANDARD
+ENDE
 TEXTE
-  1 "RetroDesk 2.4, API %s"
   2 "RetroDesk 2 beenden?"
   97 "RetroDesk 2 beenden? Offene Programme werden geschlossen, ungespeicherte énderungen gehen verloren."
-  98 "\n\n(c) 2026 Karsten. Freie Software unter der\nGPL v2 oder spÑter, ohne GewÑhrleistung."
   3 "Programm konnte nicht gestartet werden:\n%s"
   4 "Laufwerk %s ist nicht bereit."
   5 "Info"
   6 "Fehler bei %s (Code %s)"
   20 "Zu wenig Speicher fÅr %s.\nFrei: %s KB. Bitte andere Programme beenden."
-  21 "\nProzessor: "
-  22 "\nKoprozessor: "
-  23 "\nSpeicher: "
-  24 " KB, frei: "
-  25 "\nGrafik: "
-  26 "keiner"
-  27 "\nSound: "
   28 "(leer)"
   29 "Es kînnen hîchstens 12 Programme\nangeheftet sein."
-  30 "im Prozessor"
   40 "MÅll"
   41 "%s braucht, was hier fehlt:\n%s"
   42 "einen schnelleren Prozessor"
@@ -270,26 +265,21 @@ MENU 5
     ITEM "&Refresh"            201
   ENDE
 ENDE
+; Info mit Logo B2: RDLOGO zeichnet SHELL.C
+DIALOG 10 "About" 0 0 232 168
+  EIGEN    "RDLOGO"  -1  8  6 220 138
+  BUTTON   "OK"  1  96 148 40 14 STANDARD
+ENDE
 TEXTE
-  1 "RetroDesk 2.4, API %s"
   2 "Exit RetroDesk 2?"
   97 "Exit RetroDesk 2? Open programs will be closed, unsaved changes are lost."
-  98 "\n\n(c) 2026 Karsten. Free software under the\nGPL v2 or later, with no warranty."
   3 "Could not start program:\n%s"
   4 "Drive %s is not ready."
   5 "About"
   6 "Error with %s (code %s)"
   20 "Not enough memory for %s.\nFree: %s KB. Please close other programs."
-  21 "\nProcessor: "
-  22 "\nCoprocessor: "
-  23 "\nMemory: "
-  24 " KB, free: "
-  25 "\nGraphics: "
-  26 "none"
-  27 "\nSound: "
   28 "(empty)"
   29 "At most 12 programs\ncan be pinned."
-  30 "built into CPU"
   40 "Trash"
   41 "%s needs what is missing here:\n%s"
   42 "a faster processor"

@@ -14,6 +14,7 @@ Quelltext (CP437, ; leitet Kommentare ein, "..." mit \\t \\n \\" \\\\):
 
 Stile: Namen aus sdk/RD2.H (WS_*, ES_*), STANDARD = ES_DEFAULT, AN = ES_CHECKED, GRAU = WS_DISABLED,
 oder Zahlen. Klassen: BUTTON CHECK RADIO STATIC EDIT TEXT LIST COMBO SCROLL PROGRESS GROUP.
+  EIGEN "KLASSE" id x y w h: Steuerelement einer Fensterklasse, die das Programm selbst angemeldet hat.
 
 .RES (nur fuer rd2link.py): "RDR1", WORD anzahl, je Eintrag WORD typ, nr, sprache, flags, DWORD laenge, Daten."""
 import sys, os, re, struct
@@ -26,7 +27,7 @@ B_KLANG = dict(LAUTSPRECHER=1, OPL2=2, ADLIB=2, OPL3=4, PCM=8, MIDI=16)
 B_3D = dict(SOFTWARE=1, BESCHLEUNIGER=2)
 LANG = dict(DE=0x0407, EN=0x0409, ALLE=0)
 MF_POPUP, MF_SEP, MF_END, MF_GRAY, MF_CHECK = 1, 2, 4, 8, 16
-KLASSEN = "BUTTON CHECK RADIO STATIC EDIT TEXT LIST COMBO SCROLL PROGRESS GROUP REGISTER".split()
+KLASSEN = "BUTTON CHECK RADIO STATIC EDIT TEXT LIST COMBO SCROLL PROGRESS GROUP REGISTER EIGEN".split()
 OHNE_TEXT = ("EDIT", "TEXT", "LIST", "COMBO", "SCROLL", "PROGRESS")
 
 def defines():
@@ -141,6 +142,7 @@ def uebersetze(pfad):
                     elif k in OHNE_TEXT: s = b"\0"
                     else: raise Fehler(f"{k} braucht einen Text")
                     if len(z) < i + 5: raise Fehler("Element: id x y w h")
+                    if k == "EIGEN": k, s = s[:-1].decode("cp437"), b"\0"
                     id_ = zahl(z[i]); ex, ey, ew, eh = (zahl(v) for v in z[i + 1:i + 5])
                     es = stil(z[i + 5:], defs) | defs["WS_CHILD"] | defs["WS_VISIBLE"]
                     el.append(k.encode() + b"\0" + s + struct.pack("<HhhhhI", id_ & 0xFFFF, ex, ey, ew, eh, es))
