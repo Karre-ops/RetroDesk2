@@ -242,6 +242,33 @@ typedef struct {
     BYTE  bedfrei;                                /* 0 */
     WORD  bed1, bed2;                             /* Werte zu bed */
 } HWBESCHR;
+
+/* ---- Hardwareverwaltung: RDHW.MOD (docs/HARDWARE.md, H4, 21.12.2026) ------------------------------------------------
+ * Liest TREIBER.LST, prueft Bedingungen und ruft pruefe() nur dort, wo sie passen. Aufruf ueber ModLoad("RDHW.MOD") und
+ * ModProc(m, nr); die Typen unten.
+ *   1 HWSUCHE  WORD HwSuche(LPCSTR quelle, HWFUND FAR *f, WORD max, WORD art)   Anzahl; 0 und LastError: Liste fehlt
+ *   2 HWINST   WORD HwInstall(LPCSTR quelle, HWFUND FAR *f)   0 = ok; kopiert und traegt in RD2.INI ein
+ *   3 HWWEG    WORD HwEntfernen(HWFUND FAR *f)                0 = ok; nicht bei Grundtreibern und dem gewaehlten
+ *   4 HWMODI   WORD HwModi(LPCSTR datei, KMODE FAR *m, WORD max)   Modi eines installierten Kartentreibers
+ * quelle ist ein Ordner mit TREIBER.LST und den Treibern, etwa "A:\TREIBER". */
+#define HA_RISKANT 0x0001                         /* art: auch riskante Pruefungen (nach Rueckfrage) */
+#define HS_DA      0                              /* status: gefunden */
+#define HS_NICHT   1                              /* Bedingung passt nicht, CPU zu klein oder pruefe findet nichts */
+#define HS_OFFEN   2                              /* nicht geprueft: von Hand, riskant ohne HA_RISKANT, Treiber fehlt */
+#define HI_DATEI   0x01                           /* inst: liegt im RD2-Ordner */
+#define HI_GEWAEHLT 0x02                          /* inst: in RD2.INI gewaehlt */
+typedef struct {
+    char  datei[13];
+    BYTE  bereich, erkennung, bed;                /* wie HWBESCHR */
+    WORD  flags;
+    BYTE  status, inst;                           /* HS_*, HI_* */
+    char  name[32], abschnitt[12], schluessel[12], wert[12];
+    char  text[32];                               /* was pruefe meldet ("A220 I5 D1") */
+} HWFUND;
+typedef WORD (RDAPI *HWSUCHE)(LPCSTR quelle, HWFUND FAR *f, WORD max, WORD art);
+typedef WORD (RDAPI *HWINST)(LPCSTR quelle, HWFUND FAR *f);
+typedef WORD (RDAPI *HWWEG)(HWFUND FAR *f);
+typedef WORD (RDAPI *HWMODI)(LPCSTR datei, KMODE FAR *m, WORD max);
 #pragma pack(pop)
 
 #endif /* RD2DRV_H */

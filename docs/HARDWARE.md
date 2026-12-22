@@ -229,6 +229,37 @@ Grund: Alle Treiber von Diskette zu laden, um sie zu fragen, dauert auf dem XT g
   SVGA16 `HV_VBE`; CGA4, BOCHS, AdLib, SB `HV_KEINE` (BOCHS mit `HF_386`). S3 bekommt `HV_PCI` mit 5333h.
 - Test `test/treiberliste.sh` (ohne Emulator).
 
+## H4: Umsetzung (21.12.2026)
+
+- **`RDHW.MOD`** (`src/hw/RDHW.C`, Programmdiskette, verwerfbar) bietet vier Ausfuhren (Typen in `sdk/RD2DRV.H`):
+  1. `HwSuche(quelle, f, max, art)`: liest `<quelle>\TREIBER.LST`, prüft CPU und Bedingung selbst und lädt einen
+     Treiber nur, wenn beides passt. `HE_HAND` wird nie geladen, `HE_RISKANT` nur mit `HA_RISKANT`.
+     Ergebnis je Treiber in `HWFUND`: `HS_DA`, `HS_NICHT` oder `HS_OFFEN`, dazu `HI_DATEI` (liegt im RD2-Ordner) und
+     `HI_GEWAEHLT` (steht in `RD2.INI`).
+  2. `HwInstall(quelle, f)`: kopiert den Treiber und setzt den Eintrag in `RD2.INI`.
+     - Grafik: alte Werte in `GrafikAlt`/`ProfilAlt`, damit die Rückfrage „Behalten?“ nach dem Neustart greift.
+     - Kartentreiber: dazu `RDFB.MOD`, `Grafik=KARTE`, `Profil=KOMFORT`.
+     - Sound Blaster: dazu `SB=` mit dem Text der Prüfung (etwa `A220 I5 D1`).
+  3. `HwEntfernen(f)`: löscht den Treiber. Grundtreiber und der gewählte Treiber werden verweigert (`RD_ERR_BUSY`).
+  4. `HwModi(datei, m, max)`: Modi eines Kartentreibers.
+- BIOS-Aufrufe in RDHW gehen über `#pragma aux` statt `int86()`, weil Module mit SS ≠ DS laufen (wie in `GFX1.C`).
+  Mit `int86()` fand die erste Fassung weder VGA noch EGA noch VESA.
+- **`HWVERW.EXE`** (`apps/hwverw`, Programmdiskette): Quelle, Erkennen, Liste nach Bereich, Zustand des gewählten
+  Eintrags, „Alle zeigen“, Installieren, Entfernen, Modus... (Kartentreiber), Schließen.
+  - Zeichen in der Liste: `*` gewählt, `+` installiert, `>` gefunden.
+  - Die Quelle wird in `RD2.INI [Hardware] Quelle=` gemerkt, Vorgabe `A:\TREIBER`. Auf A: oder B: bittet das Programm
+    um die Treiberdiskette.
+  - Bei Grafik fragt es vorher, danach startet RD2 neu.
+- **Optionen:** Der Knopf „Hardware erkennen...“ startet jetzt `HWVERW.EXE` statt `RD2SETUP.EXE`.
+  Die Modusliste der Karte liegt in der Hardwareverwaltung, nicht auf der Grafik-Seite der Optionen.
+- **Test** `test/hwverw.sh` über den Testbetrieb von HWVERW (Befehlszeile `T`, `I`, `E`, `M`, `S`, `Q`).
+
+Zu klären:
+- Die Grundtreiber der Systemdiskette (CGA, HGC, VGA s/w, Lautsprecher) haben keine Beschreibung und fehlen in der Liste.
+- Für riskante Prüfungen (`HA_RISKANT`) gibt es noch kein Bedienelement; heute ist kein Treiber riskant.
+- `HV_PCI` ist gebaut, aber ungeprüft, weil es noch keinen Treiber mit PCI-Bedingung gibt (kommt mit `S3.DRV`).
+- Enter im Dialog schließt ihn, statt den gewählten Eintrag zu installieren.
+
 ## Reihenfolge
 
 | Schritt | Inhalt |
@@ -237,5 +268,5 @@ Grund: Alle Treiber von Diskette zu laden, um sie zu fragen, dauert auf dem XT g
 | H2 | Treiberdiskette: Klasse in `budget.txt`, `mkset.sh`, `mkverteil.sh`, INSTALL, Tests (umgesetzt 21.12.2026, siehe unten) |
 | H3 | `HWBESCHR` in alle vorhandenen Treiber (umgesetzt 21.12.2026, siehe unten) |
 | H3b | Liste der Treiber `TREIBER.LST` mit Bedingungen (umgesetzt 21.12.2026, siehe unten) |
-| H4 | Hardwareverwaltung, „Hardware erkennen...“ in den Optionen, Modusliste der Karte auf der Grafik-Seite |
+| H4 | Hardwareverwaltung `HWVERW.EXE` mit `RDHW.MOD`, „Hardware erkennen...“ in den Optionen, Modusliste der Karte in der Hardwareverwaltung (umgesetzt 21.12.2026, siehe oben) |
 | H5 | danach T6 `S3.DRV` als erster Treiber, der nur über diesen Weg kommt |

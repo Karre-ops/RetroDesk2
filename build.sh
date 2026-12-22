@@ -71,6 +71,7 @@ modul src/ctl/RDEIGEN.C RDEIGEN.MOD "Eigenschaften" 0x0080 M "-mc -r"   # FileJo
 for z in INFLATE DEFLATE CRC; do wcc -0 -mc -zu -os -s -zq -w4 -bt=dos -zl -r -i=sdk -fo=obj/zm_$z.obj apps/zip/$z.C || exit 1; done   # ZIP-Kern fuer das Modul
 MODOBJ=",obj/zm_INFLATE.obj,obj/zm_DEFLATE.obj,obj/zm_CRC.obj" modul src/ctl/RDPACK.C RDPACK.MOD "ZIP" 0x0080 M "-mc -r -i=apps/zip"   # FileJob: ZIP packen, entpacken, pruefen (API 2.6)
 modul src/disk/RDDISK.C RDDISK.MOD "Laufwerke" 0x0080 M -i=disk
+modul src/hw/RDHW.C RDHW.MOD "Hardware" 0x0080 M   # Hardwareverwaltung: TREIBER.LST, Erkennen, Installieren (H4, 21.12.2026)
 modul src/drv/GFX1.C CGA.DRV "CGA" 0 D -dCGA
 modul src/drv/GFX1.C HGC.DRV "Hercules" 0 D "-dHGC -oa"   # -oa: haelt HGC.DRV unter 6144 Bytes (6 KB auf der Systemdiskette)
 modul src/drv/VGA16.C VGA16.DRV "VGA 16 Farben" 0 D -dVGA16
@@ -132,6 +133,7 @@ app apps/hallo/HALLO.C HALLO.EXE "Hallo"
 app apps/dpruef/DPRUEF.C DPRUEF.EXE "Datentraeger pruefen"
 app apps/usb/RDUSB.C RDUSB.EXE "USB-Sticks"   # USB-Sticks suchen/auswerfen, Gegenstueck zu RDUSB.SYS (09.12.2026)
 app apps/joystick/JOYSTICK.C JOYSTICK.EXE "Joystick"   # Anzeige, Kalibrierung, Protokoll (16.12.2026)
+app apps/hwverw/HWVERW.C HWVERW.EXE "Hardware"   # Hardwareverwaltung (Optionen > System > Hardware erkennen, H4, 21.12.2026)
 app apps/schoner/SCHONER.C SCHONER.EXE "Bildschirmschoner"
 app apps/edit/RDEDIT.C RDEDIT.EXE "Editor"
 for z in INFLATE DEFLATE CRC; do wcc -0 -mm -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/zk_$z.obj apps/zip/$z.C || exit 1; done   # ZIP-Kern (auch test/zip_kern.c)

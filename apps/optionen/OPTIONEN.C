@@ -438,7 +438,7 @@ static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
     if (seite == 2 && p1 == 154) { starte(d, "JOYSTICK.EXE", "", 0); return TRUE; }
     if (seite == 5 && p1 == 211) { swap_en(d); return TRUE; }
     if (seite == 5 && p1 == 204) { starte(d, "RDNET.EXE", "", 0); return TRUE; }
-    if (seite == 5 && p1 == 205) { holen(d); starte(d, "RD2SETUP.EXE", "", 1); laden(); zeige(d); return TRUE; }
+    if (seite == 5 && p1 == 205) { holen(d); starte(d, "HWVERW.EXE", "", 1); laden(); zeige(d); return TRUE; }   /* Hardwareverwaltung (H4, 21.12.2026), vorher RD2SETUP */
     (void)p2;
     return FALSE;
 }

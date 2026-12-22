@@ -1,0 +1,95 @@
+; Ressourcen fuer HWVERW.EXE (Hardwareverwaltung, docs/HARDWARE.md, H4, 21.12.2026)
+SPRACHE DE
+TEXTE
+  1 "Hardware"
+  2 "32 Bit, 16,7 Mio."
+  3 "256 Farben"
+  4 "16 Bit, 65.536 Farben"
+  5 "Dieser Treiber bleibt: er ist gew„hlt oder ein Grundtreiber."
+  6 "RD2 startet dazu neu. Danach k”nnen Sie die Einstellung behalten oder zurckholen."
+  7 "Das ging nicht. Liegt der Treiber in der Quelle, ist der Datentr„ger voll oder schreibgeschtzt?"
+  8 "Installiert. Der Treiber gilt nach dem n„chsten Start von RD2."
+  9 "Diese Hardware wurde nicht erkannt. Trotzdem installieren?"
+ 10 "Bitte die Treiberdiskette (RD2 TREIBER) einlegen."
+ 11 "* gew„hlt   + installiert   > gefunden"
+ 12 "Keine Liste der Treiber (TREIBER.LST) in der Quelle."
+ 13 "gefunden"
+ 14 "nur von Hand w„hlbar"
+ 15 "nicht geprft"
+ 16 "nicht gefunden"
+ 17 "Installiert und gew„hlt."
+ 18 "Installiert, nicht gew„hlt."
+ 19 "Nicht installiert."
+ 20 "Ger„t"
+ 21 "Grafik"
+ 22 "Klang"
+ 23 "Drucker"
+ 24 "Maus"
+ 25 "Netz"
+ 26 "Joystick"
+ 27 "Modus gibt es nur bei einem installierten Kartentreiber."
+ENDE
+DIALOG 10 "Hardware" 0 0 300 166
+  STATIC   "&Quelle:"     -1   8   7  40 10
+  EDIT                    50  50   6 170 12
+  BUTTON   "&Erkennen"    51 226   5  66 14
+  LIST                    41   8  24 284 82 WS_VSCROLL
+  STATIC   ""             42   8 110 284 20
+  CHECK    "&Alle zeigen" 55   8 132 100 10
+  BUTTON   "&Installieren" 52   8 146  66 14
+  BUTTON   "E&ntfernen"   53  80 146  66 14
+  BUTTON   "&Modus..."    54 152 146  66 14
+  BUTTON   "Schlieáen"     2 226 146  66 14
+ENDE
+DIALOG 11 "Modus" 0 0 200 130
+  LIST                    41   8   6 184 92 WS_VSCROLL
+  BUTTON   "š&bernehmen"   1  20 108  76 14
+  BUTTON   "Abbrechen"     2 104 108  76 14
+ENDE
+SPRACHE EN
+TEXTE
+  1 "Hardware"
+  2 "32 bit, 16.7M colours"
+  3 "256 colours"
+  4 "16 bit, 65,536 colours"
+  5 "This driver stays: it is selected or a base driver."
+  6 "RD2 restarts for this. Afterwards you can keep the setting or go back."
+  7 "That did not work. Is the driver in the source, is the disk full or write-protected?"
+  8 "Installed. The driver applies after the next start of RD2."
+  9 "This hardware was not detected. Install anyway?"
+ 10 "Please insert the driver disk (RD2 TREIBER)."
+ 11 "* selected   + installed   > found"
+ 12 "No driver list (TREIBER.LST) in the source."
+ 13 "found"
+ 14 "manual choice only"
+ 15 "not checked"
+ 16 "not found"
+ 17 "Installed and selected."
+ 18 "Installed, not selected."
+ 19 "Not installed."
+ 20 "Device"
+ 21 "Display"
+ 22 "Sound"
+ 23 "Printer"
+ 24 "Mouse"
+ 25 "Network"
+ 26 "Joystick"
+ 27 "Mode is only available for an installed card driver."
+ENDE
+DIALOG 10 "Hardware" 0 0 300 166
+  STATIC   "&Source:"     -1   8   7  40 10
+  EDIT                    50  50   6 170 12
+  BUTTON   "&Detect"      51 226   5  66 14
+  LIST                    41   8  24 284 82 WS_VSCROLL
+  STATIC   ""             42   8 110 284 20
+  CHECK    "Show &all"    55   8 132 100 10
+  BUTTON   "&Install"     52   8 146  66 14
+  BUTTON   "&Remove"      53  80 146  66 14
+  BUTTON   "&Mode..."     54 152 146  66 14
+  BUTTON   "Close"         2 226 146  66 14
+ENDE
+DIALOG 11 "Mode" 0 0 200 130
+  LIST                    41   8   6 184 92 WS_VSCROLL
+  BUTTON   "&Apply"        1  20 108  76 14
+  BUTTON   "Cancel"        2 104 108  76 14
+ENDE
