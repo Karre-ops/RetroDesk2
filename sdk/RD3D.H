@@ -17,7 +17,8 @@ typedef long FIX;                                 /* 16.16 */
 #define FXMUL(a,b) ((FIX)(((__int64)(a) * (b)) >> 16))
 #define FXDIV(a,b) ((FIX)((((__int64)(a)) << 16) / (b)))
 
-typedef struct { FIX x, y, z, u, v, s; } R3DVERT;  /* x,y Bildpunkte, z 0..FX(1) (nah..fern), u,v Texel, s Helligkeit 0..15 */
+typedef struct { FIX x, y, z, u, v, s, w; } R3DVERT;  /* x,y Bildpunkte, z 0..FX(1) (nah..fern), u,v Texel, s Helligkeit 0..15,
+                                                      w = 1/Entfernung (FX(1) ganz nah; setzt R3dProj), nur fuer R3S_PERSP */
 typedef struct { FIX x, y, z; } R3DVEC;
 typedef struct { FIX m[3][4]; } R3DMAT;            /* Drehung 3x3 und Verschiebung */
 
@@ -31,7 +32,12 @@ typedef struct { FIX m[3][4]; } R3DMAT;            /* Drehung 3x3 und Verschiebu
 #define R3S_TEXTUR  0x0004                        /* Textur (sonst Farbe aus R3dFarbe) */
 #define R3S_GOURAUD 0x0008                        /* Helligkeit je Ecke (sonst s der ersten Ecke) */
 #define R3S_NEBEL   0x0010                        /* Nebel nach Tiefe (R3dNebel) */
-#define R3S_ALPHA   0x0020                        /* halb durchsichtig (Raster) */
+#define R3S_ALPHA   0x0020                        /* halb durchsichtig (Raster, im Chip gemischt) */
+/* Stufe 2 (22.12.2026); die Software rechnet sie genau, aber langsam */
+#define R3S_PERSP   0x0040                        /* Textur perspektivisch richtig (R3DVERT.w) */
+#define R3S_GLATT   0x0080                        /* Textur geglaettet (4 Texel, mit R3S_MIP auch zwischen den Stufen) */
+#define R3S_MIP     0x0100                        /* r->tex ist eine Kette aus R3dMip: ferne Flaechen nehmen kleinere Stufen */
+#define R3S_LOCH    0x0200                        /* Texel mit der Farbnummer aus R3dLoch sind durchsichtig; Z wird dabei nie geschrieben */
 
 typedef struct R3D R3D;
 typedef struct {                                  /* 3D-Treiber */
@@ -41,6 +47,7 @@ typedef struct {                                  /* 3D-Treiber */
     void (*clear)(R3D *r, BYTE farbe);
     void (*tri)(R3D *r, const R3DVERT *a, const R3DVERT *b, const R3DVERT *c);
     void (*flip)(R3D *r);
+    void (*linie)(R3D *r, const R3DVERT *a, const R3DVERT *b);
 } R3DDRV;
 struct R3D {
     WORD art, w, h; HWND fenster; short fx, fy;   /* Fenster: Ziel im Client-Bereich */
@@ -51,6 +58,7 @@ struct R3D {
     BYTE map[256]; RDBUF buf; WORD dbpp;          /* Fenster: Abbildung auf die Systempalette */
     const R3DDRV *drv; DWORD bilder;
     WORD bpp; DWORD tc[256];                       /* Vollbild: Farbtiefe; ab 15 Bit Farbnummer -> Bildpunkt */
+    BYTE loch; BYTE *nahe;                         /* R3S_LOCH; Tabelle 15-Bit-Farbe -> Farbnummer (R3S_GLATT in Software) */
     WORD texnr;                                    /* zaehlt R3dTextur: der Treiber merkt daran neue Texturen */
 };
 
@@ -64,6 +72,9 @@ void  R3dPalette(R3D *r);                         /* Rampen und Nebel uebernehme
 void  R3dZustand(R3D *r, WORD r3s);
 void  R3dFarbe(R3D *r, BYTE farbe);               /* ohne Textur: Rampe * 16 + Helligkeit */
 void  R3dTextur(R3D *r, const BYTE *texel, WORD log2groesse);
+void  R3dLoch(R3D *r, BYTE farbe);                /* durchsichtige Farbnummer fuer R3S_LOCH */
+DWORD R3dMip(R3D *r, const BYTE *texel, WORD log2groesse, BYTE *kette);   /* Kette bauen: Stufen 2^n .. 1, groesste zuerst (4^n * 4 / 3 Bytes, aufrunden); liefert die Laenge */
+void  R3dLinie(R3D *r, const R3DVERT *a, const R3DVERT *b);   /* Farbe wie ohne Textur; R3S_ZTEST, ZWRITE, GOURAUD, NEBEL */
 void  R3dClear(R3D *r, BYTE farbe);               /* Bild und Z-Puffer */
 void  R3dTri(R3D *r, const R3DVERT *a, const R3DVERT *b, const R3DVERT *c);
 void  R3dFlip(R3D *r);                            /* Rueckpuffer zeigen (Vollbild: kopieren, Fenster: BufShow) */

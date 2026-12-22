@@ -75,6 +75,7 @@ int R3dProj(R3D *r, const R3DVEC *v, R3DVERT *e, FIX zmax)
     e->y = ((FIX)(r->h / 2) << 16) - (FIX)t;
     t = (__int64)(v->z - ZNAH) * 65535 / (zmax > ZNAH ? zmax - ZNAH : 1);
     if (t > 65535) t = 65535;
+    e->w = (FIX)(((__int64)ZNAH << 16) / v->z);    /* 1/Entfernung, FX(1) an der nahen Ebene */
     e->z = (FIX)t;                                /* 0..65535 = 0..1 in 16.16 */
     return 1;
 }
@@ -152,6 +153,119 @@ static void sw_tri(R3D *r, const R3DVERT *a, const R3DVERT *b, const R3DVERT *c)
         }
     }
 }
+/* Stufe 2: Perspektive, Glaetten, Stufen, Loecher. Je Bildpunkt genau gerechnet: Vergleichsbild fuer die Karten, nicht schnell. */
+static WORD farb555(const R3D *r, BYTE k) { return (WORD)(r->pal[k * 3] >> 1 << 10 | r->pal[k * 3 + 1] >> 1 << 5 | r->pal[k * 3 + 2] >> 1); }
+static int nahtab(R3D *r)                         /* 32768 Farben -> naechste Farbnummer; bleibt bis zur naechsten R3dPalette */
+{
+    DWORD c; WORD i; static short R[256], G[256], B[256];
+    if (r->nahe) return 1;
+    if (!(r->nahe = rd32_alloc(32768UL))) return 0;
+    for (i = 0; i < 256; i++) { WORD f = farb555(r, (BYTE)i); R[i] = f >> 10; G[i] = f >> 5 & 31; B[i] = f & 31; }
+    for (c = 0; c < 32768UL; c++) {
+        long best = 0x7FFFFFFF, d, x; BYTE n = 0;
+        for (i = 0; i < 256; i++) { x = (long)(c >> 10) - R[i]; d = x * x; x = (long)(c >> 5 & 31) - G[i]; d += x * x; x = (long)(c & 31) - B[i]; d += x * x; if (d < best) { best = d; n = (BYTE)i; if (!d) break; } }
+        r->nahe[c] = n;
+    }
+    return 1;
+}
+DWORD R3dMip(R3D *r, const BYTE *t, WORD lg, BYTE *k)
+{
+    DWORD n = 1UL << lg, i, x, y; const BYTE *q; BYTE *z = k;
+    for (i = 0; i < n * n; i++) *z++ = t[i];
+    for (q = k, n >>= 1; n && nahtab(r); q += 4 * n * n, n >>= 1)
+        for (y = 0; y < n; y++) for (x = 0; x < n; x++) {
+            const BYTE *p = q + (y * 2 * n + x) * 2; WORD a = farb555(r, p[0]), b = farb555(r, p[1]), c = farb555(r, p[2 * n]), d = farb555(r, p[2 * n + 1]);
+            *z++ = r->nahe[((a >> 10) + (b >> 10) + (c >> 10) + (d >> 10) + 2) >> 2 << 10 | ((a >> 5 & 31) + (b >> 5 & 31) + (c >> 5 & 31) + (d >> 5 & 31) + 2) >> 2 << 5 | ((a & 31) + (b & 31) + (c & 31) + (d & 31) + 2) >> 2];
+        }
+    return z - k;
+}
+void R3dLoch(R3D *r, BYTE f) { r->loch = f; r->texnr++; }
+/* Stufe je Ecke (16.16): log2 der Texel je Bildpunkt. Auch der Treiber der ViRGE rechnet so; dazwischen wird linear gemittelt. */
+static FIX zlog2(DWORD v) { FIX n = 0; if (v < 0x10000) return 0; while (v >= 0x20000) { v >>= 1; n += 0x10000; } return n + (FIX)(v - 0x10000); }
+void r3d_stufen(const R3DVERT *a, const R3DVERT *b, const R3DVERT *c, int persp, FIX *lv)
+{
+    const R3DVERT *p[3]; __int64 d; long U[3], V[3], W[3], g[6]; WORD i;
+    p[0] = a; p[1] = b; p[2] = c; lv[0] = lv[1] = lv[2] = 0;
+    d = ((__int64)(b->x - a->x) * (c->y - a->y) - (__int64)(c->x - a->x) * (b->y - a->y)) >> 16; if (!d) return;
+    for (i = 0; i < 3; i++) { W[i] = persp ? p[i]->w : 0x10000; U[i] = FXMUL(p[i]->u, W[i]); V[i] = FXMUL(p[i]->v, W[i]); }
+#define GX(q) ((long)(((__int64)(q[1] - q[0]) * (c->y - a->y) - (__int64)(q[2] - q[0]) * (b->y - a->y)) / d))
+#define GY(q) ((long)(((__int64)(q[2] - q[0]) * (b->x - a->x) - (__int64)(q[1] - q[0]) * (c->x - a->x)) / d))
+    g[0] = GX(U); g[1] = GY(U); g[2] = GX(V); g[3] = GY(V); g[4] = GX(W); g[5] = GY(W);
+    for (i = 0; i < 3; i++) {
+        long w = W[i] > 0 ? W[i] : 1, k; DWORD m = 0; WORD j;
+        for (j = 0; j < 4; j++) {                 /* Ableitungen von u und v nach x und y */
+            __int64 t = ((__int64)(g[j] - FXMUL(j < 2 ? p[i]->u : p[i]->v, g[4 + (j & 1)])) << 16) / w; k = t < 0 ? (long)-t : (long)t; if (t > 0x7FFFFFFF || t < -0x7FFFFFFF) k = 0x7FFFFFFF; if ((DWORD)k > m) m = k; }
+        lv[i] = zlog2(m);
+    }
+}
+static BYTE hole(const R3D *r, WORD st, long u, long v)   /* Texel der Stufe st (0 = groesste) */
+{
+    const BYTE *t = r->tex; WORD lg = r->tl, i; for (i = 0; i < st; i++) t += 1UL << 2 * (lg - i); lg -= st;
+    return t[(((DWORD)v & ((1 << lg) - 1)) << lg) | ((DWORD)u & ((1 << lg) - 1))];
+}
+static void texel(const R3D *r, WORD st, FIX u, FIX v, int glatt, DWORD *c)   /* Farbe R, G, B je 0..31 * 256 */
+{
+    long x = u >> (16 + st), y = v >> (16 + st), i; DWORD fu, fv, g[4]; WORD k[4];
+    if (!glatt) { k[0] = farb555(r, hole(r, st, x, y)); c[0] = (DWORD)(k[0] >> 10) << 8; c[1] = (DWORD)(k[0] >> 5 & 31) << 8; c[2] = (DWORD)(k[0] & 31) << 8; return; }
+    fu = (DWORD)(u >> (8 + st)) & 255; fv = (DWORD)(v >> (8 + st)) & 255;
+    g[0] = (256 - fu) * (256 - fv); g[1] = fu * (256 - fv); g[2] = (256 - fu) * fv; g[3] = fu * fv; c[0] = c[1] = c[2] = 0;
+    for (i = 0; i < 4; i++) { k[i] = farb555(r, hole(r, st, x + (i & 1), y + (i >> 1))); c[0] += (k[i] >> 10) * g[i]; c[1] += (k[i] >> 5 & 31) * g[i]; c[2] += (k[i] & 31) * g[i]; }
+    c[0] >>= 8; c[1] >>= 8; c[2] >>= 8;
+}
+static void sw_tri2(R3D *r, const R3DVERT *a, const R3DVERT *b, const R3DVERT *c)
+{
+    const R3DVERT *p[3]; EBENE ez, eu, ev, es, ew, el; __int64 d; FIX lv[3], y0, y1, x0, x1; long x, y, i; WORD fl = r->zustand; int persp = (fl & R3S_PERSP) != 0;
+    long U[3], V[3], W[3];
+    if (((fl & R3S_GLATT) || (fl & R3S_MIP)) && !nahtab(r)) return;
+    p[0] = a; p[1] = b; p[2] = c;
+    d = ((__int64)(b->x - a->x) * (c->y - a->y) - (__int64)(c->x - a->x) * (b->y - a->y)) >> 16; if (!d) return;
+    for (i = 0; i < 3; i++) { W[i] = persp ? p[i]->w : 0x10000; U[i] = FXMUL(p[i]->u, W[i]); V[i] = FXMUL(p[i]->v, W[i]); }
+    r3d_stufen(a, b, c, persp, lv);
+    ebene(&ez, a->z, b->z, c->z, a, b, c, d); ebene(&eu, U[0], U[1], U[2], a, b, c, d); ebene(&ev, V[0], V[1], V[2], a, b, c, d); ebene(&ew, W[0], W[1], W[2], a, b, c, d); ebene(&el, lv[0], lv[1], lv[2], a, b, c, d);
+    if (fl & R3S_GOURAUD) ebene(&es, a->s, b->s, c->s, a, b, c, d); else { es.a0 = (__int64)a->s << 16; es.dx = es.dy = 0; }
+    y0 = y1 = a->y; for (i = 1; i < 3; i++) { if (p[i]->y < y0) y0 = p[i]->y; if (p[i]->y > y1) y1 = p[i]->y; }
+    y = (y0 + 0x7FFF) >> 16; if (y < 0) y = 0;
+    for (; y < r->h && (y << 16) + 0x8000 < y1; y++) {
+        FIX yc = (y << 16) + 0x8000; x0 = 0x7FFFFFFF; x1 = -0x7FFFFFFF;
+        for (i = 0; i < 3; i++) {                 /* Schnitt der Zeilenmitte mit den Kanten */
+            const R3DVERT *s = p[i], *t = p[(i + 1) % 3]; FIX q;
+            if ((s->y <= yc) == (t->y <= yc)) continue;
+            q = s->x + (FIX)((__int64)(yc - s->y) * (t->x - s->x) / (t->y - s->y)); if (q < x0) x0 = q; if (q > x1) x1 = q;
+        }
+        if (x0 > x1) continue;
+        x = (x0 + 0x7FFF) >> 16; if (x < 0) x = 0;
+        for (; x < r->w && (x << 16) + 0x8000 < x1; x++) {
+            FIX xc = (x << 16) + 0x8000, z = wert(&ez, xc, yc), s = wert(&es, xc, yc), w = wert(&ew, xc, yc), u, v; WORD zz = (WORD)(z < 0 ? 0 : z > 65535 ? 65535 : z), st = 0; BYTE te, h; BYTE *pb = r->bild + (DWORD)y * r->w + x; WORD *pz = r->z + (DWORD)y * r->w + x;
+            if (((fl & R3S_ZTEST) && zz >= *pz) || ((fl & R3S_ALPHA) && ((x ^ y) & 1))) continue;
+            if (w < 1) w = 1;
+            u = wert(&eu, xc, yc); v = wert(&ev, xc, yc); if (persp) { u = (FIX)(((__int64)u << 16) / w); v = (FIX)(((__int64)v << 16) / w); }
+            if (fl & R3S_MIP) { FIX l = wert(&el, xc, yc); st = l < 0 ? 0 : (WORD)(l >> 16); if (st > r->tl) st = r->tl; }
+            te = hole(r, st, u >> (16 + st), v >> (16 + st));
+            if ((fl & R3S_LOCH) && te == r->loch) continue;
+            if (fl & R3S_GLATT) {
+                DWORD c1[3], c2[3], f; texel(r, st, u, v, 1, c1);
+                if ((fl & R3S_MIP) && st < r->tl) { f = (DWORD)wert(&el, xc, yc) >> 8 & 255; texel(r, (WORD)(st + 1), u, v, 1, c2); for (i = 0; i < 3; i++) c1[i] = (c1[i] * (256 - f) + c2[i] * f) >> 8; }
+                te = r->nahe[(c1[0] + 128) >> 8 << 10 | (c1[1] + 128) >> 8 << 5 | (c1[2] + 128) >> 8];
+            }
+            h = mul[te & 15][s < 0 ? 0 : s > FX(15) ? 15 : s >> 16];
+            if (fl & R3S_NEBEL) h = mul[h][r->nebel[zz >> 8]];
+            *pb = (BYTE)((te & 0xF0) | h);
+            if ((fl & R3S_ZWRITE) && !(fl & R3S_LOCH)) *pz = zz;
+        }
+    }
+}
+static void sw_linie(R3D *r, const R3DVERT *a, const R3DVERT *b)
+{
+    FIX dx = b->x - a->x, dy = b->y - a->y; long n = ((dx < 0 ? -dx : dx) > (dy < 0 ? -dy : dy) ? (dx < 0 ? -dx : dx) : (dy < 0 ? -dy : dy)) >> 16, i; WORD fl = r->zustand;
+    for (i = 0; i <= n; i++) {
+        long x = (a->x + (FIX)((__int64)dx * i / (n ? n : 1))) >> 16, y = (a->y + (FIX)((__int64)dy * i / (n ? n : 1))) >> 16; FIX z = a->z + (FIX)((__int64)(b->z - a->z) * i / (n ? n : 1)), s = (fl & R3S_GOURAUD) ? a->s + (FIX)((__int64)(b->s - a->s) * i / (n ? n : 1)) : a->s;
+        WORD zz = (WORD)(z < 0 ? 0 : z > 65535 ? 65535 : z), *pz; BYTE h;
+        if (x < 0 || y < 0 || x >= r->w || y >= r->h) continue;
+        pz = r->z + (DWORD)y * r->w + x; if ((fl & R3S_ZTEST) && zz >= *pz) continue;
+        h = mul[r->farbe & 15][s < 0 ? 0 : s > FX(15) ? 15 : s >> 16]; if (fl & R3S_NEBEL) h = mul[h][r->nebel[zz >> 8]];
+        r->bild[(DWORD)y * r->w + x] = (BYTE)((r->farbe & 0xF0) | h); if (fl & R3S_ZWRITE) *pz = zz;
+    }
+}
 static void sw_flip(R3D *r)
 {
     WORD y, x;
@@ -177,7 +291,8 @@ static void sw_flip(R3D *r)
 }
 /* S3 ViRGE (RD3DS3.C, 22.12.2026): nur Vollbild mit linearem Bildspeicher */
 extern const R3DDRV r3ds3; int r3ds3_da(void); int r3ds3_tot(void); void r3ds3_neu(R3D *r); BYTE r3ds3_punkt(R3D *r, WORD x, WORD y);
-static const R3DDRV sw = { "Software", sw_open, sw_close, sw_clear, sw_tri, sw_flip };
+static void sw_tri_(R3D *r, const R3DVERT *a, const R3DVERT *b, const R3DVERT *c) { if ((r->zustand & R3S_TEXTUR) && (r->zustand & (R3S_PERSP | R3S_GLATT | R3S_MIP | R3S_LOCH))) sw_tri2(r, a, b, c); else sw_tri(r, a, b, c); }
+static const R3DDRV sw = { "Software", sw_open, sw_close, sw_clear, sw_tri_, sw_flip, sw_linie };
 
 /* ---- API ------------------------------------------------------------------------------------------------- */
 static const BYTE std16[16][3] = { {0,0,0},{0,0,170},{0,170,0},{0,170,170},{170,0,0},{170,0,170},{170,85,0},{170,170,170},
@@ -223,12 +338,13 @@ void R3dClose(R3D *r)
     if (!r) return;
     if (r->drv) r->drv->close(r);
     if (r->art == R3D_FENSTER) BufFree(&r->buf);
+    if (r->nahe) rd32_free(r->nahe);
     rd32_free(r);
 }
 const char *R3dTreiber(R3D *r) { return r->drv->name; }
 void R3dRampe(R3D *r, WORD k, BYTE rot, BYTE gruen, BYTE blau) { if (k < 16) { r->rampe[k][0] = rot; r->rampe[k][1] = gruen; r->rampe[k][2] = blau; } }
 void R3dNebel(R3D *r, BYTE rot, BYTE gruen, BYTE blau, FIX nah, FIX fern) { r->nf[0] = rot; r->nf[1] = gruen; r->nf[2] = blau; r->nah = nah; r->fern = fern; }
-void R3dPalette(R3D *r) { R3dPaletteTab(r); if (r->drv == &r3ds3) r3ds3_neu(r); }
+void R3dPalette(R3D *r) { R3dPaletteTab(r); if (r->nahe) { rd32_free(r->nahe); r->nahe = 0; } if (r->drv == &r3ds3) r3ds3_neu(r); }
 static void R3dPaletteTab(R3D *r)
 {
     WORD k, s, i, c; long f;
@@ -266,3 +382,4 @@ void R3dFlip(R3D *r)
     if (r->drv == &r3ds3 && r3ds3_tot()) { r->drv->close(r); if (sw.open(r)) { r->drv = &sw; sw.clear(r, 0); } }   /* Chip haengt: Rest in Software (ohne Speicher dafuer zeichnet niemand mehr) */
 }
 BYTE R3dPunkt(R3D *r, WORD x, WORD y) { return x >= r->w || y >= r->h ? 0 : r->drv == &r3ds3 ? r3ds3_punkt(r, x, y) : r->bild[(DWORD)y * r->w + x]; }
+void R3dLinie(R3D *r, const R3DVERT *a, const R3DVERT *b) { r->drv->linie(r, a, b); }

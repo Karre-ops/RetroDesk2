@@ -11,4 +11,4 @@ def fenster(flaeche):
 def streifen(d,cs):
     for k,c in enumerate(cs): f(d,8,46+k*4,32,3,c)
 x,d=fenster(TU); r(d,8,18,22,25,6,WE); dd(d,33,18,22,25,6,WE); streifen(d,(WE,GE,BL)); zwei(d,44,45,11,14,3,GE); b2=x
-os.makedirs('docs/bilder', exist_ok=True); b2.resize((512, 512), Image.NEAREST).save('docs/bilder/logo_b.png', optimize=True)
+if __name__ == "__main__": os.makedirs('docs/bilder', exist_ok=True); b2.resize((512, 512), Image.NEAREST).save('docs/bilder/logo_b.png', optimize=True)

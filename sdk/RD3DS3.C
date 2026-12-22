@@ -10,6 +10,7 @@
  * Selbsttest beim Oeffnen und Zeitgrenze beim Warten: geht etwas schief, zeichnet RD3D in Software. */
 #include "RD3D.H"
 #include "RD32INT.H"
+void r3d_stufen(const R3DVERT *a, const R3DVERT *b, const R3DVERT *c, int persp, FIX *lv);   /* RD3D.C */
 
 static void outw(WORD p, WORD v);
 #pragma aux outw = "out dx, ax" parm [dx] [ax];
@@ -113,14 +114,15 @@ static void kopiere(DWORD von, DWORD nach)
 
 /* ---- Texturen: nach 1555 (deckend) oder 4444 (halb durchsichtig) umgerechnet im Bildspeicher ------------------------------- */
 #define NTEX 32
-typedef struct { const BYTE *t; DWORD sum, off; BYTE lg, halb; } TEXT_;
+typedef struct { const BYTE *t; DWORD sum, off; BYTE lg, halb; } TEXT_;   /* halb: Bit 0 4444 halb durchsichtig, 1 Kette, 2 mit Loch */
 static TEXT_ tx[NTEX]; static WORD ntx; static DWORD texfrei; static WORD texnr; static int aktt = -1; static BYTE akth;
 static void texweg(void) { ntx = 0; texfrei = texan; aktt = -1; }
 static int textur(R3D *r, BYTE halb)               /* Platz der Textur, -1 = passt nicht */
 {
-    DWORD n = 1UL << (2 * r->tl), i, s = 0; const DWORD *q = (const DWORD *)r->tex; TEXT_ *t;
+    DWORD n = 1UL << (2 * r->tl), i, s = r->loch; const DWORD *q = (const DWORD *)r->tex; TEXT_ *t;
     if (aktt >= 0 && texnr == r->texnr && akth == halb) return aktt;
     if (r->tl > 9 || !r->tex) return -1;
+    if (halb & 2) for (i = n >> 2; i; i >>= 2) n += i;   /* Kette: 4^n + ... + 1 */
     for (i = 0; i < n / 4; i++) s = (s << 1 | s >> 31) + q[i];   /* Inhalt kann sich unter derselben Adresse aendern */
     for (i = 0; i < ntx; i++) if (tx[i].t == r->tex && tx[i].lg == r->tl && tx[i].sum == s && tx[i].halb == halb) break;
     if (i == ntx) {
@@ -128,20 +130,21 @@ static int textur(R3D *r, BYTE halb)               /* Platz der Textur, -1 = pas
         if (texfrei + 2 * n > vram || warten(0)) return -1;
         t = &tx[ntx]; t->t = r->tex; t->lg = r->tl; t->sum = s; t->halb = halb; t->off = texfrei; texfrei += (2 * n + 7) & ~7UL; ntx++;
         for (s = 0; s < n; s++) { WORD c = (WORD)r->tc[r->tex[s]];
-            VW(t->off + s * 2) = halb ? (WORD)(0x8000 | (c >> 3 & 0xF00) | (c >> 2 & 0xF0) | (c >> 1 & 15)) : (WORD)(0x8000 | c); }
+            VW(t->off + s * 2) = (halb & 4) && r->tex[s] == r->loch ? 0 : (halb & 1) ? (WORD)(0x8000 | (c >> 3 & 0xF00) | (c >> 2 & 0xF0) | (c >> 1 & 15)) : (WORD)(0x8000 | c); }
     }
     aktt = (int)i; akth = halb; texnr = r->texnr;
     return aktt;
 }
 
 /* ---- Dreieck ---------------------------------------------------------------------------------------------------------------- */
-typedef struct { FIX x, y; long a[6]; } ECKE;      /* a: B, G, R, Alpha (S8.7), Z (8 Nachkomma), U; V in v */
-typedef struct { ECKE e; long v; } ECK;
+#define NA 9
+typedef struct { FIX x, y; long a[NA]; } ECKE;     /* a: B, G, R, Alpha (S8.7), Z (8 Nachkomma), U, V, W, Stufe */
+typedef struct { ECKE e; } ECK;
 #define HOCH(f) (((f) + 0xFFFF) >> 16)             /* aufrunden */
 static long begrenzt(__int64 w, long g) { return w > g ? g : w < -g ? -g : (long)w; }
 static void dreieck(const ECK *p, const ECK *q, const ECK *s, DWORD cmd, BYTE lg, DWORD tex)
 {
-    const ECK *t; long dx[7], dy[7], st[7], x02, m02, m01, m12, x01, x12, ys, yb, yc, n01, n12, k, ri; __int64 d; DWORD o; WORD i;
+    const ECK *t; long dx[NA], dy[NA], st[NA], x02, m02, m01, m12, x01, x12, ys, yb, yc, n01, n12, k, ri; __int64 d; DWORD o; WORD i;
     if (q->e.y > p->e.y) { t = p; p = q; q = t; }
     if (s->e.y > q->e.y) { t = q; q = s; s = t; }
     if (q->e.y > p->e.y) { t = p; p = q; q = t; }  /* p unten, q Mitte, s oben: der Chip zeichnet von unten nach oben */
@@ -160,8 +163,8 @@ static void dreieck(const ECK *p, const ECK *q, const ECK *s, DWORD cmd, BYTE lg
     m02 = STEIG(p, s); m01 = STEIG(p, q); m12 = STEIG(q, s);
     x02 = BEI(p, m02, ys); x01 = BEI(p, m01, ys); k = yb - 1; x12 = BEI(q, m12, k);
     ri = d < 0 ? 1 : -1;                           /* Mitte rechts der langen Kante: nach rechts zeichnen (y waechst nach unten, p unten) */
-    for (i = 0; i < 7; i++) {
-        long a0 = i < 6 ? p->e.a[i] : p->v, a1 = i < 6 ? q->e.a[i] : q->v, a2 = i < 6 ? s->e.a[i] : s->v; __int64 gx, gy;
+    for (i = 0; i < NA; i++) {
+        long a0 = p->e.a[i], a1 = q->e.a[i], a2 = s->e.a[i]; __int64 gx, gy;
         gx = ((__int64)(a1 - a0) * (s->e.y - p->e.y) - (__int64)(a2 - a0) * (q->e.y - p->e.y)) / d;
         gy = ((__int64)(a2 - a0) * (q->e.x - p->e.x) - (__int64)(a1 - a0) * (s->e.x - p->e.x)) / d;
         /* Startwert auf der langen Kante in Zeile ys; je Zeile nach oben: -dy + Steigung * dx */
@@ -175,11 +178,13 @@ static void dreieck(const ECK *p, const ECK *q, const ECK *s, DWORD cmd, BYTE lg
     MM(0xB54C) = (DWORD)st[1] << 16 | (WORD)st[0]; MM(0xB550) = (DWORD)st[3] << 16 | (WORD)st[2];
     MM(0xB554) = (DWORD)dx[4] << 7; MM(0xB558) = (DWORD)dy[4] << 7; MM(0xB55C) = st[4] < 0 ? 0 : (DWORD)st[4] << 7;
     if (lg != 0xFF) {
-        o = 11 - lg;                               /* U, V: 2^27 = ganze Textur */
-        if (warten(9)) return;
+        o = (cmd >> 27 & 15) == 6 ? 0 : 11 - lg;   /* U, V: 2^27 = ganze Textur; perspektivisch schon mit W malgenommen */
+        if (warten(15)) return;
         MM(0xB4EC) = tex; MM(0xB504) = 0; MM(0xB508) = 0;
         MM(0xB51C) = (DWORD)dx[6] << o; MM(0xB520) = (DWORD)dx[5] << o; MM(0xB528) = (DWORD)dy[6] << o; MM(0xB52C) = (DWORD)dy[5] << o;
         MM(0xB534) = (DWORD)st[6] << o; MM(0xB538) = (DWORD)st[5] << o;
+        MM(0xB50C) = dx[7]; MM(0xB510) = dy[7]; MM(0xB514) = st[7];
+        MM(0xB518) = dx[8]; MM(0xB524) = dy[8]; MM(0xB530) = st[8] < 0 ? 0 : st[8];
     }
     if (warten(11)) return;
     MM(0xB4E4) = (DWORD)zeile << 16 | (lg != 0xFF ? 2UL << lg : zeile);
@@ -197,8 +202,7 @@ static void misch(const ECK *a, const ECK *b, FIX x, ECK *e)   /* Punkt auf der 
 {
     __int64 n = x - a->e.x, d = b->e.x - a->e.x; WORD i;
     e->e.x = x; e->e.y = a->e.y + (FIX)((__int64)(b->e.y - a->e.y) * n / d);
-    for (i = 0; i < 6; i++) e->e.a[i] = a->e.a[i] + (long)((__int64)(b->e.a[i] - a->e.a[i]) * n / d);
-    e->v = a->v + (long)((__int64)(b->v - a->v) * n / d);
+    for (i = 0; i < NA; i++) e->e.a[i] = a->e.a[i] + (long)((__int64)(b->e.a[i] - a->e.a[i]) * n / d);
 }
 static WORD schneide(const ECK *q, WORD n, ECK *z, FIX x, int links)   /* Vieleck an der Senkrechten x abschneiden */
 {
@@ -212,17 +216,18 @@ static WORD schneide(const ECK *q, WORD n, ECK *z, FIX x, int links)   /* Vielec
 }
 static void s3_tri(R3D *r, const R3DVERT *a, const R3DVERT *b, const R3DVERT *c)
 {
-    static ECK e[8], g[8]; const R3DVERT *v[3]; WORD i, k, n = 3, z = r->zustand; int t = -1; DWORD cmd; FIX um, vm; BYTE lg = 0xFF;
+    static ECK e[8], g[8]; const R3DVERT *v[3]; WORD i, k, n = 3, z = r->zustand; int t = -1; DWORD cmd; FIX um, vm, lv[3]; BYTE lg = 0xFF, per = (BYTE)((z & R3S_TEXTUR) && (z & R3S_PERSP)), ta = (BYTE)(((z & R3S_ALPHA) ? 1 : 0) | ((z & R3S_MIP) ? 2 : 0) | ((z & R3S_LOCH) ? 4 : 0));
     if (tot) return;
     v[0] = a; v[1] = b; v[2] = c;
-    if ((z & R3S_TEXTUR) && (t = textur(r, (BYTE)((z & R3S_ALPHA) != 0))) < 0) return;
+    if ((z & R3S_TEXTUR) && (t = textur(r, ta)) < 0) return;
     cmd = 0x80000000UL | 1UL << 2 | 2;             /* 3D, 16 Bit je Punkt, am Bild abschneiden */
     if (z & R3S_ZTEST) cmd |= 4UL << 20; else if (z & R3S_ZWRITE) cmd |= 7UL << 20; else cmd |= 3UL << 24;   /* naeher gewinnt; immer; ohne Z */
-    if (z & R3S_ZWRITE) cmd |= 1UL << 23;
-    if (z & R3S_ALPHA) cmd |= 2UL << 18;           /* mischen mit dem Alpha von Texel bzw. Ecke */
-    if (t >= 0) { lg = r->tl; cmd |= 2UL << 27 | 1UL << 26 | 1UL << 17 | 4UL << 12 | (DWORD)lg << 8 | ((z & R3S_ALPHA) ? 1UL : 2UL) << 5; }
+    if ((z & R3S_ZWRITE) && !(t >= 0 && (z & R3S_LOCH))) cmd |= 1UL << 23;
+    if ((z & R3S_ALPHA) || (t >= 0 && (z & R3S_LOCH))) cmd |= 2UL << 18;           /* mischen mit dem Alpha von Texel bzw. Ecke */
+    if (t >= 0) { lg = r->tl; cmd |= (per ? 6UL : 2UL) << 27 | 1UL << 26 | 1UL << 17 | ((z & R3S_MIP) ? ((z & R3S_GLATT) ? 3UL : 0UL) : (z & R3S_GLATT) ? 6UL : 4UL) << 12 | (DWORD)lg << 8 | ((z & R3S_ALPHA) ? 1UL : 2UL) << 5; }
     um = a->u < b->u ? a->u : b->u; if (c->u < um) um = c->u;
     vm = a->v < b->v ? a->v : b->v; if (c->v < vm) vm = c->v;
+    if (t >= 0 && (z & R3S_MIP)) r3d_stufen(a, b, c, per, lv);
     um &= ~((0x10000L << r->tl) - 1); vm &= ~((0x10000L << r->tl) - 1);   /* ganze Wiederholungen abziehen */
     for (i = 0; i < 3; i++) {
         long f = faktor(r, v[i], (z & R3S_GOURAUD) ? v[i]->s : a->s), h; const BYTE *p = r->rampe[r->farbe >> 4]; FIX tz = v[i]->z;
@@ -231,13 +236,21 @@ static void s3_tri(R3D *r, const R3DVERT *a, const R3DVERT *b, const R3DVERT *c)
         for (k = 0; k < 3; k++) e[i].e.a[2 - k] = ((long)r->nf[k] << 7) + ((long)p[k] - r->nf[k]) * h / 255;
         e[i].e.a[3] = t >= 0 ? f : 128 << 7;
         e[i].e.a[4] = (tz < 0 ? 0 : tz > 65535 ? 65535 : tz) << 8;
-        e[i].e.a[5] = v[i]->u - um; e[i].v = v[i]->v - vm;
+        e[i].e.a[5] = v[i]->u - um; e[i].e.a[6] = v[i]->v - vm; e[i].e.a[7] = 0; e[i].e.a[8] = 0;
+        if (per) { e[i].e.a[5] = (long)((__int64)e[i].e.a[5] * v[i]->w >> 13); e[i].e.a[6] = (long)((__int64)e[i].e.a[6] * v[i]->w >> 13); e[i].e.a[7] = v[i]->w << 10; }   /* W 2^26, U und V 2^(19 + lg): so teilen ViRGE und VX */
+        if (t >= 0 && (z & R3S_MIP)) { FIX l = lv[i] < 0 ? 0 : lv[i] > (FIX)r->tl << 16 ? (FIX)r->tl << 16 : lv[i]; e[i].e.a[8] = l << 11; }   /* Stufe S4.27 */
     }
     for (i = 0, k = 0; i < 3; i++) if (e[i].e.x < FX(-1900) || e[i].e.x > FX(1900)) k = 1;
     if (k) { n = schneide(e, n, g, FX(-8), 1); n = schneide(g, n, e, (FIX)(breite + 8) << 16, 0); }   /* x hat nur 11 Bit vor dem Komma */
     for (i = 2; i < n; i++) dreieck(&e[0], &e[i - 1], &e[i], cmd, lg, t >= 0 ? tx[t].off : 0);
 }
 
+static void s3_linie(R3D *r, const R3DVERT *a, const R3DVERT *b)   /* zwei schmale Dreiecke: der Linienbefehl kennt weniger Zustaende */
+{
+    R3DVERT q[4]; FIX x = b->x - a->x, y = b->y - a->y; int flach = (x < 0 ? -x : x) > (y < 0 ? -y : y); WORD i, z = r->zustand;
+    for (i = 0; i < 4; i++) { q[i] = i == 0 || i == 3 ? *a : *b; if (flach) q[i].y += i < 2 ? -0x8000 : 0x8000; else q[i].x += i < 2 ? -0x8000 : 0x8000; }
+    r->zustand = z & ~(R3S_TEXTUR | R3S_ALPHA); s3_tri(r, &q[0], &q[1], &q[2]); s3_tri(r, &q[0], &q[2], &q[3]); r->zustand = z;
+}
 /* ---- Oeffnen, Selbsttest, Zeigen ---------------------------------------------------------------------------------------------- */
 static void s3_clear(R3D *r, BYTE farbe) { fuell(back, r->tc[farbe] & 0x7FFF); fuell(zpuf, 0xFFFF); }
 void r3ds3_neu(R3D *r)                             /* nach R3dPalette: Farben und Texturen neu, Register wieder an (M_SCREENBACK) */
@@ -298,4 +311,4 @@ BYTE r3ds3_punkt(R3D *r, WORD x, WORD y)           /* naechste Farbnummer (Tests
     for (i = 0; i < 256; i++) { long R = (long)(c >> 10 & 31) - (long)(r->tc[i] >> 10 & 31), G = (long)(c >> 5 & 31) - (long)(r->tc[i] >> 5 & 31), B = (long)(c & 31) - (long)(r->tc[i] & 31); DWORD d = R * R + G * G + B * B; if (d < b) { b = d; n = (BYTE)i; } }
     return n;
 }
-const R3DDRV r3ds3 = { "S3 ViRGE", s3_open, s3_close, s3_clear, s3_tri, s3_flip };
+const R3DDRV r3ds3 = { "S3 ViRGE", s3_open, s3_close, s3_clear, s3_tri, s3_flip, s3_linie };
