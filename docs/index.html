@@ -9,7 +9,7 @@
 <meta property="og:title" content="RetroDesk 2: Grafische Oberfläche für PCs">
 <meta property="og:description" content="Vom 8088 bis zum Pentium. Installationsmedien nach Version, live aus GitHub.">
 <meta property="og:type" content="website">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2300a8a8'/%3E%3Crect x='1' y='1' width='14' height='14' fill='none' stroke='%23000' stroke-width='2'/%3E%3Crect x='3' y='3' width='10' height='3' fill='%23fff'/%3E%3Crect x='4' y='8' width='2' height='5' fill='%23ffff57'/%3E%3Crect x='7' y='8' width='2' height='5' fill='%23fff'/%3E%3Crect x='10' y='8' width='2' height='5' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22%3E%3Crect width=%2240%22 height=%2240%22 fill=%22%23387e7e%22/%3E%3Cg transform=%22translate(2 7) scale(0.8000)%22%3E%3Cpath fill=%22%23000000%22 d=%22M0 0h44v1h-44zM0 1h1v33h-1zM43 1h1v33h-1zM1 33h42v1h-42z%22/%3E%3Cpath fill=%22%23ccc4ad%22 d=%22M44 0h1v34h-1z%22/%3E%3Cpath fill=%22%2300007a%22 d=%22M1 1h42v1h-42zM1 2h36v1h-36zM41 2h2v5h-2zM1 3h2v4h-2zM15 3h22v4h-22zM3 5h12v2h-12zM37 6h4v1h-4z%22/%3E%3Cpath fill=%22%23f3f0e1%22 d=%22M37 2h4v4h-4zM3 3h12v2h-12zM4 10h10v3h-10zM17 10h9v3h-9zM14 12h2v7h-2zM26 12h1v16h-1zM4 13h3v17h-3zM13 13h1v8h-1zM17 13h3v17h-3zM27 13h2v14h-2zM7 18h6v3h-6zM9 21h3v2h-3zM10 23h3v2h-3zM11 25h3v2h-3zM12 27h3v2h-3zM20 27h6v3h-6zM13 29h3v1h-3z%22/%3E%3Cpath fill=%22%23387e7e%22 d=%22M1 7h42v3h-42zM1 10h3v23h-3zM14 10h3v2h-3zM26 10h5v1h-5zM39 10h4v2h-4zM26 11h4v1h-4zM16 12h1v21h-1zM27 12h3v1h-3zM41 12h2v21h-2zM7 13h6v5h-6zM20 13h6v14h-6zM29 13h1v20h-1zM33 13h5v5h-5zM30 15h3v9h-3zM33 18h4v1h-4zM14 19h2v8h-2zM33 19h3v1h-3zM40 19h1v8h-1zM33 20h2v1h-2zM39 20h1v7h-1zM7 21h2v12h-2zM12 21h2v2h-2zM33 21h1v1h-1zM38 21h1v6h-1zM37 22h1v5h-1zM9 23h1v10h-1zM13 23h1v2h-1zM30 24h2v1h-2zM36 24h1v3h-1zM10 25h1v8h-1zM30 25h1v1h-1zM35 25h1v2h-1zM34 26h1v1h-1zM11 27h1v6h-1zM15 27h1v2h-1zM27 27h2v6h-2zM26 28h1v5h-1zM12 29h1v4h-1zM4 30h3v3h-3zM13 30h3v3h-3zM17 30h9v3h-9zM30 30h11v3h-11z%22/%3E%3Cpath fill=%22%23f2b33f%22 d=%22M31 10h8v3h-8zM30 11h1v4h-1zM39 12h2v7h-2zM31 13h2v2h-2zM38 13h1v8h-1zM37 18h1v4h-1zM36 19h1v5h-1zM39 19h1v1h-1zM35 20h1v5h-1zM34 21h1v5h-1zM33 22h1v8h-1zM32 24h1v6h-1zM31 25h1v5h-1zM30 26h1v4h-1zM34 27h7v3h-7z%22/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -123,8 +123,13 @@
       background: rgba(0,0,0,.16); border: 1px solid rgba(0,0,0,.35);
       padding: 8px 4px; gap: 0;
     }
-    .icon-btn { width: 60px; }
-    .icon-btn svg { width: 28px; height: 28px; }
+    .icons {
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      gap: 8px 4px; justify-items: center; padding: 9px 6px;
+    }
+    .icon-btn { width: auto; max-width: 100%; font-size: 8px; line-height: 1.2; }
+    .icon-btn span { overflow-wrap: anywhere; }
+    .icon-btn svg { width: 26px; height: 26px; }
   }
 
   .windows { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
@@ -176,7 +181,7 @@
   }
   @media (max-width: 720px) { .splash { grid-template-columns: 1fr; gap: 16px; padding: 16px; } }
   .splash-art { display: flex; justify-content: center; }
-  .splash-art svg { width: 100%; max-width: 250px; height: auto; shape-rendering: crispEdges; }
+  .splash-art svg { width: 100%; max-width: 252px; height: auto; shape-rendering: crispEdges; }
   .kicker { font-family: var(--pixel); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; margin: 0 0 10px; color: #333; }
   .splash h1 { font-family: var(--pixel); font-weight: 700; font-size: clamp(26px, 4.4vw, 40px); line-height: 1.05; letter-spacing: -.01em; }
   .splash-sub { font-family: var(--pixel); font-size: 11px; letter-spacing: .06em; margin: 10px 0 0; color: #222; }
@@ -363,7 +368,7 @@
       <span>SDK</span>
     </a>
     <a class="icon-btn" href="https://github.com/Karre-ops/RetroDesk2" target="_blank" rel="noopener">
-      <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="1" width="14" height="14" fill="#000"/><rect x="4" y="3" width="3" height="3" fill="#fff"/><rect x="4" y="10" width="3" height="3" fill="#fff"/><rect x="9" y="6" width="3" height="3" fill="#fff"/><rect x="5" y="6" width="1" height="4" fill="#fff"/><rect x="6" y="6" width="3" height="1" fill="#fff"/><rect x="10" y="9" width="1" height="2" fill="#fff"/><rect x="8" y="10" width="2" height="1" fill="#fff"/></svg>
+      <svg viewBox="0 0 45 34" shape-rendering="crispEdges" aria-hidden="true"><path fill="#000000" d="M0 0h44v1h-44zM0 1h1v33h-1zM43 1h1v33h-1zM1 33h42v1h-42z"/><path fill="#ccc4ad" d="M44 0h1v34h-1z"/><path fill="#00007a" d="M1 1h42v1h-42zM1 2h36v1h-36zM41 2h2v5h-2zM1 3h2v4h-2zM15 3h22v4h-22zM3 5h12v2h-12zM37 6h4v1h-4z"/><path fill="#f3f0e1" d="M37 2h4v4h-4zM3 3h12v2h-12zM4 10h10v3h-10zM17 10h9v3h-9zM14 12h2v7h-2zM26 12h1v16h-1zM4 13h3v17h-3zM13 13h1v8h-1zM17 13h3v17h-3zM27 13h2v14h-2zM7 18h6v3h-6zM9 21h3v2h-3zM10 23h3v2h-3zM11 25h3v2h-3zM12 27h3v2h-3zM20 27h6v3h-6zM13 29h3v1h-3z"/><path fill="#387e7e" d="M1 7h42v3h-42zM1 10h3v23h-3zM14 10h3v2h-3zM26 10h5v1h-5zM39 10h4v2h-4zM26 11h4v1h-4zM16 12h1v21h-1zM27 12h3v1h-3zM41 12h2v21h-2zM7 13h6v5h-6zM20 13h6v14h-6zM29 13h1v20h-1zM33 13h5v5h-5zM30 15h3v9h-3zM33 18h4v1h-4zM14 19h2v8h-2zM33 19h3v1h-3zM40 19h1v8h-1zM33 20h2v1h-2zM39 20h1v7h-1zM7 21h2v12h-2zM12 21h2v2h-2zM33 21h1v1h-1zM38 21h1v6h-1zM37 22h1v5h-1zM9 23h1v10h-1zM13 23h1v2h-1zM30 24h2v1h-2zM36 24h1v3h-1zM10 25h1v8h-1zM30 25h1v1h-1zM35 25h1v2h-1zM34 26h1v1h-1zM11 27h1v6h-1zM15 27h1v2h-1zM27 27h2v6h-2zM26 28h1v5h-1zM12 29h1v4h-1zM4 30h3v3h-3zM13 30h3v3h-3zM17 30h9v3h-9zM30 30h11v3h-11z"/><path fill="#f2b33f" d="M31 10h8v3h-8zM30 11h1v4h-1zM39 12h2v7h-2zM31 13h2v2h-2zM38 13h1v8h-1zM37 18h1v4h-1zM36 19h1v5h-1zM39 19h1v1h-1zM35 20h1v5h-1zM34 21h1v5h-1zM33 22h1v8h-1zM32 24h1v6h-1zM31 25h1v5h-1zM30 26h1v4h-1zM34 27h7v3h-7z"/></svg>
       <span>GitHub</span>
     </a>
   </nav>
@@ -376,21 +381,7 @@
       <div class="win-body">
         <div class="splash">
           <div class="splash-art">
-            <svg viewBox="0 0 64 58" role="img" aria-label="Pixelzeichnung eines Röhrenmonitors mit dem Schirmbild RD2">
-              <rect x="3" y="2" width="58" height="42" fill="#cec4aa" stroke="#000" stroke-width="2"/>
-              <rect x="8" y="7" width="48" height="32" fill="#000"/>
-              <rect x="10" y="9" width="44" height="28" fill="#00a8a8"/>
-              <rect x="10" y="9" width="44" height="4" fill="#fff"/>
-              <rect x="12" y="10" width="3" height="2" fill="#000"/>
-              <rect x="17" y="10" width="10" height="2" fill="#000"/>
-              <rect x="47" y="10" width="5" height="2" fill="#000"/>
-              <text x="32" y="29" text-anchor="middle" font-family="Silkscreen, monospace" font-weight="700" font-size="14" fill="#ffff57">RD2</text>
-              <rect x="12" y="33" width="40" height="1" fill="#008080"/>
-              <rect x="20" y="44" width="24" height="5" fill="#cec4aa" stroke="#000" stroke-width="2"/>
-              <rect x="14" y="49" width="36" height="6" fill="#cec4aa" stroke="#000" stroke-width="2"/>
-              <rect x="40" y="50" width="6" height="3" fill="#000"/>
-              <rect x="4" y="4" width="56" height="1" fill="#fff"/>
-            </svg>
+            <svg viewBox="0 0 57 57" shape-rendering="crispEdges" role="img" aria-label="RetroDesk 2: Monitor mit dem RD2-Logo auf dem Schirm"><path fill="#000000" d="M0 0h54v1h-54zM0 1h1v45h-1zM53 1h1v45h-1zM5 5h44v1h-44zM5 6h1v33h-1zM48 6h1v33h-1zM6 38h42v1h-42zM1 45h52v1h-52zM19 46h1v5h-1zM34 46h1v5h-1zM9 50h10v1h-10zM20 50h14v1h-14zM35 50h10v1h-10zM9 51h1v6h-1zM44 51h1v6h-1zM35 53h7v1h-7zM10 56h34v1h-34z"/><path fill="#f3f0e1" d="M1 1h51v1h-51zM1 2h1v42h-1zM42 7h4v4h-4zM8 8h12v2h-12zM9 15h10v3h-10zM22 15h9v3h-9zM19 17h2v7h-2zM31 17h1v16h-1zM9 18h3v17h-3zM18 18h1v8h-1zM22 18h3v17h-3zM32 18h2v14h-2zM12 23h6v3h-6zM14 26h3v2h-3zM15 28h3v2h-3zM16 30h3v2h-3zM17 32h3v2h-3zM25 32h6v3h-6zM18 34h3v1h-3zM10 51h34v1h-34z"/><path fill="#948c77" d="M52 1h1v44h-1zM40 41h4v2h-4zM46 41h3v2h-3zM1 44h51v1h-51zM20 46h14v4h-14z"/><path fill="#ccc4ad" d="M2 2h50v3h-50zM2 5h3v39h-3zM49 5h3v39h-3zM5 39h44v2h-44zM5 41h35v3h-35zM44 41h2v3h-2zM40 43h4v1h-4zM46 43h3v1h-3zM10 52h34v1h-34zM10 53h25v3h-25zM42 53h2v3h-2zM35 54h7v2h-7z"/><path fill="#00007a" d="M6 6h42v1h-42zM6 7h36v1h-36zM46 7h2v5h-2zM6 8h2v4h-2zM20 8h22v4h-22zM8 10h12v2h-12zM42 11h4v1h-4z"/><path fill="#387e7e" d="M6 12h42v3h-42zM6 15h3v23h-3zM19 15h3v2h-3zM31 15h5v1h-5zM44 15h4v2h-4zM31 16h4v1h-4zM21 17h1v21h-1zM32 17h3v1h-3zM46 17h2v21h-2zM12 18h6v5h-6zM25 18h6v14h-6zM34 18h1v20h-1zM38 18h5v5h-5zM35 20h3v9h-3zM38 23h4v1h-4zM19 24h2v8h-2zM38 24h3v1h-3zM45 24h1v8h-1zM38 25h2v1h-2zM44 25h1v7h-1zM12 26h2v12h-2zM17 26h2v2h-2zM38 26h1v1h-1zM43 26h1v6h-1zM42 27h1v5h-1zM14 28h1v10h-1zM18 28h1v2h-1zM35 29h2v1h-2zM41 29h1v3h-1zM15 30h1v8h-1zM35 30h1v1h-1zM40 30h1v2h-1zM39 31h1v1h-1zM16 32h1v6h-1zM20 32h1v2h-1zM32 32h2v6h-2zM31 33h1v5h-1zM17 34h1v4h-1zM9 35h3v3h-3zM18 35h3v3h-3zM22 35h9v3h-9zM35 35h11v3h-11z"/><path fill="#f2b33f" d="M36 15h8v3h-8zM35 16h1v4h-1zM44 17h2v7h-2zM36 18h2v2h-2zM43 18h1v8h-1zM42 23h1v4h-1zM41 24h1v5h-1zM44 24h1v1h-1zM40 25h1v5h-1zM39 26h1v5h-1zM38 27h1v8h-1zM37 29h1v6h-1zM36 30h1v5h-1zM35 31h1v4h-1zM39 32h7v3h-7z"/></svg>
           </div>
           <div>
             <p class="kicker">Grafische Oberfläche für PCs</p>
