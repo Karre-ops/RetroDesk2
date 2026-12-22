@@ -25,3 +25,11 @@ Abhängigkeiten außer den Schriften von Google Fonts.
 
 `index.html` bearbeiten und committen. GitHub Pages baut den Ordner `site/`
 danach selbst neu.
+
+## Gestaltung
+
+Die Seite ist im RD2-Look gehalten: türkiser Schreibtisch (#00a8a8), weiße Fenster mit
+schwarzem Rahmen, Menüleiste oben mit RD, DOS-Programme, RD2-Programme und Uhr,
+Pixel-Symbole am linken Rand und ein Optionen-Fenster mit den sieben Bereichen
+Anzeige, Klang, Eingabe, Geräte, Netzwerk, Programme und System. Schriften:
+Silkscreen für Bedienelemente, Inter für Fließtext, IBM Plex Mono für Dateinamen.
