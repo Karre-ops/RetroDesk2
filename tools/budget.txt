@@ -120,6 +120,7 @@ ESCP24.DRV       2048    6   H  Epson ESC/P 24 Nadeln und ESC/P2 (LQ, Stylus, NE
 PCL.DRV          3072    3   H  HP PCL 3/5 (LaserJet ab IIP, DeskJet ab 500), 300 dpi, PackBits (PLAN_API 7, 24.11.2026)
 TREIBER.LST      4096    0   H  Liste der Treiber (tools/mktlst.py): Bedingungen fuer Setup und Hardwareverwaltung (21.12.2026)
 RDDISK.MOD       4096    4   P  Laufwerkszugriff fuer RDFORMAT/RD2SETUP: INT 13h, INT 21h IOCTL 44xxh, 60h, INT 25h/26h (24.10.)
+RDCD.COM         8192    0   P  CD-ROM-Treiber (ATAPI, ISO 9660, ersetzt MSCDEX), resident ca. 16 KB, nur mit CD-Laufwerk geladen (22.12.2026)
 RDVOLL.MOD       7168   12   P  Vollbild 2D (ScreenOpen, ScreenSprite, ScreenFlip ...) ueber den Kartentreiber oder in Software; nur waehrend des Vollbilds geladen (22.12.2026)
 RDHW.MOD         5120    7   P  Hardwareverwaltung: TREIBER.LST lesen, Bedingungen, pruefe(), Installieren/Entfernen (H4, 21.12.2026)
 ZENTRALE.EXE    12288   12   P  Optionen-Fenster: sieben Bereiche, startet die Programme dazu (22.12.2026)

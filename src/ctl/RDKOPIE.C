@@ -238,6 +238,7 @@ static WORD datei(WORD attr, BYTE art)    /* j.q kopieren, verschieben oder loes
         if ((e = FileDelete(j.z)) != 0) { FileDelete(j.t); FileAttr(j.z, alt & 7, 1); return e; }
         if ((e = FileRename(j.t, j.z)) != 0) return e;
     }
+    if ((attr & FA_RDONLY) && !DriveInfo((WORD)((j.q[0] - '@') | DI_NURTYP), &j.di) && j.di.typ == DT_CDROM) attr &= ~FA_RDONLY;   /* von der CD: Kopie beschreibbar (22.12.2026) */
     if (attr & (FA_RDONLY | FA_HIDDEN | FA_SYSTEM)) FileAttr(j.z, attr & 7, 1);
     if (art == A_UM) { if (attr & (FA_RDONLY | FA_HIDDEN | FA_SYSTEM)) FileAttr(j.q, 0, 1); e = FileDelete(j.q); }
     return e;

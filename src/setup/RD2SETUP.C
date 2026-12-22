@@ -485,6 +485,7 @@ static int finden(const char *w, char *aus, char lw)   /* Programm mit vollem Pf
 static WORD janein(int y, const char *frage) { WORD t; zeile(y, frage); t = taste() & 0xFF; return t == 'j' || t == 'J' || t == 'y' || t == 'Y'; }
 static const char *nicht[] = { "REM", "ECHO", "SET", "PATH", "PROMPT", "CLS", "GOTO", "IF", "CALL", "PAUSE", "FOR", "SHIFT",
                                "VER", "CD", "CHDIR", "COMMAND", "WIN", "DOSSHELL", "EXIT", 0 };
+#include "../cd/CDDA.H"
 /* G21: RD2.EXE als Shell (SHELL= in CONFIG.SYS). Ohne CONFIG.SYS und AUTOEXEC.BAT (neues System) ohne Rueckfrage,
    sonst Sicherung CONFIG.RDA und Rueckfrage je Programmzeile der AUTOEXEC.BAT (wird als INSTALL= uebernommen).
    Rueckgabe: 1 geaendert (Sicherung CONFIG.RDA), 3 neu angelegt, 2 schon eingetragen, 0 Fehler, -1 Datei zu gross, -2 abgelehnt */
@@ -550,6 +551,8 @@ static int shell_eintragen(const char *ziel, int y, int *verloren)
         if ((w[0] || !alt) && gibts(pf) && stricmp(p[P_MAUS].wert[i], "KEINE") && stricmp(p[P_MAUS].wert[i], "DOS"))
             { sprintf(z, "INSTALL=%s%s\r\n", pf, w); NEU(z); }
     }
+    neu[o] = 0;                                   /* MSCDEX, SHSUCDX: Name steht in Grossbuchstaben (finden) */
+    if (!strstr(neu, "CDEX") && !strstr(neu, "UCDX") && cd_da()) { sprintf(z, "INSTALL=%sRDCD.COM\r\n", ziel); NEU(z); }   /* CD-Laufwerk, kein anderer CD-Treiber (22.12.2026) */
     sprintf(pf, "%sCWSDPMI.EXE", ziel);           /* ab 386: DPMI-Host resident (RD2/32, DJGPP ohne PATH); kommt erst danach mit Diskette 5 */
     if (cpu >= 5) { sprintf(z, "INSTALL=%s -p -s-\r\n", pf); NEU(z); }
     return sschreib(cs, o) ? (alt ? 1 : 3) : 0;
@@ -681,7 +684,7 @@ static void installieren(void)
     zeile(y + 2, i == 2 ? "CONFIG.SYS: RD2 ist schon als Shell eingetragen." : i == -2 ? "CONFIG.SYS bleibt unveraendert."
                : i == -1 ? "CONFIG.SYS ueber 6 KB: nicht geaendert." : !i ? "CONFIG.SYS: FEHLER"
                : i == 1 ? "CONFIG.SYS: RD2 ist die Shell, alte Fassung: CONFIG.RDA." : "CONFIG.SYS angelegt, RD2 ist die Shell.");
-    if (i == 1 && k) zeile(y + 3, "Hinweis: SET- und PATH-Zeilen der AUTOEXEC.BAT gelten mit RD2 als Shell nicht.");
+    if (i == 1 && k) zeile(y + 3, "Hinweis: SET und PATH der AUTOEXEC.BAT gelten mit RD2 als Shell nicht.");
     sprintf(z, "%sKERNEL.SYS", ziel);            /* FreeDOS-Kern von Diskette 1 mitnehmen, RDSYS kommt mit Diskette 3 */
     if ((ziel[0] & 0xDF) == 'C' && i != -2 && !hatsys('C')) {   /* 386-Medien: FAT16-Kern in RD2\K16, Startkern FAT32 nur fuer FAT32 (PLAN_FS 5) */
         sprintf(nach, "%c:\\RD2\\K16\\KERNEL.SYS", quelle[0]); if (!gibts(nach) || fat32c()) sprintf(nach, "%c:\\KERNEL.SYS", quelle[0]);
@@ -701,8 +704,8 @@ static void zeigen(int sel, int erst)
 {
     char z[100]; WORD i;
     attr = 0x70; zeile(0, " RetroDesk 2 - Einrichtung"); attr = 0x07;
-    zeile(1, erst ? " Erster Start: I installiert mit diesen Werten, S speichert hier."
-                 : " Werte pruefen. I installiert mit diesen Werten, S speichert hier.");
+    zeile(1, erst ? " Erster Start: I installiert damit, S speichert hier."
+                 : " Werte pruefen. I installiert damit, S speichert hier.");
     sprintf(z, " Rechner: %s, %s, DOS %d.%02d, %u KB, XMS %u KB, hoher Speicher %u KB",
             cpuname[cpu & 7], fpu ? "8087" : "kein 8087", dosv >> 8, dosv & 0xFF, konvkb, xmskb, umbkb);
     zeile(3, z);
@@ -755,10 +758,10 @@ int main(int argc, char **argv)
         else if ((k & 0xFF) == 't' || (k & 0xFF) == 'T') { for (i = 18; i < 25; i++) zeile(i, ""); installieren(); }   /* Notweg: Text */
         else if (((k & 0xFF) == 'i' || (k & 0xFF) == 'I') && inst_da()) {   /* grafisch in RD2 (auch aus einem Festplattenordner, z. B. per FTP geladen) */
             inst_grafisch = 1;
-            if (ini_schreiben(ini) == 1) { inst_grafisch = 0; cls(); printf("RD2SETUP: Die Installation startet gleich in RetroDesk.\n"); return 0; }
+            if (ini_schreiben(ini) == 1) { inst_grafisch = 0; cls(); printf("RD2SETUP: Die Installation startet in RetroDesk.\n"); return 0; }
             inst_grafisch = 0;                    /* schreibgeschuetzt (CD, 2,88-MB-Abzug): Rueckgabe 3, der Kern startet die Shell mit /I */
-            cls(); printf("RD2SETUP: Startmedium schreibgeschuetzt, die Installation startet gleich in RetroDesk.\n"
-                          "RD2SETUP: Die Hardware wird beim ersten Start von der Festplatte eingerichtet.\n"); return 3;
+            cls(); printf("RD2SETUP: Schreibgeschuetzt, die Installation startet in RetroDesk.\n"
+                          "RD2SETUP: Hardware beim ersten Start von der Festplatte.\n"); return 3;
         }
         else if ((k & 0xFF) == 'i' || (k & 0xFF) == 'I') { for (i = 18; i < 25; i++) zeile(i, ""); installieren(); }
         else if (k == T_ESC) {

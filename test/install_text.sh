@@ -49,7 +49,7 @@ pruef "^INSTALL=C:\\\\TREIBER\\\\MOUSE.COM /S50$" "Maustreiber aus AUTOEXEC.BAT 
 grep -q RDMAUS obj/inst_cs.txt && { echo "FEHLER CONFIG.SYS: RDMAUS trotz eigenem Maustreiber"; F=1; } || echo "ok     CONFIG.SYS: kein zweiter Maustreiber"
 mtype $C ::/CONFIG.RDA | tr -d '\r' | grep -q "^SHELL=C:\\\\COMMAND.COM" && echo "ok     Sicherung CONFIG.RDA" || { echo "FEHLER keine CONFIG.RDA"; F=1; }
 mtype $C ::/AUTOEXEC.BAT | cmp -s - obj/ae_alt.tmp && echo "ok     AUTOEXEC.BAT unveraendert" || { echo "FEHLER AUTOEXEC.BAT veraendert"; F=1; }
-grep -q "PATH-Zeilen" obj/schirm_install1.txt && echo "ok     Hinweis SET/PATH" || { echo "FEHLER kein Hinweis SET/PATH"; F=1; }
+grep -q "SET und PATH der AUTOEXEC" obj/schirm_install1.txt && echo "ok     Hinweis SET/PATH" || { echo "FEHLER kein Hinweis SET/PATH"; F=1; }
 cp obj/inst_cs.txt obj/inst_cs1.txt
 fi
 
@@ -68,7 +68,8 @@ mtype $C ::/CONFIG.SYS | tr -d '\r' > obj/inst_cs.txt
 pruef "^SHELL=C:\\\\RD2\\\\RD2.EXE /P C:\\\\RD2\\\\SHELL.EXE$" "SHELL=RD2.EXE /P"
 pruef "^INSTALL=C:\\\\RD2\\\\RDMAUS.COM /P$" "RDMAUS /P fuer die PS/2-Maus"
 pruef "^INSTALL=C:\\\\RD2\\\\CWSDPMI.EXE -p -s-" "CWSDPMI resident ab 386 (RD2/32)"
-[ "$(wc -l < obj/inst_cs.txt)" = 4 ] && grep -q "^INSTALL=C:.RD2.RDKEYB.COM C:.RD2.PC10.KBD$" obj/inst_cs.txt && mdir $C ::/RD2/PC10.KBD >/dev/null 2>&1 && echo "ok     CONFIG.SYS: Shell, RDKEYB C:\\RD2\\PC10.KBD (Datei kopiert), RDMAUS, CWSDPMI" || { echo "FEHLER CONFIG.SYS hat Fremdes"; cat obj/inst_cs.txt; F=1; }
+pruef "^INSTALL=C:\\\\RD2\\\\RDCD.COM$" "RDCD fuer das CD-Laufwerk von QEMU"
+[ "$(wc -l < obj/inst_cs.txt)" = 5 ] && grep -q "^INSTALL=C:.RD2.RDKEYB.COM C:.RD2.PC10.KBD$" obj/inst_cs.txt && mdir $C ::/RD2/PC10.KBD >/dev/null 2>&1 && echo "ok     CONFIG.SYS: Shell, RDKEYB C:\\RD2\\PC10.KBD (Datei kopiert), RDMAUS, CWSDPMI" || { echo "FEHLER CONFIG.SYS hat Fremdes"; cat obj/inst_cs.txt; F=1; }
 mtype $C ::/AUTOEXEC.BAT >/dev/null 2>&1 && { echo "FEHLER AUTOEXEC.BAT angelegt"; F=1; } || echo "ok     keine AUTOEXEC.BAT"
 fi
 [ $F = 0 ] && echo "Installation: alles ok"

@@ -214,6 +214,7 @@ static void ini(void)
     ProfileSetStr(b, "System", "Installieren", "0");
 }
 
+#include "../../src/cd/CDDA.H"
 /* ---- CONFIG.SYS (wie shell_eintragen in RD2SETUP) --------------------------------- */
 static BOOL finden(const char *w, char *aus)      /* Programm: direkt, Wurzel, PATH der AUTOEXEC.BAT */
 {
@@ -301,6 +302,9 @@ static short config(void)                         /* 1 eingetragen (alt gesicher
         else if (!strnicmp(mw, "INPORT", 6)) cpy(w, " /I1");
         if ((w[0] || !alt) && gibts(pf)) { cpy(z, "INSTALL="); cat(z, pf); cat(z, w); cat(z, "\r\n"); NEU(z); }
     }
+    cpy(pf, ziel); cat(pf, "RDCD.COM");           /* CD-Laufwerk da und kein anderer CD-Treiber uebernommen (22.12.2026) */
+    neu[o] = 0;                                   /* MSCDEX, SHSUCDX: Name steht in Grossbuchstaben (finden) */
+    if (!strstr(neu, "CDEX") && !strstr(neu, "UCDX") && gibts(pf) && cd_da()) { cpy(z, "INSTALL="); cat(z, pf); cat(z, "\r\n"); NEU(z); }
     cpy(pf, ziel); cat(pf, "CWSDPMI.EXE");         /* ab 386: DPMI-Host resident (RD2/32, DJGPP ohne PATH), ohne Auslagerdatei */
     if (!alt && gibts(pf)) { cpy(z, "INSTALL="); cat(z, pf); cat(z, " -p -s-\r\n"); NEU(z); }
     return FileSaveSafe(cs, (char FAR *)neu, o) ? 0 : (alt ? 1 : 3);   /* erst CONFIG.$$$, dann umbenennen: volle Platte laesst die alte stehen */

@@ -88,6 +88,7 @@ else
 fi
 mtype -i $P ::/RD2/RD2.INI | tr -d '\r' | grep -q "^Installieren=0" && echo "ok     RD2.INI uebernommen, Installation nicht noch einmal" || { echo "FEHLER RD2.INI"; F=1; }
 [ $FALL = 2 ] && { [ $F = 0 ] && echo "Grafische Installation (bestehendes DOS): alles ok" || echo "Grafische Installation (bestehendes DOS): FEHLER"; exit $F; }   # Platte ohne Startcode: kein Start von C:
+grep -q "^INSTALL=C:.RD2.RDCD.COM" obj/inst_config.sys && mdir -i $P ::/RD2/RDCD.COM >/dev/null 2>&1 && echo "ok     CD-Treiber RDCD eingetragen" || { echo "FEHLER RDCD"; F=1; }
 rm -f $S
 timeout 100 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$HD,format=raw,if=ide,index=0 -boot c \
   -monitor unix:$S,server,nowait >/dev/null 2>&1 &

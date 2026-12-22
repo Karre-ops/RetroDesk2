@@ -203,6 +203,7 @@ WORD RDK DriveInfo(WORD drive, DRIVEINFO FAR *di)       /* drive 1 = A: */
     di->typ = CARRY ? DT_NONE : (kr.ax == 0 && d <= 2 ? DT_FLOPPY : DT_HARD);   /* Wechselmedium ab C: (USB-Stick, RDUSB.SYS): kein INT 13h, keine Wechselleitung (09.12.2026) */
     kr.ax = 0x4409; kr.bx = d; rd_int(0x21, &kr);
     if (!CARRY && (kr.dx & 0x1000)) di->typ = DT_NET;
+    if (di->typ == DT_NET) { kr.ax = 0x150B; kr.bx = 0; kr.cx = d - 1; rd_int(0x2F, &kr); if (kr.bx == 0xADAD && kr.ax) di->typ = DT_CDROM; }   /* RDCD.COM oder MSCDEX (22.12.2026) */
     kr.ax = 0x440E; kr.bx = d; rd_int(0x21, &kr);
     if (!CARRY && (kr.ax & 0xFF) && (kr.ax & 0xFF) != d) di->flags |= DI_PHANTOM;
     if (di->typ == DT_FLOPPY) {

@@ -814,7 +814,7 @@ static short muell(short i) { return istprg(i, "PAPIERK.EXE"); }
 static BYTE muellvoll(void)
 {
     short i; FINDDATA f; char p[24];
-    for (i = 0; i < nlw; i++) if (lt[i] != DT_FLOPPY && lt[i] != DT_USB) {   /* USB-Stick nicht alle 2 s abfragen (09.12.2026) */ p[0] = lw[i]; scpy(p + 1, ":\\PAPIERK\\PAPIERK.LST", sizeof p - 1); if (!FileFindFirst(p, 0, &f) && f.groesse) return 1; }
+    for (i = 0; i < nlw; i++) if (lt[i] != DT_FLOPPY && lt[i] != DT_USB && lt[i] != DT_CDROM) {   /* USB-Stick nicht alle 2 s abfragen (09.12.2026) */ p[0] = lw[i]; scpy(p + 1, ":\\PAPIERK\\PAPIERK.LST", sizeof p - 1); if (!FileFindFirst(p, 0, &f) && f.groesse) return 1; }
     return 0;
 }
 static void lwmal(HDC d, short k)
@@ -824,7 +824,7 @@ static void lwmal(HDC d, short k)
     if (k >= nlw) { short m = muell(psy[k - nlw]);   /* Muell (PAPIERK.EXE): leer Deckel zu, voll Deckel schief (30.10.2026) */
         if (m) IconDraw(d, r.l + (56 - 32) / 2, r.t + 2, inst, mvoll ? 7 : 6); else symmal(d, r.l + (56 - 32) / 2, r.t + 2, 0, prg[psy[k - nlw]], IC_PROG);
         schild(d, r.l, r.t + ih + 3, 56, m ? StrGet(inst, 40) : prgn[psy[k - nlw]], k == lsel); return; }
-    IconDraw(d, r.l + (56 - 32) / 2, r.t + 2, inst, lt[k] == DT_FLOPPY ? IC_FLOPPY : IC_HDISK);
+    IconDraw(d, r.l + (56 - 32) / 2, r.t + 2, inst, lt[k] == DT_FLOPPY ? IC_FLOPPY : lt[k] == DT_CDROM ? 8 : IC_HDISK);
     t[0] = lw[k]; t[1] = ':'; t[2] = 0;
     schild(d, r.l, r.t + ih + 3, 56, t, k == lsel);
 }
