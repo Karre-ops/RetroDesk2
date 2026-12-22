@@ -1,0 +1,763 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RetroDesk 2: Grafik-DOS für alte Rechner</title>
+<meta name="description" content="RetroDesk 2 ist eine grafische Mehrprogramm-Oberfläche und ein DOS-kompatibles System für PCs vom 8088 mit 512 KB bis zum Pentium. Installationsmedien nach Version, direkt aus den GitHub-Releases.">
+<meta name="theme-color" content="#0a0b0e">
+<meta property="og:title" content="RetroDesk 2: Grafik-DOS für alte Rechner">
+<meta property="og:description" content="Fenster, Treiber und 32-Bit-Programme für PCs vom 8088 bis zum Pentium. Installationsmedien nach Version, live aus GitHub.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230a0b0e'/%3E%3Crect x='3' y='3' width='26' height='26' fill='none' stroke='%23f5a524' stroke-width='2'/%3E%3Cpath d='M9 22V10h6a4 4 0 0 1 0 8h-6M15 18l5 4' fill='none' stroke='%23f5a524' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Inter:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0b0e;
+    --panel: #101319;
+    --panel-2: #151a22;
+    --line: #232a35;
+    --line-2: #2e3746;
+    --fg: #e7e9ee;
+    --muted: #98a1b0;
+    --dim: #6d7686;
+    --amber: #f5a524;
+    --amber-dim: #a06d13;
+    --green: #52c07a;
+    --mono: "IBM Plex Mono", ui-monospace, monospace;
+    --pixel: "Silkscreen", var(--mono);
+    --body: "Inter", system-ui, sans-serif;
+    --r: 3px;
+    --w: 1120px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: var(--body); font-weight: 400; line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--fg); text-decoration: none; border-bottom: 1px solid var(--line-2); }
+  a:hover { color: var(--amber); border-bottom-color: var(--amber-dim); }
+  h1, h2, h3 { margin: 0; font-weight: 500; letter-spacing: -0.01em; }
+  .wrap { width: 100%; max-width: var(--w); margin: 0 auto; padding: 0 24px; }
+
+  /* background grid */
+  .grid-bg {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,.028) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,.028) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(ellipse 90% 60% at 50% 0%, #000 20%, transparent 75%);
+    -webkit-mask-image: radial-gradient(ellipse 90% 60% at 50% 0%, #000 20%, transparent 75%);
+  }
+
+  /* nav */
+  .nav {
+    position: sticky; top: 0; z-index: 20;
+    border-bottom: 1px solid var(--line);
+    background: rgba(10,11,14,.86);
+    backdrop-filter: blur(10px);
+  }
+  .nav .wrap { display: flex; align-items: center; gap: 24px; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 10px; border: 0; }
+  .brand-mark {
+    font-family: var(--pixel); font-size: 13px; line-height: 1;
+    color: var(--bg); background: var(--amber); padding: 7px 8px 6px; border-radius: 2px;
+  }
+  .brand-name { font-family: var(--mono); font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  .nav-links { margin-left: auto; display: flex; align-items: center; gap: 22px; font-family: var(--mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+  .nav-links a { color: var(--muted); border: 0; }
+  .nav-links a:hover { color: var(--amber); }
+  .nav-gh { color: var(--fg) !important; }
+  @media (max-width: 720px) { .nav-links a:not(.nav-gh) { display: none; } }
+
+  main { position: relative; z-index: 1; }
+
+  /* hero */
+  .hero { padding: 76px 0 64px; }
+  .hero .wrap { display: grid; grid-template-columns: 1.05fr .95fr; gap: 56px; align-items: center; }
+  @media (max-width: 940px) { .hero .wrap { grid-template-columns: 1fr; gap: 40px; } .hero { padding: 48px 0 40px; } }
+  .eyebrow {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .22em; text-transform: uppercase;
+    color: var(--amber); margin: 0 0 18px;
+  }
+  .hero h1 {
+    font-family: var(--pixel); font-weight: 700;
+    font-size: clamp(38px, 6.2vw, 68px); line-height: 1.02; letter-spacing: -.02em;
+  }
+  .lead { margin: 22px 0 0; font-size: 17px; color: var(--muted); max-width: 46ch; }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 30px 0 0; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 9px;
+    font-family: var(--mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase;
+    padding: 12px 18px; border: 1px solid var(--line-2); border-radius: var(--r);
+    color: var(--fg); background: var(--panel);
+  }
+  .btn:hover { border-color: var(--amber-dim); color: var(--amber); }
+  .btn-primary { background: var(--amber); border-color: var(--amber); color: #14100a; font-weight: 600; }
+  .btn-primary:hover { background: #ffb63a; border-color: #ffb63a; color: #14100a; }
+  .live { display: flex; flex-wrap: wrap; gap: 8px; margin: 26px 0 0; padding: 0; list-style: none; }
+  .live li {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .06em; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; background: var(--panel);
+    white-space: nowrap;
+  }
+  .live b { color: var(--fg); font-weight: 500; }
+
+  /* desktop mock */
+  .shot { border: 1px solid var(--line-2); border-radius: var(--r); background: var(--panel); overflow: hidden; box-shadow: 0 24px 60px -30px rgba(0,0,0,.9); }
+  .shot-bar { display: flex; align-items: center; gap: 14px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+  .shot-bar b { color: var(--amber); }
+  .shot-clock { margin-left: auto; color: var(--fg); }
+  .shot-body { display: grid; grid-template-columns: 92px 1fr; gap: 10px; padding: 12px; background: var(--bg); }
+  .shot-icons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 4px; }
+  .shot-icon { display: flex; flex-direction: column; align-items: center; gap: 4px; font-family: var(--mono); font-size: 8px; letter-spacing: .04em; color: var(--dim); text-align: center; }
+  .shot-icon svg { width: 17px; height: 17px; stroke: var(--muted); fill: none; stroke-width: 1.3; }
+  .win { border: 1px solid var(--line-2); background: var(--panel-2); }
+  .win-title { display: flex; justify-content: space-between; padding: 4px 7px; background: var(--amber); color: #14100a; font-family: var(--mono); font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
+  .win-menu { display: flex; gap: 10px; padding: 4px 7px; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 8px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  .win-list { padding: 4px 7px 7px; font-family: var(--mono); font-size: 9.5px; }
+  .win-row { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; border-bottom: 1px dotted #1c222b; color: var(--muted); }
+  .win-row:last-child { border-bottom: 0; }
+  .win-row.sel { color: var(--bg); background: var(--amber); margin: 0 -3px; padding: 2px 3px; }
+  .win-row span:last-child { color: var(--dim); }
+  .win-row.sel span:last-child { color: #14100a; }
+  .shot-foot { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 7px 12px; border-top: 1px solid var(--line); font-family: var(--mono); font-size: 9px; letter-spacing: .08em; color: var(--dim); }
+  .shot-foot b { color: var(--muted); font-weight: 500; }
+
+  /* sections */
+  .section { padding: 72px 0; border-top: 1px solid var(--line); }
+  .section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 28px; margin-bottom: 34px; }
+  .section-head h2 { font-family: var(--pixel); font-size: clamp(20px, 2.6vw, 27px); line-height: 1.2; }
+  .section-head p { margin: 0; color: var(--muted); font-size: 15px; max-width: 62ch; }
+  .kicker { font-family: var(--mono); font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--amber); display: block; margin-bottom: 10px; }
+
+  /* version tabs */
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+  .tab {
+    font-family: var(--mono); font-size: 12px; letter-spacing: .06em;
+    padding: 9px 14px; border: 1px solid var(--line-2); border-radius: var(--r);
+    background: var(--panel); color: var(--muted); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
+  }
+  .tab:hover { border-color: var(--amber-dim); color: var(--fg); }
+  .tab[aria-selected="true"] { background: var(--fg); border-color: var(--fg); color: #0a0b0e; font-weight: 600; }
+  .tab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); flex: none; }
+  .tab[aria-selected="true"] .dot { background: #0a0b0e; }
+  .tab .tag { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab-main { border-style: dashed; }
+
+  /* panel */
+  .panel { border: 1px solid var(--line-2); border-radius: var(--r); background: var(--panel); padding: 24px; min-height: 220px; }
+  @media (max-width: 600px) { .panel { padding: 18px; } }
+  .panel-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; justify-content: space-between; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+  .panel-head h3 { font-size: 19px; font-weight: 500; }
+  .meta { margin: 6px 0 0; font-family: var(--mono); font-size: 11.5px; letter-spacing: .04em; color: var(--dim); }
+  .meta b { color: var(--muted); font-weight: 500; }
+  .badge { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; padding: 5px 9px; border-radius: 2px; border: 1px solid var(--line-2); color: var(--muted); white-space: nowrap; }
+  .badge.stable { color: var(--green); border-color: rgba(82,192,122,.45); }
+  .badge.test { color: var(--amber); border-color: rgba(245,165,36,.45); }
+
+  .media { display: grid; grid-template-columns: repeat(auto-fill, minmax(238px, 1fr)); gap: 12px; margin-top: 20px; }
+  .media-card {
+    display: flex; flex-direction: column; gap: 3px;
+    border: 1px solid var(--line); border-radius: var(--r); background: var(--panel-2);
+    padding: 14px 15px; border-bottom-width: 1px;
+  }
+  .media-card:hover { border-color: var(--amber-dim); background: #171d26; }
+  .media-label { font-size: 14px; font-weight: 500; color: var(--fg); }
+  .media-hint { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+  .media-file { font-family: var(--mono); font-size: 10.5px; letter-spacing: .04em; color: var(--dim); margin-top: 7px; word-break: break-all; }
+  .media-meta { display: flex; gap: 12px; font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); margin-top: 6px; }
+  .media-meta i { font-style: normal; color: var(--dim); }
+  .docs { margin: 18px 0 0; font-family: var(--mono); font-size: 11.5px; letter-spacing: .04em; color: var(--dim); }
+  .notes { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .notes summary { cursor: pointer; font-family: var(--mono); font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .notes summary:hover { color: var(--amber); }
+  .notes pre { margin: 14px 0 0; font-family: var(--mono); font-size: 12px; line-height: 1.65; color: var(--muted); white-space: pre-wrap; word-wrap: break-word; }
+  .muted-box { color: var(--muted); font-size: 14.5px; }
+  .muted-box p { margin: 0 0 12px; }
+  .loading { font-family: var(--mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+
+  /* features */
+  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(258px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+  .feature { background: var(--panel); padding: 22px 20px; }
+  .feature h3 { font-size: 15px; font-weight: 600; margin-bottom: 7px; }
+  .feature p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.55; }
+
+  /* table */
+  .table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .table th, .table td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .table th { font-family: var(--mono); font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); font-weight: 500; border-bottom-color: var(--line-2); }
+  .table td:first-child { font-family: var(--mono); font-size: 12px; letter-spacing: .04em; color: var(--fg); white-space: nowrap; }
+  .table td { color: var(--muted); }
+  .table tr:last-child td { border-bottom: 0; }
+  .scroll { overflow-x: auto; }
+
+  /* steps */
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 26px; }
+  .step { border-top: 2px solid var(--line-2); padding-top: 16px; }
+  .step-num { font-family: var(--pixel); font-size: 12px; color: var(--amber); }
+  .step h3 { font-size: 15px; font-weight: 600; margin: 8px 0 6px; }
+  .step p { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+  /* sdk */
+  .modules { display: flex; flex-wrap: wrap; gap: 7px; margin: 20px 0 0; }
+  .mod { font-family: var(--mono); font-size: 11.5px; letter-spacing: .06em; color: var(--muted); border: 1px solid var(--line); border-radius: 2px; padding: 3px 8px; background: var(--panel); }
+
+  /* footer */
+  footer { border-top: 1px solid var(--line); padding: 34px 0 56px; position: relative; z-index: 1; }
+  .foot { display: flex; flex-wrap: wrap; gap: 16px 34px; justify-content: space-between; font-family: var(--mono); font-size: 11px; letter-spacing: .06em; color: var(--dim); }
+  .foot a { color: var(--muted); border-bottom-color: transparent; }
+  .foot a:hover { border-bottom-color: var(--amber-dim); }
+</style>
+</head>
+<body>
+<div class="grid-bg" aria-hidden="true"></div>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><span class="brand-mark">RD2</span><span class="brand-name">RetroDesk 2</span></a>
+    <nav class="nav-links">
+      <a href="#medien">Medien</a>
+      <a href="#technik">Technik</a>
+      <a href="#install">Installieren</a>
+      <a href="#sdk">SDK</a>
+      <a class="nav-gh" href="https://github.com/Karre-ops/RetroDesk2" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">Grafische Mehrprogramm-Oberfläche für DOS</p>
+        <h1>RetroDesk&nbsp;2</h1>
+        <p class="lead">Fenster, Treiber und 32-Bit-Programme für PCs vom 8088 mit 512 KB bis zum Pentium. Ohne Festplatte, mit FreeDOS-Kern an Bord, unter GPL v2.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#medien">Aktuelle Fassung laden</a>
+          <a class="btn" href="https://github.com/Karre-ops/RetroDesk2" target="_blank" rel="noopener">Quelltext ansehen</a>
+        </div>
+        <ul class="live" id="live">
+          <li id="live-latest">Neueste Fassung: <b>lädt …</b></li>
+          <li id="live-main">Main: <b>lädt …</b></li>
+          <li>Quelle: <b>api.github.com</b></li>
+        </ul>
+      </div>
+
+      <div class="shot" role="img" aria-label="Nachbau des RetroDesk-Desktops: Menüleiste, Programmsymbole und ein Dateifenster">
+        <div class="shot-bar">
+          <b>RD2</b><span>Datei</span><span>Programme</span><span>Fenster</span><span>Optionen</span>
+          <span class="shot-clock" id="shot-clock">09:55</span>
+        </div>
+        <div class="shot-body">
+          <div class="shot-icons">
+            <div class="shot-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v10H3z"/></svg><span>Dateien</span></div>
+            <div class="shot-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg><span>Editor</span></div>
+            <div class="shot-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18"/><path d="M8 8h8M8 12h8M8 16h3"/></svg><span>Rechner</span></div>
+            <div class="shot-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="11"/><path d="M3 11h18M8 7v11"/></svg><span>ZIP</span></div>
+            <div class="shot-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c3 4 3 12 0 16"/></svg><span>Netz</span></div>
+            <div class="shot-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg><span>Uhr</span></div>
+          </div>
+          <div class="win">
+            <div class="win-title"><span>RD2 · Dateien</span><span>_ □ ×</span></div>
+            <div class="win-menu"><span>Datei</span><span>Bearbeiten</span><span>Ansicht</span><span>Laufwerk</span><span>Hilfe</span></div>
+            <div class="win-list">
+              <div class="win-row"><span>RD2 &lt;DIR&gt;</span><span>C:\</span></div>
+              <div class="win-row sel"><span>RD2.EXE</span><span>31.206</span></div>
+              <div class="win-row"><span>RDGDI.DLL</span><span>18.944</span></div>
+              <div class="win-row"><span>RDFDISK.EXE</span><span>24.610</span></div>
+              <div class="win-row"><span>RDFORMAT.EXE</span><span>16.320</span></div>
+              <div class="win-row"><span>COMMAND.COM</span><span>45.882</span></div>
+              <div class="win-row"><span>RD2.INI</span><span>742</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="shot-foot"><span><b>RD2</b></span><span>API 2.4</span><span>VGA 640×480</span><span>FAT32</span><span>3 Programme</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="medien">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Installationsmedien</h2>
+        <p>Jede Fassung liegt als Release bei GitHub. Diese Liste kommt live von dort: neue Releases und Testfassungen erscheinen hier ohne Änderung an der Seite.</p>
+      </div>
+      <div class="tabs" id="tabs" role="tablist" aria-label="Fassung wählen"></div>
+      <div class="panel" id="panel" role="tabpanel" aria-live="polite">
+        <p class="loading">Fassungen werden geladen …</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="technik">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Was drin ist</h2>
+        <p>Ein System, das auf alter Hardware ernst macht: Fenster, Treiber und 32-Bit-Teile kommen mit, ohne dass etwas nachinstalliert werden muss.</p>
+      </div>
+      <div class="features">
+        <div class="feature">
+          <h3>Fenster und Mehrprogramm</h3>
+          <p>Mehrere Programme gleichzeitig, Taskmanager, Alt+Tab holt auch Vollbild-Programme zurück. Maus in Fenstern und im Vollbild.</p>
+        </div>
+        <div class="feature">
+          <h3>Sparsam mit 640 KB</h3>
+          <p>Für Rechner gebaut, bei denen jedes Kilobyte zählt. Neue Funktionen kommen in Module, die erst geladen werden, wenn ein Programm sie braucht.</p>
+        </div>
+        <div class="feature">
+          <h3>RD2/32 ab 386</h3>
+          <p>32-Bit-Programme im Fenster und im Vollbild, Speicherschutz zwischen ihnen, RD3D in jedem VESA-Modus.</p>
+        </div>
+        <div class="feature">
+          <h3>DOS bleibt DOS</h3>
+          <p>DOS-Programme laufen, Startart Automatisch, Schnell oder Allein (Alt+Eingabe). .BAT über COMMAND.COM, residente Programme werden erkannt.</p>
+        </div>
+        <div class="feature">
+          <h3>Sound und Mischer</h3>
+          <p>AdLib und Sound Blaster 1.x bis SB16/AWE, Stereo, 16 Bit, OPL3. Mischer RDMIX mit 8 Kanälen, Tonfolgen für den PC-Lautsprecher.</p>
+        </div>
+        <div class="feature">
+          <h3>Drucken ohne Treiberzoo</h3>
+          <p>Universelle Treiber ESCP24 für 24-Nadel-Drucker und PCL für LaserJet und DeskJet, dazu 9-Nadel-Ausgabe.</p>
+        </div>
+        <div class="feature">
+          <h3>Netz über Paketreiber</h3>
+          <p>FTP, IRC und Netzzeit mit dem eigenen Stack. Rechner tauschen Dateien ohne Windows dazwischen.</p>
+        </div>
+        <div class="feature">
+          <h3>Sicher vor Datenverlust</h3>
+          <p>Rückfragen haben „Nein“ vorbelegt, Partitionstabellen werden vorher gesichert, Lesefehler sofort gemeldet.</p>
+        </div>
+      </div>
+
+      <div class="section-head" style="margin-top:56px">
+        <h2>Was der Rechner können muss</h2>
+      </div>
+      <div class="scroll">
+        <table class="table">
+          <thead><tr><th>Bereich</th><th>Unterstützt</th></tr></thead>
+          <tbody>
+            <tr><td>CPU</td><td>8088 bis Pentium MMX; 32-Bit-Programme ab 386</td></tr>
+            <tr><td>Grafik</td><td>CGA, Hercules, EGA, VGA, VESA (VBE 1.2)</td></tr>
+            <tr><td>Sound</td><td>AdLib, Sound Blaster 1.x bis SB16/AWE, OPL3, PC-Lautsprecher</td></tr>
+            <tr><td>Eingabe</td><td>Tastatur, serielle Maus</td></tr>
+            <tr><td>Drucker</td><td>9 und 24 Nadeln, ESCP24 und PCL</td></tr>
+            <tr><td>Datenträger</td><td>Diskette, Festplatte, CD, USB; FAT16, ab 386 FAT32 und LBA</td></tr>
+            <tr><td>System</td><td>DOS 5 oder neuer, FreeDOS-Kern liegt bei</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="install">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>In drei Schritten</h2>
+        <p>Jede Fassung ist für sich vollständig. Man braucht nur die Datei, die zum Rechner passt.</p>
+      </div>
+      <div class="steps">
+        <div class="step">
+          <span class="step-num">01</span>
+          <h3>Medium schreiben</h3>
+          <p>Diskette mit RAWRITE oder WinImage, CD aus dem ISO brennen, oder das 64-MB-Abbild mit Rufus oder dd auf einen Stick. Den Stick löscht das.</p>
+        </div>
+        <div class="step">
+          <span class="step-num">02</span>
+          <h3>Starten</h3>
+          <p>Von Diskette, CD oder Stick booten und im Setup <b>I</b> wählen. Die Installation läuft ohne Festplatte weiter von Diskette.</p>
+        </div>
+        <div class="step">
+          <span class="step-num">03</span>
+          <h3>Festplatte einrichten</h3>
+          <p>Mit RDFDISK partitionieren, mit RDFORMAT formatieren, ab 386 als FAT32. Unter 386 bleibt alles wie DOS 6.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="sdk">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Für eigene Programme</h2>
+        <p>Header, Startcode und Bibliotheken für C, Pascal und 32 Bit, dazu Beispiele zu Vollbild, VESA, Maus, Systemtakt, Mischer und Drucken. Die API umfasst 225 Funktionen.</p>
+      </div>
+      <div class="modules">
+        <span class="mod">kern</span><span class="mod">gdi</span><span class="mod">user</span><span class="mod">ctl</span>
+        <span class="mod">shell</span><span class="mod">drv</span><span class="mod">snd</span><span class="mod">net</span>
+        <span class="mod">prn</span><span class="mod">rd32</span><span class="mod">disk</span><span class="mod">setup</span><span class="mod">lng</span>
+      </div>
+      <p class="muted-box" style="margin-top:22px">
+        Gebaut wird mit Open Watcom 2, NASM, Python 3, mtools, pycdlib und QEMU. Die Tests laufen automatisch in QEMU und DOSBox, inklusive Bildvergleich.
+        Dokumentation:
+        <a href="https://github.com/Karre-ops/RetroDesk2/blob/main/docs/SPEC.md" target="_blank" rel="noopener">Spezifikation</a>,
+        <a href="https://github.com/Karre-ops/RetroDesk2/blob/main/docs/FUNKTIONEN.md" target="_blank" rel="noopener">Funktionsliste</a>,
+        <a href="https://github.com/Karre-ops/RetroDesk2/blob/main/docs/SDK.TXT" target="_blank" rel="noopener">SDK</a>.
+      </p>
+      <p class="muted-box">
+        Zusatzprogramme liegen in eigenen Repos:
+        <a href="https://github.com/Karre-ops/RDBILD" target="_blank" rel="noopener">RDBILD</a> (Bildbetrachter),
+        <a href="https://github.com/Karre-ops/RDQRCODE" target="_blank" rel="noopener">RDQRCODE</a> (Datei-Eingang per QR-Code),
+        <a href="https://github.com/Karre-ops/RDTRON" target="_blank" rel="noopener">RDTRON</a> (Spiel),
+        <a href="https://github.com/Karre-ops/RDCALC" target="_blank" rel="noopener">RDCALC</a> (Rechner mit Funktionsplotter).
+      </p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <span>RetroDesk 2 · GPL v2 oder später · FreeDOS-Teile unter eigenen Lizenzen</span>
+    <span id="foot-source">Daten: api.github.com/repos/Karre-ops/RetroDesk2</span>
+    <span><a href="https://github.com/Karre-ops/RetroDesk2" target="_blank" rel="noopener">Quelltext</a> · <a href="https://github.com/Karre-ops/RetroDesk2/releases" target="_blank" rel="noopener">Releases</a> · <a href="https://github.com/Karre-ops/RetroDesk2/issues" target="_blank" rel="noopener">Fehler melden</a></span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  var REPO = "Karre-ops/RetroDesk2";
+  var API = "https://api.github.com/repos/" + REPO;
+  var CACHE_KEY = "rd2-site-cache-v1";
+  var CACHE_MS = 10 * 60 * 1000;
+
+  var state = { releases: [], main: null, compare: null, selected: null, error: false };
+
+  var tabsEl = document.getElementById("tabs");
+  var panelEl = document.getElementById("panel");
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+
+  function fmtSize(bytes) {
+    if (typeof bytes !== "number") return "";
+    if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + " KB";
+    return (bytes / 1048576).toFixed(1).replace(".", ",") + " MB";
+  }
+
+  function fmtDate(iso) {
+    if (!iso) return "";
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+  }
+
+  function fmtCount(n) {
+    if (typeof n !== "number") return "";
+    return n.toLocaleString("de-DE");
+  }
+
+  function versionLabel(release) {
+    var tag = release.tag_name || "";
+    if (/^v\d/i.test(tag)) return tag.slice(1);
+    var d = new Date(release.published_at);
+    if (isNaN(d.getTime())) return tag;
+    return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
+  }
+
+  function assetRank(name) {
+    var order = ["RD2_XT_360KB.ZIP", "RD2_XT_720KB.ZIP", "RD2_386_144MB.ZIP", "RD2_HDD.ZIP", "RD2_CD.ISO", "RD2_USB.ZIP", "RD2_USB.IMG"];
+    var i = order.indexOf((name || "").toUpperCase());
+    return i < 0 ? 90 : i;
+  }
+
+  function assetInfo(name) {
+    var n = (name || "").toUpperCase();
+    if (n === "RD2_XT_360KB.ZIP") return { label: "PC XT, 8088/V20, 286", hint: "Vier 360-KB-Disketten" };
+    if (n === "RD2_XT_720KB.ZIP") return { label: "PC XT, 720-KB-Laufwerk", hint: "Diskettensatz mit 720 KB" };
+    if (n === "RD2_386_144MB.ZIP") return { label: "Ab 386: 486, Pentium", hint: "Zwei 1,44-MB-Disketten, mit RD2/32 und FAT32" };
+    if (n === "RD2_HDD.ZIP") return { label: "Festplatte, DOS 5 oder neuer", hint: "Ordner kopieren, dann RD2INST starten" };
+    if (n === "RD2_CD.ISO") return { label: "Start von CD", hint: "Als Abbild brennen, BIOS ab etwa 1997" };
+    if (n === "RD2_USB.ZIP") return { label: "Start vom USB-Stick", hint: "64-MB-Abbild, BIOS ab etwa 2002" };
+    if (n === "RD2_USB.IMG") return { label: "Start vom USB-Stick", hint: "64-MB-Abbild, BIOS ab etwa 2002" };
+    if (n === "LIESMICH.TXT") return { label: "Anleitung", hint: "Verteilformen, Installation, Neuerungen", doc: true };
+    if (n === "SHA256.TXT") return { label: "Prüfsummen", hint: "SHA256 zu allen Dateien", doc: true };
+    if (n === "ADLTEST.COM") return { label: "AdLib-Test", hint: "Kurzes Testprogramm für die Soundkarte", doc: true };
+    return { label: name, hint: "Weitere Datei dieser Fassung" };
+  }
+
+  function fetchJSON(url) {
+    return fetch(url, { headers: { Accept: "application/vnd.github+json" } }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+
+  function loadData() {
+    try {
+      var raw = sessionStorage.getItem(CACHE_KEY);
+      if (raw) {
+        var c = JSON.parse(raw);
+        if (c && c.ts && Date.now() - c.ts < CACHE_MS) return Promise.resolve(c);
+      }
+    } catch (e) { /* Speicher nicht verfügbar */ }
+
+    var jobs = [
+      fetchJSON(API + "/releases?per_page=30"),
+      fetchJSON(API + "/commits/main").catch(function () { return null; })
+    ];
+
+    return Promise.all(jobs).then(function (res) {
+      var releases = (res[0] || []).filter(function (r) { return !r.draft; });
+      var main = res[1];
+      var data = { ts: Date.now(), releases: releases, main: main, compare: null };
+      var newest = releases.filter(function (r) { return !r.prerelease; })[0] || releases[0];
+      if (newest && newest.tag_name) {
+        return fetchJSON(API + "/compare/" + encodeURIComponent(newest.tag_name) + "...main")
+          .then(function (cmp) { data.compare = { tag: newest.tag_name, ahead: cmp.ahead_by, behind: cmp.behind_by }; })
+          .catch(function () { data.compare = null; })
+          .then(function () { saveCache(data); return data; });
+      }
+      saveCache(data);
+      return data;
+    });
+  }
+
+  function saveCache(data) {
+    try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(data)); } catch (e) { /* egal */ }
+  }
+
+  function renderTabs() {
+    tabsEl.textContent = "";
+    if (!state.releases.length) return;
+
+    var stable = state.releases.filter(function (r) { return !r.prerelease; })[0];
+    state.selected = state.selected || (stable ? stable.tag_name : state.releases[0].tag_name);
+
+    var mainTab = el("button", "tab tab-main");
+    mainTab.type = "button";
+    mainTab.setAttribute("role", "tab");
+    mainTab.setAttribute("aria-selected", state.selected === "main" ? "true" : "false");
+    mainTab.appendChild(el("span", "tag", "Main"));
+    mainTab.addEventListener("click", function () { select("main"); });
+    tabsEl.appendChild(mainTab);
+
+    state.releases.forEach(function (r) {
+      var b = el("button", "tab");
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", state.selected === r.tag_name ? "true" : "false");
+      b.title = r.name || r.tag_name;
+      if (r.prerelease) b.appendChild(el("span", "dot"));
+      b.appendChild(el("span", "tag", versionLabel(r)));
+      b.addEventListener("click", function () { select(r.tag_name); });
+      tabsEl.appendChild(b);
+    });
+  }
+
+  function select(key) {
+    state.selected = key;
+    renderTabs();
+    renderPanel();
+  }
+
+  function renderPanel() {
+    panelEl.textContent = "";
+    if (state.error) { renderError(); return; }
+    if (state.selected === "main") { renderMain(); return; }
+    var r = state.releases.filter(function (x) { return x.tag_name === state.selected; })[0];
+    if (!r) { renderMain(); return; }
+    renderRelease(r);
+  }
+
+  function renderRelease(r) {
+    var head = el("div", "panel-head");
+    var left = el("div");
+    left.appendChild(el("h3", null, r.name || r.tag_name));
+    var meta = el("p", "meta");
+    var bits = ["Tag " + r.tag_name, fmtDate(r.published_at)];
+    if (r.target_commitish) bits.push("Ziel " + String(r.target_commitish).slice(0, 7));
+    var downloads = (r.assets || []).reduce(function (s, a) { return s + (a.download_count || 0); }, 0);
+    bits.push(fmtCount(downloads) + " Downloads");
+    meta.textContent = bits.join(" · ");
+    left.appendChild(meta);
+    head.appendChild(left);
+    head.appendChild(el("span", "badge " + (r.prerelease ? "test" : "stable"), r.prerelease ? "Testfassung" : "Stabile Fassung"));
+    panelEl.appendChild(head);
+
+    var assets = (r.assets || []).slice().sort(function (a, b) { return assetRank(a.name) - assetRank(b.name); });
+    var media = assets.filter(function (a) { return !assetInfo(a.name).doc; });
+    var docs = assets.filter(function (a) { return assetInfo(a.name).doc; });
+
+    if (media.length) {
+      var grid = el("div", "media");
+      media.forEach(function (a) {
+        var info = assetInfo(a.name);
+        var card = el("a", "media-card");
+        card.href = a.browser_download_url;
+        card.rel = "noopener";
+        card.appendChild(el("span", "media-label", info.label));
+        card.appendChild(el("span", "media-hint", info.hint));
+        card.appendChild(el("span", "media-file", a.name));
+        var m = el("span", "media-meta");
+        m.appendChild(el("span", null, fmtSize(a.size)));
+        m.appendChild(el("i", null, fmtCount(a.download_count || 0) + " Downloads"));
+        card.appendChild(m);
+        grid.appendChild(card);
+      });
+      panelEl.appendChild(grid);
+    } else {
+      panelEl.appendChild(el("p", "muted-box", "Diese Fassung hat keine Installationsdateien."));
+    }
+
+    if (docs.length) {
+      var p = el("p", "docs");
+      p.appendChild(document.createTextNode("Dazu: "));
+      docs.forEach(function (a, i) {
+        if (i) p.appendChild(document.createTextNode(" · "));
+        var link = el("a", null, assetInfo(a.name).label + " (" + a.name + ")");
+        link.href = a.browser_download_url;
+        p.appendChild(link);
+      });
+      panelEl.appendChild(p);
+    }
+
+    if (r.body && r.body.trim()) {
+      var det = el("details", "notes");
+      det.appendChild(el("summary", null, "Versionshinweise"));
+      det.appendChild(el("pre", null, r.body.trim()));
+      panelEl.appendChild(det);
+    }
+  }
+
+  function renderMain() {
+    var head = el("div", "panel-head");
+    var left = el("div");
+    left.appendChild(el("h3", null, "Main, der Entwicklungsstand"));
+    var meta = el("p", "meta");
+    if (state.main) {
+      var c = state.main;
+      meta.textContent = "Commit " + c.sha.slice(0, 7) + " · " + fmtDate(c.commit.author.date) + " · " + c.commit.message.split("\n")[0];
+    } else {
+      meta.textContent = "Commit-Daten gerade nicht abrufbar";
+    }
+    left.appendChild(meta);
+    head.appendChild(left);
+    head.appendChild(el("span", "badge test", "Branch"));
+    panelEl.appendChild(head);
+
+    var box = el("div", "muted-box");
+    box.style.marginTop = "18px";
+
+    var p1 = el("p");
+    p1.appendChild(document.createTextNode("Main ist der Stand, an dem gebaut wird. Fertige Installationsmedien entstehen als Release; Testfassungen erscheinen als eigene Fassung in der Liste oben. "));
+    var cmp = state.compare;
+    if (cmp) {
+      var tag = cmp.tag.replace(/^v/, "");
+      if (cmp.ahead === 0 && cmp.behind === 0) {
+        p1.appendChild(document.createTextNode("Main und " + tag + " zeigen auf denselben Stand."));
+      } else if (cmp.ahead > 0 && cmp.behind === 0) {
+        p1.appendChild(document.createTextNode("Main ist " + cmp.ahead + (cmp.ahead === 1 ? " Commit" : " Commits") + " vor " + tag + "."));
+      } else if (cmp.ahead === 0 && cmp.behind > 0) {
+        p1.appendChild(document.createTextNode("Main ist " + cmp.behind + (cmp.behind === 1 ? " Commit" : " Commits") + " hinter " + tag + "."));
+      } else {
+        p1.appendChild(document.createTextNode("Main liegt " + cmp.ahead + " Commits vor und " + cmp.behind + " hinter " + tag + "."));
+      }
+    }
+    box.appendChild(p1);
+
+    var p2 = el("p");
+    p2.appendChild(document.createTextNode("Änderungen am Branch: "));
+    var a1 = el("a", null, "Commits auf main");
+    a1.href = "https://github.com/" + REPO + "/commits/main";
+    a1.target = "_blank";
+    a1.rel = "noopener";
+    p2.appendChild(a1);
+    p2.appendChild(document.createTextNode(", alle Fassungen: "));
+    var a2 = el("a", null, "Releases");
+    a2.href = "https://github.com/" + REPO + "/releases";
+    a2.target = "_blank";
+    a2.rel = "noopener";
+    p2.appendChild(a2);
+    p2.appendChild(document.createTextNode("."));
+    box.appendChild(p2);
+
+    panelEl.appendChild(box);
+  }
+
+  function renderError() {
+    var box = el("div", "muted-box");
+    box.appendChild(el("p", null, "GitHub antwortet gerade nicht, möglicherweise ist das Abfragelimit erreicht. Die Dateien liegen direkt bei GitHub:"));
+    var a = el("a", null, "Alle Releases auf GitHub");
+    a.href = "https://github.com/" + REPO + "/releases";
+    a.target = "_blank";
+    a.rel = "noopener";
+    box.appendChild(a);
+    panelEl.appendChild(box);
+  }
+
+  function renderLive() {
+    var stable = state.releases.filter(function (r) { return !r.prerelease; })[0];
+    var newest = state.releases[0];
+    var latestEl = document.getElementById("live-latest");
+    var mainEl = document.getElementById("live-main");
+    if (latestEl) {
+      latestEl.textContent = "";
+      latestEl.appendChild(document.createTextNode((stable ? "Neueste stabile Fassung: " : "Neueste Fassung: ")));
+      var b = el("b", null, stable ? versionLabel(stable) : (newest ? versionLabel(newest) : "keine"));
+      latestEl.appendChild(b);
+      if (newest && newest.prerelease) {
+        latestEl.appendChild(document.createTextNode(" · Test: "));
+        latestEl.appendChild(el("b", null, versionLabel(newest)));
+      }
+    }
+    if (mainEl) {
+      mainEl.textContent = "";
+      mainEl.appendChild(document.createTextNode("Main: "));
+      if (state.main) {
+        mainEl.appendChild(el("b", null, state.main.sha.slice(0, 7)));
+        mainEl.appendChild(document.createTextNode(" · " + fmtDate(state.main.commit.author.date)));
+      } else {
+        mainEl.appendChild(el("b", null, "n/a"));
+      }
+    }
+  }
+
+  function clock() {
+    var c = document.getElementById("shot-clock");
+    if (!c) return;
+    var d = new Date();
+    var h = d.getHours();
+    var m = d.getMinutes();
+    c.textContent = (h < 10 ? "0" + h : h) + ":" + (m < 10 ? "0" + m : m);
+  }
+
+  clock();
+  setInterval(clock, 20000);
+
+  loadData().then(function (data) {
+    state.releases = data.releases || [];
+    state.main = data.main || null;
+    state.compare = data.compare || null;
+    if (!state.releases.length) {
+      state.error = true;
+      renderPanel();
+      return;
+    }
+    renderLive();
+    renderTabs();
+    renderPanel();
+    var foot = document.getElementById("foot-source");
+    if (foot) {
+      foot.textContent = "Daten von api.github.com, geladen " + new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + " Uhr";
+    }
+  }).catch(function () {
+    state.error = true;
+    renderPanel();
+  });
+})();
+</script>
+</body>
+</html>
