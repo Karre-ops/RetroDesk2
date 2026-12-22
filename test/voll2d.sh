@@ -19,6 +19,7 @@ bild() { python3 -c "
 import sys, numpy as np; from PIL import Image
 a, b = [np.array(Image.open('obj/v2d/%s.bmp' % k).convert('RGB')) for k in ('$1', '$2')]
 ok = a.shape == b.shape and a.shape[1] in (640, 800, 1024) and a.std() > 20 and (a == b).all(); print('       ' + ('gleich %s' % (a.shape,) if ok else 'anders: %s %s %s' % (a.shape, b.shape, (a != b).any(axis=2).sum() if a.shape == b.shape else ''))); sys.exit(not ok)"; }
+rm -rf obj/v2d; mkdir -p obj/v2d
 # 1: Protokoll: Chip, Seiten, Zeit, Speicher
 lauf chip TA0 1 svga_s3trio64 S3.DRV VGA16 VOLL2D.EXE; lauf soft TA0 0 svga_s3trio64 S3.DRV VGA16 VOLL2D.EXE; lauf virge TA0 1 svga_s3virge S3V.DRV KARTE VOLL2D.EXE; lauf p32 TA3 1 svga_s3trio64 S3.DRV KARTE VOLL2D32.EXE
 for k in chip soft virge p32; do pr "$k: zwei Seiten, Ende, Speicher zurueck" "[ \"\$(wert $k Seiten)\" = 2 ] && grep -aq 'VOLL2D: Ende' obj/v2d/$k/log.txt && grep -aq 'vollstaendig zurueck' obj/v2d/$k/log.txt"; echo "       Chip $(wert $k Chip), 40 Bilder in $((16#$(wert $k 40 || echo 0))) ms"; done
@@ -31,6 +32,7 @@ a = np.array(Image.open('obj/v2d/a0.bmp').convert('RGB')).astype(int); z = a[60:
 print('%s Ablage unversehrt (Boden hat %d Farben, 4 erwartet)' % ('ok    ' if n == 4 else 'FEHLER', n)); sys.exit(n != 4)
 P
 for m in $MODI; do lauf s$m T$m 0 svga_s3trio64 S3.DRV VGA16 VOLL2D.EXE B; lauf c$m T$m 1 svga_s3trio64 S3.DRV VGA16 VOLL2D.EXE B; pr "Trio64 Modus $m: Chip gleich Software" "bild s$m c$m"; done
+for m in 0 4; do [ -f obj/v2d/s$m.bmp ] || lauf s$m T$m 0 svga_s3trio64 S3.DRV VGA16 VOLL2D.EXE B; done   # Vergleichsbilder der folgenden Laeufe
 lauf v4 T4 1 svga_s3virge S3V.DRV KARTE VOLL2D.EXE B; pr "ViRGE, Schreibtisch ueber den Kartentreiber: gleich" "bild s4 v4"
 lauf k0 T0 1 svga_s3trio64 - VGA16 VOLL2D.EXE B; pr "ohne Kartentreiber (VESA-BIOS): gleich" "bild s0 k0"
 lauf d4 T4 1 svga_s3trio64 S3.DRV KARTE VOLL2D32.EXE B; pr "RD2/32-Programm: gleich" "bild s4 d4"

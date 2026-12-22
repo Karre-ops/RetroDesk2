@@ -182,7 +182,7 @@ RDFB.MOD       11264   23.5 H  Treiberfassung 2: Software-Weg fuer Kartentreiber
 BOCHS.DRV       2048    2.5 H  Kartentreiber Bochs-VBE (QEMU -vga std), Fassung 2 (T3, 21.12.2026)
 S3.DRV          6144    6   H  Kartentreiber S3 805 bis Trio (2D-Einheit, Zeiger in Hardware), Fassung 2 (T6, 22.12.2026)
 S3V.DRV         6144    6   H  Kartentreiber S3 ViRGE und Trio3D (T7, 22.12.2026)
-VOLL2D.EXE       6144    0   T  Pruefprogramm Vollbild 2D (test/voll2d.sh)
+VOLL2D.EXE       6144    0   P  Vorfuehrung und Pruefprogramm Vollbild 2D (test/voll2d.sh), auf der Diskette zum Ausprobieren echter Karten
 VOLL2D32.EXE    24576    0   T  dasselbe als RD2/32-Programm
 ZEILEN32.EXE    24576    0   T  Pruefprogramm ScreenUpdateZeilen (test/zeilen32.sh)
 VESA32.EXE      20480    0   Z  Pruefprogramm VESA-Modi RD2/32 (test/rd32.sh)

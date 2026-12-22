@@ -56,13 +56,14 @@ static DWORD RDCALLBACK proc(HWND w, WORD msg, WORD p1, DWORD p2)
 }
 short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
 {
-    static const WORD br[3] = { 640, 800, 1024 }, ho[3] = { 480, 600, 768 }, ti[3] = { 8, 16, 32 }; WNDCLASS wc; MSG m; HWND w; WORD i = 0; DWORD t = 0;
+    static const WORD br[3] = { 640, 800, 1024 }, ho[3] = { 480, 600, 768 }, ti[3] = { 8, 16, 32 }; WNDCLASS wc; MSG m; HWND w; WORD i = 9; DWORD t = 0;
     (void)show;
     for (; *cmd; cmd++) { if (*cmd >= '0' && *cmd <= '8') i = *cmd - '0'; if (*cmd == 'T') test = 1; if (*cmd == 'A') autom = 1; if (*cmd == 'W') wechsel = 1; }
     wc.name = "Voll2D"; wc.proc = proc; wc.stil = 0; wc.daten = 0; wc.inst = inst; wc.symbol = 0; wc.hinter = RD_DEFAULT;
     if (!RegisterClass(&wc) || !(w = CreateWindow("Voll2D", "Vollbild 2D", WS_TITLE | WS_VISIBLE, 0, 0, 200, 60, 0, 0, inst))) return 1;
-    s.groesse = sizeof s; s.w = br[i % 3]; s.h = ho[i % 3]; s.bpp = ti[i / 3];
-    if (!oeffnen(w)) { DbgPrint("VOLL2D: Modus fehlt"); DestroyWindow(w); return 2; }
+    s.groesse = sizeof s; m.p1 = i; if (i == 9) i = 3;   /* ohne Ziffer: 640x480 mit 16 Bit, sonst 256 Farben */
+    s.w = br[i % 3]; s.h = ho[i % 3]; s.bpp = ti[i / 3];
+    if (!oeffnen(w) && (m.p1 != 9 || (s.bpp = 8, !oeffnen(w)))) { DbgPrint("VOLL2D: Modus fehlt"); DestroyWindow(w); return 2; }
     DbgPrint(s.karte); DbgHex("VOLL2D: Chip", s.chip); DbgHex("VOLL2D: Seiten", s.seiten); DbgHex("VOLL2D: Ablage", s.ablage); DbgHex("VOLL2D: Adresse", s.fbphys);
     t = TickCount();
     while (!ende) {
