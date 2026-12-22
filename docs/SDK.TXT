@@ -490,6 +490,8 @@ ueber 64-KB-Baenke auf den Schirm. Mit LFB tut ScreenUpdate nichts, also nach
 jedem Bild aufrufen. bpp | VESA_BANK erzwingt Baenke (Test). RD3D tut das selbst.
 Fensterklassen gehoeren einem Programm (zweite Instanz: eigener
 Name). Braucht einen DPMI-Host: INSTALL traegt CWSDPMI -p in CONFIG.SYS ein.
+ScreenUpdateZeilen(y0, y1) zeigt nur die Zeilen y0 bis y1 (beide mit): nach
+kleinen Aenderungen (Mauszeiger, Figur) viel schneller als das ganze Bild.
 
   wcc386 -bt=dos -mf -zl -zm -s -os FEN32.C
   wlink format raw bin name FEN32.B32 option offset=0,start=rd32_kopf,

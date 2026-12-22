@@ -178,24 +178,29 @@ static int vesa(WORD w, WORD h, WORD bpp)         /* VESA-Modus nach Groesse und
     vw = w; vh = h; vb = bpp; bank = 0;
     return 1;
 }
-void ScreenUpdate(void)                           /* Schattenpuffer ueber Fenster A (64 KB) auf den Schirm */
+/* Schattenpuffer ueber Fenster A auf den Schirm, nur Zeilen y0..y1 (einschliesslich). Vorschlag aus RDWerkzeugbau (22.12.2026): ohne
+   linearen Bildspeicher kostet eine Mausbewegung sonst das ganze Bild (34 statt 2 ms). 13h/Text (geschuetzt) sind klein: immer alles. */
+void ScreenUpdateZeilen(WORD y0, WORD y1)
 {
-    RMR m; DWORD n, off, k, i, *q; DWORD __far *z; WORD b = 0xFFFF, nb;
+    RMR m; DWORD n, ende, off, pos, k, i, *q; DWORD __far *z; WORD b = 0xFFFF, nb;
     if ((akt == SM_13H || akt == SM_TEXT) && schat13) {   /* geschuetzt: Schatten nach A0000h/B8000h (LOW) */
         n = akt == SM_13H ? 16000 : 1000; z = (DWORD __far *)LOWP(akt == SM_13H ? 0xA0000UL : 0xB8000UL); q = (DWORD *)schat13;
         for (i = 0; i < n; i++) z[i] = q[i];
         return;
     }
-    if (akt != SM_LFB || !bank || !schat) return;
-    n = (DWORD)lfbz * vh; z = (DWORD __far *)LOWP((DWORD)wseg << 4);
-    for (off = 0; off < n; off += (DWORD)wgr << 10) {
-        nb = (WORD)(off / ((DWORD)wgran << 10));
+    if (akt != SM_LFB || !bank || !schat || y0 > y1 || y0 >= vh) return;
+    if (y1 >= vh) y1 = vh - 1;
+    z = (DWORD __far *)LOWP((DWORD)wseg << 4);
+    ende = (DWORD)lfbz * (y1 + 1);
+    for (off = (DWORD)lfbz * y0 & ~3UL; off < ende; off += k) {
+        nb = (WORD)(off / ((DWORD)wgran << 10)); pos = off - ((DWORD)nb * wgran << 10);   /* Lage im Fenster */
+        k = ((DWORD)wgr << 10) - pos; if (k > ende - off) k = ende - off;
         if (nb != b) { null(&m, sizeof m); m.eax = 0x4F05; m.ebx = 0; m.edx = nb; rmint(0x10, &m); b = nb; }
-        k = n - off < ((DWORD)wgr << 10) ? n - off : (DWORD)wgr << 10;
         q = (DWORD *)(schat + off);
-        for (i = 0; i < k / 4; i++) z[i] = q[i];
+        for (i = 0; i < (k + 3) / 4; i++) z[pos / 4 + i] = q[i];
     }
 }
+void ScreenUpdate(void) { ScreenUpdateZeilen(0, 0xFFFE); }
 WORD ScreenModeVesa(WORD w, WORD h, WORD bpp, SCREENINFO *si)
 {
     if (!vesa(w, h, bpp)) return 0;
@@ -241,7 +246,7 @@ void RDAPI ScreenRestore(void)
 }
 
 /* ---- 32-Bit-Module (.M32): Bild ab Offset 0, dahinter Exporte und Verschiebungen; Kopf siehe RD32M0.ASM ---------- */
-typedef struct { char sig[4]; DWORD init, isize, msize, ver, tlin, base, f_call, f_alloc, f_free, f_smode, f_sptr, f_spal, f_srest, f_int31, p_ende, p_jb, p_8087, f_svesa, f_slist, f_supd; WORD lowsel, frei; } M32KOPF;
+typedef struct { char sig[4]; DWORD init, isize, msize, ver, tlin, base, f_call, f_alloc, f_free, f_smode, f_sptr, f_spal, f_srest, f_int31, p_ende, p_jb, p_8087, f_svesa, f_slist, f_supd; WORD lowsel, frei; DWORD f_supz; } M32KOPF;
 extern char _8087, _real87;
 static DWORD lies(short f, BYTE *z, DWORD n)
 {
@@ -262,7 +267,7 @@ void *rd32_modload(const char *datei)
     if (nmod == 8 || (f = FileOpen(n, FO_READ)) < 0) { SetLastError(RD_ERR_NOTFOUND); return 0; }
     gr = FileSeek(f, 0, FS_END); FileSeek(f, 0, FS_SET);
     if (gr < (long)sizeof k || lies(f, (BYTE *)&k, sizeof k) != sizeof k || k.sig[0] != 'R' || k.sig[1] != '3' || k.sig[2] != '2' || k.sig[3] != 'M'
-        || k.ver < 1 || k.ver > 3 || (GESCHUETZT && k.ver < 3) || k.isize > (DWORD)gr || k.msize < k.isize) { FileClose(f); SetLastError(RD_ERR_FORMAT); return 0; }
+        || k.ver < 1 || k.ver > 4 || (GESCHUETZT && k.ver < 3) || k.isize > (DWORD)gr || k.msize < k.isize) { FileClose(f); SetLastError(RD_ERR_FORMAT); return 0; }
     tab = (DWORD)gr - k.isize;
     if (!(b = rd32_alloc(k.msize + tab + 4))) { FileClose(f); SetLastError(RD_ERR_NOMEM); return 0; }
     FileSeek(f, 0, FS_SET);
@@ -279,6 +284,7 @@ void *rd32_modload(const char *datei)
     m->f_smode = (DWORD)ScreenMode; m->f_sptr = (DWORD)ScreenPtr; m->f_spal = (DWORD)ScreenPalette; m->f_srest = (DWORD)ScreenRestore; m->f_int31 = (DWORD)rd32_int31;
     m->f_svesa = (DWORD)ScreenModeVesa; m->f_slist = (DWORD)ScreenVesaList;
     if (k.ver >= 2) m->f_supd = (DWORD)ScreenUpdate;
+    if (k.ver >= 4) m->f_supz = (DWORD)ScreenUpdateZeilen;
     if (k.ver >= 3) m->lowsel = rd32_lowsel;       /* Fassung 3: Taskblock ueber LOW (Speicherschutz); aeltere nur ohne Schutz */
     for (j = 0; j < 24; j++) ((BYTE *)m->p_jb)[j] = ((BYTE *)rd32_jb)[j];   /* exit im Modul beendet das Programm */
     ((char *)m->p_8087)[0] = _8087; ((char *)m->p_8087)[1] = _real87;

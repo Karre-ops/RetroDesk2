@@ -48,4 +48,6 @@ void  ScreenUpdate(void);                          /* Karten ohne linearen Bilds
                                                       mit zeilenbytes je Zeile, ScreenUpdate bringt ihn ueber 64-KB-Baenke auf den
                                                       Schirm; ebenso 13h/Text mit Speicherschutz. Mit LFB tut es nichts; nach dem
                                                       Zeichnen also immer aufrufen. */
+void  ScreenUpdateZeilen(WORD y0, WORD y1);        /* wie ScreenUpdate, nur die Zeilen y0..y1 (einschliesslich): nach kleinen Aenderungen
+                                                      viel schneller, z. B. Mauszeiger (22.12.2026) */
 #endif

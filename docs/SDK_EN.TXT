@@ -490,6 +490,8 @@ VESA32.C). Without a linear frame buffer (VBE 1.2) ScreenModeVesa takes a
 banked mode: ScreenPtr is then a shadow buffer and ScreenUpdate() copies it
 to the screen; with LFB ScreenUpdate does nothing, so call it after every
 frame. Needs a DPMI host: INSTALL adds CWSDPMI -p to CONFIG.SYS.
+ScreenUpdateZeilen(y0, y1) shows rows y0 to y1 only (both included): much
+faster than the whole picture after small changes (pointer, sprite).
 
   wcc386 -bt=dos -mf -zl -zm -s -os FEN32.C
   wlink format raw bin name FEN32.B32 option offset=0,start=rd32_kopf,
