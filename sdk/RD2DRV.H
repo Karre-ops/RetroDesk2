@@ -113,14 +113,18 @@ typedef struct {
     DWORD fbphys, mmiophys;                       /* physische Adressen (0 = keine) */
     WORD  pcihst, pcigeraet;                      /* PCI-Kennung (0 = kein PCI) */
     char  bios[40];                               /* Text aus dem Karten-BIOS */
-    WORD  flags;
+    WORD  flags;                                  /* KI_* */
 } KARTEINFO;
+#define KI_UNGEPRUEFT 0x0001                      /* Chipweg fuer diese Karte noch nicht geprueft: RDFB nutzt ihn nur mit Beschleunigung=2 */
 typedef struct {
     WORD  w, h, bpp;                              /* bpp 8, 16 oder 32 */
     WORD  zeile;                                  /* Bytes je Zeile im Bildspeicher */
     BYTE  rpos, rbit, gpos, gbit, bpos, bbit;     /* Lage der Farbanteile (8 Bit: alles 0) */
     WORD  nr;                                     /* Modusnummer des Treibers */
 } KMODE;
+/* rop: ROP_COPY, ROP_XOR, ROP_OR, ROP_AND (die letzten drei nur mit KF_ROP); Farben sind Punktwerte des Modus.
+   muster und expand: ROP_MASK = Nullbits lassen das Bild stehen, sonst wirkt bg mit derselben Verknuepfung.
+   Der Chip darf noch arbeiten, wenn der Aufruf zurueckkehrt; RDFB ruft warte() vor jedem eigenen Zugriff. */
 #define KF_FUELL   0x0001
 #define KF_MUSTER  0x0002
 #define KF_KOPIE   0x0004

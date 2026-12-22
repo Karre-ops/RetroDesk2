@@ -49,6 +49,7 @@ pr "A: nach dem Wechsel laeuft RD2 ueber den Kartentreiber" "tr -d '\r' < obj/hw
 disk "$R T"
 lauf B "-vga cirrus"
 pr "B: VGA16 und VESA auch auf der Cirrus-Karte gefunden" "g B 'VGA16.DRV s=0 ' && g B 'VESA.DRV s=0 '"
+pr "S3.DRV findet weder auf std-VGA noch auf Cirrus eine Karte" "g A 'S3.DRV s=1 ' && grep -q 'S3.DRV s=1 ' obj/hwv_B_aus.txt"
 pr "B: ohne Klang und Bochs-Karte nichts davon gefunden" "g B 'SB.DRV s=1 ' && g B 'ADLIB.DRV s=1 ' && g B 'BOCHS.DRV s=1 '"
 pr "Speicher vollstaendig zurueck (A 8 Laeufe, B 1)" "[ \"\$(tr -d '\r' < obj/hwv_A.txt | grep -ac 'Speicher vollstaendig zurueck')\" = 8 ] && tr -d '\r' < obj/hwv_B.txt | grep -aq 'Speicher vollstaendig zurueck'"
 [ $F = 0 ] && echo "hwverw: alle ok"; exit $F

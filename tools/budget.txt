@@ -81,6 +81,7 @@ HALLO.EXE        4096    0   T  SDK-Beispiel in C (Quelle auf Diskette 4, test/p
 LEER.EXE         2048    0   T  Testprogramm Phase 1 (faellt spaeter weg)
 SYSTEST.EXE      2048    0   T  Testprogramm SysInfo (API 2.3, 19.11.2026), test/sysinfo.sh
 HWTEST.EXE       4096    0   T  Test Hardwarebeschreibung der Treiber (H3, 21.12.2026), test/hwbeschr.sh
+S3TEST.EXE       8192    0   T  Test S3.DRV: Chip gegen Software (T6, 22.12.2026), test/s3.sh
 TAKTTEST.EXE     2048    0   T  Testprogramm Systemtakt 145,6 Hz (PLAN_API Schritt 2, 24.11.2026), test/takt.sh
 VOLLMAUS.EXE     4096    0   T  Testprogramm Maus/Tasten im Vollbild (PLAN_API 3, 24.11.2026), test/vollmaus.sh
 VOLLTEST.EXE     4096    0   T  Testprogramm Vollbild (API 2.3, PLAN_32BIT Schritt 2), test/vollbild.sh
@@ -174,8 +175,9 @@ RD32C.LIB       40960    0   Z  SDK RD2/32: C-Laufzeit (string, stdlib, stdio, p
 TESTC32.EXE     40960    0   Z  Pruefprogramm C-Laufzeit RD2/32 (test/rd32.sh)
 TESTM32.M32     20480    0   Z  Beispielmodul RD2/32 (test/rd32.sh)
 TESTMOD.EXE     20480    0   Z  Pruefprogramm 32-Bit-Module (test/rd32.sh)
-RDFB.MOD        8192   20   H  Treiberfassung 2: Software-Weg fuer Kartentreiber, 8/16/32 Bit (T3/T4, 21.12.2026; Zeilenpuffer 2x 4 KB, Farbtabellen 2 KB)
+RDFB.MOD       10240   22.5 H  Treiberfassung 2: Software-Weg fuer Kartentreiber, 8/16/32 Bit (T3/T4, 21.12.2026; Zeilenpuffer 2x 4 KB, Farbtabellen 2 KB; Chipweg und Ablage 22.12.2026)
 BOCHS.DRV       2048    2.5 H  Kartentreiber Bochs-VBE (QEMU -vga std), Fassung 2 (T3, 21.12.2026)
+S3.DRV          6144    6   H  Kartentreiber S3 Trio (2D-Einheit, Zeiger in Hardware), Fassung 2 (T6, 22.12.2026)
 VESA32.EXE      20480    0   Z  Pruefprogramm VESA-Modi RD2/32 (test/rd32.sh)
 TAKT32.EXE      20480    0   Z  Pruefprogramm Systemtakt RD2/32 (PLAN_API 2b, test/takt.sh)
 GROSS32.EXE     16384    0   T  Testprogramm speicher32.sh (4 MB BSS, malloc bis NULL)

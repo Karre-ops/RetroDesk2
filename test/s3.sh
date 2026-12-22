@@ -1,0 +1,49 @@
+#!/bin/bash
+# T6 (docs/S3.md, 22.12.2026): S3.DRV auf der Trio64-Nachbildung von DOSBox 0.74-3. S3TEST.EXE zeichnet sechs Bilder,
+# je Modus einmal in Software (Beschleunigung=0) und einmal mit der 2D-Einheit (1): der Bildspeicher muss Byte fuer Byte
+# gleich sein. Dazu: Chip wirklich benutzt (Kennzeichen), Zeiger in Hardware, keine unbekannten Befehle (DOSBox-Meldungen
+# "XGA:"; 42E8h und 4AE8h, Ruecksetzen und Einschalten, kennt DOSBox nicht und braucht es nicht), Speicher zurueck. Kein Beleg fuer echte Karten und keine Aussage ueber deren Geschwindigkeit.
+# Aufruf: bash test/s3.sh [Modus ...]
+# EMU=dosbox (Vorgabe, nur Trio64, 2 MB) oder EMU=dosbox-x mit MACH=svga_s3trio64|svga_s3trio32|svga_s3trio64v+ (4 MB);
+# BES=2 schaltet den Chipweg auch fuer ungepruefte Chips an (KI_UNGEPRUEFT).
+cd "$(dirname "$0")/.."; F=0; EMU=${EMU:-dosbox}; MACH=${MACH:-svga_s3}; BES=${BES:-1}
+pr() { if (eval "$2"); then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
+X=; [ $EMU = dosbox-x ] && X='-fastlaunch -nomenu -nogui'
+lauf() {   # $1 Modus, $2 Beschleunigung, $3 Maus-Schalter
+  R=obj/s3/$EMU-$MACH/$1_$2${3:-/MAUS}; python3 -c "import shutil; shutil.rmtree('$R', True)"; mkdir -p $R/RD2
+  cp out/RD2.EXE out/*.MOD out/S3.DRV out/VGA16.DRV out/VGAM.DRV out/SPEAKER.DRV out/*.FNT out/S3TEST.EXE $R/RD2/
+  printf '[System]\r\nGrafik=KARTE\r\nProfil=KOMFORT\r\nKarte=S3.DRV\r\nModus=%s\r\nBeschleunigung=%s\r\n' $1 $2 > $R/RD2/RD2.INI
+  printf '[sdl]\nfullscreen=false\n[dosbox]\nmachine=%s\nvmemsize=4\nmemsize=4\n[cpu]\ncore=normal\ncputype=386\ncycles=fixed 60000\n[mixer]\nnosound=true\n[speaker]\npcspeaker=false\n' $MACH > $R/dbx.conf
+  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 300 $EMU $X -conf $R/dbx.conf -c "mount c $R" -c "c:" -c "cd \\RD2" \
+    -c "C:\\RD2\\RD2.EXE /D $3 S3TEST.EXE > C:\\LOG.TXT" -c exit > $R/dosbox.txt 2>&1
+  tr -d '\r' < $R/LOG.TXT > $R/log.txt
+}
+hex() { grep "$1" $2 | grep -o '0x[0-9A-Fa-f]*' | while read v; do printf '%d ' $v; done; }
+ALLE='640x480x8 640x480x16 640x480x32 800x600x8 800x600x16 800x600x32 1024x768x8 1024x768x16'
+[ $EMU = dosbox-x ] && ALLE="$ALLE 1024x768x32"   # braucht mehr als 2 MB
+for m in ${@:-$ALLE}; do
+  lauf $m 0 /NOMAUS; lauf $m $BES /NOMAUS; A=obj/s3/$EMU-$MACH/${m}_0/NOMAUS; B=obj/s3/$EMU-$MACH/${m}_$BES/NOMAUS
+  b=${m##*x}
+  pr "$m: beide Laeufe bis Ende, $b Bit, Speicher zurueck" "for l in $A $B; do grep -q 'S3TEST: fertig' \$l/log.txt && grep -q 'Speicher vollstaendig zurueck' \$l/log.txt && [ \"\$(hex 'S3TEST: Bit' \$l/log.txt)\" = '$b ' ] || exit 1; done"
+  pr "$m: Chip aus (0) und an (1)" "[ \"\$(hex 'RDFB: Chipteile' $A/log.txt)\" = '0 ' ] && [ \"\$(hex 'RDFB: Chipteile' $B/log.txt)\" = '111 ' ]"
+  for i in 1 2 3 4 5 6; do pr "$m: Bild $i mit Chip gleich Software" "cmp -s $A/RD2/BILD$i.BIN $B/RD2/BILD$i.BIN"; done
+  [ $EMU$m = dosbox800x600x32 ] ||             # 2 MB: unter dem Bild bleiben nur 54 Zeilen
+  pr "$m: Ablage im Bildspeicher (Bild 6 = Bild 5)" "cmp -s $B/RD2/BILD5.BIN $B/RD2/BILD6.BIN && ! grep -q 'keine Ablage' $B/log.txt"
+  pr "$m: DOSBox kennt alle Chipbefehle" "! grep 'XGA:' $B/dosbox.txt | grep -qv 'port 4[2a]e8 '"
+  echo "       Zeit je Bild (ms, nur DOSBox): Software $(hex 'Zeit ms' $A/log.txt)| Chip $(hex 'Zeit ms' $B/log.txt)"
+done
+# Zeiger in Hardware: Maus aus DOSBox, Pfeil von RD2 (Form im letzten KB: je 16 Punkte ein Wort UND, ein Wort XOR)
+lauf 640x480x16 $BES; Z=obj/s3/$EMU-$MACH/640x480x16_$BES/MAUS
+pr "Zeiger: an, Mitte des Schirms, Form in den letzten 1024 Bytes" "python3 -I - $Z <<'P'
+import sys,re
+z=sys.argv[1]; r={}
+for l in open(z+'/log.txt'):
+    m=re.search(r'CR45\\+ 0x([0-9A-Fa-f]+)',l)
+    if m: v=int(m[1],16); r[0x45+(v>>8)]=v&255
+f=open(z+'/RD2/ZEIGER.BIN','rb').read()
+x=r[0x46]<<8|r[0x47]; y=r[0x48]<<8|r[0x49]
+ok=r[0x45]&1 and abs(x-320)<9 and abs(y-240)<9 and not r[0x4e] and not r[0x4f]
+ok=ok and f[:16]==b'\\x7f\\xff\\0\\0'+b'\\xff\\xff\\0\\0'*3 and f[32:36]==b'\\x1f\\xff\\x40\\0' and f[256:]==b'\\xff\\xff\\0\\0'*192
+sys.exit(not ok)
+P"
+[ $F = 0 ] && echo "s3: alle ok"; exit $F

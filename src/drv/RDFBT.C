@@ -11,6 +11,9 @@
  * Umkehren (ROP_NOT, XOR mit Nummer 15) = Punktwert XOR weiss (alle Farbbits).
  * Alles zeilenweise ueber Puffer: lesen, verknuepfen, schreiben. Schnell wird es mit dem Chip, nicht hier. */
 
+/* Chip (22.12.2026): c_* geben Fuellen, Muster, 1-Bit-Ausgabe, Text und Zeiger an den Kartentreiber (kf, KF_*); liefern
+ * sie 0, zeichnet die Software. Vor jedem Zugriff der CPU auf den Bildspeicher wartet va() auf den Chip (offen). */
+
 /* pb (Bytes je Punkt) steht in VESA.C */
 static DWORD pix[256], pweiss;                     /* Nummer -> Punktwert; 0xFFFFFFFF = frei */
 static DWORD pal8[256];                            /* 8-Bit-Quelle (VESA-Farbtabelle) -> Punktwert */
@@ -157,16 +160,87 @@ static void t_cursor(short x, short y, const BYTE FAR *mb)
     tc_on = 1;
 }
 
+/* ---- Chipweg ------------------------------------------------------------------------------------------------ */
+#define PW(n) (pb > 1 ? pix[(BYTE)(n)] : (DWORD)(BYTE)(n))             /* Farbnummer -> Punktwert */
+#define UMK (pb > 1 ? pweiss : 0x0FUL)                                  /* umkehren = XOR damit */
+static BYTE c_box(short x0, short y0, short x1, short y1, WORD farbe, const BYTE FAR *mu, WORD rop)
+{
+    DWORD f = PW(farbe);
+    if (rop == ROP_NOT) { f = UMK; mu = 0; rop = ROP_XOR; }            /* wie zeile(): Muster zaehlt nicht */
+    if (rop == ROP_MASK) rop = ROP_COPY;           /* wie zeile(): Muster deckt */
+    if (rop != ROP_COPY && (mu || !(kf & KF_ROP))) return 0;
+    if (!mu) { if (!(kf & KF_FUELL)) return 0; kt->fuell(x0, y0, x1, y1, f, rop); }
+    else { if (!(kf & KF_MUSTER)) return 0; kt->muster(x0, y0, x1, y1, mu, f, PW(farbe >> 8), rop); }
+    offen = 1; return 1;
+}
+static BYTE c_put(short x, short y, short w, short h, const BYTE FAR *src, WORD srcbytes, WORD srcbpp, WORD rop, WORD fg, WORD bg)
+{
+    if (w <= 0 || h <= 0) return 1;
+    if (rop == ROP_NOT) return c_box(x, y, x + w - 1, y + h - 1, 0, 0, ROP_NOT);
+    if ((srcbpp & 0xFF) != 1 || !(kf & KF_EXPAND) || (rop != ROP_COPY && rop != ROP_MASK && !(kf & KF_ROP))) return 0;
+    kt->expand(x, y, w, h, src, srcbytes, PW(fg), PW(bg), rop);
+    offen = 1; return 1;
+}
+/* Text: die Zeichen Zeile fuer Zeile nebeneinander in kz, dann in einem Auftrag */
+static BYTE c_glyphs(short x, short y, const WORD FAR *offs, WORD gseg, WORD h, WORD n, WORD fg, WORD bg, WORD rop)
+{
+    WORD i, r, m; BYTE *z; DWORD f = PW(fg), b = PW(bg);
+    if (!(kf & KF_EXPAND) || (rop == ROP_XOR && !(kf & KF_ROP)) || !h || h > KZ) return 0;
+    if (rop == ROP_XOR) { f = UMK; b = 0; } else if (rop != ROP_COPY) rop = ROP_MASK;
+    while (n) {
+        m = KZ / h; if (m > n) m = n;
+        for (i = 0; i < m; i++) { const BYTE FAR *g = (const BYTE FAR *)MK_FP(gseg, offs[i]); z = kz + i; for (r = 0; r < h; r++, z += m) *z = g[r]; }
+        kt->expand(x, y, m * 8, h, (const BYTE FAR *)kz, m, f, b, rop);
+        x += m * 8; offs += m; n -= m;
+    }
+    offen = 1; return 1;
+}
+static BYTE zalt[64], zda;                         /* geladene Zeigerform */
+static void c_cursor(short x, short y, const BYTE FAR *mb)              /* auch im Maus-Interrupt */
+{
+    if (!zda || _fmemcmp(mb, zalt, 64)) {
+        if (offen) fertig();
+        _fmemcpy(zalt, mb, 64); zda = 1;
+        kt->zform(16, 16, mb, mb + 32); bank = 0xFF;
+    }
+    kt->zlage(x, y); kt->zan(1);
+}
+
+/* ---- Ablage im unsichtbaren Bildspeicher unter dem Bild: Streifen ganzer Zeilen, Bloecke ab Spalte 0 ---------------- */
+#define NVS 12
+static struct { WORD y, h; short x0, y0; } vs[NVS]; static WORD vrend;
+static void vrneuan(void)
+{
+    DWORD z = ki.speicher > 1024 ? (ki.speicher - 1024) / bpl : 0;       /* letztes KB: Zeiger in Hardware */
+    vrend = z > 4095 ? 4095 : (WORD)z;             /* die 2D-Einheiten rechnen mit 12 Bit */
+    memset(vs, 0, sizeof vs); zda = 0;
+}
+static WORD RDEXPORT d_vrneu(short w, short h)
+{
+    WORD i, k, y = H, frei;
+    for (i = 0; i < NVS && vs[i].h; i++) ;
+    if (i == NVS || w <= 0 || h <= 0 || w > W) return 0;
+    do {
+        if (y + h > vrend) return 0;
+        for (frei = 1, k = 0; k < NVS; k++) if (vs[k].h && y < vs[k].y + vs[k].h && vs[k].y < y + h) { y = vs[k].y + vs[k].h; frei = 0; break; }
+    } while (!frei);
+    vs[i].y = y; vs[i].h = h; return i + 1;
+}
+static void RDEXPORT d_vrfrei(WORD n) { if (n >= 1 && n <= NVS) vs[n - 1].h = 0; }
+static void RDEXPORT d_copy(short sx, short sy, short w, short h, short dx, short dy);
+
 /* ---- Fassung-1-Erweiterung GFXDRVR (T4): roh retten (Menue-Hintergruende), Symbole mit Maske --------------- */
 static WORD RDEXPORT d_rohgr(short x, short w) { (void)x; return (WORD)w * pb; }
 static void RDEXPORT d_rohget(short x, short y, short w, short h, BYTE FAR *z, WORD bpr)
 {
     WORD r;
+    if (bpr & 0x8000) { r = (bpr & 0xFF) - 1; if (r < NVS && vs[r].h) { vs[r].x0 = x; vs[r].y0 = y; d_copy(x, y, w, h, 0, vs[r].y); } return; }
     for (r = 0; r < (WORD)h; r++, z += bpr) lies(x * pb, y + r, z, (WORD)w * pb);
 }
 static void RDEXPORT d_rohput(short qx, short qy, short qw, short qh, const BYTE FAR *z, WORD bpr, short x0, short w0)
 {
     WORD r;
+    if (bpr & 0x8000) { r = (bpr & 0xFF) - 1; if (r < NVS && vs[r].h) d_copy(qx - vs[r].x0, vs[r].y + (qy - vs[r].y0), qw, qh, qx, qy); return; }
     (void)w0; z += (WORD)(qx - x0) * pb;
     for (r = 0; r < (WORD)qh; r++, z += bpr) schreibf(qx * pb, qy + r, z, (WORD)qw * pb);
 }

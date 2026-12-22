@@ -63,6 +63,11 @@ static HMOD kmod;
 static KMODE km;
 static BYTE pb = 1;                                /* Bytes je Punkt: 1, 2 (16 Bit), 4 (32 Bit) */
 static void t_farben(void);
+static WORD kf;                                    /* Chipteile (KF_*), 0 = alles in Software */
+static BYTE offen;                                 /* der Chip arbeitet vielleicht noch */
+static KARTEINFO ki;
+static void fertig(void) { offen = 0; if (kt->warte()) kf &= KF_ZEIGER; }   /* Zeitgrenze: Rest der Sitzung in Software (der Zeiger braucht die 2D-Einheit nicht) */
+static void vrneuan(void);
 #elif !defined(MCGA)
 static BYTE vb[512];                               /* VBE-Infoblock / Modusinfo */
 #endif
@@ -87,6 +92,9 @@ DWORD mul32(WORD a, WORD b);                       /* ein MUL 16x16 -> 32 statt 
 static BYTE __far *va(WORD x, WORD y)
 {
     DWORD a = mul32(y, bpl) + x; BYTE b = (BYTE)(a >> 16);
+#if defined(RDFB)
+    if (offen) fertig();                           /* erst der Chip, dann die CPU */
+#endif
     if (b != bank) { bank = b; vbank((WORD)b * schritt); }
     return (BYTE __far *)MK_FP(seg, (WORD)a);
 }
@@ -170,7 +178,11 @@ static WORD RDEXPORT d_setmode(WORD nr)
     (void)nr;
 #if defined(RDFB)
     if (kt->setmode(km.nr)) return RD_ERR_NOTSUP;
-    bank = 0xFF;
+    bank = 0xFF; offen = 0; kt->info((KARTEINFO FAR *)&ki);
+    i = (WORD)ProfileGetInt("RD2.INI", "System", "Beschleunigung", 1);   /* 0 aus, 1 nur gepruefte Chips, 2 auch ungepruefte */
+    kf = !i || !kt->warte || ((ki.flags & KI_UNGEPRUEFT) && i < 2) ? 0 : kt->kf;
+    DbgHex("RDFB: Chipteile", kf);
+    vrneuan();
     if (pb > 1) { t_farben(); return 0; }
 #elif defined(MCGA)
     int10(0x13); bank = 0;                        /* 64000 Bytes: ein Fenster, nie umschalten */
@@ -258,6 +270,9 @@ static void zeile(WORD y, WORD x0, WORD x1, BYTE fg, BYTE bg, BYTE mu, WORD rop)
 static void RDEXPORT d_box(short x0, short y0, short x1, short y1, WORD farbe, const BYTE FAR *mu, WORD rop)
 {
     short y;
+#if defined(RDFB)
+    if (kf && c_box(x0, y0, x1, y1, farbe, mu, rop)) return;
+#endif
     for (y = y0; y <= y1; y++) zeile(y, x0, x1, (BYTE)farbe, (BYTE)(farbe >> 8), mu ? mu[y & 7] : (BYTE)0xFF, rop);
 }
 static void RDEXPORT d_span(short y, short x0, short x1, WORD farbe, const BYTE FAR *mu, WORD rop) { d_box(x0, y, x1, y, farbe, mu, rop); }
@@ -275,6 +290,9 @@ static void RDEXPORT d_put(short x, short y, short w, short h, const BYTE FAR *s
                            WORD srcbpp, WORD rop, WORD fg, WORD bg)
 {
     WORD r, i;
+#if defined(RDFB)
+    if (kf && c_put(x, y, w, h, src, srcbytes, srcbpp, rop, fg, bg)) return;
+#endif
     TIEF(t_put(x, y, w, h, src, srcbytes, srcbpp, rop, fg, bg))
     if (w <= 0 || h <= 0) return;
     if (rop == ROP_NOT) { d_box(x, y, x + w - 1, y + h - 1, 0x0F, 0, ROP_XOR); return; }
@@ -315,6 +333,9 @@ static void RDEXPORT d_get(short x, short y, short w, short h, BYTE FAR *dst, WO
 static void RDEXPORT d_copy(short sx, short sy, short w, short h, short dx, short dy)
 {
     short r, st = 1, y0 = 0;
+#if defined(RDFB)
+    if (kf & KF_KOPIE) { kt->kopie(sx, sy, w, h, dx, dy); offen = 1; return; }
+#endif
     TIEF(t_copy(sx, sy, w, h, dx, dy))
     if (dy > sy) { st = -1; y0 = h - 1; }
     for (r = y0; r >= 0 && r < h; r += st) { d_get(sx, sy + r, w, 1, kz, sizeof kz); d_put(dx, dy + r, w, 1, kz, sizeof kz, 8, ROP_COPY, 0, 0); }
@@ -324,6 +345,9 @@ static void RDEXPORT d_copy(short sx, short sy, short w, short h, short dx, shor
 static void RDEXPORT d_glyphs(short x, short y, const WORD FAR *offs, WORD gseg, WORD h, WORD n, WORD fg, WORD bg, WORD rop)
 {
     WORD i, r;
+#if defined(RDFB)
+    if (kf && c_glyphs(x, y, offs, gseg, h, n, fg, bg, rop)) return;
+#endif
     for (i = 0; i < n; i++) {
         const BYTE FAR *g = (const BYTE FAR *)MK_FP(gseg, offs[i]);
         for (r = 0; r < h; r++) {
@@ -361,10 +385,20 @@ static void crest(void)
     }
     c_on = 0;
 }
-static void RDEXPORT d_cursorhide(BOOL aus) { TIEF(if (aus) t_crest()) if (aus) crest(); }
+static void RDEXPORT d_cursorhide(BOOL aus)
+{
+#if defined(RDFB)
+    if (kf & KF_ZEIGER) { if (aus) kt->zan(0); return; }
+#endif
+    TIEF(if (aus) t_crest())
+    if (aus) crest();
+}
 static void RDEXPORT d_cursor(short x, short y, const BYTE FAR *mb)
 {
     WORD r, k;
+#if defined(RDFB)
+    if (kf & KF_ZEIGER) { c_cursor(x, y, mb); return; }
+#endif
     TIEF(t_cursor(x, y, mb))
     crest();
     c_x = (WORD)x; c_y = (WORD)y;
@@ -425,12 +459,12 @@ static COLOR vrgb(WORD i)
 }
 
 #if defined(RDFB)
-static GFXDRVR tab = { { {
-    { { 'R', 'D', 'R', 'V' }, DRV_GFX, 0x0100, sizeof(GFXDRVR), NAME, d_init, d_done },
+static GFXDRVV tab = { { { {
+    { { 'R', 'D', 'R', 'V' }, DRV_GFX, 0x0100, sizeof(GFXDRVV), NAME, d_init, d_done },
     d_modes, d_setmode, d_textmode,
     d_span, d_pixel, d_getpixel, d_put, d_get,
     0, 0, d_copy, d_glyphs, d_palette, d_cursor, d_cursorhide, 0, d_box }, d_farbe, d_rgb },
-    d_rohgr, d_rohget, d_rohput, d_symput
+    d_rohgr, d_rohget, d_rohput, d_symput }, d_vrneu, d_vrfrei
 };
 #else
 static GFXDRVF tab = { {

@@ -109,7 +109,8 @@ Abweichend von `GFXDRV2` unten: RDGDI hatte nur noch 26 Bytes Platz in der Datei
 - Bitmaps im Gerätebild sind echte 16 oder 32 Bit. Symbole legt RDKX bei 16/32 Bit als 8 Bit an (VESA-Farben), RDFB rechnet beim Zeichnen um. Dafür kann RDFB `symput` (Symbole mit Maske) und das rohe Retten von Menühintergründen (`GFXDRVR`).
 - Folge: Zeichenfarben sind höchstens 240 verschiedene zugleich (außer den 16 festen); Bilder haben alle Farben. `GetCaps(CAPS_FARBEN)` liefert bei 16/32 Bit 32767, `PaletteSet` geht nicht.
 - `BmpCreate` lässt jetzt auch 16 und 32 Bit als Gerätebild zu (vorher wurde daraus 1 Bit). RD2/32 `BufShow` legt bei 16/32 Bit seine Streifen mit 8 Bit an, RDFB rechnet beim Zeigen über die VESA-Farben um.
-- Noch nicht: Ablage im Bildspeicher für 16/32 Bit. Große Menühintergründe passen dann nicht in 64 KB RAM, RD2 zeichnet darunter neu.
+- Ablage im Bildspeicher seit 22.12.2026 (`vrneu`/`vrfrei` in RDFB): 12 Blöcke, Streifen ganzer Zeilen unter dem Bild, das letzte KB bleibt für den Zeiger in Hardware.
+- Chipweg seit 22.12.2026: RDFB gibt Füllen, Muster, 1-Bit-Ausgabe, Text, Kopieren und Zeiger an den Kartentreiber (`KF_*`). `RD2.INI [System] Beschleunigung=`: 0 = aus, 1 = geprüfte Chips (Vorgabe), 2 = auch Karten mit `KI_UNGEPRUEFT`.
 - RDGDI wächst dabei um 32 Bytes. Die DWORD-Schnittstelle (`GFXDRV2`) kommt erst, wenn ein Chip mehr braucht.
 
 ## Was sich in RDGDI ändert
@@ -153,7 +154,7 @@ Regel für Kartentreiber aus T5: `init(0)` und `done()` müssen auch gehen, wäh
 | T3 | `RDFB.MOD` mit 8 Bit, `BOCHS.DRV` mit 8 Bit | QEMU: Bild Punkt für Punkt gleich wie mit `VESA.DRV` |
 | T4 | 16 und 32 Bit in RDFB und RDGDI: Bitmaps, Symbole, Umkehren, Ablage, `BufShow` | QEMU mit `BOCHS.DRV` in 16 und 32 Bit, eigene Vergleichsbilder |
 | T5 | Karte erkennen, Modus wählen: über die Hardwareverwaltung (`docs/HARDWARE.md`, H1–H4) | QEMU |
-| T6 | `S3.DRV`, Stufen S1 bis S4 aus dem S3-Plan (805 bis Trio), gleich für 8, 16, 32 Bit | 86Box, dann echte Karte |
+| T6 | `S3.DRV`, Stufen S1 bis S4 aus dem S3-Plan (805 bis Trio), gleich für 8, 16, 32 Bit. Trio umgesetzt 22.12.2026, siehe `docs/S3.md` | DOSBox und DOSBox-X, dann echte Karte |
 | T7 | ViRGE 2D, dann 3D als `*.3DT` für RD3D | 86Box, dann echte Karte |
 
 ## Farbtiefen je Karte

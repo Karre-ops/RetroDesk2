@@ -89,6 +89,7 @@ modul src/drv/VESA.C MCGA.DRV "MCGA 256 Farben" 0 D -dMCGA
 modul src/drv/VESA.C VESA800.DRV "VESA 800x600 256" 0 D "-3 -dV800"
 modul src/drv/VESA.C VESA1024.DRV "VESA 1024x768 256" 0 D "-3 -dV1024"
 modul src/drv/VESA.C RDFB.MOD "Kartentreiber Software" 0 D "-3 -dRDFB"   # Treiberfassung 2: Software-Weg fuer Kartentreiber (21.12.2026)
+modul src/drv/S3.C S3.DRV "S3 Trio" 0 D -3   # Kartentreiber S3 Trio (docs/S3.md), Fassung 2, 22.12.2026
 modul src/drv/BOCHS.C BOCHS.DRV "Bochs VBE" 0 D -3   # Kartentreiber Bochs-VBE (QEMU), Fassung 2
 modul src/drv/CGA4.C CGA4.DRV "CGA 4 Farben" 0 D
 modul src/snd/RDSND.C RDSND.MOD "Klang" 0 M
@@ -109,7 +110,7 @@ wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/RDTCP.MOD.obj src/net/R
 wlink option quiet format dos name $O/RDTCP.MOD file obj/rd2mod.obj,obj/RDTCP.MOD.obj,obj/pkt.obj library $O/RD2.LIB,$WATCOM/lib286/dos/clibm.lib option nodefaultlibs,stack=16,map=obj/RDTCP.MOD.map disable 1172 >/dev/null
 mv $O/RDTCP.MOD.exe $O/RDTCP.MOD 2>/dev/null || true
 python3 tools/rd2link.py $O/RDTCP.MOD "TCP/IP" --type M --flags 0 >/dev/null
-for t in MODTEST FILETEST HAENGT STRESS GDITEST GFXWAHL TEXTTEST INPTEST RESTEST WINTEST JOYTEST MENUTEST ZEIGTEST DLGTEST LISTTEST DISKFRAG DOPPFMT SYSTEST VOLLTEST TAKTTEST VOLLMAUS KOPTEST HWTEST; do app apps/test/$t.C $t.EXE "$t"; done
+for t in MODTEST FILETEST HAENGT STRESS GDITEST GFXWAHL TEXTTEST INPTEST RESTEST WINTEST JOYTEST MENUTEST ZEIGTEST DLGTEST LISTTEST DISKFRAG DOPPFMT SYSTEST VOLLTEST TAKTTEST VOLLMAUS KOPTEST HWTEST S3TEST; do app apps/test/$t.C $t.EXE "$t"; done
 modul src/shell/SHELLX.C SHELLX.MOD "Shell-Zusatz" 0x0080 M "-ml -r -oa -ol"   # Info, Laufwerksinfo, Eigenschaften, Suchen (verwerfbar)
 APPSTACK=4096 app src/shell/SHELL.C SHELL.EXE "Shell"   # Stack 4 KB (17.12.: beim Laufwerksdialog (RDEIGEN.MOD) blieben von 3,5 KB nur 294 Bytes, COM1 "SHELL: Stapel frei")
 app apps/hilfe/HILFE.C HILFE.EXE "Hilfe"   # F1: HelpShow -> RDKX -> RDPRN.MOD Nr. 6 -> HILFE.EXE
