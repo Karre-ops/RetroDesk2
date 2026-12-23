@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 typedef uint8_t BYTE; typedef uint16_t WORD; typedef uint32_t DWORD; typedef int HWND; typedef int HDC; typedef int HBMP;
+typedef const char *LPCSTR;
 #define FAR
 #define __far
 #define __int64 long long

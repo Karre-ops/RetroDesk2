@@ -197,8 +197,6 @@ app32() {   # $1 Quelle  $2 EXE  $3 Anzeigename: 32-Bit-Bild (raw) + 16-Bit-Vors
 app32 apps/test32/VOLL32.C VOLL32.EXE "Voll32"
 app32 apps/test32/VESA32.C VESA32.EXE "Vesa32"
 app32 apps/test32/FEN32.C FEN32.EXE "Fen32"
-app32 apps/test32/WUERFEL.C WUERFEL.EXE "Wuerfel"
-app32 apps/tafel3d/TAFEL3D.C TAFEL3D.EXE "3D-Testtafel"   # alle 3D-Funktionen in einem Bild (22.12.2026)
 app apps/test/VOLL2D.C VOLL2D.EXE "Vollbild 2D"   # ScreenOpen, ScreenSprite, ScreenFlip (22.12.2026)
 app32 apps/test/VOLL2D.C VOLL2D32.EXE "Vollbild 2D"
 app32 apps/test32/ZEILEN32.C ZEILEN32.EXE "Zeilentest"   # ScreenUpdateZeilen (22.12.2026)
@@ -217,12 +215,16 @@ mod32 apps/test32/TESTM32.C TESTM32.M32 Addiere,Zaehler,Text,Ticks,Speicher,Fens
 # RD3D (docs/RD3D.md, 23.12.2026): Kern und Treiber als 32-Bit-Module, im Programm nur LIB.C und MATHE.C
 wcc386 -bt=dos -mf -zl -zm -s -os -fpc -zq -w4 -3r -i=sdk/rd32c -i=sdk -i=src/rd3d -fo=obj/r3lib.o32 src/rd3d/LIB.C && wcc386 -bt=dos -mf -zl -zm -s -os -fpc -zq -w4 -3r -i=sdk/rd32c -i=sdk -i=src/rd3d -fo=obj/r3mathe.o32 src/rd3d/MATHE.C || exit 1
 r3mod() {   # $1 Quelle  $2 Ausgabe  $3 Export  $4 weitere Objekte
-  wcc386 -bt=dos -mf -zl -s -otexan -fpc -zq -w4 -3r -i=sdk/rd32c -i=sdk -i=src/rd3d -fo=obj/$2.o32 $1 || exit 1
-  python3 tools/rd32mod.py $O/$2 $3 $O/RD32M0.OBJ,obj/$2.o32$4,$O/RD32LIB.OBJ,$O/RD32API.OBJ $O/RD32C.LIB,$WATCOM/lib386/math3r.lib,$WATCOM/lib386/dos/clib3r.lib >/dev/null || exit 1
+  wcc386 -bt=dos -mf -zl -s -otex ${FP:--fpc} -zq -w4 -3r -i=sdk/rd32c -i=sdk -i=src/rd3d -fo=obj/$2.o32 $1 || exit 1
+  python3 tools/rd32mod.py $O/$2 $3 $O/RD32M0.OBJ,obj/$2.o32$4,$O/RD32LIB.OBJ,$O/RD32API.OBJ $O/RD32C.LIB,$WATCOM/lib386/${FP:+math387r.lib,$WATCOM/lib386/}math3r.lib,$WATCOM/lib386/dos/clib3r.lib >/dev/null || exit 1
   mv -f $O/$2.map obj/$2.map
 }
-r3mod src/rd3d/KERN.C RD3D.M32 R3Kern ,obj/r3mathe.o32
-r3mod src/rd3d/SOFT.C SOFT3D.3DT R3Treiber
+r3mod src/rd3d/KERN.C RD3DE.M32 R3Kern   # E: ohne 387, rechnet Gleitkomma ueber die Laufzeit
+r3mod src/rd3d/SOFT.C SOFT3DE.3DT R3Treiber
+FP="-fpi87 -fp3" r3mod src/rd3d/KERN.C RD3D.M32 R3Kern   # mit 387: Befehle direkt, ein Vielfaches schneller
+FP="-fpi87 -fp3" r3mod src/rd3d/SOFT.C SOFT3D.3DT R3Treiber
+APP32OBJ=,obj/r3lib.o32,obj/r3mathe.o32 APP32INC=-i=src/rd3d app32 apps/test32/WUERFEL.C WUERFEL.EXE "Wuerfel"
+APP32OBJ=,obj/r3lib.o32,obj/r3mathe.o32 APP32INC=-i=src/rd3d app32 apps/tafel3d/TAFEL3D.C TAFEL3D.EXE "3D-Testtafel"   # alle 3D-Funktionen in einem Bild (22.12.2026)
 APP32OBJ=,obj/r3lib.o32,obj/r3mathe.o32 APP32INC="-i=src/rd3d -i=test/rd3d" app32 apps/test32/R3TEST.C R3TEST.EXE "R3Test"
 app32 apps/test32/TESTMOD.C TESTMOD.EXE "TestMod"
 app apps/test/AUSLTEST.C AUSLTEST.EXE "AUSLTEST"

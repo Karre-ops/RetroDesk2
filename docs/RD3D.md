@@ -1,6 +1,6 @@
 # RD3D: eine 3D-API für alle Karten (Entwurf, 23.12.2026)
 
-Stand: A2 und die Grundlagen von A3 stehen (`src/rd3d`, `test/r3kern.sh`), das alte `RD3D` ist noch nicht ersetzt. Branch `2D-3D-Beschleunigung`.
+Stand 23.12.2026: Kern, Software-Treiber, Testtafel und Demo laufen (`src/rd3d`, `apps/tafel3d`, Tests `r3kern.sh`, `tafel3d.sh`). Als Nächstes ViRGE und Voodoo 1. Branch `2D-3D-Beschleunigung`.
 
 ## Ziel (Karsten, 23.12.2026)
 - Dem Programm ist egal, welche Karte von welchem Hersteller im Rechner steckt, in 2D wie in 3D.
@@ -28,6 +28,8 @@ sich damit nicht ausdrücken. Außerdem steckt der ViRGE-Treiber fest in jedem P
 - Kern und Treiber sind 32-Bit-Module (`.M32`, `rd32_modload` gibt es schon). Verbesserungen und neue Karten erreichen fertige Spiele ohne Neubau.
 - `rd32_modload` sucht heute nur im Ordner des Programms. Dazu kommt der RD2-Ordner.
 - Der Kern liegt bei RD2/32, die Treiber liegen auf der Treiberdiskette. Die Hardwareverwaltung installiert nur den passenden.
+- Kern und Software-Treiber gibt es doppelt: `RD3D.M32`, `SOFT3D.3DT` für Rechner mit 387, `RD3DE.M32`, `SOFT3DE.3DT` ohne. Die Bibliothek wählt selbst.
+- An den Grenzen zwischen Programm, Kern und Treiber steht nie ein Gleitkommawert direkt in einem Aufruf, nur in Strukturen: Mit und ohne 387 übergibt Watcom ihn verschieden.
 - Voraussetzung wie bisher: 386 mit DPMI. Die API rechnet mit Gleitkommazahlen (32 Bit). Ohne 387 rechnet die Laufzeit in Software, das ist langsam.
 
 ## Die API
@@ -214,6 +216,8 @@ Die Demo behält die RD2-Logos (A auf dem Schirm, B2 auf dem Gehäuse) und das v
 | Nebel, Alpha | Dunst im Raum, halb durchsichtiges Glas |
 | Kantenglättung | am Ende ein und aus |
 
+Oben rechts zählt Stufe 2 die Bilder je Sekunde.
+
 Kann die Karte einen Effekt nicht, steht `Ersatz` oder `fehlt` daneben, und der PC läuft ohne ihn weiter.
 
 ## Schritte
@@ -247,6 +251,7 @@ Nach A6 kann der Branch nach `main`. A7 und A8 hängen daran nicht.
 | S3, *ViRGE Integrated 3D Accelerator* | ViRGE: Mischen und Nebel (15.4.8.4, 15.4.8.5) |
 
 ## Zu klären
+- Tempo des Software-Treibers: in QEMU 640×480 mit allen Effekten rund 1 Bild je Sekunde, 320×200 rund 2,6. Er ist auf richtig ausgelegt.
 - Größe von Kern und Treibern und wie viel Speicher ein Programm dafür zusätzlich braucht.
 - Voodoo 2: Auflösung mit Tiefe über 800×600, Unterschiede bei Texturen.
 - Ob die ViRGE Alpha-Test und Farbschlüssel anders als über die Textur kann.

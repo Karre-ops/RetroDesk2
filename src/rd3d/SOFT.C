@@ -11,7 +11,7 @@ static R3BILD *bl; static WORD W, H; static DWORD *farb, *zs; static RDBUF buf; 
 static R3ZUST zu; static DWORD *z_ = zu.w;
 static float nnah, nfern, ndicht;
 
-float r3bits(DWORD d) { return *(float *)&d; }
+static float r3bits(DWORD d) { return *(float *)&d; }
 static int ifl(float f) { int i = (int)f; return f < (float)i ? i - 1 : i; }
 #define MUL(x, y) (int)((((DWORD)(x) * (DWORD)(y) + 128) * 257) >> 16)   /* x * y / 255 gerundet */
 #define ENG(v) ((v) < 0 ? 0 : (v) > 255 ? 255 : (v))
@@ -23,18 +23,18 @@ static int rand_(int i, int n, DWORD art)          /* Texelnummer in die Textur 
     if (art == R3R_SPIEGEL) { i &= 2 * n - 1; return i < n ? i : 2 * n - 1 - i; }
     return i < 0 ? 0 : i >= n ? n - 1 : i;
 }
-/* Texel bei u, v (1/65536 der ganzen Textur), Stufe s */
+#define MISCH2(p, q, f) ((((p) * (256 - (f)) + (q) * (f)) >> 8) & 0xFF00FFUL)   /* zwei Farben auf einmal: 00RR00BB oder 00AA00GG */
+/* Texel bei u, v (1/65536 der ganzen Textur), Stufe s; Breite und Hoehe sind Zweierpotenzen: schieben statt malnehmen */
 static DWORD holen(const R3TEX *t, int s, long u, long v, int glatt, DWORD art)
 {
-    int w = t->w >> s, h = t->h >> s, x, y, x1, y1; const DWORD *b = t->bild[s]; DWORD a, c, d, e, fu, fv, r, g; long tu, tv;
-    if (!w) w = 1; if (!h) h = 1;
-    if (!glatt) { x = (int)(((__int64)u * w) >> 16); y = (int)(((__int64)v * h) >> 16); return b[rand_(y, h, art) * w + rand_(x, w, art)]; }
-    tu = (long)(((__int64)u * w) >> 8) - 128; tv = (long)(((__int64)v * h) >> 8) - 128;   /* 24.8, Texelmitte */
-    x = tu >> 8; y = tv >> 8; fu = tu & 255; fv = tv & 255;
-    x1 = rand_(x + 1, w, art); y1 = rand_(y + 1, h, art) * w; x = rand_(x, w, art); y = rand_(y, h, art) * w;
+    int lw = t->lw > s ? t->lw - s : 0, lh = t->lh > s ? t->lh - s : 0, x, y, x1, y1; const DWORD *b = t->bild[s]; DWORD a, c, d, e, fu, fv, r, g; long tu, tv;
+    if (!glatt) { x = (int)(u >> (16 - lw)); y = (int)(v >> (16 - lh)); if (art == R3R_WIEDER) return b[((y & ((1 << lh) - 1)) << lw) + (x & ((1 << lw) - 1))]; return b[(rand_(y, 1 << lh, art) << lw) + rand_(x, 1 << lw, art)]; }
+    tu = (lw > 8 ? u << (lw - 8) : u >> (8 - lw)) - 128; tv = (lh > 8 ? v << (lh - 8) : v >> (8 - lh)) - 128;   /* 24.8, Texelmitte */
+    x = (int)(tu >> 8); y = (int)(tv >> 8); fu = tu & 255; fv = tv & 255;
+    if (art == R3R_WIEDER) { int mx = (1 << lw) - 1, my = (1 << lh) - 1; x1 = (x + 1) & mx; x &= mx; y1 = ((y + 1) & my) << lw; y = (y & my) << lw; }
+    else { x1 = rand_(x + 1, 1 << lw, art); y1 = rand_(y + 1, 1 << lh, art) << lw; x = rand_(x, 1 << lw, art); y = rand_(y, 1 << lh, art) << lw; }
     a = b[y + x]; c = b[y + x1]; d = b[y1 + x]; e = b[y1 + x1];
-    /* zwei Farben auf einmal: 00RR00BB und 00AA00GG */
-#define MISCH2(p, q, f) ((((p) * (256 - (f)) + (q) * (f)) >> 8) & 0xFF00FFUL)
+    if (a == c && a == d && a == e) return a;      /* einfarbige Stellen */
     r = MISCH2(MISCH2(a & 0xFF00FFUL, c & 0xFF00FFUL, fu), MISCH2(d & 0xFF00FFUL, e & 0xFF00FFUL, fu), fv);
     a >>= 8; c >>= 8; d >>= 8; e >>= 8;
     g = MISCH2(MISCH2(a & 0xFF00FFUL, c & 0xFF00FFUL, fu), MISCH2(d & 0xFF00FFUL, e & 0xFF00FFUL, fu), fv);
@@ -53,6 +53,10 @@ static DWORD texel(const STUFE *s)
 static void stufe(const STUFE *s, int *c, DWORD t)
 {
     int i, ta = (int)(t >> 24), v;
+    if (s->op == R3O_MAL && s->aop == R3O_MAL) {   /* der haeufigste Fall */
+        c[1] = MUL(t >> 16 & 255, c[1]); c[2] = MUL(t >> 8 & 255, c[2]); c[3] = MUL(t & 255, c[3]); if (ta != 255) c[0] = MUL(c[0], ta); return;
+    }
+    if (s->op == R3O_MAL2 && !s->aop) { v = MUL(t >> 16 & 255, c[1]) * 2; c[1] = v > 255 ? 255 : v; v = MUL(t >> 8 & 255, c[2]) * 2; c[2] = v > 255 ? 255 : v; v = MUL(t & 255, c[3]) * 2; c[3] = v > 255 ? 255 : v; return; }
     if (s->op == R3O_DOT3) {
         v = (c[1] - 128) * ((int)(t >> 16 & 255) - 128) + (c[2] - 128) * ((int)(t >> 8 & 255) - 128) + (c[3] - 128) * ((int)(t & 255) - 128);
         v = v * 4 / 255; c[1] = c[2] = c[3] = ENG(v);
@@ -145,6 +149,7 @@ static void dreieck(const R3TL *a, const R3TL *b, const R3TL *c)
     const R3TL *e[3], *t; long X[3], Y[3], y, y1; float fl, x0f; int i, k, nst = 0; STUFE st[2];
     EBENE ez, ew, eu[2], ev[2], ec[4], eg[4];
     DWORD vz = z_[R3Z_TIEFE] ? z_[R3Z_TIEFE_VGL] : R3V_IMMER; int zschr = z_[R3Z_TIEFE] && z_[R3Z_TIEFE_SCHREIBEN], sten = z_[R3Z_STENCIL] != 0;
+    int mode = !z_[R3Z_MISCHEN] ? 0 : z_[R3Z_QUELLE] == R3F_QALPHA && z_[R3Z_ZIEL] == R3F_1_QALPHA ? 1 : 2;
     int gla = z_[R3Z_GLANZ] != 0, neb = (int)z_[R3Z_NEBEL], nr = (int)(z_[R3Z_NEBELFARBE] >> 16 & 255), ng = (int)(z_[R3Z_NEBELFARBE] >> 8 & 255), nb = (int)(z_[R3Z_NEBELFARBE] & 255);
     fl = (b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y);
     if (fl > -0.0005f && fl < 0.0005f) return;
@@ -210,7 +215,7 @@ static void dreieck(const R3TL *a, const R3TL *b, const R3TL *c)
             }
             for (i = 0; i < n; i++, pf++, pz++) {
                 DWORD zz = (DWORD)zi, sv = *pz & 255; int zok, f[4], g; zi += zd;
-                zok = vgl(vz, zz, *pz >> 8);
+                zok = vz == R3V_KLEINERGL ? zz <= *pz >> 8 : vz == R3V_IMMER ? 1 : vgl(vz, zz, *pz >> 8);
                 if (!zok && !sten) goto weiter;
                 f[0] = ci[0] >> 16; f[1] = ci[1] >> 16; f[2] = ci[2] >> 16; f[3] = ci[3] >> 16;
                 for (k = 0; k < nst; k++) {
@@ -228,7 +233,10 @@ static void dreieck(const R3TL *a, const R3TL *b, const R3TL *c)
                 if (!z_[R3Z_FARBE_SCHREIBEN]) goto weiter;
                 if (gla) for (g = 1; g < 4; g++) { f[g] += gi[g] >> 16; if (f[g] > 255) f[g] = 255; }
                 if (neb) { int q = neb == R3N_ECKE ? gi[0] >> 16 : nf >> 16; f[1] = MUL(f[1], q) + MUL(nr, 255 - q); f[2] = MUL(f[2], q) + MUL(ng, 255 - q); f[3] = MUL(f[3], q) + MUL(nb, 255 - q); }
-                if (z_[R3Z_MISCHEN]) {
+                if (mode == 1) {                   /* nach Alpha */
+                    DWORD o = *pf; int q = f[0], w = 255 - q, v; if (!q) goto weiter;
+                    if (q != 255) { v = MUL(f[1], q) + MUL(o >> 16 & 255, w); f[1] = v; v = MUL(f[2], q) + MUL(o >> 8 & 255, w); f[2] = v; v = MUL(f[3], q) + MUL(o & 255, w); f[3] = v; v = MUL(q, q) + MUL(o >> 24, w); f[0] = v; }
+                } else if (mode) {
                     int d[4], q[4]; d[0] = (int)(*pf >> 24); d[1] = (int)(*pf >> 16 & 255); d[2] = (int)(*pf >> 8 & 255); d[3] = (int)(*pf & 255);
                     for (g = 0; g < 4; g++) q[g] = f[g];
                     for (g = 0; g < 4; g++) { int s = MUL(q[g], faktor(z_[R3Z_QUELLE], g, q, d)); s += MUL(d[g], faktor(z_[R3Z_ZIEL], g, q, d)); f[g] = s > 255 ? 255 : s; }
@@ -283,9 +291,9 @@ static int s_open(R3BILD *b)
     return farb && zs;
 }
 static void s_close(void) { if (farb) rd32_free(farb); if (zs) rd32_free(zs); farb = zs = 0; if (hatbuf) BufFree(&buf); hatbuf = 0; }
-static void s_clear(WORD was, DWORD f, float t, BYTE s)
+static void s_clear(WORD was, DWORD f, DWORD t, BYTE s)
 {
-    DWORD n = (DWORD)W * H, i, z = (DWORD)((t < 0 ? 0 : t > 1 ? 1 : t) * 16777215.0f) << 8 | s, m = (was & R3C_TIEFE ? 0xFFFFFF00UL : 0) | (was & R3C_STENCIL ? 255 : 0);
+    DWORD n = (DWORD)W * H, i, z = t & ~255UL | s, m = (was & R3C_TIEFE ? 0xFFFFFF00UL : 0) | (was & R3C_STENCIL ? 255 : 0);
     if (was & R3C_FARBE) for (i = 0; i < n; i++) farb[i] = f;
     if (m == 0xFFFFFFFFUL) for (i = 0; i < n; i++) zs[i] = z; else if (m) for (i = 0; i < n; i++) zs[i] = zs[i] & ~m | z & m;
 }

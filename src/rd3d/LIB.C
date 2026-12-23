@@ -26,7 +26,8 @@ int R3Open(HWND f, WORD w, WORD h, WORD bpp, WORD art)
         t = R3Kern(&ld);
 #else
         const R3TAB *(*k)(const R3LADER *);
-        if (!(kern = laden("RD3D.M32"))) return 0;
+        SYSINFO si; KernInfo(&si);
+        if (!(kern = laden(si.fpu ? "RD3D.M32" : "RD3DE.M32"))) return 0;   /* ohne 387: eigene Fassung */
         if (!(k = (const R3TAB *(*)(const R3LADER *))rd32_modproc(kern, "R3Kern")) || !(t = k(&ld)) || t->fassung != R3FASSUNG || t->groesse < sizeof *t) { t = 0; rd32_modfree(kern); SetLastError(RD_ERR_FORMAT); return 0; }
 #endif
     }
@@ -35,7 +36,7 @@ int R3Open(HWND f, WORD w, WORD h, WORD bpp, WORD art)
 void R3Close(void) { if (t) t->close(); }
 void R3Info(R3INFO *i) { t->info(i); }
 WORD R3Kann(DWORD m) { return t ? t->kann(m) : R3_FEHLT; }
-void R3Clear(WORD w, DWORD f, float z, BYTE s) { t->clear(w, f, z, s); }
+void R3Clear(WORD w, DWORD f, float z, BYTE s) { t->clear(w, f, z <= 0 ? 0 : z >= 1 ? 0xFFFFFFFFUL : (DWORD)(z * 65535) * 65537UL, s); }
 void R3Flip(WORD w) { t->flip(w); }
 int  R3Neu(void) { return t->neu(); }
 int  R3Lesen(WORD x, WORD y, WORD w, WORD h, DWORD *a) { return t->lesen(x, y, w, h, a); }

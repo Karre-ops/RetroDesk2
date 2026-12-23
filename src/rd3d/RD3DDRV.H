@@ -1,7 +1,8 @@
 /* RD3DDRV.H - Schnittstelle zwischen dem Kern (RD3D.M32) und den 3D-Treibern (*.3DT), docs/RD3D.md.
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING
  * Ein Treiber ist ein 32-Bit-Modul mit dem Export R3Treiber: const R3TREIBER *R3Treiber(void). Er bekommt nur fertige, abgeschnittene
- * Dreiecke in Bildpunkten und zeichnet sie. Alles andere (Licht, Abschneiden, Ersatzwege, Texturverwaltung) macht der Kern. */
+ * Dreiecke in Bildpunkten und zeichnet sie. In den Tabellen steht nie float als Wert: Mit und ohne 387 (-fpi87, -fpc) uebergibt Watcom
+ * ihn verschieden, und Programm, Kern und Treiber duerfen verschieden uebersetzt sein. Alles andere (Licht, Abschneiden, Ersatzwege, Texturverwaltung) macht der Kern. */
 #ifndef RD3DDRV_H
 #define RD3DDRV_H
 #include "RD3D.H"
@@ -27,7 +28,7 @@ typedef struct {
     int  (*finden)(void);                         /* 1 = Karte da; verstellt nichts */
     int  (*open)(R3BILD *b);                      /* 1 = ok, Selbsttest bestanden */
     void (*close)(void);
-    void (*clear)(WORD was, DWORD farbe, float tiefe, BYTE stencil);
+    void (*clear)(WORD was, DWORD farbe, DWORD tiefe, BYTE stencil);   /* tiefe: 0..0xFFFFFFFF */
     int  (*zustand)(const R3ZUST *z);             /* 0 = kann diese Verbindung nicht (der Kern vereinfacht) */
     int  (*texladen)(R3TEX *t);                   /* alle Stufen in die Karte; 0 = kein Platz (der Kern verdraengt) */
     void (*texweg)(R3TEX *t);
@@ -45,7 +46,7 @@ typedef struct { WORD groesse, fassung; void *(*laden)(const char *); void *(*pr
 typedef struct {
     WORD groesse, fassung;
     int  (*open)(HWND, WORD, WORD, WORD, WORD); void (*close)(void); void (*info)(R3INFO *); WORD (*kann)(DWORD);
-    void (*clear)(WORD, DWORD, float, BYTE); void (*flip)(WORD); int (*neu)(void); int (*lesen)(WORD, WORD, WORD, WORD, DWORD *);
+    void (*clear)(WORD, DWORD, DWORD, BYTE); void (*flip)(WORD); int (*neu)(void); int (*lesen)(WORD, WORD, WORD, WORD, DWORD *);
     void (*set)(WORD, DWORD); void (*draw)(WORD, const R3TL *, WORD, const WORD *, WORD); void (*draw3)(WORD, const R3ECKE *, WORD, const WORD *, WORD);
     R3TEX *(*texneu)(WORD, WORD, WORD, WORD); void (*texpal)(R3TEX *, const DWORD *); void (*texschl)(R3TEX *, DWORD);
     int  (*texladen)(R3TEX *, const void *, WORD); void (*texweg)(R3TEX *); void (*tex)(WORD, R3TEX *);
@@ -53,5 +54,4 @@ typedef struct {
 } R3TAB;
 const R3TAB *R3Kern(const R3LADER *l);            /* Export von RD3D.M32 */
 const R3TREIBER *R3Treiber(void);                 /* Export jedes Treibers */
-float r3bits(DWORD d);                            /* float-Bits -> float */
 #endif
