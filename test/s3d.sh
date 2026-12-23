@@ -11,7 +11,7 @@ lauf() {   # $1 Name  $2 Argumente  $3 Maschine  $4 Beschleunigung  $5 Modus: Sc
   R=$PWD/$T/$1; mkdir -p $R/RD2; cp out/RD2.EXE out/*.MOD out/VGA16.DRV out/VGAM.DRV out/SPEAKER.DRV out/*.FNT out/RD3D*.M32 out/*.3DT out/TAFEL3D.EXE out/CWSDPMI.EXE $R/RD2/
   printf '[System]\r\nGrafik=VGA16\r\nProfil=KOMFORT\r\nBeschleunigung=%s\r\n' ${4:-1} > $R/RD2/RD2.INI
   [ -n "$5" ] && { cp out/S3V.DRV $R/RD2/; printf '[System]\r\nGrafik=KARTE\r\nKarte=S3V.DRV\r\nModus=%s\r\nProfil=KOMFORT\r\nBeschleunigung=%s\r\n' $5 ${4:-1} > $R/RD2/RD2.INI; }
-  printf '[dosbox]\nmachine=%s\nvmemsize=4\nmemsize=16\n[cpu]\ncore=normal\ncputype=pentium\ncycles=fixed 100000\n[mixer]\nnosound=true\n[sdl]\noutput=surface\n' $3 > $R/c.conf
+  printf '[dosbox]\nmachine=%s\nvmemsize=4\nmemsize=16\n[cpu]\ncore=normal\ncputype=pentium\ncycles=fixed 100000\n[mixer]\nnosound=true\n[sdl]\noutput=surface\n[voodoo]\nvoodoo_card=false\n' $3 > $R/c.conf
   SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -s KILL 90 "$DBX" -fastlaunch -nomenu -nogui -conf $R/c.conf -c "mount c $R" -c c: -c "cd \\RD2" -c "CWSDPMI.EXE -p" -c "RD2.EXE /D /NOMAUS TAFEL3D.EXE $2 > C:\\LOG.TXT" -c exit > $R/dosbox.txt 2>&1
   tr -d '\r' < $R/LOG.TXT > $R/log.txt; rm -rf $R/RD2; }
 gut() { grep -q "^TAFEL3D: $2" $T/$1/log.txt && grep -q 'TAFEL3D: abgelegt' $T/$1/log.txt && grep -q "Speicher vollstaendig zurueck" $T/$1/log.txt && [ "$(stat -c %s $T/$1/TAFEL.RAW)" = $3 ]; }

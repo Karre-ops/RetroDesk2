@@ -11,9 +11,15 @@ typedef const char *LPCSTR;
 typedef struct { WORD w, h, bpp, zeilenbytes; } SCREENINFO; typedef struct { WORD w, h; BYTE *pix; HBMP bmp; WORD streifen; } RDBUF;
 #define SM_13H 1
 #define RD_ERR_NOTSUP 1
+#define RD_ERR_NOMEM 2
 static WORD bmpk[4] = { 0, 0, 8, 0 };
-static inline void *rd32_alloc(DWORD n) { return malloc(n); }
-static inline void rd32_free(void *p) { free(p); }
+extern int r3bloecke;                              /* wie RD32PRG.C: hoechstens 32 Bloecke je Programm */
+static inline void *rd32_alloc(DWORD n) {
+#ifdef R3POOL
+    if (r3bloecke >= 32) return 0;
+#endif
+    r3bloecke++; return malloc(n); }
+static inline void rd32_free(void *p) { if (p) r3bloecke--; free(p); }
 static inline void SetLastError(WORD e) { (void)e; }
 static inline void DbgPrint(const char *t) { puts(t); }
 extern const char *r3maske;

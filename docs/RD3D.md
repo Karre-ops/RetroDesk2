@@ -90,7 +90,7 @@ typedef struct {            /* der Kern rechnet Lage und Licht */
 unterschiedlicher Rundung der Tiefe. Fehlt dem Chip etwas, gilt diese Reihenfolge:
 
 1. **Ersatz mit gleichem Ergebnis:** etwa zwei Durchgänge statt zweier Texturen in einem, Lage und Licht auf dem Prozessor. `R3_ERSATZ`.
-2. **Weglassen oder vereinfachen:** nur bei Effekten, ohne die das Bild noch stimmt (trilinear wird bilinear, Bump-Map wird normale Textur). `R3_FEHLT`.
+2. **Weglassen oder vereinfachen:** nur bei Effekten, ohne die das Bild noch stimmt (trilinear wird bilinear). `R3_FEHLT`.
 3. **Das Programm braucht die Funktion:** Es meldet sie in der `.RC` an, siehe unten.
 
 | Merkmal | Ersatz | wenn auch das nicht geht |
@@ -102,8 +102,9 @@ unterschiedlicher Rundung der Tiefe. Fehlt dem Chip etwas, gilt diese Reihenfolg
 | Glanzfarbe | zweiter Durchgang mit Addieren | weglassen |
 | Texturformat unbekannt, zu groß | umrechnen, verkleinern | – |
 | Cube-Map | Kugeltextur (Sphere-Map) | weglassen |
-| DOT3, Umgebungs-Bump | keiner | normale Textur |
-| Stencil | keiner | fehlt |
+| DOT3 | Emboss in drei Durchgängen, wenn die Karte nach der Farbe im Bild mischt (Voodoo). Sonst rechnet der Prozessor das Licht in die Textur (ViRGE) | – |
+| Umgebungs-Bump | keiner | normale Textur |
+| Stencil | keiner im Kern; Schatten und Spiegelbild gehen auch über die Tiefe, siehe Demo | fehlt |
 | Kantenglättung | keiner | aus |
 
 ## Verlangt das Programm eine Karte?
@@ -212,11 +213,17 @@ Die Demo behält die RD2-Logos (A auf dem Schirm, B2 auf dem Gehäuse) und das v
 | Spiegelung (Kugeltextur) | Glas des Monitors, Metall am Laufwerk |
 | Addieren | Leuchten des Bildschirms, Leuchtdioden |
 | Stencil | Schatten auf dem Tisch, Spiegelbild in der Tischplatte |
-| Bump-Map (DOT3) | raue Oberfläche des Gehäuses |
+| Bump-Map (DOT3, Emboss oder vorgerechnet) | raue Oberfläche des Gehäuses |
 | Nebel, Alpha | Dunst im Raum, halb durchsichtiges Glas |
 | Kantenglättung | am Ende ein und aus |
 
 Oben rechts zählt Stufe 2 die Bilder je Sekunde.
+
+**Schatten und Spiegelbild ohne Stencil:** Die Platte wird zuerst gezeichnet. Das Spiegelbild schreibt erst nur seine Tiefe und wird dann
+durchscheinend daraufgelegt. Der Schatten schreibt seine Form in die Tiefe, danach dunkelt eine Fläche jeden Punkt genau einmal ab.
+
+**Bump-Map:** Ein Programm legt die Textur am besten mit `R3TexHoehe` aus einem Höhenbild an. Nur dann kann der Kern Emboss nehmen. Aus einer fertigen
+Normalentextur geht ohne DOT3 nur das Vorrechnen; es kostet Rechenzeit, sobald sich Licht oder Gegenstand bewegen.
 
 Kann die Karte einen Effekt nicht, steht `Ersatz` oder `fehlt` daneben, und der PC läuft ohne ihn weiter.
 
@@ -231,6 +238,8 @@ Kann die Karte einen Effekt nicht, steht `Ersatz` oder `fehlt` daneben, und der 
 | **A6** | `BEDARF MIT`, Meldungen, Hardwareverwaltung | QEMU, DOSBox-X |
 | **A7** | Cube-Map, Bump-Map, DXT, Kantenglättung in Software | Testtafel Stufe 4 |
 | **A8** | Voodoo 2 | echte Karte oder 86Box |
+
+Stand 23.12.2026: A1 bis A5 sind gebaut. A5 lief nur in DOSBox-X, der Lauf auf dem Pentium MMX fehlt.
 
 Nach A6 kann der Branch nach `main`. A7 und A8 hängen daran nicht.
 
@@ -255,3 +264,30 @@ Nach A6 kann der Branch nach `main`. A7 und A8 hängen daran nicht.
 - Größe von Kern und Treibern und wie viel Speicher ein Programm dafür zusätzlich braucht.
 - Voodoo 2: Auflösung mit Tiefe über 800×600, Unterschiede bei Texturen.
 - Ob zwei Programme gleichzeitig 3D im Fenster nutzen können, wenn der Treiber je Programm geladen ist (bei der ViRGE geht es heute).
+
+## Speicher im Kern (23.12.2026)
+`rd32_alloc` gibt einem Programm höchstens 32 Blöcke. Der Kern brauchte zwei je Textur und einen je Zeichenaufruf: Mit rund 14 Texturen
+war Schluss, und danach zeichnete er ohne Meldung nichts mehr. Er holt jetzt Bereiche von 256 KB und teilt sie selbst auf. `tafel3d.sh`
+prüft das mit 200 Texturen bei 32 Blöcken.
+
+## Umsetzung Voodoo Graphics (A5, 23.12.2026)
+`src/rd3d/VOODOO.C` (`VOODOO.3DT`) für die Voodoo 1 (PCI 121A:0001). Nur mit 387, nur Vollbild.
+- **Bild:** 640×480, mit 4 MB Bildspeicher auch 800×600, je 60 Hz. Andere Wünsche bekommen die nächstliegende davon. 16 Bit mit Streuraster, Tiefe 16 Bit.
+- **Im Chip:** Farbverlauf, Tiefe, Textur bis 256×256 und 8:1, Glättung, Mip-Maps, alle Mischarten, Alpha-Test, Nebel je Bildpunkt über die Tabelle des Chips.
+- **Ersatz durch den Kern:** zwei Texturen, Glanzfarbe, Bump-Map (Emboss). Trilinear wird mit gestreuter Mip-Stufe angenähert. Größere Texturen werden verkleinert.
+- **Fehlt:** Stencil, Fenster. Nebel je Ecke entfällt, wenn Mischen oder Alpha-Test das Alpha brauchen.
+- **Mip-Stufe:** Der Chip rechnet sie aus der Steigung von S/W und lässt die Tiefe weg. Je Dreieck gleicht der LOD-Versatz das aus.
+- **Zugriffe nur als Doppelwort.** Der Compiler macht aus `(BYTE)M(...)` sonst Bytezugriffe, die die Karte nicht kennt; dafür gibt es `lies32`.
+- **Vorzeichen der Fläche:** Passt es nicht zu den Ecken, hängt der Chip (Datenblatt 5.15.1.1). Die Ecken werden erst auf 1/16 gerundet, dann wird die Fläche ganzzahlig gerechnet.
+- **Texturspeicher** von 1, 2 oder 4 MB und Bildspeicher werden beim Öffnen durch Schreiben und Zeichnen erkannt.
+- **Monitor:** Die Karte schleift das VGA-Bild durch. Beim Öffnen hinterlegt der Treiber in `TB_RUECK` die drei Schreibzugriffe zum Zurückschalten. `RD32.MOD` führt sie bei
+  jedem Programmende aus, auch nach Absturz oder `TaskKill`. Bei Alt+Tab ruft das Programm auf `M_SCREENLOST` hin `R3Park()`, auf `M_SCREENBACK` hin `R3Neu()`.
+- **Sicherheitsnetz:** Selbsttest (Dreieck, Tiefe, Bildspeicher, Textur), beim zweiten Versuch mit anderer Verzögerung zwischen den Chips, dann Software. Zeitgrenze bei jedem Warten.
+- **Quellen:** Datenblatt SST-1 r1.60. Startfolge, Taktgeber und Verzögerungen stehen dort nicht; sie sind als Fakten aus `sstfb` (Linux) und den Glide-Quellen entnommen, kein Code.
+- **Geprüft** nur in DOSBox-X 2026.12.01 (`test/voodoo.sh`), nie auf einer echten Karte.
+
+**Zu klären, auf der echten Karte:**
+- Startfolge ohne Vorarbeit eines 3dfx-Programms. DOSBox-X nimmt dort fast alles hin.
+- Taktgeber: DOSBox-X bildet nur den ICS 5342 nach. AT&T 20C409 und TI TVP3409 sind geschrieben, aber nie gelaufen.
+- Verzögerungen zwischen den Chips: angenommen ist ein Texturchip der Fassung 1.
+- Polarität der Bildumschaltung auf Karten mit Spannungsregler.

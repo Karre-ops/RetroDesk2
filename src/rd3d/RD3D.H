@@ -93,7 +93,8 @@ enum { R3V_NIE, R3V_KLEINER, R3V_GLEICH, R3V_KLEINERGL, R3V_GROESSER, R3V_UNGLEI
 enum { R3F_NULL, R3F_EINS, R3F_QFARBE, R3F_1_QFARBE, R3F_QALPHA, R3F_1_QALPHA, R3F_ZALPHA, R3F_1_ZALPHA, R3F_ZFARBE, R3F_1_ZFARBE, R3F_QALPHASAT };   /* Q neu, Z im Bild */
 enum { R3N_AUS, R3N_ECKE, R3N_LINEAR, R3N_EXP, R3N_EXP2 };              /* Nebel: aus der Ecke oder nach Entfernung */
 enum { R3W_KEINE, R3W_RECHTS, R3W_LINKS };                              /* weglassen, was im Bild rechts- bzw. linksherum laeuft */
-enum { R3O_AUS, R3O_NIMM, R3O_MAL, R3O_MAL2, R3O_MAL4, R3O_PLUS, R3O_PLUSV, R3O_MINUS, R3O_MISCH, R3O_DOT3 };   /* Texturstufe; MISCH nach Texturalpha */
+enum { R3O_AUS, R3O_NIMM, R3O_MAL, R3O_MAL2, R3O_MAL4, R3O_PLUS, R3O_PLUSV, R3O_MINUS, R3O_MISCH, R3O_DOT3 };   /* Texturstufe; MISCH nach Texturalpha; DOT3: Normalentextur mal Richtung
+    zum Licht in der Eckfarbe (128 + 127 * x, y, z im System der Textur: u, v, nach aussen). Ohne DOT3 im Chip nimmt der Kern Emboss oder rechnet die Textur vor */
 #define R3T_PUNKT    0                            /* Filter */
 #define R3T_GLATT    1
 #define R3T_MIP      2                            /* dazu: Mip-Stufen (naechste) */
@@ -117,6 +118,7 @@ void   R3Info(R3INFO *i);
 WORD   R3Kann(DWORD merkmal);
 void   R3Clear(WORD was, DWORD farbe, float tiefe, BYTE stencil);
 void   R3Flip(WORD warten);                       /* Bild zeigen */
+void   R3Park(void);                              /* bei M_SCREENLOST: Monitor an die VGA-Karte zurueck (Voodoo); R3Neu holt ihn wieder */
 int    R3Neu(void);                               /* nach M_SCREENBACK: Modus, Karte und Texturen neu; 0 = geht nicht */
 int    R3Lesen(WORD x, WORD y, WORD w, WORD h, DWORD *argb);   /* aus dem Bild, das gerade entsteht */
 void   R3Set(WORD zustand, DWORD wert);
@@ -129,6 +131,8 @@ R3TEX *R3TexNeu(WORD w, WORD h, WORD format, WORD mip);   /* Zweierpotenzen; mip
 void   R3TexPal(R3TEX *t, const DWORD *argb256);  /* vor R3TexLaden */
 void   R3TexSchluessel(R3TEX *t, DWORD rgb);      /* diese Farbe wird durchsichtig; vor R3TexLaden */
 int    R3TexLaden(R3TEX *t, const void *daten, WORD zeile);   /* zeile in Bytes, 0 = dicht; 1 = ok */
+int    R3TexHoehe(R3TEX *t, const BYTE *hoehe, float staerke);   /* aus einem Hoehenbild (w x h, 0..255) die Normalentextur fuer R3O_DOT3 rechnen, Vorgabe
+                                                     fuer staerke 0.5. So kann der Kern auf Karten ohne DOT3 das Emboss-Verfahren nehmen */
 void   R3TexWeg(R3TEX *t);
 void   R3Tex(WORD stufe, R3TEX *t);               /* 0 oder 1; t = 0: keine */
 void   R3Matrix(WORD welche, const R3MAT *m);

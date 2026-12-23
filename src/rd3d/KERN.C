@@ -14,6 +14,46 @@ static R3MAT mat[R3M_ANZ], wk, wkp;               /* Welt * Kamera, * Projektion
 static BYTE neum; static R3MATERIAL ma; static R3LICHT li[8]; static struct { float x, y, z, rx, ry, rz, ci, ca; } lk[8];   /* Lichter im Kameraraum */
 #define Z(n) zu.w[n]
 #define KANN(k) ((tr->kann & maske & (k)) != 0)
+/* ---- Speicher: rd32_alloc kennt nur 32 Bloecke je Programm und ruft jedes Mal den DPMI-Host. Der Kern holt deshalb grosse Bereiche und
+   teilt sie selbst auf. Vor jedem Stueck steht seine Groesse in Bytes samt Kopf (Vielfaches von 8, Bit 0 = belegt), am Ende eine 1. */
+#if defined(R3HOST) && !defined(R3POOL)            /* Linux mit Speicherpruefung: jedes Stueck einzeln */
+#define holen rd32_alloc
+#define weg_ rd32_free
+#define allesweg()
+#else
+#define NBER 12
+#define BERGR 262144UL
+static struct { BYTE *a; DWORD n; } ber[NBER];
+#define KO(p) (*(DWORD *)(p))
+static void *holen(DWORD n)
+{
+    WORD i; DWORD g = (n + 15) & ~7UL, w; BYTE *p, *q;
+    if (!n || g < n) return 0;
+    for (;;) {
+        for (i = 0; i < NBER; i++) if (ber[i].a) for (p = ber[i].a; KO(p) != 1; p += KO(p) & ~7UL) {
+            if (KO(p) & 1) continue;
+            for (q = p + KO(p); !(KO(q) & 1); q += KO(q)) ;   /* freie Nachbarn zusammenlegen */
+            KO(p) = (DWORD)(q - p); if (KO(p) < g) continue;
+            if (KO(p) - g >= 16) { KO(p + g) = KO(p) - g; KO(p) = g; }
+            KO(p) |= 1; return p + 8;
+        }
+        for (i = 0; i < NBER && ber[i].a; i++) ; if (i == NBER) return 0;
+        w = g + 8 > BERGR ? g + 8 : BERGR; if (!(p = rd32_alloc(w)) && !(p = rd32_alloc(w = g + 8))) return 0;
+        ber[i].a = p; ber[i].n = w; KO(p) = w - 8; KO(p + w - 8) = 1;
+    }
+}
+static void weg_(void *z)
+{
+    WORD i; BYTE *p = (BYTE *)z - 8; if (!z) return; KO(p) &= ~1UL;
+    for (i = 0; i < NBER; i++) if (ber[i].a && p >= ber[i].a && p < ber[i].a + ber[i].n) {   /* ganz leere Bereiche zurueckgeben, einen behalten */
+        for (p = ber[i].a; !(KO(p) & 1); p += KO(p)) ; if (KO(p) != 1) return;
+        if (i || ber[i].n > BERGR) { rd32_free(ber[i].a); ber[i].a = 0; } return;
+    }
+}
+static void allesweg(void) { WORD i; for (i = 0; i < NBER; i++) if (ber[i].a) { rd32_free(ber[i].a); ber[i].a = 0; } }
+#endif
+#define NBACK 32                                   /* vorgerechnete Texturen (Bump-Map ohne DOT3 und ohne Emboss) */
+static struct { R3TEX *t, *n, *b; DWORD l; float su, sv, bu, bv; DWORD uhr; } back[NBACK];
 static float F(DWORD d) { return *(float *)&d; }
 static DWORD B(float f) { return *(DWORD *)&f; }
 
@@ -83,9 +123,11 @@ static int k_open(HWND f, WORD w, WORD h, WORD bpp, WORD art)
 static void k_texweg(R3TEX *t);
 static void k_close(void)
 {
+    WORD i;
     if (!offen) return;
-    while (texan) k_texweg(texan);
-    tr->close(); ld->weg(mod); mod = 0; tr = 0; offen = 0;
+    for (i = 0; i < NBACK; i++) back[i].t = 0;
+    while (texan) { texan->emb[0] = texan->emb[1] = 0; k_texweg(texan); }   /* alle stehen selbst in der Liste */
+    tr->close(); allesweg(); ld->weg(mod); mod = 0; tr = 0; offen = 0;
 }
 static void k_info(R3INFO *i)
 {
@@ -101,6 +143,7 @@ static WORD k_kann(DWORD k)
     if (KANN(R3K_NEBEL)) e |= R3K_NEBELP;
     if (KANN(R3K_MISCHEN)) e |= R3K_ATEST;
     if (tr->ungefaehr) e |= R3K_MISCHF;
+    if (KANN(R3K_TEXTUR)) e |= R3K_DOT3;           /* Emboss oder vorgerechnet */
     return (WORD)(((tr->kann & maske | e) & k) == k ? (chip || maske != 0xFFFFFFFFUL ? R3_ERSATZ : R3_SOFTWARE) : R3_FEHLT);
 }
 
@@ -110,12 +153,12 @@ static R3TEX *k_texneu(WORD w, WORD h, WORD f, WORD mip)
 {
     R3TEX *t; WORD i; DWORD n, *p; BYTE *z;
     if (!w || !h || w > 2048 || h > 2048 || (w & (w - 1)) || (h & (h - 1)) || f >= R3X_ANZ) { SetLastError(RD_ERR_NOTSUP); return 0; }
-    if (!(t = rd32_alloc(sizeof *t))) return 0;
+    if (!(t = holen(sizeof *t))) return 0;
     for (z = (BYTE *)t, n = 0; n < sizeof *t; n++) z[n] = 0;
     t->w = w; t->h = h; t->format = f; t->lw = lg2(w); t->lh = lg2(h); t->stufen = 1;
     if (mip) t->stufen = (WORD)((t->lw > t->lh ? t->lw : t->lh) + 1);
     for (i = 0, n = 0; i < t->stufen; i++) n += (DWORD)(w >> i ? w >> i : 1) * (h >> i ? h >> i : 1);
-    if (!(p = rd32_alloc(n * 4))) { rd32_free(t); return 0; }
+    if (!(p = holen(n * 4))) { weg_(t); return 0; }
     t->bytes = n * 4;
     for (i = 0; i < t->stufen; i++) { t->bild[i] = p; p += (DWORD)(w >> i ? w >> i : 1) * (h >> i ? h >> i : 1); }
     for (n = 0; n < 256; n++) t->pal[n] = 0xFF000000UL | n * 0x10101UL;
@@ -125,15 +168,31 @@ static R3TEX *k_texneu(WORD w, WORD h, WORD f, WORD mip)
 static void raus(R3TEX *t) { if (t->platz) { tr->texweg(t); t->platz = 0; } }
 static void k_texweg(R3TEX *t)
 {
-    if (!t) return;
+    WORD i; if (!t) return;
+    for (i = 0; i < 2; i++) if (t->emb[i]) k_texweg(t->emb[i]);
+    if (t->hoch) weg_(t->hoch);
+    for (i = 0; i < NBACK; i++) if (back[i].t && (back[i].t == t || back[i].n == t || back[i].b == t)) { R3TEX *b = back[i].t; back[i].t = 0; if (b != t) k_texweg(b); }
     raus(t); if (zu.tex[0] == t) { zu.tex[0] = 0; neuz = 1; } if (zu.tex[1] == t) { zu.tex[1] = 0; neuz = 1; }
     if (t->vor) t->vor->nach = t->nach; else texan = t->nach;
     if (t->nach) t->nach->vor = t->vor;
-    rd32_free(t->bild[0]); rd32_free(t);
+    weg_(t->bild[0]); weg_(t);
 }
 static void k_texpal(R3TEX *t, const DWORD *p) { WORD i; for (i = 0; i < 256; i++) t->pal[i] = p[i]; }
 static void k_texschl(R3TEX *t, DWORD c) { t->schluessel = c & 0xFFFFFFUL; t->hatschl = 1; }
 #define A8(v, b) ((DWORD)(v) * 255UL / ((1UL << (b)) - 1))
+static void stufen(R3TEX *t)                       /* Mip-Stufen aus Stufe 0 */
+{
+    WORD i, x, y, k; DWORD *z;
+    for (i = 1; i < t->stufen; i++) {              /* Mittel aus vier Punkten, nach Alpha gewichtet: durchsichtige Punkte faerben nicht ab */
+        WORD w0 = (WORD)(t->w >> (i - 1)), h0 = (WORD)(t->h >> (i - 1)), dx, dy; const DWORD *a = t->bild[i - 1];
+        if (!w0) w0 = 1; if (!h0) h0 = 1; dx = (WORD)(w0 > 1); dy = (WORD)(h0 > 1 ? w0 : 0); z = t->bild[i];
+        for (y = 0; y < h0; y += 2, a += w0 * (h0 > 1 ? 2 : 1)) for (x = 0; x < w0; x += 2) {
+            DWORD p[4], s = 0, r = 0, g = 0, b = 0, n; p[0] = a[x]; p[1] = a[x + dx]; p[2] = a[x + dy]; p[3] = a[x + dx + dy];
+            for (k = 0; k < 4; k++) { n = p[k] >> 24; s += n; r += (p[k] >> 16 & 255) * n; g += (p[k] >> 8 & 255) * n; b += (p[k] & 255) * n; }
+            n = s ? s : 1; *z++ = ((s + 2) >> 2) << 24 | ((r + n / 2) / n) << 16 | ((g + n / 2) / n) << 8 | (b + n / 2) / n;
+        }
+    }
+}
 static int k_texladen(R3TEX *t, const void *daten, WORD zeile)
 {
     const BYTE *q = daten; DWORD *z = t->bild[0], c, k; WORD x, y, i, bp = (WORD)(t->format == R3X_8888 ? 4 : t->format >= R3X_565 && t->format <= R3X_4444 ? 2 : 1);
@@ -154,17 +213,23 @@ static int k_texladen(R3TEX *t, const void *daten, WORD zeile)
         if (c < 0xFF000000UL) t->loch = 1;
         *z++ = c;
     }
-    for (i = 1; i < t->stufen; i++) {              /* Mittel aus vier Punkten, nach Alpha gewichtet: durchsichtige Punkte faerben nicht ab */
-        WORD w0 = (WORD)(t->w >> (i - 1)), h0 = (WORD)(t->h >> (i - 1)), dx, dy; const DWORD *a = t->bild[i - 1];
-        if (!w0) w0 = 1; if (!h0) h0 = 1; dx = (WORD)(w0 > 1); dy = (WORD)(h0 > 1 ? w0 : 0); z = t->bild[i];
-        for (y = 0; y < h0; y += 2, a += w0 * (h0 > 1 ? 2 : 1)) for (x = 0; x < w0; x += 2) {
-            DWORD p[4], s = 0, r = 0, g = 0, b = 0, n; p[0] = a[x]; p[1] = a[x + dx]; p[2] = a[x + dy]; p[3] = a[x + dx + dy];
-            for (k = 0; k < 4; k++) { n = p[k] >> 24; s += n; r += (p[k] >> 16 & 255) * n; g += (p[k] >> 8 & 255) * n; b += (p[k] & 255) * n; }
-            n = s ? s : 1; *z++ = ((s + 2) >> 2) << 24 | ((r + n / 2) / n) << 16 | ((g + n / 2) / n) << 8 | (b + n / 2) / n;
-        }
-    }
+    stufen(t);
     raus(t); neuz = 1; return 1;
 }
+static int k_texhoehe(R3TEX *t, const BYTE *h, const float *st)
+{
+    WORD x, y; DWORD *z = t->bild[0], n = (DWORD)t->w * t->h, i; float s = *st / 255;
+    if (!t->hoch && !(t->hoch = holen(n))) return 0;
+    for (i = 0; i < n; i++) t->hoch[i] = h[i];
+    for (i = 0; i < 2; i++) if (t->emb[i]) { k_texweg(t->emb[i]); t->emb[i] = 0; }
+    t->staerke = *st; t->loch = t->hatschl = 0;
+    for (y = 0; y < t->h; y++) for (x = 0; x < t->w; x++) {
+        const BYTE *q = h + (DWORD)y * t->w; float a = (q[(x + 1) & (t->w - 1)] - q[(x - 1) & (t->w - 1)]) * s, b = (h[(DWORD)((y + 1) & (t->h - 1)) * t->w + x] - h[(DWORD)((y - 1) & (t->h - 1)) * t->w + x]) * s, l = 127 / (float)sqrt(a * a + b * b + 1);
+        *z++ = 0xFF000000UL | (DWORD)(128 - a * l) << 16 | (DWORD)(128 - b * l) << 8 | (DWORD)(128 + l);
+    }
+    stufen(t); raus(t); neuz = 1; return 1;
+}
+static R3TEX *fest[2];                             /* werden gerade gebraucht, duerfen nicht hinaus */
 static int hinein(R3TEX *t)                        /* in die Karte; bei Platzmangel fliegt die am laengsten unbenutzte hinaus */
 {
     t->zuletzt = ++uhr;
@@ -172,7 +237,7 @@ static int hinein(R3TEX *t)                        /* in die Karte; bei Platzman
         R3TEX *a = 0, *p;
         if (tr->texladen(t)) { if (!t->platz) t->platz = 1; break; }
         t->platz = 0;
-        for (p = texan; p; p = p->nach) if (p->platz && p != zu.tex[0] && p != zu.tex[1] && (!a || p->zuletzt < a->zuletzt)) a = p;
+        for (p = texan; p; p = p->nach) if (p->platz && p != fest[0] && p != fest[1] && (!a || p->zuletzt < a->zuletzt)) a = p;
         if (!a) return 0;
         raus(a);
     }
@@ -184,7 +249,7 @@ static void k_tex(WORD s, R3TEX *t) { if (s < 2 && zu.tex[s] != t) { zu.tex[s] =
 static R3TL aus[NAUS + 16], um[NAUS + 16]; static WORD ina[NAUS + 48], na, ni;
 static int gib(R3ZUST *z)                          /* Zustand uebergeben, notfalls vereinfachen */
 {
-    WORD i;
+    WORD i; fest[0] = z->tex[0]; fest[1] = z->tex[1];
     for (i = 0; i < 2; i++) if (z->tex[i] && !hinein(z->tex[i])) z->tex[i] = 0;   /* passt gar nicht: ohne Textur */
     if (z->tex[0] && z->tex[0]->hatschl && !(tr->kann & R3K_SCHL) && !z->w[R3Z_ATEST]) { z->w[R3Z_ATEST] = 1; z->w[R3Z_ATEST_VGL] = R3V_GROESSERGL; z->w[R3Z_ATEST_WERT] = 128; }
     if (z->w[R3Z_ATEST] && !KANN(R3K_ATEST)) {     /* Loecher durch Mischen: gut fuer Schrift und Gitter, ohne Tiefe zu schreiben */
@@ -206,6 +271,77 @@ static BYTE nebel(float w)
     return (BYTE)(f <= 0 ? 0 : f >= 1 ? 255 : (int)(f * 255 + 0.5f));
 }
 static DWORD plus(DWORD a, DWORD b) { DWORD e = a & 0xFF000000UL; WORD i; for (i = 0; i < 24; i += 8) { DWORD c = (a >> i & 255) + (b >> i & 255); e |= (c > 255 ? 255 : c) << i; } return e; }
+/* ---- Bump-Map ohne DOT3 im Chip --------------------------------------------------------------------------------------------------
+ * Emboss (3DMark 99 prueft es mit 3, 2 und 1 Durchgang): graue Hoehe, darauf ihre Umkehrung, ein Stueck zum Licht verschoben, halb und
+ * halb: 0,5 + 0,5 (H - H'). Zuletzt Grundtextur mal Licht mit doppelter Helligkeit darauf. Braucht das Mischen nach der Farbe im Bild und
+ * ein Hoehenbild (R3TexHoehe). Sonst rechnet der Prozessor DOT3 in die Grundtextur; das Licht gilt dann fuer das ganze Paket. */
+static float *uv(R3TL *e, WORD s) { return s ? &e->u1 : &e->u0; }
+static float l_(DWORD c, WORD b) { return ((float)(c >> b & 255) - 128) / 127; }
+static int emboss(R3ZUST *z, WORD d, WORD n)       /* d: Stufe mit der Normalentextur; 1 = fertig gezeichnet */
+{
+    static R3ZUST y; R3TEX *t = z->tex[d], *g = z->tex[1 - d]; WORD i, k, o = (WORD)((1 - d) * (R3Z_OP1 - R3Z_OP0)), q = (WORD)(d * (R3Z_OP1 - R3Z_OP0)); DWORD p;
+    for (i = 0; i < 2; i++) if (!t->emb[i]) {
+        if (!(t->emb[i] = k_texneu(t->w, t->h, R3X_8888, (WORD)(t->stufen > 1)))) return 0;
+        for (p = 0; p < (DWORD)t->w * t->h; p++) t->emb[i]->bild[0][p] = 0xFF000000UL | (DWORD)(i ? 255 - t->hoch[p] : t->hoch[p]) * 0x10101UL;
+        stufen(t->emb[i]);
+    }
+    y = *z; y.tex[0] = t->emb[0]; y.tex[1] = 0; y.w[R3Z_OP0] = R3O_MAL; y.w[R3Z_AOP0] = R3O_NIMM; y.w[R3Z_FILTER0] = z->w[R3Z_FILTER0 + q]; y.w[R3Z_RAND0] = z->w[R3Z_RAND0 + q]; y.w[R3Z_NEBEL] = y.w[R3Z_GLANZ] = 0;
+    for (i = 0; i < na; i++) { um[i] = aus[i]; um[i].farbe = 0xFF808080UL; um[i].u0 = uv(&aus[i], d)[0]; um[i].v0 = uv(&aus[i], d)[1]; }
+    if (!gib(&y)) return 0; tr->dreiecke(um, ina, n);
+    y = *z; y.tex[1] = 0; y.w[R3Z_STENCIL] = 0; y.w[R3Z_ATEST] = 0; y.w[R3Z_NEBEL] = y.w[R3Z_GLANZ] = 0; y.w[R3Z_MISCHEN] = 1; y.w[R3Z_TIEFE_SCHREIBEN] = 0; if (y.w[R3Z_TIEFE] && z->w[R3Z_TIEFE_SCHREIBEN]) y.w[R3Z_TIEFE_VGL] = R3V_GLEICH;
+    y.tex[0] = t->emb[1]; y.w[R3Z_OP0] = R3O_MAL; y.w[R3Z_AOP0] = R3O_NIMM; y.w[R3Z_FILTER0] = z->w[R3Z_FILTER0 + q]; y.w[R3Z_RAND0] = z->w[R3Z_RAND0 + q]; y.w[R3Z_QUELLE] = y.w[R3Z_ZIEL] = R3F_EINS;
+    for (i = 0; i < na; i++) { float lz = l_(aus[i].farbe, 0), s = 2 * t->staerke / (lz < 0.3f ? 0.3f : lz); if (s > 3) s = 3; um[i].farbe = 0xFF7F7F7FUL; um[i].u0 += l_(aus[i].farbe, 16) * s / t->w; um[i].v0 += l_(aus[i].farbe, 8) * s / t->h; }
+    if (gib(&y)) tr->dreiecke(um, ina, n);
+    y.tex[0] = g; y.w[R3Z_OP0] = R3O_MAL; y.w[R3Z_FILTER0] = z->w[R3Z_FILTER0 + o]; y.w[R3Z_RAND0] = z->w[R3Z_RAND0 + o]; y.w[R3Z_QUELLE] = R3F_ZFARBE; y.w[R3Z_ZIEL] = R3F_QFARBE;
+    for (i = 0; i < na; i++) { float lz = l_(aus[i].farbe, 0); k = (WORD)(lz <= 0 ? 0 : lz >= 1 ? 255 : (int)(lz * 255)); um[i].farbe = 0xFF000000UL | k * 0x10101UL; um[i].u0 = uv(&aus[i], (WORD)(1 - d))[0]; um[i].v0 = uv(&aus[i], (WORD)(1 - d))[1]; }
+    if (gib(&y)) tr->dreiecke(um, ina, n);
+    if (z->w[R3Z_NEBEL]) {                         /* Nebel zuletzt als halb durchsichtige Schicht */
+        y.tex[0] = 0; y.w[R3Z_QUELLE] = R3F_QALPHA; y.w[R3Z_ZIEL] = R3F_1_QALPHA;
+        for (i = 0; i < na; i++) { DWORD f = z->w[R3Z_NEBEL] == R3N_ECKE ? aus[i].glanz >> 24 : nebel(aus[i].rhw > 1e-9f ? 1 / aus[i].rhw : 1e9f); um[i].farbe = (255 - f) << 24 | z->w[R3Z_NEBELFARBE] & 0xFFFFFFUL; }
+        if (gib(&y)) tr->dreiecke(um, ina, n);
+    }
+    return 1;
+}
+static void backen(R3ZUST *z, WORD d)              /* danach ist die Texturstufe 0 fertig gerechnet, Stufe 1 aus */
+{
+    R3TEX *t = z->tex[d], *g = z->tex[1 - d], *e; WORD o = (WORD)(1 - d), i, k, a = 0, b = 0, c = 0, f = 0, x, y; float l[3], m, su = 1, sv = 1, bu = 0, bv = 0; int L[3], w, h; DWORD q, *p; int gut = 1;
+    l[0] = l[1] = l[2] = 0; if (!g) o = d;
+    for (i = 0; i < na; i++) { l[0] += l_(aus[i].farbe, 16); l[1] += l_(aus[i].farbe, 8); l[2] += l_(aus[i].farbe, 0); if (uv(&aus[i], o)[0] < uv(&aus[a], o)[0]) a = i; if (uv(&aus[i], o)[0] > uv(&aus[b], o)[0]) b = i; if (uv(&aus[i], o)[1] < uv(&aus[c], o)[1]) c = i; if (uv(&aus[i], o)[1] > uv(&aus[f], o)[1]) f = i; }
+    m = 1 / (float)na; for (i = 0; i < 3; i++) l[i] *= m;
+    for (i = 0; i < na; i++) { float u = l_(aus[i].farbe, 16) - l[0], v = l_(aus[i].farbe, 8) - l[1], r = l_(aus[i].farbe, 0) - l[2]; if (u * u + v * v + r * r > 0.36f) gut = 0; }   /* Licht zu verschieden: gewoelbte Flaeche */
+    if (g) {                                       /* Lage der Normalentextur auf der Grundtextur: ud = su * uo + bu */
+        m = uv(&aus[b], o)[0] - uv(&aus[a], o)[0]; if (m > 1e-4f) { su = (uv(&aus[b], d)[0] - uv(&aus[a], d)[0]) / m; bu = uv(&aus[a], d)[0] - su * uv(&aus[a], o)[0]; }
+        m = uv(&aus[f], o)[1] - uv(&aus[c], o)[1]; if (m > 1e-4f) { sv = (uv(&aus[f], d)[1] - uv(&aus[c], d)[1]) / m; bv = uv(&aus[c], d)[1] - sv * uv(&aus[c], o)[1]; }
+        for (i = 0; i < na; i++) { float u = uv(&aus[i], d)[0] - su * uv(&aus[i], o)[0] - bu, v = uv(&aus[i], d)[1] - sv * uv(&aus[i], o)[1] - bv; if (u * u + v * v > 1e-4f) gut = 0; }
+    }
+    for (i = 0; i < 4; i++) z->w[R3Z_OP0 + i] = z->w[R3Z_OP0 + o * (R3Z_OP1 - R3Z_OP0) + i];
+    for (i = 0; i < na; i++) { float lz = l_(aus[i].farbe, 0); aus[i].u0 = uv(&aus[i], o)[0]; aus[i].v0 = uv(&aus[i], o)[1]; k = (WORD)(lz <= 0 ? 0 : lz >= 1 ? 255 : (int)(lz * 255)); aus[i].farbe = 0xFF000000UL | k * 0x10101UL; }
+    z->tex[0] = g; z->tex[1] = 0; z->w[R3Z_OP0] = R3O_MAL; z->w[R3Z_AOP0] = R3O_NIMM;
+    if (!gut) return;                              /* dann wenigstens glatt beleuchtet */
+    for (i = 0; i < 3; i++) L[i] = (int)(l[i] * 15 + (l[i] < 0 ? -0.5f : 0.5f)); q = (DWORD)(L[0] + 32) << 12 | (DWORD)(L[1] + 32) << 6 | (DWORD)(L[2] + 32);   /* grob gestuft: ruhende Flaechen bleiben gemerkt */
+    for (i = 0, k = 0; i < NBACK; i++) {
+        if (back[i].t && back[i].n == t && back[i].b == g && back[i].l == q && back[i].su == su && back[i].sv == sv && back[i].bu == bu && back[i].bv == bv) break;
+        if (!back[i].t) back[i].uhr = 0; if (back[i].uhr < back[k].uhr) k = i;
+    }
+    if (i == NBACK) {
+        const DWORD *nb = t->bild[0], *gb = g ? g->bild[0] : 0; long fx, fy, dx, dy;
+        i = k; w = g ? g->w : t->w; h = g ? g->h : t->h; e = back[i].t;
+        if (e && (e->w != w || e->h != h)) { back[i].t = 0; k_texweg(e); e = 0; }
+        if (!e && !(e = k_texneu((WORD)w, (WORD)h, R3X_8888, 1))) return;
+        back[i].t = e; back[i].n = t; back[i].b = g; back[i].l = q; back[i].su = su; back[i].sv = sv; back[i].bu = bu; back[i].bv = bv;
+        dx = (long)(su * t->w * 65536 / w); dy = (long)(sv * t->h * 65536 / h); fy = (long)(bv * t->h * 65536) + dy / 2; p = e->bild[0];
+        for (y = 0; y < h; y++, fy += dy) {
+            const DWORD *nz = nb + (DWORD)((fy >> 16) & (t->h - 1)) * t->w; fx = (long)(bu * t->w * 65536) + dx / 2;
+            for (x = 0; x < w; x++, fx += dx) {
+                DWORD v = nz[(fx >> 16) & (t->w - 1)], u = gb ? *gb++ : 0xFFFFFFFFUL; int s = ((int)(v >> 16 & 255) - 128) * L[0] + ((int)(v >> 8 & 255) - 128) * L[1] + ((int)(v & 255) - 128) * L[2];
+                s = s <= 0 ? 0 : s * 138 / 1024; if (s > 256) s = 256;   /* 127 * 15 -> 256 */
+                *p++ = u & 0xFF000000UL | (((u & 0xFF00FFUL) * s) >> 8 & 0xFF00FFUL) | (((u & 0xFF00UL) * s) >> 8 & 0xFF00UL);
+            }
+        }
+        stufen(e); raus(e);
+    }
+    back[i].uhr = ++uhr; z->tex[0] = back[i].t; z->w[R3Z_OP0] = R3O_NIMM;
+}
 static void raus_(void)                            /* Paket zeichnen, wenn noetig in mehreren Durchgaengen */
 {
     static R3ZUST z; WORD i, n = (WORD)(ni / 3); int zwei, gla, neb;
@@ -215,6 +351,13 @@ static void raus_(void)                            /* Paket zeichnen, wenn noeti
     if (z.tex[1] && (!z.tex[0] || z.w[R3Z_OP1] == R3O_NIMM && !KANN(R3K_TEX2))) {                   /* nur Stufe 1 benutzt: auf Stufe 0 legen, das kann jede Karte */
         z.tex[0] = z.tex[1]; z.tex[1] = 0; for (i = 0; i < 4; i++) z.w[R3Z_OP0 + i] = z.w[R3Z_OP1 + i];
         for (i = 0; i < na; i++) { aus[i].u0 = aus[i].u1; aus[i].v0 = aus[i].v1; }
+    }
+    if (!KANN(R3K_DOT3)) {
+        WORD d = (WORD)(z.tex[0] && z.w[R3Z_OP0] == R3O_DOT3 ? 0 : z.tex[1] && z.w[R3Z_OP1] == R3O_DOT3 ? 1 : 2);
+        if (d < 2) {
+            if (z.tex[d]->hoch && KANN(R3K_MISCHF) && !z.w[R3Z_MISCHEN] && emboss(&z, d, n)) { neuz = 1; na = ni = 0; return; }
+            backen(&z, d); neuz = 1;
+        }
     }
     neb = z.w[R3Z_NEBEL] > R3N_ECKE && !KANN(R3K_NEBELP);
     if (neb) { for (i = 0; i < na; i++) aus[i].glanz = aus[i].glanz & 0xFFFFFFUL | (DWORD)nebel(aus[i].rhw > 1e-9f ? 1 / aus[i].rhw : 1e9f) << 24; z.w[R3Z_NEBEL] = R3N_ECKE; }
@@ -381,7 +524,7 @@ static void k_draw3(WORD art, const R3ECKE *e, WORD n, const WORD *ix, WORD m)
 {
     static RAUM v[12]; RAUM *r; R3TL *t, p[3]; WORD i, j, k[3], z = (WORD)(art >= R3P_DREIECKE ? 3 : art == R3P_PUNKTE ? 1 : 2);
     if (!offen || !n) return; if (!ix) m = n;
-    if (!(r = rd32_alloc((DWORD)n * (sizeof(RAUM) + sizeof(R3TL))))) return;
+    if (!(r = holen((DWORD)n * (sizeof(RAUM) + sizeof(R3TL))))) { SetLastError(RD_ERR_NOMEM); return; }
     t = (R3TL *)(r + n); if (neum) rechnen();
     for (i = 0; i < n; i++) r[i].da = 0;
     for (i = 0; figur(art, i, m, k); i++) {
@@ -401,7 +544,7 @@ static void k_draw3(WORD art, const R3ECKE *e, WORD n, const WORD *ix, WORD m)
         }
         { WORD c = schneide(v, 3, oder); if (c < 3) continue; schirm(&v[0], &p[0]); schirm(&v[1], &p[1]); for (j = 2; j < c; j++) { schirm(&v[j], &p[2]); drei(&p[0], &p[1], &p[2]); p[1] = p[2]; } }
     }
-    raus_(); rd32_free(r);
+    raus_(); weg_(r);
 }
 
 /* ---- Rest der Tabelle -------------------------------------------------------------------------------------------------------------- */
@@ -411,6 +554,7 @@ static void k_material(const R3MATERIAL *m) { ma = *m; }
 static void k_licht(WORD n, const R3LICHT *l) { if (n < 8) { if (l) li[n] = *l; else li[n].art = R3L_AUS; neum = 1; } }
 static void k_clear(WORD was, DWORD f, DWORD t, BYTE s) { if (offen) tr->clear(was, f, t, s); }
 static int k_lesen(WORD x, WORD y, WORD w, WORD h, DWORD *z) { return offen && tr->lesen(x, y, w, h, z); }
+static void k_park(void) { if (offen && tr->park) tr->park(); }
 static int k_neu(void)
 {
     R3TEX *t; if (!offen) return 0;
@@ -430,7 +574,7 @@ static void k_flip(WORD warten)
     }
 }
 static const R3TAB tab = { sizeof tab, R3FASSUNG, k_open, k_close, k_info, k_kann, k_clear, k_flip, k_neu, k_lesen, k_set, k_draw, k_draw3,
-    k_texneu, k_texpal, k_texschl, k_texladen, k_texweg, k_tex, k_matrix, k_material, k_licht };
+    k_texneu, k_texpal, k_texschl, k_texladen, k_texweg, k_tex, k_matrix, k_material, k_licht, k_texhoehe, k_park };
 const R3TAB *R3Kern(const R3LADER *l) { ld = l; return &tab; }
 #ifndef R3HOST
 static void ende(void) { k_close(); }

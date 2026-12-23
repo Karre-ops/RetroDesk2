@@ -38,6 +38,7 @@ void R3Info(R3INFO *i) { t->info(i); }
 WORD R3Kann(DWORD m) { return t ? t->kann(m) : R3_FEHLT; }
 void R3Clear(WORD w, DWORD f, float z, BYTE s) { t->clear(w, f, z <= 0 ? 0 : z >= 1 ? 0xFFFFFFFFUL : (DWORD)(z * 65535) * 65537UL, s); }
 void R3Flip(WORD w) { t->flip(w); }
+void R3Park(void) { if (t) t->park(); }
 int  R3Neu(void) { return t->neu(); }
 int  R3Lesen(WORD x, WORD y, WORD w, WORD h, DWORD *a) { return t->lesen(x, y, w, h, a); }
 void R3Set(WORD z, DWORD w) { t->set(z, w); }
@@ -50,6 +51,7 @@ R3TEX *R3TexNeu(WORD w, WORD h, WORD f, WORD m) { return t->texneu(w, h, f, m); 
 void R3TexPal(R3TEX *x, const DWORD *p) { t->texpal(x, p); }
 void R3TexSchluessel(R3TEX *x, DWORD c) { t->texschl(x, c); }
 int  R3TexLaden(R3TEX *x, const void *d, WORD z) { return t->texladen(x, d, z); }
+int  R3TexHoehe(R3TEX *x, const BYTE *h, float s) { return t->texhoehe(x, h, &s); }
 void R3TexWeg(R3TEX *x) { t->texweg(x); }
 void R3Tex(WORD s, R3TEX *x) { t->tex(s, x); }
 void R3Matrix(WORD w, const R3MAT *m) { t->matrix(w, m); }

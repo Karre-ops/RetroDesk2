@@ -224,6 +224,7 @@ r3mod src/rd3d/SOFT.C SOFT3DE.3DT R3Treiber
 FP="-fpi87 -fp3" r3mod src/rd3d/KERN.C RD3D.M32 R3Kern   # mit 387: Befehle direkt, ein Vielfaches schneller
 FP="-fpi87 -fp3" r3mod src/rd3d/SOFT.C SOFT3D.3DT R3Treiber
 r3mod src/rd3d/S3V.C S3V.3DT R3Treiber   # S3 ViRGE
+FP="-fpi87 -fp3" r3mod src/rd3d/VOODOO.C VOODOO.3DT R3Treiber   # 3dfx Voodoo Graphics; nur mit 387
 APP32OBJ=,obj/r3lib.o32,obj/r3mathe.o32 APP32INC=-i=src/rd3d app32 apps/test32/WUERFEL.C WUERFEL.EXE "Wuerfel"
 APP32OBJ=,obj/r3lib.o32,obj/r3mathe.o32 APP32INC=-i=src/rd3d app32 apps/tafel3d/TAFEL3D.C TAFEL3D.EXE "3D-Testtafel"   # alle 3D-Funktionen in einem Bild (22.12.2026)
 APP32OBJ=,obj/r3lib.o32,obj/r3mathe.o32 APP32INC="-i=src/rd3d -i=test/rd3d" app32 apps/test32/R3TEST.C R3TEST.EXE "R3Test"

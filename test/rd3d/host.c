@@ -1,6 +1,6 @@
 /* host.c - Pruefbilder auf dem Entwicklungsrechner: host <Ordner> [Maske]. GPL-2.0-or-later, (c) 2026 Karsten */
 #include "SZENEN.C"
-const char *r3maske = "";
+const char *r3maske = ""; int r3bloecke;
 int main(int c, char **v)
 {
     static DWORD b[320 * 240]; R3INFO in; WORD n; if (c > 2) r3maske = v[2];

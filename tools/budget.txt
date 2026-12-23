@@ -177,6 +177,7 @@ RD3DE.M32        49152    0   Z  dasselbe ohne 387
 SOFT3D.3DT       32768    0   Z  Software-Treiber fuer RD3D
 SOFT3DE.3DT      32768    0   Z  dasselbe ohne 387
 S3V.3DT          32768    0   Z  3D-Treiber S3 ViRGE und ViRGE/VX (docs/RD3D.md)
+VOODOO.3DT       32768    0   Z  3D-Treiber 3dfx Voodoo Graphics (docs/RD3D.md)
 R3TEST.EXE       49152    0   T  Pruefprogramm RD3D (test/rd3d.sh)
 TAFEL3D.EXE     69632    0   Z  3D-Testtafel: jede Funktion einzeln, Retro-PC, Uebersicht; Texturen gepackt (22.12.2026)
 WUERFEL.EXE     43008    0   Z  Beispiel RD3D: drehender Wuerfel, Selbsttest Z/Alpha/Nebel (test/rd3d.sh)

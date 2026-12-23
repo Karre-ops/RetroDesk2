@@ -34,13 +34,18 @@ static R3TEX *gerechnet(int art)
         case 0: h = (float)sin(y * 0.785f + 1.2f * sin(x * 0.0982f)) * 14 + (rausch(x / 6, y) - 0.5f) * 26; if (!(y & 15)) h -= 45; c = rgb_(150 + h, 96 + h * 0.8f, 52 + h * 0.5f); break;   /* Holz mit Fugen */
         case 1: h = r > 1 ? 0 : 1 - r; h = h * h * (3 - 2 * h); c = rgb_(50 + 205 * h, 44 + 196 * h, 52 + 130 * h); break;                       /* Lichtkegel der Lampe */
         case 2: h = v < 0 ? 0.75f - v * 0.25f : 0.35f - v * 0.3f; c = v < 0 ? rgb_(120 * h, 150 * h, 200 * h) : rgb_(200 * h, 130 * h, 70 * h); if (u > -0.55f && u < -0.15f && v > -0.65f && v < -0.2f) c = u > -0.37f && u < -0.33f || v > -0.45f && v < -0.41f ? rgb_(90, 90, 100) : rgb_(255, 255, 240); break;   /* Raum mit Fenster */
-        case 3: { float a = (rausch(x + 1, y) - rausch(x - 1, y)) * 0.45f, e = (rausch(x, y + 1) - rausch(x, y - 1)) * 0.45f, l = 1 / (float)sqrt(a * a + e * e + 1); c = rgb_(128 - a * l * 127, 128 - e * l * 127, 128 + l * 127); } break;   /* Rauheit */
         case 4: h = r > 1 ? 0 : 1 - r; h *= h; c = rgb_(255 * h, 255 * h, 255 * h); break;
         case 5: c = 0xFFCEC4AAUL; break;
         }
         b[y * 64 + x] = c;
     }
     R3TexLaden(t, b, 0); return t;
+}
+static R3TEX *rauheit(void)                        /* Hoehenbild: daraus DOT3 oder Emboss, je nach Karte */
+{
+    static BYTE h[64 * 64]; R3TEX *t = R3TexNeu(64, 64, R3X_8888, 1); int x, y; if (!t) return 0;
+    for (y = 0; y < 64; y++) for (x = 0; x < 64; x++) h[y * 64 + x] = (BYTE)(rausch(x, y) * 255);
+    R3TexHoehe(t, h, 0.45f); return t;
 }
 static void schrift(const BYTE *f, WORD n)         /* SYS8.FNT -> 16 x 16 Zeichen */
 {
@@ -52,7 +57,7 @@ static int laden(WORD w, WORD h, const BYTE *font, WORD n)
 {
     BW = w; BH = h; sk = w / 640.0f; schrift(font, n);
     x_schirm = aus8(p_schirm, 0); x_front = aus8(p_front, 0); x_seite = aus8(p_seite, 0); x_tasten = aus8(p_tasten, 0); x_logo = aus8(p_logo, 1); x_karo = aus8(p_karo, 0);
-    x_holz = gerechnet(0); x_licht = gerechnet(1); x_raum = gerechnet(2); x_rau = gerechnet(3); x_schein = gerechnet(4); x_beige = gerechnet(5);
+    x_holz = gerechnet(0); x_licht = gerechnet(1); x_raum = gerechnet(2); x_rau = rauheit(); x_schein = gerechnet(4); x_beige = gerechnet(5);
     return x_schein && x_raum && x_karo && x_schrift;
 }
 static void grund(void)                            /* Zustaende wie nach R3Open */
@@ -98,7 +103,7 @@ static void kugel(void)
 #define T_GEH 0                                    /* Art der Flaeche: Gehaeuse, Schirm (Glas), Tasten */
 #define T_GLAS 1
 #define T_TAST 2
-static BYTE eff, nurform; static float lx, ly, lz; static R3MAT wm;   /* eff: Effekte bis zu dieser Nummer; nurform: Schatten; Licht im Raum; Lage des PCs */
+static BYTE eff, nurform, spiegel; static float lx, ly, lz; static R3MAT wm;   /* eff: Effekte bis zu dieser Nummer; nurform: Schatten; Licht im Raum; Lage des PCs */
 #define TEILE 4                                    /* je Flaeche 4 x 4 Vierecke: Licht wird je Ecke gerechnet */
 static void feld(const float *a, const float *b, const float *d, R3TEX *tex, BYTE art)   /* a links oben, b rechts oben, d links unten */
 {
@@ -106,7 +111,7 @@ static void feld(const float *a, const float *b, const float *d, R3TEX *tex, BYT
     for (i = 0; i < 3; i++) { p[i] = b[i] - a[i]; q[i] = d[i] - a[i]; }
     n[0] = p[1] * q[2] - p[2] * q[1]; n[1] = p[2] * q[0] - p[0] * q[2]; n[2] = p[0] * q[1] - p[1] * q[0]; l = 1 / (float)sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]); for (i = 0; i < 3; i++) n[i] *= l;
     for (j = 0; j <= TEILE; j++) for (i = 0; i <= TEILE; i++) { R3ECKE *z = &e[j * (TEILE + 1) + i]; float s = (float)i / TEILE, t = (float)j / TEILE;
-        z->x = a[0] + p[0] * s + q[0] * t; z->y = a[1] + p[1] * s + q[1] * t; z->z = a[2] + p[2] * s + q[2] * t; z->nx = n[0]; z->ny = n[1]; z->nz = n[2]; z->farbe = nurform ? 0x80000000UL : tex ? 0xFFFFFFFFUL : 0xFFCEC4AAUL; z->u0 = z->u1 = s; z->v0 = z->v1 = t; }
+        z->x = a[0] + p[0] * s + q[0] * t; z->y = a[1] + p[1] * s + q[1] * t; z->z = a[2] + p[2] * s + q[2] * t; z->nx = n[0]; z->ny = n[1]; z->nz = n[2]; z->farbe = nurform ? 0x80000000UL : (tex ? 0xFFFFFFFFUL : 0xFFCEC4AAUL) & (spiegel ? 0x40FFFFFFUL : 0xFFFFFFFFUL); z->u0 = z->u1 = s; z->v0 = z->v1 = t; }
     for (j = 0; j < TEILE; j++) for (i = 0; i < TEILE; i++) { k = j * (TEILE + 1) + i; ix[m++] = (WORD)k; ix[m++] = (WORD)(k + 1); ix[m++] = (WORD)(k + TEILE + 1); ix[m++] = (WORD)(k + 1); ix[m++] = (WORD)(k + TEILE + 2); ix[m++] = (WORD)(k + TEILE + 1); }
     if (nurform) { R3Draw3Index(R3P_DREIECKE, e, (TEILE + 1) * (TEILE + 1), ix, m); return; }
     R3Tex(0, tex);
@@ -172,16 +177,32 @@ static void pc2(float w, BYTE e)                   /* e 1..9: Effekte 1 bis e si
 #define RAUM_AN() do { R3Eins(&t); R3Matrix(R3M_WELT, &t); R3Set(R3Z_LICHT, e < 2); R3Set(R3Z_GLANZ, 0); R3Tex(0, x_holz); if (e >= 2) { R3Tex(1, x_licht); R3Set(R3Z_OP1, R3O_MAL2); R3Set(R3Z_RAND1, R3R_KLEMMEN); } } while (0)
 #define RAUM_AUS() do { R3Tex(1, 0); R3Set(R3Z_OP1, 0); R3Set(R3Z_RAND1, 0); R3Set(R3Z_LICHT, 1); R3Set(R3Z_GLANZ, e >= 3); R3Matrix(R3M_WELT, &wm); R3Set(R3Z_WEG, R3W_LINKS); } while (0)
     RAUM_AN(); R3Tex(0, 0); platte(wa, wp, wq, 0, 0, -1, 1, 1, 0.44f, 0.62f, 2.2f, 0xFF8890A0UL);
-    if (sten) {                                    /* Tischplatte in den Stencil, Spiegelbild hinein, Platte halb durchsichtig darueber */
-        R3Tex(0, 0); R3Tex(1, 0); R3Set(R3Z_FARBE_SCHREIBEN, 0); R3Set(R3Z_TIEFE_SCHREIBEN, 0); R3Set(R3Z_STENCIL, 1); R3Set(R3Z_ST_VGL, R3V_IMMER); R3Set(R3Z_ST_WERT, 1); R3Set(R3Z_ST_GUT, R3S_WERT); tisch(0xFFFFFFFFUL);
-        R3Set(R3Z_FARBE_SCHREIBEN, 1); R3Set(R3Z_TIEFE_SCHREIBEN, 1); R3Set(R3Z_ST_VGL, R3V_GLEICH); R3Set(R3Z_ST_GUT, R3S_LASSEN);
-        R3Gross(&s, 1, -1, 1); s.m[3][1] = -2; R3Mal(&wm, &dreh, &s); RAUM_AUS(); R3Set(R3Z_WEG, R3W_RECHTS); lampe(0, lx, -2 - ly, lz, 0.9f, 0.85f, 0.7f); eff = 4; pcteile(); eff = e; lampe(0, lx, ly, lz, 0.9f, 0.85f, 0.7f); wm = dreh; R3Set(R3Z_WEG, 0);
-        RAUM_AN(); R3Set(R3Z_MISCHEN, 1); tisch(0xC8FFFFFFUL);
-        R3Mal(&s, &dreh, &s); R3Eins(&s); s.m[1][0] = -lx; s.m[1][1] = 0; s.m[1][2] = -lz; s.m[1][3] = -1; s.m[0][0] = s.m[2][2] = s.m[3][3] = ly + 1;   /* Schatten: Projektion von der Lampe auf y = 0 */
-        R3Versch(&t, 0, 1, 0); R3Mal(&t, &dreh, &t); R3Mal(&t, &t, &s); R3Versch(&s, 0, -0.995f, 0);
+    if (e >= 6) {                                  /* Spiegelbild und Schatten; ohne Stencil sorgt die Tiefe dafuer, dass jeder Punkt nur einmal dunkler wird */
+        if (sten) {                                /* Tischplatte in den Stencil, Spiegelbild hinein, Platte halb durchsichtig darueber */
+            R3Tex(0, 0); R3Tex(1, 0); R3Set(R3Z_FARBE_SCHREIBEN, 0); R3Set(R3Z_TIEFE_SCHREIBEN, 0); R3Set(R3Z_STENCIL, 1); R3Set(R3Z_ST_VGL, R3V_IMMER); R3Set(R3Z_ST_WERT, 1); R3Set(R3Z_ST_GUT, R3S_WERT); tisch(0xFFFFFFFFUL);
+            R3Set(R3Z_FARBE_SCHREIBEN, 1); R3Set(R3Z_TIEFE_SCHREIBEN, 1); R3Set(R3Z_ST_VGL, R3V_GLEICH); R3Set(R3Z_ST_GUT, R3S_LASSEN);
+        }
+        else { RAUM_AN(); tisch(0xFFFFFFFFUL); R3Clear(R3C_TIEFE, 0, 1, 0); }   /* Platte zuerst, das Spiegelbild kommt durchscheinend darauf: so bleibt der Lichtkegel in zwei Durchgaengen moeglich */
+        R3Gross(&s, 1, -1, 1); s.m[3][1] = -2; R3Mal(&wm, &dreh, &s); RAUM_AUS(); R3Set(R3Z_WEG, R3W_RECHTS); lampe(0, lx, -2 - ly, lz, 0.9f, 0.85f, 0.7f); eff = 4;
+        if (sten) pcteile();
+        else {                                     /* erst nur die Tiefe, dann mischen, wo sie gleich ist: man sieht nicht in den PC hinein */
+            eff = 0; R3Set(R3Z_NEBEL, 0); R3Set(R3Z_GLANZ, 0); nurform = 1; R3Set(R3Z_FARBE_SCHREIBEN, 0); pcteile(); R3Set(R3Z_FARBE_SCHREIBEN, 1); nurform = 0;
+            spiegel = 1; R3Set(R3Z_MISCHEN, 1); R3Set(R3Z_TIEFE_SCHREIBEN, 0); R3Set(R3Z_TIEFE_VGL, R3V_GLEICH); pcteile(); spiegel = 0; R3Set(R3Z_TIEFE_SCHREIBEN, 1); R3Set(R3Z_TIEFE_VGL, R3V_KLEINERGL); R3Clear(R3C_TIEFE, 0, 1, 0);
+        }
+        eff = e; lampe(0, lx, ly, lz, 0.9f, 0.85f, 0.7f); wm = dreh; R3Set(R3Z_WEG, 0);
+        RAUM_AN(); R3Set(R3Z_MISCHEN, 1); if (sten) tisch(0xC8FFFFFFUL);
+        R3Eins(&s); s.m[1][0] = -lx; s.m[1][1] = 0; s.m[1][2] = -lz; s.m[1][3] = -1; s.m[0][0] = s.m[2][2] = s.m[3][3] = ly + 1;   /* Schatten: Projektion von der Lampe auf y = 0 */
+        R3Versch(&t, 0, 1, 0); R3Mal(&t, &dreh, &t); R3Mal(&t, &t, &s); R3Versch(&s, 0, sten ? -0.995f : -0.94f, 0);
         { R3MAT z = t; for (i = 0; i < 4; i++) { z.m[i][1] = z.m[i][1] * s.m[1][1] + z.m[i][3] * s.m[3][1]; } R3Matrix(R3M_WELT, &z); }
-        R3Tex(0, 0); R3Tex(1, 0); R3Set(R3Z_LICHT, 0); R3Set(R3Z_NEBEL, 0); R3Set(R3Z_ST_GUT, R3S_PLUS); R3Set(R3Z_TIEFE_SCHREIBEN, 0); nurform = 1; pcteile(); nurform = 0;   /* jeder Punkt nur einmal dunkler */
-        R3Set(R3Z_TIEFE_SCHREIBEN, 1); R3Set(R3Z_MISCHEN, 0); R3Set(R3Z_STENCIL, 0); if (e >= 8) R3Set(R3Z_NEBEL, R3N_LINEAR);
+        R3Tex(0, 0); R3Tex(1, 0); R3Set(R3Z_LICHT, 0); R3Set(R3Z_NEBEL, 0); nurform = 1;
+        if (sten) { R3Set(R3Z_ST_GUT, R3S_PLUS); R3Set(R3Z_TIEFE_SCHREIBEN, 0); pcteile(); R3Set(R3Z_STENCIL, 0); }
+        else {                                     /* Schattenform nur in die Tiefe, dicht ueber dem Tisch; dann eine dunkle Platte dazwischen, die nur dahinter sichtbar ist */
+            static const float a[3] = { -17, -0.97f, 6 }, p[3] = { 34, 0, 0 }, q[3] = { 0, 0, -12 };
+            R3Set(R3Z_FARBE_SCHREIBEN, 0); R3Set(R3Z_MISCHEN, 0); pcteile(); R3Set(R3Z_FARBE_SCHREIBEN, 1); R3Set(R3Z_MISCHEN, 1);
+            R3Eins(&t); R3Matrix(R3M_WELT, &t); R3Set(R3Z_TIEFE_VGL, R3V_GROESSER); R3Set(R3Z_TIEFE_SCHREIBEN, 0); platte(a, p, q, 0, 1, 0, 1, 1, 0, 0, 1, 0x80000000UL); R3Set(R3Z_TIEFE_VGL, R3V_KLEINERGL);
+            R3Clear(R3C_TIEFE, 0, 1, 0);           /* der PC steht vor allem, was bisher da ist */
+        }
+        nurform = 0; R3Set(R3Z_TIEFE_SCHREIBEN, 1); R3Set(R3Z_MISCHEN, 0); if (e >= 8) R3Set(R3Z_NEBEL, R3N_LINEAR);
     } else { R3Tex(0, x_holz); tisch(0xFFFFFFFFUL); }
     RAUM_AUS(); pcteile();
     if (e >= 5 && R3Kann(R3K_MISCHF) != R3_FEHLT) {    /* Schein: vor dem Schirm und an der Leuchtdiode */

@@ -31,7 +31,8 @@
 #define TB_CMD 192
 #define TB_XBUF 320
 #define XBUF 3072
-#define TBSIZE (TB_XBUF + XBUF)
+#define TB_RUECK (TB_XBUF + XBUF)               /* wie RD32INT.H */
+#define TBSIZE (TB_RUECK + 48)
 
 typedef struct { DWORD entry, r2p, p2r; WORD p2rsel, pcs, pds, flat, rmss, rmsp, rmds, rmcs, svcnr, err, stsize, svcsp;
                  DWORD a, b, c, d, api; WORD tab[16]; } GLOB;
@@ -223,8 +224,17 @@ weg:
     MemFree(htb);
     return r;
 }
+static void pciw(WORD geraet, WORD reg, WORD lo, WORD hi);   /* PCI-BIOS B10Dh: Doppelwort in den Konfigurationsraum */
+#pragma aux pciw = "push ax" "db 66h" "shl cx,16" "pop cx" "mov ax,0B10Dh" "int 1Ah" parm [bx] [di] [ax] [cx] modify [ax bx cx dx si di];
+static void rueck(WORD tseg)                      /* Liste TB_RUECK: ein 3D-Treiber hat eine Karte verstellt und kam nicht mehr zum Aufraeumen */
+{
+    WORD FAR *p = (WORD FAR *)MK_FP(tseg, TB_RUECK); WORD n = *p; if (!n || n > 4) return; *p = 0; p += 2;
+    for (; n; n--, p += 5) if (p[0] == 1) pciw(p[2], p[1], p[3], p[4]); else if (p[0] == 2) { g.b = *(DWORD FAR *)(p + 1); g.c = *(DWORD FAR *)(p + 3); svc_call(5); }
+    DbgPrint("RD32: Karte zurueckgeschaltet");
+}
 static void frei(WORD k)                          /* Platz k aufgeben: kein Takt, Taskblock und DPMI-Speicher frei */
 {
+    rueck(g.tab[2 * k + 1]);
     g_cs32[k] = 0; *(DWORD __far *)MK_FP(g.tab[2 * k + 1], 68) = 0;
     g.tab[2 * k] = 0; g.c = tk[k].hdl; g.d = tk[k].sels; svc_call(3); MemFree(tk[k].htb);
 }
@@ -276,6 +286,7 @@ void __far rd32_ausnahme(void)
     fehllog(nr[g_exnr < 5 ? g_exnr : 0]);
     for (k = 0; k < 8 && !(g.tab[2 * k] && g.tab[2 * k + 1] == g_extb); k++) ;
     if (k < 8) frei(k);
+    ScreenRelease(0);                             /* Vollbild: sonst sieht niemand die Meldung */
     MsgBox(0, "Das 32-Bit-Programm hat einen Fehler verursacht\nund wurde beendet.", "RD2/32", MB_OK | MB_ERROR);
     DbgPrint("RD32: Programm nach Ausnahme beendet");
     TaskKill(TaskSelf(), 0xDEAD);

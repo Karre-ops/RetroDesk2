@@ -16,7 +16,7 @@ static BYTE vx, tot, a53, a66; static DWORD back, zpuf, texan, texend; static WO
 /* Fenster: Rueckpuffer, Z und Texturen liegen in einem Block der Ablage von RDFB (BMP_ROH). Der Chip zeichnet abwechselnd fuer den
    Schreibtisch; beide teilen sich die Basisregister, deshalb vor jedem Dreieck neu setzen und dabei nicht umschalten lassen. */
 static BYTE fen, still; static HBMP blk; static short bx, by;
-static R3ZUST zu; static DWORD kopf; static BYTE per, lit, nebl, talpha, klemm, mal2, halbst; static DWORD randf;   /* halbst: Mip-Stufe des Dreiecks, um deren halben Texel verschoben wird (der Chip zaehlt ab der Ecke) */   /* kopf: Befehlswort des Zustands */
+static R3ZUST zu; static DWORD kopf; static BYTE per, lit, nebl, talpha, klemm, mal2, halbst, nurz; static DWORD randf;   /* halbst: Mip-Stufe des Dreiecks, um deren halben Texel verschoben wird (der Chip zaehlt ab der Ecke) */   /* kopf: Befehlswort des Zustands */
 #define Z(n) zu.w[n]
 #define MM(o) (*(volatile DWORD __far *)(selm :> (void __near *)(DWORD)(o)))
 #define VW(o) (*(volatile WORD __far *)(selv :> (void __near *)(DWORD)(o)))
@@ -174,7 +174,7 @@ static void ein(const R3TL *v[3], WORD tief)       /* ein Dreieck aus dem Kern *
         if (mal2) for (k = 0; k < 3; k++) { r[k] *= 2; if (r[k] > 255) r[k] = 255; }   /* doppelt so hell kann der Chip nicht */
         if (nebl && !zu.tex[0]) for (k = 0; k < 3; k++) r[k] = (r[k] * f + (long)(Z(R3Z_NEBELFARBE) >> (8 * k) & 255) * (255 - f)) / 255;   /* ohne Textur kennt der Chip keinen Nebel */
         for (k = 0; k < 3; k++) z->a[k] = r[k] << 7;
-        z->a[3] = (nebl && zu.tex[0] ? f : talpha == 2 && !zu.tex[0] ? (r[0] > r[1] ? r[0] > r[2] ? r[0] : r[2] : r[1] > r[2] ? r[1] : r[2]) : (long)(c >> 24)) << 7;
+        z->a[3] = nurz ? 0 : (nebl && zu.tex[0] ? f : talpha == 2 && !zu.tex[0] ? (r[0] > r[1] ? r[0] > r[2] ? r[0] : r[2] : r[1] > r[2] ? r[1] : r[2]) : (long)(c >> 24)) << 7;
         z->a[4] = (long)((tz < 0 ? 0 : tz > 1 ? 1 : tz) * 65535) << 8; z->a[5] = z->a[6] = z->a[7] = z->a[8] = 0;
         if (lg != 0xFF) {
             float u = (v[i]->u0 - um) * gr, t = (v[i]->v0 - vm) * gr, w = v[i]->rhw / wm;
@@ -195,9 +195,10 @@ static void v_dreiecke(const R3TL *e, const WORD *ix, WORD n)
 static int v_zustand(const R3ZUST *z)
 {
     static const BYTE vg[8] = { 0, 4, 2, 6, 1, 5, 3, 7 }; DWORD op; BYTE l; R3TEX *t = z->tex[0];   /* Vergleich des Chips: Bit 0 groesser, 1 gleich, 2 kleiner */
-    zu = *z; op = Z(R3Z_OP0); talpha = 0; nebl = (BYTE)(Z(R3Z_NEBEL) != 0); per = lit = klemm = mal2 = 0;
+    zu = *z; nurz = (BYTE)!Z(R3Z_FARBE_SCHREIBEN); if (nurz) { zu.tex[0] = t = 0; Z(R3Z_MISCHEN) = 1; Z(R3Z_QUELLE) = R3F_QALPHA; Z(R3Z_ZIEL) = R3F_1_QALPHA; }   /* Farbe abschalten: mit Alpha 0 mischen */
+    op = Z(R3Z_OP0); talpha = 0; nebl = (BYTE)(Z(R3Z_NEBEL) != 0); per = lit = klemm = mal2 = 0;
     if (t && op != R3O_NIMM && op != R3O_MAL && op != R3O_MAL2 && op != R3O_PLUS) return 0;
-    kopf = 0x80000000UL | 1UL << 2 | (z->w[R3Z_FARBE_SCHREIBEN] ? 2 : 0) | 2;   /* 3D, 16 Bit je Punkt, am Bild abschneiden */
+    kopf = 0x80000000UL | 1UL << 2 | 2;   /* 3D, 16 Bit je Punkt, am Bild abschneiden */
     if (Z(R3Z_TIEFE) && Z(R3Z_TIEFE_VGL) != R3V_NIE) { kopf |= (DWORD)vg[Z(R3Z_TIEFE_VGL)] << 20; if (Z(R3Z_TIEFE_SCHREIBEN)) kopf |= 1UL << 23; } else kopf |= 3UL << 24;
     if (Z(R3Z_MISCHEN)) {
         DWORD q = Z(R3Z_QUELLE), s = Z(R3Z_ZIEL); int al = q == R3F_QALPHA && s == R3F_1_QALPHA;
@@ -214,7 +215,6 @@ static int v_zustand(const R3ZUST *z)
         if (nebl) kopf |= 1UL << 17;
         if (talpha) kopf |= (tx[t->platz - 1].art || t->loch || nebl ? 2UL : 3UL) << 18;   /* Alpha der Textur, sonst das der Ecke (geht mit Nebel nicht) */
     } else if (talpha) kopf |= 3UL << 18;
-    if (!Z(R3Z_FARBE_SCHREIBEN)) return 0;         /* kann der Chip nicht abschalten */
     if (!fen && !warten(8)) basis();
     return 1;
 }

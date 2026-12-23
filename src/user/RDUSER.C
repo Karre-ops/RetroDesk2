@@ -1426,7 +1426,7 @@ void RDEXPORT u_ScreenMouse(HWND h, WORD b, WORD hh)   /* Maus im Vollbild (PLAN
 }
 void RDEXPORT u_ScreenRelease(HWND h)
 {
-    if (!vw || (h && h != vw)) return;
+    if (!vw || (h ? h != vw : w_[idx(vw)].task != (BYTE)TaskSelf())) return;   /* 0: nur, wenn der Schirm dem eigenen Task gehoert */
     if (vweg) TaskHalt(w_[idx(vw)].task, FALSE);
     vw = 0;
     if (!vweg) { gpause(1); allesneu(); }

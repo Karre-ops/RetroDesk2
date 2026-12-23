@@ -414,6 +414,8 @@ svc_pm:
     je   s_free
     cmp  ax, 4
     je   s_zero
+    cmp  ax, 5
+    je   s_wort
     mov  ax, 0FFFFh
     jmp  s_err
 s_alloc:                              ; g_a Groesse -> g_b linear, g_c Handle, g_d Selektoren (Code, Daten)
@@ -491,6 +493,15 @@ s_zero:                               ; g_b Ziel (linear), g_c Bytes: mit Nullen
     mov  es, ax
     xor  al, al
     rep  stos byte ptr es:[edi]
+    pop  es
+    jmp  s_ok
+s_wort:                               ; g_b Ziel (linear), g_c Doppelwort: ein Zugriff, fuer Kartenregister
+    push es
+    mov  edi, g_b
+    mov  ecx, g_c
+    mov  ax, g_flat
+    mov  es, ax
+    mov  dword ptr es:[edi], ecx
     pop  es
     jmp  s_ok
 s_free:                               ; g_c Handle, g_d Selektoren

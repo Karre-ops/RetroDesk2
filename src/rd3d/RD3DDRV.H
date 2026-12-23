@@ -14,6 +14,7 @@ struct R3TEX {
     DWORD bytes, zuletzt;                         /* Groesse aller Stufen; Zaehler fuer die Verdraengung */
     void *drv; DWORD platz;                       /* gehoert dem Treiber; platz: 0 = nicht in der Karte */
     R3TEX *vor, *nach;
+    R3TEX *emb[2]; float staerke; BYTE *hoch;     /* aus R3TexHoehe: Hoehen; Hoehe und Umkehrung als graue Texturen, erst bei Bedarf */
 };
 typedef struct { HWND fenster; WORD w, h, bpp, art; } R3BILD;   /* der Treiber traegt w, h, bpp ein, wie sie wirklich sind */
 typedef struct {
@@ -38,7 +39,8 @@ typedef struct {
     int  (*lesen)(WORD x, WORD y, WORD w, WORD h, DWORD *argb);
     int  (*tot)(void);                            /* 1 = Chip antwortet nicht mehr, 2 = Bildspeicher war fort: der Kern laedt alles neu */
     int  (*neu)(void);                            /* nach fremdem Moduswechsel; Texturen laedt der Kern neu */
-    void *frei[8];
+    void (*park)(void);                           /* 0 = nichts zu tun; Alt+Tab: Monitor abgeben, neu() holt ihn wieder */
+    void *frei[7];
 } R3TREIBER;
 #define R3K_SCHL 0x80000000UL                      /* intern: Farbschluessel aus R3TEX.hatschl ohne Hilfe; sonst Alpha-Test oder Mischen */
 #define R3FASSUNG 0x0200
@@ -53,6 +55,7 @@ typedef struct {
     R3TEX *(*texneu)(WORD, WORD, WORD, WORD); void (*texpal)(R3TEX *, const DWORD *); void (*texschl)(R3TEX *, DWORD);
     int  (*texladen)(R3TEX *, const void *, WORD); void (*texweg)(R3TEX *); void (*tex)(WORD, R3TEX *);
     void (*matrix)(WORD, const R3MAT *); void (*material)(const R3MATERIAL *); void (*licht)(WORD, const R3LICHT *);
+    int  (*texhoehe)(R3TEX *, const BYTE *, const float *); void (*park)(void);
 } R3TAB;
 const R3TAB *R3Kern(const R3LADER *l);            /* Export von RD3D.M32 */
 const R3TREIBER *R3Treiber(void);                 /* Export jedes Treibers */

@@ -36,6 +36,7 @@ void rd32_int31(R32 *r);
 #define TB_PROCS (TB_XBUF + XBUF - 96)          /* 8 Rueckruf-Prozeduren: 0-3 Fensterklassen, 4-7 Dialoge */
 #define PROCS ((void * __far *)(TB + TB_PROCS))
 #define XFREI (XBUF - 96)
+#define TB_RUECK (TB_XBUF + XBUF)                 /* Rueckschaltung: Zahl, dann je 10 Bytes Art, Adresse, Wert. RD32.MOD schreibt sie bei jedem Programmende (Voodoo: Monitor) */
 #define TB_XP 126
 #define rd32_xp TW(TB_XP)                         /* belegt im Austauschpuffer (Stapel, Rueckrufe arbeiten darueber) */
 void  rd32_w1(WORD v);

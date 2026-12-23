@@ -5,8 +5,10 @@ cd "$(dirname "$0")/.."; F=0; T=obj/taf; S=src/rd3d; export PATH=$PATH:/usr/sbin
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 python3 -c "import shutil,os; shutil.rmtree('$T', True); os.makedirs('$T/l'); os.makedirs('$T/v')"
 gcc -O2 -g -DR3HOST -fsanitize=address,undefined -fno-strict-aliasing -w -Itest/rd3d -Iapps/tafel3d -I$S -o $T/thost -x c test/rd3d/thost.c $S/KERN.C $S/SOFT.C $S/LIB.C $S/MATHE.C -lm || exit 1
-ok "Linux: alle Bilder ohne Speicherfehler" "$T/thost $T/l out/SYS8.FNT > $T/l.txt 2>&1 && ! grep -q 'runtime error\|ERROR' $T/l.txt && [ \$(ls $T/l | wc -l) = 10 ]"
+ok "Linux: alle Bilder ohne Speicherfehler" "$T/thost $T/l out/SYS8.FNT > $T/l.txt 2>&1 && ! grep -q 'runtime error\|ERROR' $T/l.txt && [ \$(ls $T/l | wc -l) = 11 ]"
 ok "Linux: ebenso mit dem Umfang einer Voodoo 1" "$T/thost $T/v out/SYS8.FNT 1F7 > $T/v.txt 2>&1 && ! grep -q 'runtime error\|ERROR' $T/v.txt"
+mkdir -p $T/p; gcc -O2 -DR3HOST -DR3POOL -fno-strict-aliasing -w -Itest/rd3d -Iapps/tafel3d -I$S -o $T/phost -x c test/rd3d/thost.c $S/KERN.C $S/SOFT.C $S/LIB.C $S/MATHE.C -lm || exit 1
+ok "Linux: mit der Speicherverwaltung des Kerns (hoechstens 32 Bloecke) dieselben Bilder, auch mit 200 Texturen" "$T/phost $T/p out/SYS8.FNT > $T/p.txt 2>&1 && ! grep -q ERROR $T/p.txt && diff -r $T/l $T/p && cmp $T/p/e8.ppm $T/p/e8b.ppm"
 for e in e2 e3 e4 e5; do ok "Voodoo-1-Umfang: PC mit Effekt ${e#e} gleich (Ersatzwege)" "python3 - $T $e <<'P'
 import sys
 from PIL import Image, ImageChops
@@ -26,7 +28,15 @@ import sys
 from PIL import Image, ImageChops
 T=sys.argv[1]; b=(130,130,640,450); d=ImageChops.difference(Image.open(T+'/l/e8.ppm').crop(b),Image.frombytes('RGB',(640,480),open(T+'/E.RAW','rb').read()).crop(b)); n=sum(1 for q in zip(*[iter(d.tobytes())]*3) if max(q)>8); print('       Punkte mit Unterschied:',n); sys.exit(n>200)
 P"
-ok "RD2: im Fenster 320x240 und Vollbild 320x200" "gross F 230400 && gross K 192000"
+ok "RD2: im Fenster 320x240 und Vollbild 320x200 steht der PC im Bild" "gross F 230400 && gross K 192000 && python3 - $T <<'P'
+import sys
+from PIL import Image
+T=sys.argv[1]
+for n,h in (('F',240),('K',200)):
+    b=Image.frombytes('RGB',(320,h),open(T+'/'+n+'.RAW','rb').read()).crop((60,30,240,h-30)); k=sum(1 for q in zip(*[iter(b.tobytes())]*3) if max(q)>100)
+    print('       helle Punkte',n,k)
+    if k<4000: sys.exit(1)
+P"
 z() { tr -d '\r' < $T/$1 | grep -ac "$2"; }
 ok "Stufe 2 zaehlt Bilder je Sekunde" "[ \$(z com2.txt 'Zehntelbilder je s') = 1 ]"
 ok "WUERFEL laeuft, jedes Mal Speicher vollstaendig zurueck" "[ \$(z com2.txt 'WUERFEL: Ende') = 1 ] && [ \$(z com1.txt 'Speicher vollstaendig zurueck') = 2 ] && [ \$(z com2.txt 'Speicher vollstaendig zurueck') = 4 ]"
