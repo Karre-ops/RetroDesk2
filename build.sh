@@ -188,8 +188,8 @@ wcc386 -bt=dos -mf -zl -zm -s -otexan -zq -w4 -3r -i=sdk -fo=$O/RD3D.OBJ sdk/RD3
 wcc -0 -mm -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=$O/RD32STUB.OBJ sdk/RD32STUB.C
 wcc386 -bt=dos -mf -zl -zm -s -os -fpc -zq -w4 -3r -i=sdk -fo=$O/RD32C.OBJ sdk/RD32C.C && rm -f $O/RD32C.LIB && wlib -q -n $O/RD32C.LIB +$O/RD32C.OBJ   # C-Laufzeit fuer RD2/32 (string, stdlib, stdio, printf, time)
 app32() {   # $1 Quelle  $2 EXE  $3 Anzeigename: 32-Bit-Bild (raw) + 16-Bit-Vorspann + .RC (BEDARF CPU 386); C-Laufzeit: sdk/rd32c vor Watcoms Headern, Gleitkomma -fpc
-  local b=obj/$2; wcc386 -bt=dos -mf -zl -s -os -fpc -zq -w4 -3r -i=sdk/rd32c -i=sdk -fo=$b.o32 $1
-  wlink option quiet format raw bin name $b.b32 option offset=0 file $O/RD32C0.OBJ,$b.o32,$O/RD32LIB.OBJ,$O/RD32PRG.OBJ,$O/RD32API.OBJ library $O/RD3D.LIB,$O/RD32C.LIB,$WATCOM/lib386/math3r.lib,$WATCOM/lib386/dos/clib3r.lib option nodefaultlibs,eliminate,start=rd32_kopf,map=$b.b32map 2>&1 | grep -v "W1014\|W1023" || true
+  local b=obj/$2; wcc386 -bt=dos -mf -zl -s -os -fpc -zq -w4 -3r $APP32INC -i=sdk/rd32c -i=sdk -fo=$b.o32 $1
+  wlink option quiet format raw bin name $b.b32 option offset=0 file $O/RD32C0.OBJ,$b.o32$APP32OBJ,$O/RD32LIB.OBJ,$O/RD32PRG.OBJ,$O/RD32API.OBJ library $O/RD3D.LIB,$O/RD32C.LIB,$WATCOM/lib386/math3r.lib,$WATCOM/lib386/dos/clib3r.lib option nodefaultlibs,eliminate,start=rd32_kopf,map=$b.b32map 2>&1 | grep -v "W1014\|W1023" || true
   wlink option quiet format dos name $O/$2 file obj/rd2start.obj,$O/RD32STUB.OBJ library $O/RD2.LIB,$WATCOM/lib286/dos/clibm.lib option nodefaultlibs >/dev/null
   python3 tools/rdrc.py "${1%.C}.RC" $b.res >/dev/null || exit 1
   python3 tools/rd32link.py $b.b32 $O/$2 "$3" --res $b.res >/dev/null
@@ -214,6 +214,16 @@ mod32() {   # $1 Quelle  $2 .M32  $3 Exporte (Komma): 32-Bit-Modul, RD32M0 zuers
   mv -f $O/$2.map $b.map
 }
 mod32 apps/test32/TESTM32.C TESTM32.M32 Addiere,Zaehler,Text,Ticks,Speicher,Fenster
+# RD3D (docs/RD3D.md, 23.12.2026): Kern und Treiber als 32-Bit-Module, im Programm nur LIB.C und MATHE.C
+wcc386 -bt=dos -mf -zl -zm -s -os -fpc -zq -w4 -3r -i=sdk/rd32c -i=sdk -i=src/rd3d -fo=obj/r3lib.o32 src/rd3d/LIB.C && wcc386 -bt=dos -mf -zl -zm -s -os -fpc -zq -w4 -3r -i=sdk/rd32c -i=sdk -i=src/rd3d -fo=obj/r3mathe.o32 src/rd3d/MATHE.C || exit 1
+r3mod() {   # $1 Quelle  $2 Ausgabe  $3 Export  $4 weitere Objekte
+  wcc386 -bt=dos -mf -zl -s -otexan -fpc -zq -w4 -3r -i=sdk/rd32c -i=sdk -i=src/rd3d -fo=obj/$2.o32 $1 || exit 1
+  python3 tools/rd32mod.py $O/$2 $3 $O/RD32M0.OBJ,obj/$2.o32$4,$O/RD32LIB.OBJ,$O/RD32API.OBJ $O/RD32C.LIB,$WATCOM/lib386/math3r.lib,$WATCOM/lib386/dos/clib3r.lib >/dev/null || exit 1
+  mv -f $O/$2.map obj/$2.map
+}
+r3mod src/rd3d/KERN.C RD3D.M32 R3Kern ,obj/r3mathe.o32
+r3mod src/rd3d/SOFT.C SOFT3D.3DT R3Treiber
+APP32OBJ=,obj/r3lib.o32,obj/r3mathe.o32 APP32INC="-i=src/rd3d -i=test/rd3d" app32 apps/test32/R3TEST.C R3TEST.EXE "R3Test"
 app32 apps/test32/TESTMOD.C TESTMOD.EXE "TestMod"
 app apps/test/AUSLTEST.C AUSLTEST.EXE "AUSLTEST"
 app apps/test/SWAPTEST.C SWAPTEST.EXE "Speicher-Test"

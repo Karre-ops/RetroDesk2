@@ -172,6 +172,9 @@ RD32API.OBJ     47104    0   Z  SDK RD2/32: alle einfachen API-Funktionen (tools
 FEN32.EXE       16384    0   Z  Beispiel RD2/32 Stufe 4b: Fenster, Zeichnen, Puffer-Bitmap, Dialog, Datei, zwei Tasks (test/rd32.sh)
 RD32STUB.OBJ     2048    0   Z  SDK RD2/32: 16-Bit-Vorspann (laedt RD32.MOD), unter DOS: RDRC ... /32:BILD.B32
 RD3D.LIB        45056    0   Z  SDK RD2/32: RD3D Software-3D (PLAN_32BIT Schritt 5a): Dreiecke, Z-Puffer, Textur, Gouraud, Nebel, Alpha, Vollbild/Fenster
+RD3D.M32         49152    0   Z  Kern von RD3D: Licht, Abschneiden, Texturen, Ersatzwege (docs/RD3D.md, 23.12.2026)
+SOFT3D.3DT       32768    0   Z  Software-Treiber fuer RD3D
+R3TEST.EXE       49152    0   T  Pruefprogramm RD3D (test/rd3d.sh)
 TAFEL3D.EXE     69632    0   Z  3D-Testtafel: jede Funktion einzeln, Retro-PC, Uebersicht; Texturen gepackt (22.12.2026)
 WUERFEL.EXE     43008    0   Z  Beispiel RD3D: drehender Wuerfel, Selbsttest Z/Alpha/Nebel (test/rd3d.sh)
 SCHUTZ32.EXE     8192    0   Z  Beispiel RD2/32: Zeitscheiben und Absturzschutz (test/rd32.sh)
