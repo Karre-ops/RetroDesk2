@@ -23,7 +23,7 @@ for n in range(24):
 sys.exit(s)
 P
 }
-ok "Voodoo-1-Umfang: gleiches Bild (ausser trilinear, Stencil, DOT3)" "vgl a v '6 17 19'"
+ok "Voodoo-1-Umfang: gleiches Bild (ausser trilinear, Stencil, DOT3)" "vgl a v '6 17 19' 60"
 lauf() {   # $1 Ordner  $2 Argument  $3 Grafik  $4 INI  $5 CPU  $6 Zeit
   bash tools/mkhd.sh $T/hd.img >/dev/null; printf '@echo off\r\nA:\\RD2\\CWSDPMI.EXE -p\r\nA:\\RD2\\RD2.EXE /NOMAUS A:\\RD2\\R3TEST.EXE %s\r\nA:\\FDAPM.COM POWEROFF\r\n' "$2" > $T/ae.txt
   FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ')" bash tools/mkdisk.sh $T/a.img $T/ae.txt >/dev/null 2>&1; printf "[System]\r\nGrafik=$3\r\n$4" > $T/RD2.INI

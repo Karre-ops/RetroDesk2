@@ -34,6 +34,22 @@ static int nimm(const char *datei)                 /* Treiber laden, Karte suche
     }
     ld->weg(mod); mod = 0; tr = 0; return 0;
 }
+#ifndef R3HOST
+static int suche(char *z)                          /* alle 3D-Treiber im RD2-Ordner fragen, der hoechste Rang mit Karte gewinnt */
+{
+    static FINDDATA f; static char n[8][14], p[96]; SYSINFO si; WORD i = 0, k = 0, j, best = 0; int ok;
+    KernInfo(&si); while (si.home[i] && i < 80) { p[i] = si.home[i]; i++; } if (i && p[i - 1] != '\\') p[i++] = '\\'; for (j = 0; (p[i + j] = "*.3DT"[j]) != 0; j++) ;
+    for (ok = !FileFindFirst(p, 0, &f); ok && k < 8; ok = !FileFindNext(&f)) {   /* erst sammeln, dann laden */
+        for (j = 0; j < 13 && f.name[j]; j++) n[k][j] = f.name[j]; n[k][j] = 0; if (n[k][0] != 'S' || n[k][1] != 'O' || n[k][2] != 'F') k++;
+    }
+    for (i = 0; i < k; i++) {
+        const R3TREIBER *(*g)(void), *q; void *m = ld->laden(n[i]); if (!m) continue;
+        if ((g = (const R3TREIBER *(*)(void))ld->proc(m, "R3Treiber")) != 0 && (q = g()) != 0 && q->fassung == R3FASSUNG && q->rang > best && q->finden()) { best = q->rang; for (j = 0; j < 14; j++) z[j] = n[i][j]; }
+        ld->weg(m);
+    }
+    return best != 0;
+}
+#endif
 static void vorgabe(void)
 {
     WORD i; for (i = 0; i < R3Z_ANZ; i++) Z(i) = 0;
@@ -55,6 +71,9 @@ static int k_open(HWND f, WORD w, WORD h, WORD bpp, WORD art)
     if (ProfileGetInt("RD2.INI", "System", "Beschleunigung", 1)) {
         ProfileGetStr("RD2.INI", "System", "Treiber3D", "", t, sizeof t);
         if (t[0] && nimm(t)) chip = 1;
+#ifndef R3HOST
+        if (!t[0] && suche(t) && nimm(t)) chip = 1;   /* Treiber3D=SOFT schaltet die Suche ab: die Datei gibt es nicht */
+#endif
     }
     if (!tr && !nimm(SOFT)) return 0;
     if (!chip) { ProfileGetStr("RD2.INI", "System", "3DMaske", "", t, sizeof t);   /* Test: Software tut so, als koennte sie nur das */
@@ -75,11 +94,13 @@ static void k_info(R3INFO *i)
 }
 static WORD k_kann(DWORD k)
 {
-    DWORD e = R3K_TUL;                             /* Ersatzwege des Kerns: Lage und Licht rechnet er immer */
+    DWORD e = R3K_TUL | R3K_GLANZ;                             /* Ersatzwege des Kerns: Lage und Licht rechnet er immer */
     if (!offen) return R3_FEHLT;
     if ((tr->kann & maske & k) == k) return (WORD)(chip ? R3_CHIP : R3_SOFTWARE);
-    if (KANN(R3K_MISCHF)) e |= R3K_TEX2 | R3K_GLANZ | R3K_NEBEL;
+    if (KANN(R3K_MISCHF)) e |= R3K_TEX2 | R3K_NEBEL;
     if (KANN(R3K_NEBEL)) e |= R3K_NEBELP;
+    if (KANN(R3K_MISCHEN)) e |= R3K_ATEST;
+    if (tr->ungefaehr) e |= R3K_MISCHF;
     return (WORD)(((tr->kann & maske | e) & k) == k ? (chip || maske != 0xFFFFFFFFUL ? R3_ERSATZ : R3_SOFTWARE) : R3_FEHLT);
 }
 
@@ -165,6 +186,10 @@ static int gib(R3ZUST *z)                          /* Zustand uebergeben, notfal
 {
     WORD i;
     for (i = 0; i < 2; i++) if (z->tex[i] && !hinein(z->tex[i])) z->tex[i] = 0;   /* passt gar nicht: ohne Textur */
+    if (z->tex[0] && z->tex[0]->hatschl && !(tr->kann & R3K_SCHL) && !z->w[R3Z_ATEST]) { z->w[R3Z_ATEST] = 1; z->w[R3Z_ATEST_VGL] = R3V_GROESSERGL; z->w[R3Z_ATEST_WERT] = 128; }
+    if (z->w[R3Z_ATEST] && !KANN(R3K_ATEST)) {     /* Loecher durch Mischen: gut fuer Schrift und Gitter, ohne Tiefe zu schreiben */
+        z->w[R3Z_ATEST] = 0; if (!z->w[R3Z_MISCHEN]) { z->w[R3Z_MISCHEN] = 1; z->w[R3Z_QUELLE] = R3F_QALPHA; z->w[R3Z_ZIEL] = R3F_1_QALPHA; z->w[R3Z_TIEFE_SCHREIBEN] = 0; }
+    }
     if (!KANN(R3K_TRILIN)) for (i = R3Z_FILTER0; i <= R3Z_FILTER1; i += R3Z_FILTER1 - R3Z_FILTER0) if (z->w[i] & R3T_TRILIN) z->w[i] = z->w[i] & ~(DWORD)R3T_TRILIN | R3T_MIP;
     if (!KANN(R3K_STENCIL)) z->w[R3Z_STENCIL] = 0;
     if (!KANN(R3K_DOT3)) for (i = R3Z_OP0; i <= R3Z_OP1; i += R3Z_OP1 - R3Z_OP0) if (z->w[i] == R3O_DOT3) z->w[i] = R3O_NIMM;
@@ -180,12 +205,14 @@ static BYTE nebel(float w)
     else { f = F(Z(R3Z_NEBEL_DICHTE)) * w; if (Z(R3Z_NEBEL) == R3N_EXP2) f *= f; f = f > 20 ? 0 : (float)exp(-f); }
     return (BYTE)(f <= 0 ? 0 : f >= 1 ? 255 : (int)(f * 255 + 0.5f));
 }
+static DWORD plus(DWORD a, DWORD b) { DWORD e = a & 0xFF000000UL; WORD i; for (i = 0; i < 24; i += 8) { DWORD c = (a >> i & 255) + (b >> i & 255); e |= (c > 255 ? 255 : c) << i; } return e; }
 static void raus_(void)                            /* Paket zeichnen, wenn noetig in mehreren Durchgaengen */
 {
     static R3ZUST z; WORD i, n = (WORD)(ni / 3); int zwei, gla, neb;
     if (!n) { na = ni = 0; return; }
     z = zu; if (!z.w[R3Z_OP0]) z.tex[0] = 0; if (!z.w[R3Z_OP1]) z.tex[1] = 0;
-    if (z.tex[1] && !z.tex[0]) {                   /* nur Stufe 1 benutzt: auf Stufe 0 legen, das kann jede Karte */
+    if (z.w[R3Z_GLANZ] && !z.tex[0] && !z.tex[1] && !z.w[R3Z_NEBEL]) { for (i = 0; i < na; i++) aus[i].farbe = plus(aus[i].farbe, aus[i].glanz); z.w[R3Z_GLANZ] = 0; }   /* ohne Textur gleich dazu */
+    if (z.tex[1] && (!z.tex[0] || z.w[R3Z_OP1] == R3O_NIMM && !KANN(R3K_TEX2))) {                   /* nur Stufe 1 benutzt: auf Stufe 0 legen, das kann jede Karte */
         z.tex[0] = z.tex[1]; z.tex[1] = 0; for (i = 0; i < 4; i++) z.w[R3Z_OP0 + i] = z.w[R3Z_OP1 + i];
         for (i = 0; i < na; i++) { aus[i].u0 = aus[i].u1; aus[i].v0 = aus[i].v1; }
     }
@@ -195,7 +222,8 @@ static void raus_(void)                            /* Paket zeichnen, wenn noeti
     if (z.w[R3Z_NEBEL] && !KANN(R3K_NEBEL) && !KANN(R3K_NEBELP)) z.w[R3Z_NEBEL] = 0;
     if (zwei || gla) {
         static R3ZUST y; DWORD op = z.w[R3Z_OP1]; int geht = KANN(R3K_MISCHF) && !z.w[R3Z_MISCHEN];   /* halb durchsichtig in zwei Durchgaengen geht nicht auf */
-        y = z; if (gla) y.w[R3Z_GLANZ] = 0; if (zwei) y.tex[1] = 0;
+        if (gla && !geht) { for (i = 0; i < na; i++) aus[i].farbe = plus(aus[i].farbe, aus[i].glanz); gla = 0; }   /* besser als gar kein Glanz */
+        y = z; y.w[R3Z_GLANZ] = 0; if (zwei) y.tex[1] = 0;
         if (gib(&y)) tr->dreiecke(aus, ina, n);
         if (geht) {
             y = z; y.w[R3Z_GLANZ] = 0; y.w[R3Z_STENCIL] = 0; y.w[R3Z_MISCHEN] = 1; y.w[R3Z_TIEFE_SCHREIBEN] = 0; y.tex[1] = 0;
@@ -393,6 +421,7 @@ static void k_flip(WORD warten)
 {
     if (!offen) return;
     tr->flip(warten);
+    if (tr->tot() == 2) { k_neu(); return; }
     if (tr->tot()) {                               /* Chip haengt: Rest der Sitzung in Software */
         R3TEX *t; for (t = texan; t; t = t->nach) t->platz = 0;
         DbgPrint("RD3D: Chip antwortet nicht, weiter in Software"); tr->close(); ld->weg(mod); mod = 0; tr = 0; chip = 0;

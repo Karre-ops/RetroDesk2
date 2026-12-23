@@ -331,8 +331,8 @@ static int s_tex(R3TEX *t) { t->platz = 1; return 1; }   /* zeichnet aus dem Bil
 static void s_texweg(R3TEX *t) { t->platz = 0; }
 static int s_neu(void) { ScreenRestore(); return 1; }
 static const R3TREIBER tr = { sizeof tr, R3FASSUNG, "Software",
-    R3K_TEXTUR | R3K_GLATT | R3K_MIP | R3K_TRILIN | R3K_MISCHEN | R3K_MISCHF | R3K_ATEST | R3K_NEBEL | R3K_NEBELP | R3K_GLANZ | R3K_TEX2 | R3K_STENCIL | R3K_DOT3 | R3K_FENSTER,
-    2048, 2048, 2, 0, s_ja, s_open, s_close, s_clear, s_zustand, s_tex, s_texweg, s_dreiecke, s_flip, s_lesen, s_nein, s_neu, { 0 } };
+    R3K_TEXTUR | R3K_GLATT | R3K_MIP | R3K_TRILIN | R3K_MISCHEN | R3K_MISCHF | R3K_ATEST | R3K_NEBEL | R3K_NEBELP | R3K_GLANZ | R3K_TEX2 | R3K_STENCIL | R3K_DOT3 | R3K_FENSTER | R3K_SCHL,
+    2048, 2048, 2, 0, 0, 0, s_ja, s_open, s_close, s_clear, s_zustand, s_tex, s_texweg, s_dreiecke, s_flip, s_lesen, s_nein, s_neu, { 0 } };
 #ifdef R3HOST
 const R3TREIBER *R3Treiber_soft(void) { return &tr; }
 #else

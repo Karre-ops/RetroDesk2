@@ -24,7 +24,8 @@ typedef struct {
     WORD groesse, fassung;                        /* 0x0200 */
     char name[32];
     DWORD kann;                                   /* R3K_*: nur, was geprueft ist */
-    WORD texmax, texseite, texte, frei0;          /* groesste Textur, groesstes Seitenverhaeltnis, Texturen je Durchgang */
+    WORD texmax, texseite, texte, ungefaehr;      /* groesste Textur, groesstes Seitenverhaeltnis, Texturen je Durchgang; ungefaehr 1: Addieren wird angenaehert */
+    WORD rang, frei1;                             /* sind mehrere Karten da, gewinnt der hoechste Rang: ViRGE 10, Voodoo 50 */
     int  (*finden)(void);                         /* 1 = Karte da; verstellt nichts */
     int  (*open)(R3BILD *b);                      /* 1 = ok, Selbsttest bestanden */
     void (*close)(void);
@@ -35,10 +36,11 @@ typedef struct {
     void (*dreiecke)(const R3TL *e, const WORD *index, WORD n);   /* n Dreiecke, 3 n Nummern */
     void (*flip)(WORD warten);
     int  (*lesen)(WORD x, WORD y, WORD w, WORD h, DWORD *argb);
-    int  (*tot)(void);                            /* 1 = Chip antwortet nicht mehr */
+    int  (*tot)(void);                            /* 1 = Chip antwortet nicht mehr, 2 = Bildspeicher war fort: der Kern laedt alles neu */
     int  (*neu)(void);                            /* nach fremdem Moduswechsel; Texturen laedt der Kern neu */
     void *frei[8];
 } R3TREIBER;
+#define R3K_SCHL 0x80000000UL                      /* intern: Farbschluessel aus R3TEX.hatschl ohne Hilfe; sonst Alpha-Test oder Mischen */
 #define R3FASSUNG 0x0200
 /* Was die Bibliothek dem Kern gibt: Module laden geht nur aus dem Programm (RD32PRG.C) */
 typedef struct { WORD groesse, fassung; void *(*laden)(const char *); void *(*proc)(void *, const char *); void (*weg)(void *); } R3LADER;

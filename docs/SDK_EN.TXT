@@ -507,8 +507,10 @@ in software. 16 and 32 bit; example VOLL2D.C.
   wlink format dos name FEN32.EXE file RD2START,RD32STUB library RD2
   RDRC FEN32.RC FEN32.EXE "Fen32" /32:FEN32.B32
 
-3D (RD3D.H, software): add "library RD3D,clib3r" when linking the image.
-Example WUERFEL.C. C runtime (RD32C.LIB, headers in \SDK32\RD32C): stdio,
+3D (RD3D.H, one API for all cards, docs/RD3D.md): add "library RD3D,math3r,clib3r",
+RD3D.M32 and the drivers *.3DT are in the RD2 folder. Compile with -fpc.
+R3Open, R3Set, R3Draw3, R3Flip ... Example WUERFEL.C.
+C runtime (RD32C.LIB, headers in \SDK32\RD32C): stdio,
 stdlib, string, ctype, setjmp, time, printf/sscanf with floating point;
 compile with -fpc -i=RD32C, link "library RD32C,math3r,clib3r". printf
 writes to the RD2 log, files go through the RD2 API. Example TESTC32.C.

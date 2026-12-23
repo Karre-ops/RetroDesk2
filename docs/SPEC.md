@@ -374,7 +374,7 @@ Für DOS-Programme kommen dazu: `Parameter=`, `Ordner=`, `Grafik=1` (Programm sc
 - **Multitasking:** Zeitscheiben etwa alle 55 ms (`RD2 /KOOP` bzw. `RD_MODE_KOOP` bleibt kooperativ). CPU-Fehler (Division durch 0, ungültiger Befehl, Stapel-, Schutz-, Seitenfehler) beenden nur das 32-Bit-Programm, RD2 räumt Fenster und Speicher auf.
 - **C-Laufzeit `RD32C.LIB`:** string, ctype, stdlib mit malloc, stdio über die RD2-Dateien, printf/sscanf mit Gleitkomma, time, setjmp, exit/atexit. Gleitkomma mit 387 oder in Software. Fehlt: Eingabe über stdin, `long long` in printf, scanf auf Dateien.
 - **32-Bit-Module `.M32`:** `rd32_modload`/`rd32_modproc`/`rd32_modfree`, laufen im Adressraum des ladenden Programms, Exporte nach Namen, eigene Daten je Ladung, Einsprung `RdMod32Init`. Gebaut mit `tools/rd32mod.py` und `RD32M0` vorn.
-- **3D:** `RD3D.LIB` (Software): Dreiecke mit Z-Puffer, Textur, Gouraud, Nebel und Alpha, im Vollbild (13h, 640x480 linear) und im Fenster. Glide folgt mit dem Treiber-Stack.
+- **3D:** eine API für alle Karten, Umfang wie DirectX 7 (`docs/RD3D.md`): Kern `RD3D.M32`, Treiber `*.3DT` (Software, S3 ViRGE, 3dfx in Arbeit). Programme linken nur `RD3D.LIB`.
 - **32-Bit-DOS-Programme** (DOS/4GW, CWSDPMI, DJGPP) laufen wie andere DOS-Programme über `RunDos`.
 - Einzelheiten und offene Punkte: `docs/archiv/PLAN_32BIT.md`, Plan für DOS-Fenster per V86: `docs/PLAN_V86.md`.
 

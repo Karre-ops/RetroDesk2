@@ -65,8 +65,10 @@ typedef struct { WORD typ, nr, lang, flags; DWORD off, len; } RESDIR;
 static BYTE bereit;                               /* 0 = noch nicht versucht, 1 = angemeldet, 2 = kein Host */
 
 /* Der Host legt beim ersten Client Seitentabellen im DOS-Speicher an. DOS ordnet sie dem laufenden Programm (RD2) zu und
- * gaebe sie beim Ende von RD2 frei, obwohl der Host (CWSDPMI -p) sie behaelt: neue Bloecke gehoeren deshalb dem System. */
-static WORD alt[24], nalt;
+ * gaebe sie beim Ende von RD2 frei, obwohl der Host (CWSDPMI -p) sie noch benutzt: neue Bloecke gehoeren deshalb dem System.
+ * Nach dem Abmelden vergisst der Host sie (valloc_uninit in CWSDPMI: "DOS does this"), RD2 gibt sie dann frei. Sonst blieb je Start
+ * ein Block liegen, und der sechste RD2-Start hintereinander fand keinen Platz mehr fuer Seitentabellen (23.12.2026). */
+static WORD alt[24], nalt, host[4], nhost;
 static void mcbs(WORD nachher)
 {
     WORD m = 0, psp = 0, i, n = 0;
@@ -87,7 +89,7 @@ static void mcbs(WORD nachher)
         if (own == psp) {
             if (!nachher) { if (nalt < 24) alt[nalt++] = m; }
             else { for (i = 0; i < nalt && alt[i] != m; i++) ;
-                   if (i == nalt) { *(WORD FAR *)(k + 1) = 8; DbgHex("RD32: DOS-Block des Hosts", m); } }
+                   if (i == nalt) { *(WORD FAR *)(k + 1) = 8; if (nhost < 4) host[nhost++] = m + 1; DbgHex("RD32: DOS-Block des Hosts", m); } }
         }
         if (k[0] == 'Z') break;
         m += *(WORD FAR *)(k + 3) + 1;
@@ -278,9 +280,11 @@ void __far rd32_ausnahme(void)
     DbgPrint("RD32: Programm nach Ausnahme beendet");
     TaskKill(TaskSelf(), 0xDEAD);
 }
+static void dosfrei(WORD seg);
+#pragma aux dosfrei = "push es" "mov es,ax" "mov ah,49h" "int 21h" "pop es" parm [ax] modify [ax]
 static void RDEXPORT ende(void)                   /* Ende von RD2 (k_modrest): beim DPMI-Host abmelden */
 {
-    if (bereit == 1) { dpmi_leave(); bereit = 0; DbgPrint("RD32: beim DPMI-Host abgemeldet"); }
+    if (bereit == 1) { dpmi_leave(); bereit = 0; while (nhost) dosfrei(host[--nhost]); DbgPrint("RD32: beim DPMI-Host abgemeldet"); }
 }
 static struct { WORD n; FARPROC f[2]; } ext = { 2, { (FARPROC)ende, (FARPROC)run32 } };
 void FAR * RDAPI RdModInit(void) { return &ext; }

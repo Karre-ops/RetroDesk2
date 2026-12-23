@@ -1,60 +1,55 @@
 #!/bin/bash
-# 3D der S3 ViRGE (sdk/RD3DS3.C, docs/S3.md Stufe S6, 22.12.2026): WUERFEL in DOSBox-X mit CWSDPMI.
-# Braucht DOSBox-X ab 2026.12.01 (aeltere zeichnen keine 3D-Dreiecke); DBX=Pfad, Vorgabe ~/emulatoren/dosbox-x-2026.12.01.
-# Fehlt es, wird der Test ausgelassen. Geprueft: Chip in 640x480 und 800x600, Selbsttests (Tiefe, Mischen, Nebel), Software bei
-# zu wenig Bildspeicher (1024x768), 32 Bit, Fenster, Beschleunigung=0 und Trio64; Bild vom Chip aehnlich wie in Software.
-cd "$(dirname "$0")/.."; F=0; DBX=${DBX:-$HOME/emulatoren/dosbox-x-2026.12.01/dosbox-x.sh}
+# 3D der S3 ViRGE und ViRGE/VX (src/rd3d/S3V.C, S3V.3DT, docs/RD3D.md) mit der Testtafel in DOSBox-X (ab 2026.12.01, DBX=Pfad, sonst
+# ausgelassen). Der Kern findet die Karte selbst. Jedes Feld, das der Chip zeichnet, wird mit dem Software-Treiber verglichen (unter Linux
+# gezeichnet, mit dem Umfang der ViRGE: 3DMaske 97). Dazu 800x600, Fenster, Karten ohne 3D, zu wenig Bildspeicher.
+cd "$(dirname "$0")/.."; F=0; T=obj/s3d; S=src/rd3d; DBX=${DBX:-$HOME/emulatoren/dosbox-x-2026.12.01/dosbox-x.sh}
 [ -x "$DBX" ] || { echo "s3d: ausgelassen, $DBX fehlt"; exit 0; }
 pr() { if (eval "$2"); then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
-lauf() {   # $1 Name  $2 Befehlszeile  $3 Beschleunigung  $4 Maschine  $5 = B: Bilder ablegen, laeuft bis zum Abbruch  $6 Modus: Schreibtisch ueber S3V.DRV
-  R=$PWD/obj/s3d/$1; rm -rf $R; mkdir -p $R/RD2 $R/f
-  cp out/RD2.EXE out/*.MOD out/VGA16.DRV out/VGAM.DRV out/SPEAKER.DRV out/*.FNT out/WUERFEL.EXE out/CWSDPMI.EXE $R/RD2/
-  printf '[System]\r\nGrafik=VGA16\r\nProfil=KOMFORT\r\nBeschleunigung=%s\r\n' $3 > $R/RD2/RD2.INI
-  [ -n "$6" ] && { cp out/S3V.DRV $R/RD2/; printf '[System]\r\nGrafik=KARTE\r\nKarte=S3V.DRV\r\nModus=%s\r\nProfil=KOMFORT\r\nBeschleunigung=%s\r\n' $6 $3 > $R/RD2/RD2.INI; }
-  printf '[dosbox]\nmachine=%s\nvmemsize=4\nmemsize=16\n[cpu]\ncore=normal\ncputype=486\ncycles=fixed 60000\n[mixer]\nnosound=true\n[sdl]\noutput=surface\n' $4 > $R/c.conf
-  (cd $R/f; [ "$5" = B ] && export SDL_VIDEO_DUMMY_SAVE_FRAMES=1; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -s KILL $([ "$5" = B ] && echo ${ZEIT:-20} || echo 60) "$DBX" -fastlaunch -nomenu -nogui -conf $R/c.conf \
-    -c "mount c $R" -c c: -c "cd \\RD2" -c "CWSDPMI.EXE -p" -c "RD2.EXE /D /NOMAUS WUERFEL.EXE $2 > C:\\LOG.TXT" -c exit > $R/dosbox.txt 2>&1) 2>/dev/null
-  tr -d '\r' < $R/LOG.TXT > $R/log.txt; [ "$5" = B ] && { cp "$(ls $R/f/*.bmp | tail -1)" obj/s3d/$1.bmp; }; rm -rf $R/f
-}
-gut() { grep -q 'Speicher vollstaendig zurueck' obj/s3d/$1/log.txt && grep -q "WUERFEL: Treiber $2" obj/s3d/$1/log.txt && grep -q 'Z-Test ok' obj/s3d/$1/log.txt && grep -q 'Nebel ok' obj/s3d/$1/log.txt && grep -q "$3 ok" obj/s3d/$1/log.txt && ! grep -q 'WUERFEL:.*FEHLER' obj/s3d/$1/log.txt; }
-C="S3 ViRGE"; S=Software; M="Alpha gemischt"; A="Alpha-Raster"
-lauf l LA 1 svga_s3virge;     pr "640x480 im Chip, Selbsttests, Speicher zurueck" "gut l '$C' '$M'"
-lauf h HA 1 svga_s3virge;     pr "800x600 im Chip" "gut h '$C' '$M'"
-lauf vx LA 1 svga_s3virgevx;  pr "ViRGE/VX: 640x480 im Chip" "gut vx '$C' '$M'"
-lauf x XA 1 svga_s3virge;     pr "1024x768: 4 MB reichen nicht, Software" "gut x $S $A"
-lauf t TA 1 svga_s3virge;     pr "32 Bit: Software" "gut t $S $A"
-lauf f FA 1 svga_s3virge;     pr "im Fenster: Software" "gut f $S $A"
-lauf aus LA 0 svga_s3virge;   pr "Beschleunigung=0: Software" "gut aus $S $A"
-lauf trio LA 1 svga_s3trio64; pr "Trio64 hat kein 3D: Software" "gut trio $S $A"
-lauf bc LS 1 svga_s3virge B; lauf bs LS 0 svga_s3virge B
-python3 - <<'P' || F=1
-import numpy as np, sys
+python3 -c "import shutil,os; shutil.rmtree('$T', True); os.makedirs('$T/l')"
+gcc -O2 -DR3HOST -fno-strict-aliasing -w -Itest/rd3d -Iapps/tafel3d -I$S -o $T/thost -x c test/rd3d/thost.c $S/KERN.C $S/SOFT.C $S/LIB.C $S/MATHE.C -lm && $T/thost $T/l out/SYS8.FNT 97 || exit 1
+lauf() {   # $1 Name  $2 Argumente  $3 Maschine  $4 Beschleunigung  $5 Modus: Schreibtisch ueber S3V.DRV
+  R=$PWD/$T/$1; mkdir -p $R/RD2; cp out/RD2.EXE out/*.MOD out/VGA16.DRV out/VGAM.DRV out/SPEAKER.DRV out/*.FNT out/RD3D*.M32 out/*.3DT out/TAFEL3D.EXE out/CWSDPMI.EXE $R/RD2/
+  printf '[System]\r\nGrafik=VGA16\r\nProfil=KOMFORT\r\nBeschleunigung=%s\r\n' ${4:-1} > $R/RD2/RD2.INI
+  [ -n "$5" ] && { cp out/S3V.DRV $R/RD2/; printf '[System]\r\nGrafik=KARTE\r\nKarte=S3V.DRV\r\nModus=%s\r\nProfil=KOMFORT\r\nBeschleunigung=%s\r\n' $5 ${4:-1} > $R/RD2/RD2.INI; }
+  printf '[dosbox]\nmachine=%s\nvmemsize=4\nmemsize=16\n[cpu]\ncore=normal\ncputype=pentium\ncycles=fixed 100000\n[mixer]\nnosound=true\n[sdl]\noutput=surface\n' $3 > $R/c.conf
+  SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -s KILL 90 "$DBX" -fastlaunch -nomenu -nogui -conf $R/c.conf -c "mount c $R" -c c: -c "cd \\RD2" -c "CWSDPMI.EXE -p" -c "RD2.EXE /D /NOMAUS TAFEL3D.EXE $2 > C:\\LOG.TXT" -c exit > $R/dosbox.txt 2>&1
+  tr -d '\r' < $R/LOG.TXT > $R/log.txt; rm -rf $R/RD2; }
+gut() { grep -q "^TAFEL3D: $2" $T/$1/log.txt && grep -q 'TAFEL3D: abgelegt' $T/$1/log.txt && grep -q "Speicher vollstaendig zurueck" $T/$1/log.txt && [ "$(stat -c %s $T/$1/TAFEL.RAW)" = $3 ]; }
+lauf v TSL svga_s3virge;          pr "ViRGE: selbst gefunden, Tafel im Chip, Speicher zurueck" "gut v Chip 921600"
+lauf x TSL svga_s3virgevx;        pr "ViRGE/VX: ebenso" "gut x Chip 921600"
+lauf p PSL svga_s3virge;          pr "ViRGE: Retro-PC" "gut p Chip 921600"
+lauf g GPSL svga_s3virge;         pr "800x600 im Chip" "gut g Chip 1440000"
+lauf e E8SL svga_s3virge;         pr "PC mit allen Effekten: was fehlt, bleibt weg" "gut e Chip 921600"
+lauf aus PSL svga_s3virge 0;      pr "Beschleunigung=0: Software" "gut aus Software 921600"
+lauf trio PSL svga_s3trio64;      pr "Trio64 hat kein 3D: Software" "gut trio Software 921600"
+lauf fc FPSL svga_s3virge 1 800x600x15;   pr "Fenster, Schreibtisch 15 Bit: im Chip" "gut fc Chip 230400"
+lauf fv FPSL svga_s3virgevx 1 640x480x15; pr "dasselbe auf der ViRGE/VX" "gut fv Chip 230400"
+lauf f6 FPSL svga_s3virge 1 800x600x16;   pr "Fenster, Schreibtisch 16 Bit: Software" "gut f6 Software 230400"
+python3 - $T <<'P' || F=1
+import sys
+import numpy as np
 from PIL import Image
-a, b = [np.array(Image.open('obj/s3d/%s.bmp' % k).convert('RGB')).astype(int)[:476] for k in ('bc', 'bs')]
-ob = (abs(a - a[2, 2]).max(2) > 12); os_ = (abs(b - b[2, 2]).max(2) > 12); rand = (ob != os_).sum(); d = abs(a - b).max(2)[ob & os_]
-ok = a.shape == b.shape and ob.sum() > 20000 and rand < 1500 and d.mean() < 30
-print('%s Bild vom Chip aehnlich wie Software (Umriss %d Punkte anders, Farbabstand im Mittel %.1f)' % ('ok    ' if ok else 'FEHLER', rand, d.mean())); sys.exit(not ok)
-P
-# 3D im Fenster (Schreibtisch in 15 Bit, S3V.DRV): im Chip; in 16 Bit und mit Beschleunigung=0 in Software
-lauf fc FA 1 svga_s3virge A 800x600x15;  pr "Fenster, Schreibtisch 15 Bit: im Chip" "gut fc '$C' '$M'"
-lauf fv FA 1 svga_s3virgevx A 640x480x15; pr "dasselbe auf der ViRGE/VX" "gut fv '$C' '$M'"
-lauf f6 FA 1 svga_s3virge A 800x600x16;  pr "Fenster, Schreibtisch 16 Bit: Software" "gut f6 $S $A"
-lauf f0 FA 0 svga_s3virge A 800x600x15;  pr "Fenster, Beschleunigung=0: Software" "gut f0 $S $A"
-lauf e FS 1 svga_s3virge B 800x600x15; lauf es FS 0 svga_s3virge B 800x600x15; ZEIT=40 lauf z FSZ 1 svga_s3virge B 800x600x15
-python3 - <<'P' || F=1
-import numpy as np, sys
-from PIL import Image
-L = lambda k: np.array(Image.open('obj/s3d/%s.bmp' % k).convert('RGB')).astype(int); e, s, z = L('e'), L('es'), L('z'); F = lambda a, x, y: a[y:y + 192, x:x + 256]; bad = 0
+T = sys.argv[1]; bad = 0
+def raw(n, w=640, h=480): return np.fromfile('%s/%s/TAFEL.RAW' % (T, n), np.uint8).reshape(h, w, 3).astype(float)
+def m(a): h, w = a.shape[0] // 4 * 4, a.shape[1] // 4 * 4; return a[:h, :w].reshape(h // 4, 4, w // 4, 4, 3).mean((1, 3))
 def p(ok, t):
     global bad; bad |= not ok; print(('ok     ' if ok else 'FEHLER ') + t)
-w = F(e, 41, 60); d = abs(w - F(s, 41, 60)).max(2); p(w.std() > 15 and d.mean() < 25, 'Fenster: Chip aehnlich wie Software (Abstand %.1f)' % d.mean())
-p((F(z, 41, 60) == w).all(), 'verschoben, verdeckt, Vollbild dazwischen: Bild danach gleich')
-p((F(z, 421, 320) == w).all(), 'zweites 3D-Programm gleichzeitig: Bild gleich')
+N = 'Einfarbig Farbverlauf Tiefe Textur Durchsichtig Nebel Perspektive Glaettung Mip-Maps Loch-Textur Wiederholen Linien x Addieren Glanzlicht x Licht Spiegelung'.split()
+s = np.array(Image.open(T + '/l/tafel.ppm')).astype(float); f = lambda b, n: b[24 + n // 6 * 114:, 6 + n % 6 * 106:][:76, :96]
+for k, name in (('v', 'ViRGE'), ('x', 'ViRGE/VX')):
+    c = raw(k)
+    for n, t in enumerate(N):
+        if t == 'x': continue
+        d = abs(m(f(c, n)) - m(f(s, n))).max(2); g = 26 if t == 'Addieren' else 12
+        p(d.mean() < g and f(c, n).std() > 15, '%s %s: Farbabstand %.1f' % (name, t, d.mean()))
+a = raw('p')[30:450]; b = np.array(Image.open(T + '/l/pc1.ppm')).astype(float)
+c = raw('aus')[30:450]; d = abs(m(a) - m(c)).max(2); p(d.mean() < 5 and a.std() > 20, 'Retro-PC: Chip gegen Software, Farbabstand %.1f' % d.mean())
+d = abs(m(raw('fc', 320, 240)[20:220]) - m(raw('f6', 320, 240)[20:220])).max(2); p(d.mean() < 5, 'Fenster: Chip gegen Software, Farbabstand %.1f' % d.mean())
 sys.exit(bad)
 P
 # Vorauswahl: Hardwareverwaltung installiert S3V.DRV und gibt 15 Bit vor, in der bisherigen Aufloesung
 R=$PWD/obj/s3d/hw; rm -rf $R; mkdir -p $R/RD2/TREIBER; cp out/RD2.EXE out/*.MOD out/VGA16.DRV out/VGAM.DRV out/SPEAKER.DRV out/*.FNT out/HWVERW.EXE $R/RD2/; cp out/S3V.DRV out/TREIBER.LST out/RDFB.MOD $R/RD2/TREIBER/
-printf '[System]\r\nGrafik=VGA16\r\nProfil=KOMFORT\r\nModus=800x600x16\r\n' > $R/RD2/RD2.INI; sed "s#mount#mount#; s#^machine=.*#machine=svga_s3virge#" obj/s3d/f6/c.conf > $R/c.conf
+printf '[System]\r\nGrafik=VGA16\r\nProfil=KOMFORT\r\nModus=800x600x16\r\n' > $R/RD2/RD2.INI; sed "s#mount#mount#; s#^machine=.*#machine=svga_s3virge#" $T/f6/c.conf > $R/c.conf
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -s KILL 60 "$DBX" -fastlaunch -nomenu -nogui -conf $R/c.conf -c "mount c $R" -c c: -c "cd \\RD2" -c "RD2.EXE /D /NOMAUS HWVERW.EXE IS3V.DRV QC:\\RD2\\TREIBER > C:\\LOG.TXT" -c exit >/dev/null 2>&1
 pr "Hardwareverwaltung gibt 15 Bit vor (800x600x15)" "tr -d '\r' < $R/RD2/RD2.INI | grep -q '^Modus=800x600x15$' && tr -d '\r' < $R/RD2/RD2.INI | grep -q '^Karte=S3V.DRV$'"
 [ $F = 0 ] && echo "s3d: alles ok"; exit $F

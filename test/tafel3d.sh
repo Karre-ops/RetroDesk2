@@ -12,8 +12,7 @@ import sys
 from PIL import Image, ImageChops
 T,e=sys.argv[1:]; d=ImageChops.difference(Image.open(f'{T}/l/{e}.ppm'),Image.open(f'{T}/v/{e}.ppm')); sys.exit(max(x[1] for x in d.getextrema())>6)
 P"; done
-lauf() {   # $1 com1-Datei, dann je Lauf "Argumente Name"; W = WUERFEL. Hoechstens vier Starts je Rechnerstart: beim sechsten haengt RD2 mit
-           # demselben CWSDPMI (aelterer Fehler, auch mit TAKT32, gefunden 23.12.2026)
+lauf() {   # $1 com1-Datei, dann je Lauf "Argumente Name"; W = WUERFEL
   local c=$1 a; shift; { printf '@echo off\r\nA:\\RD2\\CWSDPMI.EXE -p\r\n'; for a in "$@"; do if [ $a = W ]; then printf 'A:\\RD2\\RD2.EXE /NOMAUS A:\\RD2\\WUERFEL.EXE T\r\n'; else printf 'A:\\RD2\\RD2.EXE /NOMAUS A:\\RD2\\TAFEL3D.EXE %s\r\nREN C:\\TAFEL.RAW %s.RAW\r\n' ${a%:*} ${a#*:}; fi; done; printf 'A:\\FDAPM.COM POWEROFF\r\n'; } > $T/ae.txt
   FMT=1440 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ')" bash tools/mkdisk.sh $T/a.img $T/ae.txt >/dev/null 2>&1; printf '[System]\r\nGrafik=VESA\r\n' > $T/RD2.INI
   mcopy -o -i $T/a.img out/CWSDPMI.EXE out/RD32.MOD out/RD3D.M32 out/SOFT3D.3DT out/RD3DE.M32 out/SOFT3DE.3DT out/TAFEL3D.EXE out/WUERFEL.EXE out/VESA.DRV $T/RD2.INI ::/RD2/

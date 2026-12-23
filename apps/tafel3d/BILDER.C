@@ -10,7 +10,7 @@
 #define NFELD 21
 #define NEFF 9                                     /* Effekte der Stufe 2 */
 static const DWORD merk[NFELD] = { 0, 0, 0, R3K_TEXTUR, R3K_MISCHEN, R3K_NEBELP, R3K_TEXTUR, R3K_GLATT, R3K_MIP, R3K_ATEST, R3K_TEXTUR, 0, R3K_TEX2, R3K_MISCHF, R3K_GLANZ, R3K_STENCIL, R3K_TUL, R3K_TEXTUR, R3K_DOT3, R3K_DXT, R3K_AA };
-static const DWORD meff[NEFF] = { R3K_TUL, R3K_TEX2, R3K_GLANZ, R3K_TEX2, R3K_MISCHF, R3K_STENCIL, R3K_DOT3, R3K_NEBELP, R3K_AA };
+static const DWORD meff[NEFF] = { R3K_TUL, R3K_TEX2, R3K_GLANZ, R3K_MISCHF, R3K_MISCHF, R3K_STENCIL, R3K_DOT3, R3K_NEBELP, R3K_AA };
 static R3TEX *x_schirm, *x_front, *x_seite, *x_tasten, *x_logo, *x_karo, *x_schrift, *x_holz, *x_licht, *x_raum, *x_rau, *x_schein, *x_beige;
 static WORD BW, BH; static float zo = 1, ox, oy, sk; static float phase;   /* zo, ox, oy: Feld vergroessert; phase 0..1 */
 

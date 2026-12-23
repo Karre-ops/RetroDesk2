@@ -507,9 +507,9 @@ S3-Karten im Chip, sonst dasselbe in Software. 16 und 32 Bit; Beispiel VOLL2D.C.
   wlink format dos name FEN32.EXE file RD2START,RD32STUB library RD2
   RDRC FEN32.RC FEN32.EXE "Fen32" /32:FEN32.B32
 
-3D (RD3D.H, Software): beim Linken des Bildes "library RD3D,clib3r" anhaengen
-(clib3r aus Open Watcom lib386\dos, nur fuer 64-Bit-Rechenhilfen). Beispiel WUERFEL.C.
-
+3D (RD3D.H, eine API fuer alle Karten, docs/RD3D.md): "library RD3D,math3r,clib3r"
+anhaengen, RD3D.M32 und die Treiber *.3DT liegen im RD2-Ordner. Uebersetzen mit -fpc.
+R3Open, R3Set, R3Draw3, R3Flip ... Beispiel WUERFEL.C.
 C-Laufzeit (RD32C.LIB, Header in \SDK32\RD32C): stdio, stdlib (malloc), string,
 ctype, setjmp, time, printf/sscanf mit Gleitkomma. Uebersetzen mit -fpc
 -i=RD32C (vor den Watcom-Headern), linken mit "library RD32C,math3r,clib3r".

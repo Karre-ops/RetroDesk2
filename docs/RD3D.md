@@ -1,6 +1,6 @@
 # RD3D: eine 3D-API für alle Karten (Entwurf, 23.12.2026)
 
-Stand 23.12.2026: Kern, Software-Treiber, Testtafel und Demo laufen (`src/rd3d`, `apps/tafel3d`, Tests `r3kern.sh`, `tafel3d.sh`). Als Nächstes ViRGE und Voodoo 1. Branch `2D-3D-Beschleunigung`.
+Stand 23.12.2026: Kern, Software-Treiber, S3 ViRGE (`S3V.3DT`), Testtafel und Demo laufen, das alte `RD3D` ist gelöscht. Als Nächstes Voodoo 1. Quellen in `src/rd3d`, Tests `r3kern.sh`, `tafel3d.sh`, `s3d.sh`.
 
 ## Ziel (Karsten, 23.12.2026)
 - Dem Programm ist egal, welche Karte von welchem Hersteller im Rechner steckt, in 2D wie in 3D.
@@ -26,7 +26,7 @@ sich damit nicht ausdrücken. Außerdem steckt der ViRGE-Treiber fest in jedem P
 | **Treiber** | `VOODOO.3DT`, `S3V.3DT`, `SOFT3D.3DT` ... | zeichnet fertige Dreiecke, sonst nichts |
 
 - Kern und Treiber sind 32-Bit-Module (`.M32`, `rd32_modload` gibt es schon). Verbesserungen und neue Karten erreichen fertige Spiele ohne Neubau.
-- `rd32_modload` sucht heute nur im Ordner des Programms. Dazu kommt der RD2-Ordner.
+- **Kartensuche:** Beim Öffnen fragt der Kern alle `*.3DT` im RD2-Ordner, ob ihre Karte da ist. Der höchste Rang gewinnt (ViRGE 10, Voodoo 50). `RD2.INI [System] Treiber3D=` legt einen fest, `SOFT` erzwingt Software, ebenso `Beschleunigung=0`.
 - Der Kern liegt bei RD2/32, die Treiber liegen auf der Treiberdiskette. Die Hardwareverwaltung installiert nur den passenden.
 - Kern und Software-Treiber gibt es doppelt: `RD3D.M32`, `SOFT3D.3DT` für Rechner mit 387, `RD3DE.M32`, `SOFT3DE.3DT` ohne. Die Bibliothek wählt selbst.
 - An den Grenzen zwischen Programm, Kern und Treiber steht nie ein Gleitkommawert direkt in einem Aufruf, nur in Strukturen: Mit und ohne 387 übergibt Watcom ihn verschieden.
@@ -170,7 +170,7 @@ Belegt durch die Datenblätter unten. Was dort nicht steht, ist als „zu kläre
 | Mischen | Alpha, Farbe, Eins, je auch umgekehrt; auch Lightmaps | ebenso | **nur nach Alpha** |
 | Nebel | Tabelle mit 64 Stufen, je Bildpunkt | ebenso | je Ecke, **nicht zusammen mit Alpha je Ecke** |
 | Texturen je Durchgang | 1 | 2 | 1 |
-| Alpha-Test, Farbschlüssel | ja | ja | zu klären |
+| Alpha-Test, Farbschlüssel | ja | ja | nein, durch Mischen ersetzt |
 | Dreieck vorbereiten | Prozessor | Chip | Prozessor |
 | Stencil, Transformation | nein | nein | nein |
 
@@ -254,5 +254,4 @@ Nach A6 kann der Branch nach `main`. A7 und A8 hängen daran nicht.
 - Tempo des Software-Treibers: in QEMU 640×480 mit allen Effekten rund 1 Bild je Sekunde, 320×200 rund 2,6. Er ist auf richtig ausgelegt.
 - Größe von Kern und Treibern und wie viel Speicher ein Programm dafür zusätzlich braucht.
 - Voodoo 2: Auflösung mit Tiefe über 800×600, Unterschiede bei Texturen.
-- Ob die ViRGE Alpha-Test und Farbschlüssel anders als über die Textur kann.
 - Ob zwei Programme gleichzeitig 3D im Fenster nutzen können, wenn der Treiber je Programm geladen ist (bei der ViRGE geht es heute).

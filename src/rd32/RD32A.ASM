@@ -302,6 +302,7 @@ dl_s1:
     mov  g_ivtsv+8, eax
     mov  eax, es:[21h*4]
     mov  g_old21, eax
+    mov  cs:dl_old, eax
     cli
     mov  word ptr es:[21h*4], offset dl_rm
     mov  word ptr es:[21h*4+2], cs
@@ -338,7 +339,12 @@ dl_ex:
     int  21h
 dl_halt:
     jmp  dl_halt
-dl_rm:                                ; Realmodus, vom Host (oder DOS-Kette): Vektor zurueck, Stapel wie vorher
+dl_old   dd 0
+dl_rm:                                ; Realmodus, vom Host: nur 4Ch ist das Ende. Vorher ruft CWSDPMI noch AH=19h und raeumt erst danach
+    cmp  ah, 4Ch                      ; auf; bis 23.12.2026 brach RD2 schon dort ab, Seitentabellen und XMS blieben beim Host liegen
+    je   dl_ende
+    jmp  dword ptr cs:dl_old
+dl_ende:                              ; Vektor zurueck, Stapel wie vorher
     cli
     mov  ax, DGROUP
     mov  ds, ax
