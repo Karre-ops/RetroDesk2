@@ -63,11 +63,11 @@ S=obj/kette3_com1.txt; starten obj/kette_a3.img $S
 waitscr "Einrichtung" 120 && { Q "sendkey t" sleep2 "sendkey ret"; for i in 1 2 3; do waitscr "einlegen: Enter" 90 || break; Q "sendkey esc"; sleep 1.5; done; waitscr "startfaehig machen" 60 && Q "sendkey j"; waitscr "Festplatte ist startfaehig\|FEHLER: Festplatte" 60; sleep 1; python3 test/qemu/qmon.py text > obj/schirm_kette3.txt 2>/dev/null; Q "screendump obj/kette3.ppm" sleep0.3 "sendkey esc" sleep2 "sendkey n"; }
 wait $QP
 C="-i $H@@$OFS"
-mdir $C -b ::/RD2 > obj/kette_dir.txt 2>&1
-for d in RD2.EXE RDGDI.MOD RDSWAP.BIN RDMAUS.COM RD2SETUP.EXE RD2.INI SHELL.EXE; do pruef "3 C:\\RD2\\$d" "grep -qi '/$d' obj/kette_dir.txt"; done
+mdir $C -/ -b ::/RD2 > obj/kette_dir.txt 2>&1
+for d in RD2.EXE SYSTEM/RDGDI.MOD RDSWAP.BIN TREIBER/RDMAUS.COM RD2SETUP.EXE RD2.INI SHELL.EXE; do pruef "3 C:\\RD2\\$d" "grep -qi '/$d' obj/kette_dir.txt"; done
 mtype $C ::/CONFIG.SYS 2>/dev/null | tr -d '\r' > obj/kette_cs.txt
 pruef "3 CONFIG.SYS SHELL=C:\\RD2\\RD2.EXE /P" "grep -q '^SHELL=C:\\\\RD2\\\\RD2.EXE /P C:\\\\RD2\\\\SHELL.EXE$' obj/kette_cs.txt"
-pruef "3 CONFIG.SYS INSTALL=RDMAUS /P" "grep -q '^INSTALL=C:\\\\RD2\\\\RDMAUS.COM /P$' obj/kette_cs.txt"
+pruef "3 CONFIG.SYS INSTALL=RDMAUS /P" "grep -q '^INSTALL=C:\\\\RD2\\\\TREIBER\\\\RDMAUS.COM /P$' obj/kette_cs.txt"
 dd if=$H of=obj/kette_part.img bs=512 skip=63 count=$NSEK 2>/dev/null
 pruef "3 FAT16 sauber nach Installation" "fsck.fat -n obj/kette_part.img >/dev/null 2>&1"
 pruef "3 Meldung startfaehig" "grep -q 'Festplatte ist startfaehig' obj/schirm_kette3.txt"

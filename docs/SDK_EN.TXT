@@ -515,7 +515,13 @@ in software. 16 and 32 bit; example VOLL2D.C.
   RDRC FEN32.RC FEN32.EXE "Fen32" /32:FEN32.B32
 
 3D (RD3D.H, one API for all cards, docs/RD3D.md): add "library RD3D,math3r,clib3r",
-RD3D.M32 and the drivers *.3DT are in the RD2 folder. Compile with -fpc.
+RD3D.M32 is in RD2\SYSTEM, the drivers *.3DT are in RD2\TREIBER (on floppies in
+the RD2 folder). Compile with -fpc.
+Folders: on a hard disk RD2 uses RD2, RD2\SYSTEM, RD2\TREIBER, RD2\PROG and
+RD2\DEMO. For reading, the path <RD2>\NAME is enough, RD2 searches the subfolders.
+To create files or for FileFindFirst use HomePath(n, name, dest, len): n 0 = RD2,
+1 = SYSTEM, 2 = TREIBER, 3 = PROG, 4 = DEMO, len at least 96; result 0 = not
+available here (floppy).
 R3Open, R3Set, R3Draw3, R3Flip ... Example WUERFEL.C.
 C runtime (RD32C.LIB, headers in \SDK32\RD32C): stdio,
 stdlib, string, ctype, setjmp, time, printf/sscanf with floating point;

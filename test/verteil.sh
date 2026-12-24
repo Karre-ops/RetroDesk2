@@ -21,7 +21,7 @@ pruef() {   # $1 Name
   ok "$1: Kopieren ohne Fehler" "tr -d '\r' < $SER | grep -q 'INSTALL: Fehler 0x00000000'"
   ok "$1: keine Frage nach RD2 32" "! tr -d '\r' < $SER | grep -q '(RD2 32)'"
   sleep 2; Q quit; wait $QP 2>/dev/null; local m=""
-  for f in RD2/RD2.EXE RD2/SHELL.EXE RD2/RDFDISK.EXE RD2/RDNET.EXE RD2/RDDATEI.EXE RD2/DATFTP.MOD RD2/RDPACK.MOD RD2/RD32.MOD RD2/CWSDPMI.EXE RD2/WUERFEL.EXE RD2/EPSON9.DRV $2 CONFIG.SYS; do
+  for f in RD2/RD2.EXE RD2/SHELL.EXE RD2/PROG/RDFDISK.EXE RD2/PROG/RDNET.EXE RD2/PROG/RDDATEI.EXE RD2/SYSTEM/DATFTP.MOD RD2/SYSTEM/RDPACK.MOD RD2/SYSTEM/RD32.MOD RD2/SYSTEM/CWSDPMI.EXE RD2/DEMO/WUERFEL.EXE RD2/TREIBER/EPSON9.DRV $2 CONFIG.SYS; do
     mdir -i $HD@@32256 ::/$f >/dev/null 2>&1 || m="$m $f"; done
   ok "$1: alles auf C: (RD2, Netz, RD2/32, Treiber${2:+, SDK, SDK32})${m:+ - fehlt:$m}" "[ -z '$m' ]"
   ok "$1: CONFIG.SYS mit RD2 als Shell und CWSDPMI" "mtype -i $HD@@32256 ::/CONFIG.SYS | tr -d '\r' | grep -q 'SHELL=C:.RD2.RD2.EXE' && mtype -i $HD@@32256 ::/CONFIG.SYS | grep -q CWSDPMI"

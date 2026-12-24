@@ -15,7 +15,8 @@ png() { python3 -c "from PIL import Image; Image.open('$1.ppm').save('$1.png')" 
 for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*) grep -qa "${S:-$SOCK}" $p/cmdline 2>/dev/null && kill ${p#/proc/} 2>/dev/null;; esac; done
 bash tools/mkset.sh >/dev/null 2>&1 || { echo "FEHLER mkset"; exit 1; }
 for i in 1 2 3 4; do cp out/set/RD2_$i.IMG obj/inst$i.img; done
-. test/xbedarf.sh; xbedarf obj/inst1.img   # Diskette 1: 2 und 3 sind voll (3 seit JOYSTICK.EXE, 18.12.2026)
+. test/xbedarf.sh; xbedarf obj/inst2.img   # Diskette 2: 1 und 3 sind voll (24.12.2026)
+md5sum obj/inst?.img > obj/inst_md5.txt   # die Installation schreibt nichts auf die Disketten (24.12.2026)
 HD=obj/inst_hd.img; bash tools/mkhd.sh $HD >/dev/null
 dd if=test/daten/mbr_rdfdisk.bin of=$HD conv=notrunc 2>/dev/null
 FALL=${FALL:-1}; C="-i $HD@@32256"
@@ -65,16 +66,19 @@ else
   grep -q "INSTALL: RDSYS" <(tr -d '\r' < $SER) && { echo "FEHLER RDSYS trotz System"; F=1; }
 fi
 sleep 2; Q quit; wait $QP 2>/dev/null
+md5sum -c --quiet obj/inst_md5.txt >/dev/null 2>&1 && echo "ok     nichts auf die Disketten geschrieben" || { echo "FEHLER Diskette veraendert: $(md5sum -c --quiet obj/inst_md5.txt 2>/dev/null | tr '\n' ' ')"; F=1; }
 P=$HD@@32256
 K=KERNEL.SYS; [ $FALL = 2 ] && K=
-for f in $K CONFIG.SYS RD2/RD2.EXE RD2/SHELL.EXE RD2/RDMAUS.COM RD2/RD2.INI RD2/FARBSYM.DAT RD2/VGA16.DRV RD2/RDFDISK.EXE RD2/RDNET.EXE RD2/RDDATEI.EXE RD2/DATFTP.MOD RD2/RDPACK.MOD RD2/INSTALL.EXE RD2/EPSON9.DRV; do
+for f in $K CONFIG.SYS RD2/RD2.EXE RD2/SHELL.EXE RD2/RD2.INI RD2/TREIBER/RDMAUS.COM RD2/SYSTEM/FARBSYM.DAT RD2/TREIBER/VGA16.DRV RD2/PROG/RDFDISK.EXE RD2/PROG/RDNET.EXE RD2/PROG/RDDATEI.EXE RD2/SYSTEM/DATFTP.MOD RD2/SYSTEM/RDPACK.MOD RD2/PROG/INSTALL.EXE RD2/TREIBER/EPSON9.DRV RD2/DEMO/VOLL2D.EXE; do
   mdir -i $P ::/$f >/dev/null 2>&1 || { echo "FEHLER C:\\$f fehlt"; F=1; }
 done
 [ $F = 0 ] && echo "ok     Dateien aller drei Disketten${K:+ und KERNEL.SYS} auf C:"
-xbpruef "-i $P" RD2
-[ $FALL = 1 ] && { mdir -i $P ::/RD2/SB.DRV >/dev/null 2>&1 && echo "ok     SB.DRV von Diskette 4" || { echo "FEHLER SB.DRV fehlt"; F=1; }; }
+xbpruef "-i $P" RD2/PROG
+U=$(mdir -b -i $P ::/RD2 | sed 's|.*/RD2/||' | grep -v '/$' | grep -v '^\(RD2.EXE\|SHELL.EXE\|RD2SETUP.EXE\|COMMAND.COM\|RDSWAP.BIN\|RD2.INI\|PROGRAMM.LST\|RD2.STA\|COPYING\|.*\.TXT\|RD2.SWP\)$' | tr '\n' ' ')
+[ -z "$U" ] && echo "ok     RD2-Ordner gegliedert, nichts Fremdes direkt darin" || { echo "FEHLER direkt in RD2: $U"; F=1; }
+[ $FALL = 1 ] && { mdir -i $P ::/RD2/TREIBER/SB.DRV >/dev/null 2>&1 && echo "ok     SB.DRV von Diskette 4" || { echo "FEHLER SB.DRV fehlt"; F=1; }; }
 mdir -i $P ::/RD2/KERNEL.SYS >/dev/null 2>&1 && { echo "FEHLER C:\\RD2\\KERNEL.SYS uebrig"; F=1; }
-mdir -i $P ::/RD2/ADLIB.DRV >/dev/null 2>&1 || mdir -i $P ::/RD2/VESA800.DRV >/dev/null 2>&1 && { echo "FEHLER ungebrauchte Treiber installiert"; F=1; } || echo "ok     nur gebrauchte Treiber (EPSON9 ja, AdLib und VESA800 nein)"
+mdir -i $P ::/RD2/TREIBER/ADLIB.DRV >/dev/null 2>&1 || mdir -i $P ::/RD2/TREIBER/VESA800.DRV >/dev/null 2>&1 && { echo "FEHLER ungebrauchte Treiber installiert"; F=1; } || echo "ok     nur gebrauchte Treiber (EPSON9 ja, AdLib und VESA800 nein)"
 grep -q "INSTALL: weggelassen" <(tr -d '\r' < $SER) && echo "ok     INSTALL meldet weggelassen" || { echo "FEHLER keine Meldung weggelassen"; F=1; }
 mtype -i $P ::/CONFIG.SYS | tr -d '\r' > obj/inst_config.sys
 if [ $FALL = 1 ]; then
@@ -86,9 +90,9 @@ else
   mtype $C ::/CONFIG.RDA | tr -d '\r' | grep -q "^SHELL=C:.COMMAND.COM" && echo "ok     Sicherung CONFIG.RDA" || { echo "FEHLER keine CONFIG.RDA"; F=1; }
   mtype $C ::/AUTOEXEC.BAT | cmp -s - obj/ae_alt.tmp && echo "ok     AUTOEXEC.BAT unveraendert" || { echo "FEHLER AUTOEXEC.BAT veraendert"; F=1; }
 fi
-mtype -i $P ::/RD2/RD2.INI | tr -d '\r' | grep -q "^Installieren=0" && echo "ok     RD2.INI uebernommen, Installation nicht noch einmal" || { echo "FEHLER RD2.INI"; F=1; }
+mtype -i $P ::/RD2/RD2.INI | tr -d '\r' | grep -q "^Sound=$([ $FALL = 1 ] && echo SB || echo SPEAKER)" && ! mtype -i $P ::/RD2/RD2.INI | grep -q "^Installieren" && echo "ok     RD2.INI mit den Werten der Einrichtung" || { echo "FEHLER RD2.INI"; F=1; }
 [ $FALL = 2 ] && { [ $F = 0 ] && echo "Grafische Installation (bestehendes DOS): alles ok" || echo "Grafische Installation (bestehendes DOS): FEHLER"; exit $F; }   # Platte ohne Startcode: kein Start von C:
-grep -q "^INSTALL=C:.RD2.RDCD.COM" obj/inst_config.sys && mdir -i $P ::/RD2/RDCD.COM >/dev/null 2>&1 && echo "ok     CD-Treiber RDCD eingetragen" || { echo "FEHLER RDCD"; F=1; }
+grep -q "^INSTALL=C:.RD2.TREIBER.RDCD.COM" obj/inst_config.sys && mdir -i $P ::/RD2/TREIBER/RDCD.COM >/dev/null 2>&1 && echo "ok     CD-Treiber RDCD eingetragen" || { echo "FEHLER RDCD"; F=1; }
 rm -f $S
 timeout 100 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$HD,format=raw,if=ide,index=0 -boot c \
   -monitor unix:$S,server,nowait >/dev/null 2>&1 &

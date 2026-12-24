@@ -447,9 +447,9 @@ static void voraussetzungen(void)                 /* vtext: was verlangt wird, v
     }
     if (ProfileGetInt(tini, vs, "FPU", 0)) { vneu(vtext, StrGet(hi, 72), 0, 0); if (!sd.fpu) vneu(vfehlt, StrGet(hi, 72), 0, 0); }
     if (ProfileGetInt(tini, vs, "32Bit", 0)) {
-        FINDDATA fd; char p[80]; hpfad(p, "RD32.MOD");
+        short f; char p[80]; hpfad(p, "RD32.MOD"); if ((f = FileOpen(p, FO_READ)) >= 0) FileClose(f);   /* auch in SYSTEM */
         vneu(vtext, StrGet(hi, 73), 0, 0);
-        if (sd.cpu < CPU_386 || FileFindFirst(p, 0, &fd)) vneu(vfehlt, StrGet(hi, 73), 0, 0);
+        if (sd.cpu < CPU_386 || f < 0) vneu(vfehlt, StrGet(hi, 73), 0, 0);
     }
     if (ProfileGetStr(tini, vs, "Grafik", "", w, sizeof w) && w[0]) {
         for (q = gn, i = 0; *q && !gleich(q, w); q += slen(q) + 1) i++;

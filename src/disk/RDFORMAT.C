@@ -13,6 +13,7 @@
 #include "RD2.H"
 #include "RDDISK.H"
 #include "rdfmtui.h"
+#include "../setup/INIRAM.H"
 
 #define ID_LW      19
 #define ID_NAME    20
@@ -287,12 +288,20 @@ static BOOL merker(BYTE d, BYTE schreib)          /* Sektor 2 der Platte: 0 lese
     if (!(sek[0] == 'R' && sek[1] == 'D' && sek[2] == '2' && sek[3] == 'F'))   /* fremde Daten nie ueberschreiben */
         for (i = 0; i < 512; i++) if (sek[i]) return FALSE;
     for (i = 0; i < 512; i++) sek[i] = 0;
-    if (schreib == 1) for (i = 0; i < sizeof mk; i++) sek[i] = ((BYTE *)&mk)[i];
+    if (schreib == 1) {
+        for (i = 0; i < sizeof mk; i++) sek[i] = ((BYTE *)&mk)[i];
+        if (inst_cl[0] && INIRAM[0] == INIRAM_DA && INIRAM[2] > 510 - MK_INI) *(WORD *)(sek + MK_INI) = 0xFFFF;   /* passt nicht: Einrichtung fragt nach dem Neustart noch einmal */
+        else if (inst_cl[0] && INIRAM[0] == INIRAM_DA) {   /* Werte der Einrichtung ueber den Neustart retten (INIRAM.H) */
+            BYTE FAR *q = (BYTE FAR *)MK_FP(INIRAM[1], 0);
+            *(WORD *)(sek + MK_INI) = INIRAM[2]; for (i = 0; i < INIRAM[2]; i++) sek[MK_INI + 2 + i] = q[i];
+        }
+    }
     return sektor(d, 1, sek, 1);
 }
-static void sichern(void)                         /* Tabellensektor vor dem Aendern nach RD2\PTABn.BAK (wie RDFDISK) */
+static void sichern(void)                         /* Tabellensektor vor dem Aendern nach RD2\PTABn.BAK (wie RDFDISK); waehrend der Installation nicht: nichts auf die Disketten schreiben */
 {
     SYSINFO si; char n[80]; WORD i;
+    if (inst_cl[0]) return;
     KernInfo(&si); for (i = 0; i < 66 && si.home[i]; i++) n[i] = si.home[i];
     if (i && n[i - 1] != '\\') n[i++] = '\\';
     n[i] = 0; scat(n, "PTAB", sizeof n); i = slen(n); n[i++] = (char)('1' + (pt.disk & 3)); n[i] = 0; scat(n, ".BAK", sizeof n);
@@ -311,7 +320,7 @@ static void neustart(void)                        /* DOS-Puffer schreiben, dann 
 }
 static void umstellen(void)                       /* Typ aendern, Merker, Neustart; zurueck nur, wenn es nicht geht (Meldung kam) */
 {
-    char a[8];
+    char a[8]; BYTE alt;
     if (!fs_erlaubt(fs_soll)) { frage(39, 0, MB_OK | MB_WARN); return; }
     scpy(a, fs_soll == 32 ? "FAT32" : "FAT16", sizeof a);
     fmt(txt, 36, lwbuch, a); DbgPrint("RDFORMAT: Meldung 36");
@@ -322,35 +331,40 @@ static void umstellen(void)                       /* Typ aendern, Merker, Neusta
     if (!merker(pt.disk, 1)) { frage(38, 0, MB_OK | MB_WARN); return; }
     if (!platte(pt.disk) || !sektor(pt.disk, pt.tab, sek, 0)) { hex2(a, kr_code); frage(40, a, MB_OK | MB_ERROR); merker(pt.disk, 2); return; }
     sichern();
-    sek[0x1BE + pt.slot * 16 + 4] = neutyp(fs_soll);
+    alt = sek[0x1BE + pt.slot * 16 + 4]; sek[0x1BE + pt.slot * 16 + 4] = neutyp(fs_soll);
     if (!sektor(pt.disk, pt.tab, sek, 1)) { hex2(a, kr_code); frage(40, a, MB_OK | MB_ERROR); merker(pt.disk, 2); return; }
     { WORD i; for (i = 0; i < 512; i++) sek[i] = 0; }   /* alten Startsektor (und FAT32-Kopie in Sektor 6) loeschen: */
-    sektor(pt.disk, pt.start, sek, 1);             /* DOS nimmt sonst das alte Dateisystem statt der Vorgabe zum neuen Typ */
-    if (fs_ist == 32) sektor(pt.disk, pt.start + 6, sek, 1);
-    if (inst_cl[0]) {                              /* mitten in der Installation: Merker 3, dann fragt der Kern nach dem Neustart nicht nach der Treiberdiskette (INSTALL loescht ihn) */
-        SYSINFO si; WORD i; KernInfo(&si); for (i = 0; i < 66 && si.home[i]; i++) txt[i] = si.home[i]; if (i && txt[i - 1] != '\\') txt[i++] = '\\'; txt[i] = 0;
-        scat(txt, "RD2.INI", sizeof txt); if (ProfileGetInt(txt, "System", "Installieren", 9) != 9) ProfileSetStr(txt, "System", "Installieren", "3");
+    if (!sektor(pt.disk, pt.start, sek, 1)) {      /* DOS nimmt sonst das alte Dateisystem statt der Vorgabe zum neuen Typ; fortsetzen() verlangt ihn leer */
+        hex2(a, kr_code); frage(40, a, MB_OK | MB_ERROR);
+        if (sektor(pt.disk, pt.tab, sek, 0)) { sek[0x1BE + pt.slot * 16 + 4] = alt; sektor(pt.disk, pt.tab, sek, 1); }
+        merker(pt.disk, 2); return;
     }
+    if (fs_ist == 32) sektor(pt.disk, pt.start + 6, sek, 1);
     DbgPrint(fs_soll == 32 ? "RDFORMAT: Typ FAT32" : "RDFORMAT: Typ FAT16");
     neustart();
 }
 static BOOL fortsetzen(void)                      /* /W: Merker suchen, Laufwerk wiederfinden; FALSE = nichts zu tun */
 {
-    BYTE d; WORD lw, k; DRIVEINFO di;
+    BYTE d; WORD lw, k; DRIVEINFO di; SYSINFO si;
     for (d = 0x80; d < 0x84; d++) if (merker(d, 0)) break;
     if (d == 0x84) return FALSE;
     merker(d, 2);                                 /* zuerst loeschen: nie im Kreis neu starten */
     DbgPrint("RDFORMAT: Merker gefunden");
-    if (suchen(d, mk.start))                      /* Laufwerk: gleiche Groesse und Lage wie die Partition (Startsektor ist geloescht) */
+    KernInfo(&si);
+    if (suchen(d, mk.start)) {                    /* Startsektor nicht mehr leer: Platte wurde inzwischen anders eingerichtet, nie ohne Rueckfrage formatieren */
+        if (!sektor(d, mk.start, sek, 0) || sek[510] || sek[511]) { DbgPrint("RDFORMAT: Merker veraltet"); return FALSE; }
+                                                  /* Laufwerk: gleiche Groesse und Lage wie die Partition (Startsektor ist geloescht) */
         for (k = 0; k <= 24; k++) {               /* zuerst der Buchstabe von vor dem Neustart, dann alle */
             DWORD g, v; lw = k ? k + 2 : mk.lw;
             if (DriveInfo(lw | DI_NURTYP, &di) || di.typ != DT_HARD || !geraet(lw, &g, &v)) continue;
+            if ((si.home[0] & 0xDF) == (char)('A' + lw - 1)) continue;   /* nie das Laufwerk, von dem RD2 laeuft */
             if (g != mk.laenge || (v != mk.start && v != mk.start - mk.tab)) continue;
             doslw = lw; lwbuch[0] = (char)('A' + lw - 1); lwbuch[1] = 0;
             scpy(name, mk.name, sizeof name); schnell = mk.schnell; scpy(inst_cl, mk.inst, sizeof inst_cl);
             weiter = 1; hdd = 1;
             return TRUE;
         }
+    }
     frage(37, 0, MB_OK | MB_ERROR);
     return FALSE;
 }

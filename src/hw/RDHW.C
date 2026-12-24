@@ -11,7 +11,7 @@
 #include "RD2DRV.H"
 
 #define SATZ 101                                  /* tools/mktlst.py: 13 Bytes Name, 88 Bytes HWBESCHR */
-static SYSINFO si; static char ini[80], pf[80], pz[80], w[16], vb[512];
+static SYSINFO si; static char ini[80], pf[80], pz[96], w[16], vb[512];
 static BYTE satz[SATZ], puf[1024];
 
 static char *kopie(char *p, const char FAR *s) { while (*s) *p++ = *s++; *p = 0; return p; }
@@ -22,9 +22,16 @@ static void home(void)
     char *p;
     KernInfo(&si); p = kopie(ini, si.home); if (p > ini && p[-1] != '\\') p = kopie(p, "\\"); kopie(p, "RD2.INI");
 }
-static char *imhome(char *z, const char FAR *datei)          /* <RD2-Ordner>\datei */
+static BYTE da(const char *p) { static FINDDATA fd; return (BYTE)!FileFindFirst(p, FA_DIR, &fd); }
+static BYTE imhome(char *z, const char FAR *datei)  /* Datei im RD2-Ordner: 1 = da; sonst ist z der Platz fuer sie (TREIBER oder SYSTEM, wenn RD2 gegliedert ist) */
 {
-    char *p = kopie(z, si.home); if (p > z && p[-1] != '\\') p = kopie(p, "\\"); return kopie(p, datei);
+    WORD i; char *p; const char FAR *q;
+    for (i = 0; HomePath(i, datei, z, 96); i++) if (da(z)) return 1;
+    i = 0;
+    if (HomePath(2, "", z, 96)) { for (p = z; *p; p++) ; p[-1] = 0; i = da(z) ? 2 : 0; }
+    for (q = datei; *q && *q != '.'; q++) ;
+    if (i && (q[1] | 32) == 'm') i = 1;           /* Module (RDFB.MOD) nach SYSTEM */
+    HomePath(i, datei, z, 96); return 0;
 }
 static char *inquelle(char *z, LPCSTR q, const char FAR *datei)
 {
@@ -89,9 +96,7 @@ static void eintragen(HWFUND FAR *f)              /* Satz -> HWFUND, ohne Pruefu
 }
 static void zustand(HWFUND FAR *f)                /* liegt im RD2-Ordner? in RD2.INI gewaehlt? */
 {
-    static FINDDATA fd;
-    imhome(pz, f->datei);
-    if (!FileFindFirst(pz, 0, &fd)) f->inst |= HI_DATEI;
+    if (imhome(pz, f->datei)) f->inst |= HI_DATEI;
     ProfileGetStr(ini, f->abschnitt, f->schluessel, "", w, sizeof w);
     if (gleich(w, f->wert)) {
         if (!gleich(f->schluessel, "Karte")) f->inst |= HI_GEWAEHLT;
@@ -132,7 +137,7 @@ static const struct { WORD hst, ger; char *name, *trb; BYTE kann, fpu; } k3[] = 
     { 0x5333, 0x8A01, "S3 ViRGE/DX, GX", 0 }, { 0x5333, 0x8A10, "S3 ViRGE/GX2", 0 }, { 0x5333, 0x8A22, "S3 Savage4", 0 },
     { 0x12D2, 0x0018, "NVidia Riva 128", 0 }, { 0x10DE, 0xFFFF, "NVidia", 0 }, { 0x1002, 0xFFFF, "ATI Rage", 0 } };
 #define NK3 (sizeof k3 / sizeof k3[0])
-static BYTE liegt(const char *d) { static FINDDATA fd; imhome(pz, d); return (BYTE)!FileFindFirst(pz, 0, &fd); }
+static BYTE liegt(const char *d) { return imhome(pz, d); }
 static BYTE da3(WORD i) { return (BYTE)(si.cpu >= CPU_386 && (!k3[i].fpu || si.fpu) && pci(k3[i].hst, k3[i].ger)); }
 static void sys3d(RDSYSDATA FAR *d)                /* RD2SETUP: [System] 3D= und 3DPCI= fuer SysInfo (vorher in RDINFO.MOD) */
 {
@@ -240,7 +245,7 @@ static WORD kopieren(const char *von, const char *nach)
 }
 static WORD hol(LPCSTR q, const char FAR *datei)
 {
-    static char von[80], nach[80], neu[80]; char *p; HMOD m; WORD e;
+    static char von[80], nach[96], neu[96]; char *p; HMOD m; WORD e;
     inquelle(von, q, datei); imhome(nach, datei); kopie(neu, nach);
     for (p = neu; *p; p++) ; while (p > neu && *p != '.') p--; if (*p) kopie(p, ".$$$");
     if ((e = kopieren(von, neu)) != 0) return e;
@@ -300,6 +305,8 @@ static WORD RDEXPORT d_Entfernen(HWFUND FAR *f)
     if ((f->flags & HF_GRUND) || (f->inst & HI_GEWAEHLT)) return RD_ERR_BUSY;   /* Grundtreiber und der gewaehlte bleiben */
     if (!(f->inst & HI_DATEI)) return 0;
     imhome(pz, f->datei);
+    { char *p, *e; kopie((char *)vb, pz); for (e = p = (char *)vb; *p; p++) if (*p == '\\') e = p + 1;   /* neben TREIBER.LST: das ist die Treiberquelle selbst (ZIP), nicht loeschen */
+      kopie(e, "TREIBER.LST"); if (da((char *)vb)) return RD_ERR_BUSY; }
     if (FileDelete(pz)) return LastError() ? LastError() : RD_ERR_BUSY;
     f->inst = 0;
     return 0;

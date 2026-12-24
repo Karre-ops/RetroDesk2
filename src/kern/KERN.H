@@ -61,7 +61,8 @@ void k_txt(LPCSTR s, int scr);
 void k_out(LPCSTR s, int scr);
 void k_hex(LPCSTR s, DWORD v, int scr);
 extern WORD k_lasterr;
-extern char k_home[66];
+#include "../setup/INIRAM.H"
+extern char k_home[66]; extern BYTE k_wart;
 extern BYTE k_fpu;
 #define FAIL(e) (k_lasterr = (e), 0)
 

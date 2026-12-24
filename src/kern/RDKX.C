@@ -413,7 +413,7 @@ static const char typen[] =
     "\x03" "\0" "EXECOM\0";
 static WORD prgda(LPCSTR s, LPSTR d, WORD len)    /* erstes vorhandenes Programm der Liste s, voller Pfad nach d */
 {
-    SYSINFO si; FINDDATA f; WORD n, k;
+    SYSINFO si; short f; WORD n, k;
     KernInfo(&si);
     while (*s) {
         for (k = 0; s[k] && s[k] != ','; k++) if (s[k] == ':' || s[k] == '\\') break;
@@ -421,7 +421,7 @@ static WORD prgda(LPCSTR s, LPSTR d, WORD len)    /* erstes vorhandenes Programm
         if (s[k] != ':' && s[k] != '\\') { for (; n + 2 < len && si.home[n]; n++) d[n] = si.home[n]; if (n && d[n - 1] != '\\') d[n++] = '\\'; }
         while (*s && *s != ',') { if (n + 1 < len) d[n++] = *s; s++; }
         d[n] = 0; if (*s) s++;
-        if (!FileFindFirst(d, 0, &f)) return 1;
+        if ((f = FileOpen(d, FO_READ)) >= 0) { FileClose(f); return 1; }   /* findet auch <RD2>\PROG */
     }
     d[0] = 0; return 0;
 }

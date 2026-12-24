@@ -263,6 +263,14 @@ static void zeit(BYTE datum)
 }
 
 /* ---------------- DOS-Programme ---------------- */
+static WORD imrd2(char *o)                        /* <RD2>\NAME: auch SYSTEM, TREIBER, PROG und DEMO; o = gefundener Pfad */
+{
+    static char h[96]; WORD n = slen(si.home), i, a;
+    for (i = 0; i < n; i++) if (gr(o[i]) != gr(si.home[i])) return 0xFFFF;
+    for (i = n; o[i]; i++) if (o[i] == '\\') return 0xFFFF;
+    for (i = 1; HomePath(i, o + n, h, sizeof h); i++) if ((a = FileAttr(h, 0, 0)) != 0xFFFF && slen(h) < 80) { scpy(o, h, 80); return a; }
+    return 0xFFFF;
+}
 static BYTE suche(LPCSTR name, char *o)           /* name ohne Pfad/Endung im cwd und [DOS] Pfad=; 1 = .COM/.EXE, 2 = .BAT */
 {
     static const char ext[] = ".COM\0.EXE\0.BAT\0"; char pf[160], d[80], *p; WORD k; BYTE hatext = 0, pfad = 0;
@@ -275,7 +283,7 @@ static BYTE suche(LPCSTR name, char *o)           /* name ohne Pfad/Endung im cw
             WORD a;
             if (pfad) voll(name, o); else { scpy(o, d, 80); anh(o, name); }
             if (!hatext) scat(o, ext + k * 5, 80);
-            a = FileAttr(o, 0, 0);
+            if ((a = FileAttr(o, 0, 0)) == 0xFFFF) a = imrd2(o);
             if (a != 0xFFFF && !(a & FA_DIR)) { WORD l = slen(o); return (BYTE)(gr(o[l - 3]) == 'B' ? 2 : 1); }
             if (hatext) break;
         }

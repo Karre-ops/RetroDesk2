@@ -55,7 +55,7 @@ bash test/voll.sh         # voller Testsatz, Ergebnis in obj/voll/ERGEBNIS.txt
 Dokumentation: [Spezifikation](docs/SPEC.md), [Funktionsliste](docs/FUNKTIONEN.md), [SDK](docs/SDK.TXT)
 ([English](docs/SDK_EN.TXT)), [Hilfe-Format](docs/HILFE.md), [Softwareverwaltung und RDP-Pakete](docs/SOFTWAREVERWALTUNG.md),
 [Hardwareverwaltung](docs/HARDWARE.md), [Kartentreiber](docs/TREIBER2.md), [S3-Karten](docs/S3.md), [Zeichnen im Vollbild](docs/VOLLBILD.md), [CD-ROM](docs/CDROM.md),
-offener Plan [DOS-Fenster per V86](docs/PLAN_V86.md).
+offene Pläne [DOS-Fenster per V86](docs/PLAN_V86.md), [Speicherverwaltung](docs/PLAN_SPEICHER.md).
 
 ## Lizenz
 

@@ -10,7 +10,7 @@
 ## Benutzung
 | Aufruf | Wirkung |
 |---|---|
-| `INSTALL=C:\RD2\RDCD.COM` in `CONFIG.SYS` | lädt den Treiber, erster freier Buchstabe ab C: |
+| `INSTALL=C:\RD2\TREIBER\RDCD.COM` in `CONFIG.SYS` | lädt den Treiber, erster freier Buchstabe ab C: |
 | `/L:E` | fester Buchstabe, höchstens bis `LASTDRIVE` |
 | `/U` | entfernt den Treiber |
 

@@ -515,13 +515,20 @@ S3-Karten im Chip, sonst dasselbe in Software. 16 und 32 Bit; Beispiel VOLL2D.C.
   RDRC FEN32.RC FEN32.EXE "Fen32" /32:FEN32.B32
 
 3D (RD3D.H, eine API fuer alle Karten, docs/RD3D.md): "library RD3D,math3r,clib3r"
-anhaengen, RD3D.M32 und die Treiber *.3DT liegen im RD2-Ordner. Uebersetzen mit -fpc.
+anhaengen, RD3D.M32 liegt in RD2\SYSTEM, die Treiber *.3DT in RD2\TREIBER (auf
+Disketten im Ordner RD2). Uebersetzen mit -fpc.
 R3Open, R3Set, R3Draw3, R3Flip ... Beispiel WUERFEL.C.
 C-Laufzeit (RD32C.LIB, Header in \SDK32\RD32C): stdio, stdlib (malloc), string,
 ctype, setjmp, time, printf/sscanf mit Gleitkomma. Uebersetzen mit -fpc
 -i=RD32C (vor den Watcom-Headern), linken mit "library RD32C,math3r,clib3r".
 Gleitkomma laeuft mit 387 in Hardware, sonst in Software. printf schreibt ins
 RD2-Protokoll, Dateien gehen ueber die RD2-API. Beispiel TESTC32.C.
+
+Ordner (24.12.2026): Auf der Festplatte liegt RD2 in RD2, RD2\SYSTEM, RD2\TREIBER,
+RD2\PROG und RD2\DEMO. Zum Lesen genuegt weiter der Pfad <RD2>\NAME, RD2 sucht
+in den Unterordnern. Zum Anlegen und fuer FileFindFirst baut
+HomePath(n, name, ziel, len) den Pfad: n 0 = RD2, 1 = SYSTEM, 2 = TREIBER,
+3 = PROG, 4 = DEMO, len mindestens 96; Ergebnis 0 = gibt es hier nicht (Diskette).
 
 16-Bit-Module (.MOD): Export 1 ist der Abschluss. Der Kern ruft ihn beim Ende
 von RD2 ohne Parameter auf. Gibt es nichts aufzuraeumen, bleibt er leer; eigene

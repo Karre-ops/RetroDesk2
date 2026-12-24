@@ -10,6 +10,7 @@
 #include "RD2.H"
 #include "RDDISK.H"
 #include "fdglue.h"
+#include "../setup/INIRAM.H"
 
 #define ID_KOPF    19
 #define ID_P1      21
@@ -154,6 +155,7 @@ static void neustart(void)                        /* DOS-Puffer schreiben, dann 
 static void mbr_sichern(void)                     /* Audit 24.11.: Sektor 0 der Platte vor dem Schreiben nach RD2\\MBRn.BAK */
 {
     union REGS r; struct SREGS s; static BYTE b[512]; SYSINFO si; char n[80]; WORD i;
+    if (!heim && INIRAM[0] == INIRAM_DA) return;  /* Installation von Diskette: nichts auf die Diskette schreiben */
     r.x.ax = 0x0201; r.x.cx = 1; r.x.dx = (WORD)(0x80 + platte); r.x.bx = FP_OFF((void FAR *)b); segread(&s); s.es = FP_SEG((void FAR *)b);
     dInt(0x13, (union REGS FAR *)&r, (union REGS FAR *)&r, (struct SREGS FAR *)&s);
     if (r.x.cflag) return;

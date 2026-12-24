@@ -114,7 +114,7 @@ gut = min(alle) > 0.6 * ruhe and anders >= 15
 print(('ok     ' if gut else 'FEHLER ') + 'C: %d Bilder beim Blaettern, %d verschieden, dunkelste Flaeche mindestens %d %% der ruhigen Liste' % (len(alle), anders, 100 * min(alle) // ruhe))
 sys.exit(not gut)
 PY
-Q "sendkey alt-x"; fi
+sleep 2; Q "sendkey alt-x"; fi   # Pause: die Taste ging sonst nach den Bild-ab verloren
 wait $QP
 fi
 exit $F

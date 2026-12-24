@@ -44,9 +44,34 @@ static int ask_insert(WORD drive, LPCSTR label)  /* drive 0 = A: */
     return g;
 }
 
+/* RD2 auf der Festplatte ist gegliedert (24.12.2026): <RD2>\SYSTEM, TREIBER, PROG, DEMO. HomePath baut den Pfad im n-ten Ordner
+ * (0 = RD2-Ordner selbst). Steht <RD2>\NAME beim Lesen nicht direkt im Ordner, sucht dos21 in den Unterordnern: <RD2>\NAME gilt
+ * ueberall weiter, eine Datei direkt im RD2-Ordner geht vor. Anlegen, Schreiben, Loeschen und Suchen nehmen den Pfad, wie er ist. */
+WORD RDK HomePath(WORD n, LPCSTR name, LPSTR ziel, WORD len)
+{
+    const char *o = "\0SYSTEM\\\0TREIBER\\\0PROG\\\0DEMO\\"; LPSTR e = ziel + len; WORD i = 0;
+    if (n > 4 || (n && (k_home[0] | 0x20) < 'c') || len < 13 + sizeof k_home + 8) return 0;
+    while (n--) while (*o++) ;
+    while (k_home[i]) *ziel++ = k_home[i++];
+    while (*o) *ziel++ = *o++;
+    while ((*ziel = *name++) != 0) if (++ziel == e) return 0;
+    return 1;
+}
+static int unter(WORD n)                          /* kin auf den n-ten Unterordner stellen, 0 = kein Pfad <RD2>\NAME oder keiner mehr */
+{
+    static char p[96]; static LPCSTR r; WORD i;
+    if (n == 1) {
+        r = (LPCSTR)MK_FP(kin.ds, kin.dx);
+        for (i = 0; k_home[i]; i++) if ((*r++ | 0x20) != (k_home[i] | 0x20)) return 0;
+        for (i = 0; r[i]; i++) if (r[i] == '\\' || i > 11) return 0;
+    }
+    kin.dx = (WORD)p; kin.ds = FP_SEG((void __far *)&kr);
+    return HomePath(n, r, p, sizeof p);
+}
 /* ---- DOS-Aufruf mit Fehlerbehandlung --------------------------------------- */
 static int dos21(void)
 {
+    WORD u = 0;
     kin = kr;
     for (;;) {
         kr = kin;
@@ -63,7 +88,7 @@ static int dos21(void)
             k_lasterr = RD_ERR_DISK; return 0;
         }
         switch (kr.ax) {
-        case 2: case 3: case 18: k_lasterr = RD_ERR_NOTFOUND; break;
+        case 2: case 3: case 18: if ((kin.ax & 0xFF03) == 0x3D00 && unter(++u)) continue; k_lasterr = RD_ERR_NOTFOUND; break;
         case 4: k_lasterr = RD_ERR_FULL; break;
         case 5: k_lasterr = RD_ERR_WPROT; break;
         case 8: k_lasterr = RD_ERR_NOMEM; break;
@@ -292,11 +317,13 @@ static LPCSTR ppfad(LPCSTR f)                     /* nur Dateiname (ohne X: und 
     return f[1] == ':' || *f == '\\' ? f : k_hpath(f);
 }
 static int pgleich(LPCSTR a, LPCSTR b) { while (lc((BYTE)*a) == lc((BYTE)*b)) { if (!*a) return 1; a++; b++; } return 0; }
+static BYTE imram(void) { return (BYTE)(INIRAM[0] == INIRAM_DA && pgleich(pname, k_hpath(k_ini))); }   /* RD2.INI der Einrichtung im Speicher (INIRAM.H) */
 WORD profile_flush(void)
 {
     WORD r = 0;
     if (!pb || pin) return 0;
     pin = 1; if (pdirty) r = FileSaveSafe(pname, pb, pn); pin = 0;
+    if (pdirty && !r && imram()) INIRAM[0] = 0;   /* ausdruecklich auf Diskette gespeichert: gilt ab jetzt */
     if (r) k_out("RD2.INI nicht geschrieben", 2);   /* Audit: nicht still verlieren (Schreibschutz, voll) */
     pdirty = 0; pfree();
     return r;
@@ -313,6 +340,7 @@ static int pload(LPCSTR file)
     if (!(m = MemFixed(PMAX + 512))) return 0;
     pb = (BYTE __far *)m;
     pbig = 0;
+    if (imram()) { BYTE __far *q = (BYTE __far *)MK_FP(INIRAM[1], 0); for (; pn < INIRAM[2]; pn++) pb[pn] = q[pn]; return 1; }
     pin = 1;
     if ((f = FileOpen(pname, FO_READ)) >= 0) { k_lasterr = 0; pn = FileRead(f, pb, PMAX); if (pn == PMAX && FileRead(f, pb + PMAX, 1)) pbig = 1; FileClose(f); }
     else if (k_lasterr == RD_ERR_NOTFOUND) k_lasterr = 0;   /* nur "gibt es nicht" heisst leer */
@@ -443,7 +471,7 @@ HMEM RDK ClipGet(WORD fmt) { return (fmt >= 1 && fmt <= 3) ? clip[fmt] : 0; }
 void file_api(void)
 {
     kr.ax = 0x6700; kr.bx = 40; rd_int(0x21, &kr);      /* bis zu 40 Dateien gleichzeitig */
-    KAPI(FileOpen, FileOpen); KAPI(FileCreate, FileCreate); KAPI(FileRead, FileRead); KAPI(FileWrite, FileWrite);
+    KAPI(HomePath, HomePath); KAPI(FileOpen, FileOpen); KAPI(FileCreate, FileCreate); KAPI(FileRead, FileRead); KAPI(FileWrite, FileWrite);
     KAPI(FileSeek, FileSeek); KAPI(FileClose, FileClose); KAPI(FileDelete, FileDelete); KAPI(FileRename, FileRename);
     KAPI(FileFindFirst, FileFindFirst); KAPI(FileFindNext, FileFindNext); KAPI(FileAttr, FileAttr);
     KAPI(DirMake, DirMake); KAPI(DirRemove, DirRemove); KAPI(DirChange, DirChange); KAPI(DirGet, DirGet);

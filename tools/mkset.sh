@@ -22,9 +22,11 @@ f.seek(0); f.write(d)
 PY
 mcopy -i $O/RD2_1.IMG $K ::/KERNEL.SYS
 printf 'INSTALL=A:\\RD2\\RDKEYB.COM DE\r\nINSTALL=A:\\RD2\\RDMAUS.COM\r\nSHELL=A:\\RD2\\RD2.EXE /P A:\\RD2\\SHELL.EXE\r\n' > $T/CONFIG.SYS
-txt src/disk/fdsys/COPYING COPYING; txt docs/LIZENZ.TXT LIZENZ.TXT; txt docs/QUELLEN.TXT QUELLEN.TXT
+cp src/disk/fdsys/COPYING $T/COPYING; txt docs/LIZENZ.TXT LIZENZ.TXT; txt docs/QUELLEN.TXT QUELLEN.TXT   # COPYING wie im Original (nur LF): mit CRLF 1 KB mehr auf jeder Diskette (24.12.2026)
 mcopy -i $O/RD2_1.IMG $T/CONFIG.SYS $T/COPYING $T/LIZENZ.TXT $T/QUELLEN.TXT ::/
 mmd -i $O/RD2_1.IMG ::/RD2; kopie RD2_1.IMG $(liste S)
+frei=$(mdir -i $O/RD2_1.IMG ::/ | tail -2 | tr -cd 0-9)
+[ "$frei" -ge 3072 ] || { echo "mkset: Diskette 1 hat nur $frei Bytes frei, RD2.INI braucht 3072 (Verzeichnis, RD2.INI, RD2.\$\$\$)"; exit 1; }
 # Disketten 2, 3 und 6 (SDK)
 neu RD2_2.IMG "RD2 PROG"; mmd -i $O/RD2_2.IMG ::/RD2; kopie RD2_2.IMG $(liste P); mcopy -i $O/RD2_2.IMG $T/COPYING $T/QUELLEN.TXT ::/
 neu RD2_3.IMG "RD2 NETZ"; mmd -i $O/RD2_3.IMG ::/RD2; kopie RD2_3.IMG $(liste N); mcopy -i $O/RD2_3.IMG $T/COPYING $T/QUELLEN.TXT ::/

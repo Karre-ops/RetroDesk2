@@ -26,7 +26,7 @@ sich damit nicht ausdrücken. Außerdem steckt der ViRGE-Treiber fest in jedem P
 | **Treiber** | `VOODOO.3DT`, `S3V.3DT`, `SOFT3D.3DT` ... | zeichnet fertige Dreiecke, sonst nichts |
 
 - Kern und Treiber sind 32-Bit-Module (`.M32`, `rd32_modload` gibt es schon). Verbesserungen und neue Karten erreichen fertige Spiele ohne Neubau.
-- **Kartensuche:** Beim Öffnen fragt der Kern alle `*.3DT` im RD2-Ordner, ob ihre Karte da ist. Der höchste Rang gewinnt (ViRGE 10, Voodoo 50). `RD2.INI [System] Treiber3D=` legt einen fest, `SOFT` erzwingt Software, ebenso `Beschleunigung=0`.
+- **Kartensuche:** Beim Öffnen fragt der Kern alle `*.3DT` im RD2-Ordner (auch in `SYSTEM` und `TREIBER`), ob ihre Karte da ist. Der höchste Rang gewinnt (ViRGE 10, Voodoo 50). `RD2.INI [System] Treiber3D=` legt einen fest, `SOFT` erzwingt Software, ebenso `Beschleunigung=0`.
 - Der Kern liegt bei RD2/32, die Treiber liegen auf der Treiberdiskette. Die Hardwareverwaltung installiert nur den passenden.
 - Kern und Software-Treiber gibt es doppelt: `RD3D.M32`, `SOFT3D.3DT` für Rechner mit 387, `RD3DE.M32`, `SOFT3DE.3DT` ohne. Die Bibliothek wählt selbst.
 - An den Grenzen zwischen Programm, Kern und Treiber steht nie ein Gleitkommawert direkt in einem Aufruf, nur in Strukturen: Mit und ohne 387 übergibt Watcom ihn verschieden.

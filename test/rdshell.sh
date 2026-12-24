@@ -22,7 +22,7 @@ printf '%s\r\n' "ver" "dir" "md test" "cd test" "copy a:\\rd2\\rd2.ini" "copy rd
 printf '%s\r\n' "ver" "cd \\" "dir /w" "echo fertig" > obj/rdsh_sk2.txt
 mcopy -o -i $IMG obj/rdsh_sk.txt ::/SK.TXT; mcopy -o -i $IMG obj/rdsh_sk2.txt ::/SK2.TXT
 rm -f $SER $SOCK obj/rdsh?_*.ppm; touch $SER
-timeout 240 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \
+timeout 240 qemu-system-i386 -rtc base=2026-12-24T12:00:00 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \
   -serial file:$SER -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 &
 QP=$!
 sed "s#/tmp/qmon.sock#$SOCK#" test/qemu/qmon.py > obj/qmon_rdsh.py

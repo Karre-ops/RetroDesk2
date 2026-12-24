@@ -10,7 +10,7 @@ const char k_ini[] = "RD2.INI"; static const char k_ms[] = "Maus";   /* einmal f
 static WORD k_maus;                               /* Maustasten, 0 = keine Maus */
 WORD  k_gfx;
 BYTE  k_fpu, k_cpu;
-static char cmdline[80]; static BYTE inst;         /* inst: RD2SETUP "I" ohne RD2.INI (schreibgeschuetzt) */
+static char cmdline[80]; static BYTE inst;         /* inst: RD2SETUP "I" */
 char *k_hpath(const char __far *n)                /* RD2-Verzeichnis + Name, in cmdline (Befehlszeile entsteht erst direkt vor task_load) */
 {
     char *d = cmdline; const char *h = k_home;
@@ -90,6 +90,20 @@ static int kargs(void)
     return c;
 }
 
+BYTE k_wart;                                      /* RDFORMAT hat waehrend der Installation neu gestartet: 1 Merker auf der Platte, 2 mit RD2.INI (INIRAM.H) */
+static BOOL da(const char *f) { kr.ax = 0x4300; kr.dx = (WORD)k_hpath(f); kr.ds = FP_SEG((void __far *)&kr); rd_int(0x21, &kr); return !CARRY; }   /* Datei im RD2-Ordner? */
+#define WMODUS (*(WORD __far *)MK_FP(k_wseg, 76)) /* S_MODE in RDSWAP.ASM: 1 Neustart fuer RunDos, 2 Shell */
+static void merker(void)
+{
+    WORD s, d;
+    kr.ax = 0x4800; kr.bx = 32; rd_int(0x21, &kr); if (CARRY) return;
+    s = kr.ax;
+    for (d = 0x80; d < 0x84 && !k_wart; d++) {
+        kr.ax = 0x0201; kr.cx = 2; kr.dx = d; kr.bx = 0; kr.es = s; rd_int(0x13, &kr);
+        if (!CARRY && *(DWORD __far *)MK_FP(s, 0) == 0x46324452UL) k_wart = *(WORD __far *)MK_FP(s, MK_INI) ? 2 : 1;   /* "RD2F" */
+    }
+    kr.ax = 0x4900; kr.es = s; rd_int(0x21, &kr);
+}
 int main(void)
 {
     WORD h; int a = 1, i, koop = 0; DWORD vor, nach; HMOD gdi, kxm, user = 0, ctl = 0, ausm = 0, snd;
@@ -122,24 +136,28 @@ int main(void)
         while (i > 0 && k_home[i - 1] != '\\' && k_home[i - 1] != ':') i--;
         k_home[i] = 0;
     }
+    if (!k_wseg) INIRAM[0] = 0;                   /* nach einem Neustart durch den Rest gilt RD2.INI im Speicher weiter */
     /* Shell: RD laeuft unter dem Rest (Modus 2), der es nach dem Ende wieder startet */
     h = (kr.ax = 0x6200, rd_int(0x21, &kr), kr.bx);
     if (((koop & 2) || *(WORD __far *)MK_FP(h, 0x16) == h) && !k_wseg && (h = k_stub(2)) != 0) rd_swaprun(h);
     koop &= 1;
     if (k_wseg && (*(BYTE __far *)MK_FP(0x40, 0x17) & 3) && k_dosshell()) return 0xD5;   /* Notausgang (31.10.): Umschalt beim Start -> COMMAND.COM */
+    if (k_wseg && WMODUS == 1) i = 0;             /* Neustart durch den RunDos-Rest: /SETUP aus der alten Befehlszeile gilt nicht noch einmal */
     /* Erkennung macht nur RD2SETUP: beim allerersten Start (kein RD2.INI) oder mit /SETUP */
-    kr.ax = 0x4300; kr.dx = (WORD)k_hpath("RD2.INI"); kr.ds = FP_SEG((void __far *)&kr); rd_int(0x21, &kr);
-    if (CARRY || i == -1) {
-        static const char tail[] = "\x06 /ERST\r";
+    if (!da("RD2.INI")) i = -1;
+    k_cpu = (BYTE)rd_cpudet();
+    if ((k_home[0] | 0x20) < 'c' && k_cpu >= CPU_386 && da("RDFORMAT.EXE")) merker();   /* nur, wo die Shell den Merker auch abarbeiten kann */
+    if ((i == -1 && INIRAM[0] != INIRAM_DA) || k_wart == 2) {
+        static char tail[] = "\x07 /ERSTW\r";      /* W: Merker da */
         static struct { WORD env; const char __far *cmd; DWORD f1, f2; } pb;
         k_hpath("RD2SETUP.EXE");
+        if (!k_wart) { tail[0] = 6; tail[7] = '\r'; }
         pb.cmd = tail;
         kr.ax = 0x4B00; kr.dx = (WORD)cmdline; kr.bx = (WORD)&pb; kr.ds = kr.es = FP_SEG((void __far *)&kr); rd_int(0x21, &kr);
         if (CARRY) k_out("ohne RD2SETUP", 3);
-        else { kr.ax = 0x4D00; rd_int(0x21, &kr); if ((BYTE)kr.ax == 3) inst = 1; }   /* 3: "I" auf schreibgeschuetztem Medium (CD) */
+        else { kr.ax = 0x4D00; rd_int(0x21, &kr); if ((BYTE)kr.ax == 3) { inst = 1; if (k_wseg && INIRAM[0] == INIRAM_DA) *(WORD __far *)MK_FP(INIRAM[1] - 1, 1) = *(WORD __far *)MK_FP(h, 0x16); } }   /* 3: "I", Werte im Speicher (INIRAM.H) */
     }
     if (dlog) { kr.ax = 0x4800; kr.bx = DBUF / 16; rd_int(0x21, &kr); if (!(kr.flags & 1)) dbuf = (char __far *)MK_FP(kr.ax, 0); }
-    k_cpu = (BYTE)rd_cpudet();
     k_fpu = (BYTE)rd_fpudet(k_cpu);
     rd_nsinit();
     KAPI(KernVersion, KernVersion); KAPI(KernInfo, KernInfo); KAPI(LastError, LastError); KAPI(RunDos, RunDos);
@@ -209,9 +227,9 @@ int main(void)
         if (i + 1 < argc && h < 78) cmdline[h++] = ' ';
     }
     cmdline[h] = 0;
-    if (inst && h < 76) { if (h) cmdline[h++] = ' '; cmdline[h++] = '/'; cmdline[h++] = 'I'; cmdline[h] = 0; }   /* Shell: Installation ohne RD2.INI */
+    if (inst && h < 76) { if (h) cmdline[h++] = ' '; cmdline[h++] = '/'; cmdline[h++] = 'I'; cmdline[h] = 0; }   /* Shell: Installation starten */
     h = task_load(argv[a], cmdline, SW_SHOW);
-    if (!h) { rd_timer_off(); k_hex("Fehler beim Laden", k_lasterr, 3); mem_done(); return 2; }
+    if (!h) { rd_timer_off(); k_hex("Fehler beim Laden", k_lasterr, 3); mem_done(); INIRAM[0] = 0; return 2; }
     task_run_all();
     profile_flush();
     if (!k_rseg) {                                /* RD2 endet: USB-Speicher trennen (RDUSB.SYS, Micha 09.12.2026); nicht beim RunDos-Neustart */
@@ -242,5 +260,6 @@ int main(void)
     mem_done();
     if (!k_rseg && k_dosshell()) return 0xD5;     /* Shell beendet: COMMAND.COM, EXIT holt RD2 zurueck */
     if (k_rseg) { if (k_wseg) return 0xD5; rd_swaprun(k_rseg); }   /* RunDos-Neustart: kehrt nicht zurueck */
+    if (!k_wseg || WMODUS != 2) INIRAM[0] = 0;    /* DOS gibt den Block mit diesem Programm frei; unter dem Shell-Rest gehoert er dem Rest */
     return 0;
 }

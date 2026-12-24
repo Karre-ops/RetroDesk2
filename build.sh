@@ -77,6 +77,7 @@ MODOBJ=",obj/zm_INFLATE.obj,obj/zm_DEFLATE.obj,obj/zm_CRC.obj" modul src/ctl/RDP
 modul src/disk/RDDISK.C RDDISK.MOD "Laufwerke" 0x0080 M -i=disk
 modul src/gdi/RDVOLL.C RDVOLL.MOD "Vollbild 2D" 0 M   # Zeichnen im Vollbild ueber den Kartentreiber (22.12.2026)
 modul src/hw/RDHW.C RDHW.MOD "Hardware" 0x0080 M   # Hardwareverwaltung: TREIBER.LST, Erkennen, Installieren (H4, 21.12.2026)
+modul src/setup/RDORDNER.C RDORDNER.MOD "Ordner" 0x0080 M   # vorhandene flache Installation in die Unterordner bringen, laedt INSTALL (24.12.2026)
 modul src/hw/RDGERAT.C RDGERAT.MOD "Geraete" 0x0080 M   # PCI-Geraete, Zuordnung ueber TREIBER.LST, Pruefsumme, Geraetebericht (24.12.2026)
 modul src/drv/GFX1.C CGA.DRV "CGA" 0 D -dCGA
 modul src/drv/GFX1.C HGC.DRV "Hercules" 0 D "-dHGC -oa"   # -oa: haelt HGC.DRV unter 6144 Bytes (6 KB auf der Systemdiskette)

@@ -2,7 +2,7 @@
 # Installation aus einem Festplattenordner (Weg ueber RD1-FTP, 29.10.2026): ${Z:-out/hdd}/RD2_HDD.ZIP liegt entpackt
 # in C:\RD2NEU (bestehendes DOS mit CONFIG.SYS/AUTOEXEC.BAT), RD2 wird von dort gestartet: Erster Start -> RD2SETUP,
 # "I" -> INSTALL.EXE, Ziel C:\RD2, ohne Diskettenwechsel, Fragen zu CONFIG.SYS, danach Start von C:\RD2.
-# Gestartet ueber C:\RD2NEU\RD2INST.BAT. INI=1: im Ordner liegt schon eine RD2.INI (RD2INST ruft erst RD2SETUP auf).
+# Gestartet ueber C:\RD2NEU\RD2INST.BAT. INI=1: im Ordner liegt schon eine RD2.INI (RD2 startet mit /SETUP); sie bleibt, wie sie ist.
 cd "$(dirname "$0")/.."
 F=0; S=/tmp/qmon_ihd.sock; SER=obj/com1_ihd.txt; export QMON=$S
 Q() { timeout 10 python3 test/qemu/qmon.py "$@" >/dev/null 2>&1; }
@@ -42,7 +42,7 @@ grep -aq "Diskette 2 (RD2" <(tr -d '\r' < $SER) && { echo "FEHLER fragt nach Dis
 waitser "INSTALL: Fehler" 1 60; grep -aq "INSTALL: Fehler 0x00000000" <(tr -d '\r' < $SER) && echo "ok     Kopieren ohne Fehler" || { echo "FEHLER beim Kopieren"; F=1; }
 waitser "ist installiert" 1 60 && { echo "ok     fertig"; sleep 1; Q "sendkey ret"; } || { echo "FEHLER keine Fertigmeldung"; F=1; }
 sleep 2; Q quit; wait $QP 2>/dev/null
-n=$(mdir -b $C ::/RD2 2>/dev/null | wc -l); m=$(ls -p obj/ihd/RD2 | grep -vc /)
+n=$(for o in '' /SYSTEM /TREIBER /PROG /DEMO; do mdir -b $C ::/RD2$o 2>/dev/null; done | grep -vc '/$'); m=$(ls -p obj/ihd/RD2 | grep -vc /)
 [ "$n" -ge $((m - 3)) ] && echo "ok     C:\\RD2: $n Dateien (Paket $m)" || { echo "FEHLER C:\\RD2 hat $n Dateien (Paket $m)"; F=1; }
 for f in SDK/RD2.H SDK/RD2.LIB SDK/BEISPIEL/HALLO.C LIZENZ.TXT; do
   mtype $C ::/RD2/$f 2>/dev/null | cmp -s - obj/ihd/RD2/$f && echo "ok     C:\\RD2\\$f" || { echo "FEHLER C:\\RD2\\$f fehlt oder anders"; F=1; }
@@ -50,4 +50,6 @@ done
 mtype $C ::/CONFIG.SYS | tr -d '\r' > obj/ihd_cfg.txt
 grep -qi "SHELL=C:\\\\RD2\\\\RD2.EXE" obj/ihd_cfg.txt && echo "ok     CONFIG.SYS: SHELL=C:\\RD2\\RD2.EXE" || { echo "FEHLER CONFIG.SYS"; cat obj/ihd_cfg.txt; F=1; }
 grep -qi "RD2NEU" obj/ihd_cfg.txt && { echo "FEHLER CONFIG.SYS zeigt auf C:\\RD2NEU"; F=1; }
+mtype $C ::/RD2/RD2.INI 2>/dev/null | grep -q "^Maus" && echo "ok     RD2.INI mit den Werten der Einrichtung" || { echo "FEHLER RD2.INI"; F=1; }
+if [ "${INI:-0}" = 1 ]; then mtype $C ::/RD2NEU/RD2.INI | cmp -s - obj/ihd_ini.tmp; else ! mdir $C ::/RD2NEU/RD2.INI >/dev/null 2>&1; fi && echo "ok     nichts in den Quellordner geschrieben" || { echo "FEHLER Quellordner: RD2.INI"; F=1; }
 exit $F

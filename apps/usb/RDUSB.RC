@@ -2,7 +2,7 @@
 SPRACHE DE
 TEXTE
   1 "USB-Speicher"
-  2 "Der USB-Treiber ist nicht geladen. In CONFIG.SYS eintragen: DEVICE=C:\\RD2\\RDUSB.SYS und neu starten."
+  2 "Der USB-Treiber ist nicht geladen. In CONFIG.SYS eintragen: DEVICE=C:\\RD2\\TREIBER\\RDUSB.SYS und neu starten."
   4 "(leer)"
   5 "nicht lesbar"
   6 "RD2 Åbernimmt jetzt die USB-AnschlÅsse vom BIOS. Eine USB-Tastatur oder USB-Maus geht danach bis zum Neustart nicht mehr (PS/2 und seriell schon). Suchen?"
@@ -27,7 +27,7 @@ ENDE
 SPRACHE EN
 TEXTE
   1 "USB storage"
-  2 "The USB driver is not loaded. Add DEVICE=C:\\RD2\\RDUSB.SYS to CONFIG.SYS and restart."
+  2 "The USB driver is not loaded. Add DEVICE=C:\\RD2\\TREIBER\\RDUSB.SYS to CONFIG.SYS and restart."
   4 "(empty)"
   5 "not readable"
   6 "RD2 now takes over the USB ports from the BIOS. A USB keyboard or USB mouse stops working until restart (PS/2 and serial keep working). Search?"

@@ -124,7 +124,7 @@ void Check_For_INT13_Extensions( void )
    pDrive = part_table;
 
    memset( &r, 0, sizeof( r ) );
-   for ( drive = 0x80; drive < 0x88; drive++, pDrive++ ) {
+   for ( drive = 0x80; drive < 0x80 + MAX_DISKS; drive++, pDrive++ ) {
       pDrive->ext_int_13 = FALSE;
       pDrive->ext_int_13_version = 0;
 

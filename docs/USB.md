@@ -10,11 +10,12 @@ Stand 16.12.2026. Alles 16 Bit (Real Mode), Treiber ab 386.
 
 ## Einrichten
 
-1. `RDUSB.SYS` und `RDUSB.EXE` in den RD2-Ordner kopieren (z. B. `C:\RD2`). Sie liegen auf Diskette 5 (RD2 32).
+1. Ab 386 kopiert `INSTALL.EXE` beide Dateien mit: `RDUSB.SYS` nach `C:\RD2\TREIBER`, `RDUSB.EXE` nach `C:\RD2\PROG`.
+   Von Hand: Sie liegen auf Diskette 5 (RD2 32).
 2. In `CONFIG.SYS` eintragen und neu starten:
 
    ```
-   DEVICE=C:\RD2\RDUSB.SYS
+   DEVICE=C:\RD2\TREIBER\RDUSB.SYS
    ```
 
    Schalter: `/U:n` Zahl der USB-Laufwerke (1–4, Vorgabe 2), `/D` Protokoll für die Fehlersuche (die ersten
@@ -24,7 +25,7 @@ Stand 16.12.2026. Alles 16 Bit (Real Mode), Treiber ab 386.
    
    **Laufwerksbuchstaben (`/L:x`):** DOS vergibt die Buchstaben der Blocktreiber in der Reihenfolge der
    `CONFIG.SYS`, die USB-Laufwerke liegen also direkt hinter den Festplatten, und das CD-Laufwerk (MSCDEX in der
-   `AUTOEXEC.BAT`) bekommt erst den nächsten freien Buchstaben. Mit z. B. `DEVICE=C:\RD2\RDUSB.SYS /L:G`
+   `AUTOEXEC.BAT`) bekommt erst den nächsten freien Buchstaben. Mit z. B. `DEVICE=C:\RD2\TREIBER\RDUSB.SYS /L:G`
    verschiebt der Treiber seine Laufwerke nach dem `CONFIG.SYS` auf G: und H:. Die alten Buchstaben werden frei,
    und MSCDEX nimmt den ersten davon. Das passiert beim ersten Befehl der `AUTOEXEC.BAT`, deshalb muss vor MSCDEX
    mindestens eine Zeile stehen (z. B. `@ECHO OFF`). `LASTDRIVE` muss groß genug sein (z. B. `LASTDRIVE=Z`), und

@@ -77,8 +77,8 @@ static int nimm(const char *datei)                 /* Treiber laden, Karte suche
 #ifndef R3HOST
 static int suche(char *z, WORD *unter)             /* alle 3D-Treiber im RD2-Ordner fragen, der hoechste Rang mit Karte (kleiner als *unter) gewinnt */
 {
-    static FINDDATA f; static char n[8][14], p[96]; SYSINFO si; WORD i = 0, k = 0, j, best = 0; int ok;
-    KernInfo(&si); while (si.home[i] && i < 80) { p[i] = si.home[i]; i++; } if (i && p[i - 1] != '\\') p[i++] = '\\'; for (j = 0; (p[i + j] = "*.3DT"[j]) != 0; j++) ;
+    static FINDDATA f; static char n[8][14], p[96]; WORD i, k = 0, j, best = 0, o; int ok;
+    for (o = 0; o < 3; o++) if (HomePath(o, "*.3DT", p, sizeof p))   /* RD2-Ordner, SYSTEM, TREIBER */
     for (ok = !FileFindFirst(p, 0, &f); ok && k < 8; ok = !FileFindNext(&f)) {   /* erst sammeln, dann laden */
         for (j = 0; j < 13 && f.name[j]; j++) n[k][j] = f.name[j]; n[k][j] = 0; if (n[k][0] != 'S' || n[k][1] != 'O' || n[k][2] != 'F') k++;
     }

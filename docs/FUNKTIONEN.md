@@ -1,4 +1,4 @@
-# RD2 API 2.6: Funktionsliste (Stand 18.12.2026)
+# RD2 API 2.6: Funktionsliste (Stand 24.12.2026)
 
 Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Hand ändern.
 
@@ -55,6 +55,8 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x02E | Kern | `void DbgBreak(void)` |
 | 0x02F | Kern | `WORD SysInfo(RDSYSDATA FAR *sd)` |
 | 0x030 | Kern | `WORD BedarfCheck(LPCSTR datei)` |
+| 0x144 | Netz | `WORD KernHome(LPCSTR ordner)` |
+| 0x152 | Kern | `WORD HomePath(WORD n, LPCSTR name, LPSTR ziel, WORD len)` |
 | 0x037 | Speicher | `HMEM MemAlloc(DWORD size, WORD flags)` |
 | 0x038 | Speicher | `HMEM MemFree(HMEM h)` |
 | 0x039 | Speicher | `LPLOW MemLock(HMEM h)` |
@@ -218,6 +220,13 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x12F | Eingabe | `WORD JoyRead(WORD nr, JOYSTATE FAR *js)` |
 | 0x130 | Eingabe | `WORD JoyCalibrate(WORD nr)` |
 | 0x131 | Eingabe | `WORD JoyReadEx(WORD nr, JOYEX FAR *je)` |
+| 0x132 | Eingabe | `WORD CdDrives(WORD FAR *erstes)` |
+| 0x133 | Eingabe | `WORD CdState(WORD lw, CDSTAND FAR *s)` |
+| 0x134 | Eingabe | `WORD CdTrack(WORD lw, WORD nr, DWORD FAR *start)` |
+| 0x135 | Eingabe | `WORD CdPlay(WORD lw, DWORD von, DWORD bis)` |
+| 0x136 | Eingabe | `WORD CdPause(WORD lw, BOOL an)` |
+| 0x137 | Eingabe | `WORD CdStop(WORD lw)` |
+| 0x138 | Eingabe | `WORD CdEject(WORD lw, BOOL auf)` |
 | 0x139 | Netz | `WORD NetCaps(NETINFO FAR *ni)` |
 | 0x13A | Netz | `WORD NetStart(HWND melden)` |
 | 0x13B | Netz | `WORD NetResolve(HWND melden, LPCSTR host)` |
@@ -228,8 +237,17 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x140 | Netz | `WORD NetClose(HSOCK s)` |
 | 0x141 | Netz | `WORD NetState(HSOCK s)` |
 | 0x142 | Netz | `DWORD NetLocalIP(void)` |
+| 0x145 | Netz | `WORD VollOpen(HWND w, SCREEN2D FAR *s)` |
+| 0x146 | Netz | `void ScreenFill(short x, short y, short w, short h, DWORD farbe)` |
+| 0x147 | Netz | `void ScreenCopy(short sx, short sy, short w, short h, short dx, short dy)` |
+| 0x148 | Netz | `void ScreenSprite(short sx, short sy, short w, short h, short dx, short dy, DWORD durch)` |
+| 0x149 | Netz | `void ScreenLoad(short x, short y, short w, short h, const BYTE FAR *q, WORD zeile, WORD n)` |
+| 0x14A | Netz | `WORD ScreenFlip(WORD warten)` |
+| 0x14B | Netz | `WORD VollClose(HWND w)` |
+| 0x150 | Drucker | `DWORD VollLinear(void)` |
+| 0x151 | Drucker | `WORD VollAblage(HBMP b, short x, short y, ABLAGE FAR *a)` |
 | 0x14C | Drucker | `HDC PrnOpen(HWND owner, PRNJOB FAR *job)` |
 | 0x14D | Drucker | `WORD PrnPage(HDC dc)` |
 | 0x14E | Drucker | `WORD PrnClose(HDC dc)` |
 | 0x14F | Drucker | `void PrnAbort(HDC dc)` |
-230 Funktionen, 0 Fehler
+248 Funktionen, 0 Fehler

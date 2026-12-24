@@ -118,7 +118,7 @@ Texte „Diskette 5 (RD2 32)“ in Setup und INSTALL nicht ändern.
   (erkannt, von Hand gewählt, Treiber fehlt).
 - Knöpfe:
   - **Erkennen**: alle Treiber im RD2-Ordner und auf der Treiberdiskette befragen (`HE_SICHER` sofort, `HE_RISKANT` nach Rückfrage).
-  - **Treiber installieren...**: von der Treiberdiskette oder aus einem Ordner; kopiert die Datei in den RD2-Ordner und
+  - **Treiber installieren...**: von der Treiberdiskette oder aus einem Ordner; kopiert die Datei in den RD2-Ordner (auf der Festplatte nach `RD2\TREIBER`, Module nach `RD2\SYSTEM`) und
     setzt den Eintrag in RD2.INI.
   - **Treiber entfernen**: löscht die Datei, setzt den Eintrag auf den Grundtreiber zurück (Grundtreiber lassen sich
     nicht entfernen).

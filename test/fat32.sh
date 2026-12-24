@@ -56,5 +56,14 @@ for z in 32:3:0B:FAT32 16:1:06:FAT16; do
   fsck.fat -n obj/f32_part.img >/dev/null 2>&1 && ok "fsck.fat sauber" || feh "fsck.fat meldet Fehler"
   ! mdir -i $P ::/ALT.TXT >/dev/null 2>&1 && ok "alte Daten weg" || feh "ALT.TXT noch da"
 done
+# Veralteter Merker (24.12.2026): Typwechsel, danach C: anders formatiert und benutzt. SHELL findet den Merker, RDFORMAT darf nicht formatieren.
+fs=alt; lauf "RDFORMAT.EXE C:" 3
+mformat -i $P -T $NSEK -h 16 -s 63 -H 63 -F -v NEUHDD :: && mcopy -i $P obj/alt.txt ::/WICHTIG.TXT
+: > $SER; ( lauf "SHELL.EXE" ) & L=$!
+waitn "RDFORMAT: Merker veraltet\|RDFORMAT: fertig\|Meldung 37" $SER 600; sleep 3; Q quit; kill $L 2>/dev/null; wait $L 2>/dev/null
+grep -aq "RDFORMAT: Merker veraltet" $SER && ok "veralteter Merker erkannt" || feh "veralteter Merker nicht erkannt"
+grep -aq "RDFORMAT: fertig" $SER && feh "C: ohne Rueckfrage formatiert" || ok "C: nicht formatiert"
+mdir -i $P ::/WICHTIG.TXT >/dev/null 2>&1 && ok "Daten noch da" || feh "WICHTIG.TXT weg"
+[ "$(dd if=$H bs=512 skip=1 count=1 2>/dev/null | tr -d '\0' | wc -c)" = 0 ] && ok "veralteter Merker geloescht" || feh "veralteter Merker noch da"
 [ $F = 0 ] && echo "fat32.sh: alles ok" || echo "fat32.sh: FEHLER"
 exit $F

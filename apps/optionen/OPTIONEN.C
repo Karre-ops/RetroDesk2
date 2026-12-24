@@ -77,7 +77,7 @@ static const char FAR *suche(const char FAR *a, WORD n, LPCSTR k)   /* k gross, 
     for (i = 0; i + l <= n; i++) { WORD j = 0; while (j < l && gr(a[i + j]) == (BYTE)k[j]) j++; if (j == l) return a + i; }
     return 0;
 }
-static BYTE gibts(LPCSTR p) { FINDDATA f; return FileFindFirst(p, 0, &f) == 0; }
+static BYTE gibts(LPCSTR p) { short f = FileOpen(p, FO_READ); if (f < 0) return 0; FileClose(f); return 1; }   /* <RD2>\NAME auch in den Unterordnern */
 static WORD lesen(LPCSTR n, char FAR *b)
 {
     short f; WORD r = 0;
@@ -168,16 +168,18 @@ extern void kb2f(KB *k);
 static char kbn[13];                              /* Dateiname des Eintrags "wahl" aus kbliste */
 static BYTE kbliste(HWND d, BYTE wahl, LPCSTR such) /* *.KBD im RD2-Ordner: d -> Klartextnamen in die Liste; such -> Index */
 {                                                 /* dieser Belegung (0xFF = keine); sonst Anzahl (31.10.) */
-    FINDDATA f; char p[80], b[26]; short h; BYTE n = 0, r = 0xFF; WORD i;
-    scpy(p, home, sizeof p); scat(p, "*.KBD", sizeof p);
-    if (FileFindFirst(p, 0, &f) == 0) do {
+    FINDDATA f; char p[96]; BYTE n = 0, r = 0xFF; WORD i, k;
+    for (i = 0; i < 2; i++)                       /* eigene direkt im RD2-Ordner, die mitgelieferten in SYSTEM */
+    if (HomePath(i, "*.KBD", p, sizeof p) && FileFindFirst(p, 0, &f) == 0) do {
+        char b[26]; short h;
+        if (i && HomePath(0, f.name, p, sizeof p) && FileAttr(p, 0, 0) != 0xFFFF) continue;   /* gleicher Name direkt im RD2-Ordner geht vor */
         if (d) {
             scpy(p, home, sizeof p); scat(p, f.name, sizeof p); b[6] = 0;
             if ((h = FileOpen(p, FO_READ)) != -1) { if (FileRead(h, b, 26) != 26 || b[5] != 2) b[6] = 0; b[25] = 0; FileClose(h); }
             ladd(d, 161, b[6] ? b + 6 : f.name);
         }
         if (n == wahl) scpy(kbn, f.name, sizeof kbn);
-        if (such) { scpy(p, f.name, sizeof p); for (i = 0; p[i] && p[i] != '.'; i++) ; p[i] = 0; if (gleich(p, such)) r = n; }
+        if (such) { scpy(p, f.name, sizeof p); for (k = 0; p[k] && p[k] != '.'; k++) ; p[k] = 0; if (gleich(p, such)) r = n; }
         n++;
     } while (n < 40 && FileFindNext(&f) == 0);
     return such ? r : n;
@@ -367,7 +369,7 @@ static void holen(HWND d)
         swap = (BYTE)DlgChecked(d, 211); if (m < 8) swmax = swkb[m]; if (f < 8) swfrei = swkb[f]; break; }
     }
 }
-/* Treiber in den RD2-Ordner holen, wenn er dort fehlt: aus RD2\TREIBER oder der Quelle der Hardwaresuche. 0 = abgebrochen */
+/* Treiber nach RD2\TREIBER holen, wenn er fehlt: aus der Quelle der Hardwaresuche. 0 = abgebrochen */
 static BYTE hole(HWND d, LPCSTR name)
 {
     char q[80], z[80]; WORD n, e; HMOD m; HWHOLEN h;
@@ -375,8 +377,6 @@ static BYTE hole(HWND d, LPCSTR name)
     if (gibts(z)) return 1;
     ProfileGetStr(ini, "Hardware", "Quelle", "A:\\TREIBER", quelle, sizeof quelle);
     for (;;) {
-        scpy(q, home, sizeof q); scat(q, "TREIBER\\", sizeof q); scat(q, name, sizeof q); scat(q, ".DRV", sizeof q);
-        if (gibts(q)) break;
         scpy(q, quelle, sizeof q); if (slen(q) && q[slen(q) - 1] != '\\') scat(q, "\\", sizeof q);
         scat(q, name, sizeof q); scat(q, ".DRV", sizeof q);
         if (gibts(q)) break;
@@ -422,8 +422,8 @@ static WORD speichern(void)
         neupc = 1;
     }
     if (kbart != 2 && kbliste(0, tast, 0) > tast) {   /* Belegung: RDKEYB.COM <RD2>\PC10.KBD */
-        char a[80]; WORD i; const char FAR *z = instz("RDKEYB.COM");
-        scpy(a, home, sizeof a); scat(a, kbn, sizeof a);
+        char a[96]; WORD i; const char FAR *z = instz("RDKEYB.COM");   /* echter Pfad: DOS sucht nicht in SYSTEM */
+        if (!HomePath(1, kbn, a, sizeof a) || FileAttr(a, 0, 0) == 0xFFFF) HomePath(0, kbn, a, sizeof a);
         for (i = 0; a[i]; i++) a[i] = (char)gr(a[i]);   /* gross fuer suche (DOS-Pfad bleibt gleich) */
         i = z && !suche(z, zlen(z), a);           /* CONFIG.SYS passt nicht (z. B. "RDKEYB.COM DE" der Installation): auch ohne Aenderung richten */
         if (i) schalter("RDKEYB.COM", a);

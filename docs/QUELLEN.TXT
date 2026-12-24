@@ -1,27 +1,17 @@
-RetroDesk 2 - Quelltext (schriftliches Angebot)
+RetroDesk 2 - Quelltext (Lizenz: GNU GPL, siehe COPYING, LIZENZ.TXT)
 
-Alles auf den RetroDesk-2-Disketten steht unter der GNU General Public
-License (Text: COPYING, Uebersicht: LIZENZ.TXT). Dazu gehoeren:
+Quelle github.com/Karre-ops/RetroDesk2:
+  RetroDesk 2, RDTRON (nach github.com/marralser/H-TRON),
+  geaendert: RDFORMAT (0.92a, github.com/FDOS/format), RDFDISK (.../fdisk)
+Unveraendert:
+  KERNEL.SYS   FreeDOS 2046: ke2046s.zip, github.com/FDOS/kernel
+  RDSYS.EXE    FreeDOS SYS: github.com/FDOS/kernel, Ordner sys
+  COMMAND.COM  FreeCOM 0.85a: github.com/FDOS/freecom
+  CWSDPMI.EXE  r7: csdpmi7s.zip, delorie.com/pub/djgpp/current/v2misc
 
-  RetroDesk 2 selbst: Kern, Module, Treiber, Shell, Programme, SDK
-                Quelle: github.com/Karre-ops/RetroDesk2 (oeffentlich)
-  RDTRON.EXE    nach H-TRON (github.com/marralser/H-TRON), GPL
-  KERNEL.SYS    FreeDOS-Kern 2046 (8086, FAT16 und FAT32), unveraendert
-                Quelle: ke2046s.zip, github.com/FDOS/kernel (Release ke2046)
-  COMMAND.COM   FreeCOM 0.85a (github.com/FDOS/freecom), unveraendert
-  RDSYS.EXE     FreeDOS SYS (aus github.com/FDOS/kernel, Ordner sys)
-  RDFORMAT.EXE  FreeDOS FORMAT 0.92a (github.com/FDOS/format), geaendert
-  RDFDISK.EXE   Free FDISK (github.com/FDOS/fdisk), geaendert
-  CWSDPMI.EXE   CWSDPMI r7 (C. W. Sandmann), DPMI-Host fuer DJGPP-Programme ab 386,
-                unveraendert, GPL; Quelle: csdpmi7s.zip, delorie.com/pub/djgpp/current/v2misc
-
-Angebot nach Abschnitt 3 b der GPL v2:
-Fuer mindestens drei Jahre ab der Weitergabe dieser Disketten liefert
-der Autor von RetroDesk 2 jedem Dritten auf Anfrage den vollstaendigen,
-maschinenlesbaren Quelltext aller dieser Programme (einschliesslich der
-Aenderungen fuer RetroDesk 2 und der Skripte zum Uebersetzen) auf
-Diskette oder per Download, gegen hoechstens die Kosten fuer
-Datentraeger und Versand.
-
-Anfrage an: kcopy@web.de
-Fehler melden: github.com/Karre-ops/RetroDesk2/issues oder per Mail.
+Angebot nach Abschnitt 3 b der GPL v2: Mindestens drei Jahre ab der
+Weitergabe dieser Disketten liefert der Autor jedem Dritten auf Anfrage
+den vollstaendigen, maschinenlesbaren Quelltext aller dieser Programme
+(samt Aenderungen und Skripten zum Uebersetzen) auf Diskette oder per
+Download, hoechstens gegen die Kosten fuer Datentraeger und Versand.
+Anfragen: kcopy@web.de  Fehler: github.com/Karre-ops/RetroDesk2/issues

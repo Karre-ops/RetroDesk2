@@ -5,3 +5,5 @@ RD2 benutzt nur den Kern pcompute.c und pdiskio.c (Partitionstabellen lesen, rec
 Start-Code bootnorm.asm (NASM beim Bauen). Oberflaeche, Befehlszeile und FDISK.INI sind ersetzt durch
 src/disk/RDFDISK.C und src/disk/fdglue.c. Anpassung (24.10.2026, hinter #ifdef RD2): pdiskio.h MAX_DISKS 2 statt 8.
 DOS- und BIOS-Aufrufe laufen ueber src/disk/fdshim.h (intr) und RDDISK.MOD.
+pdiskio.c Check_For_INT13_Extensions: Schleife bis MAX_DISKS statt fest 8 Platten (24.12.2026, schrieb sonst hinter part_table
+in fremden Speicher).

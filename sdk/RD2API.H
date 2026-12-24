@@ -94,6 +94,7 @@ RDF(0x030, WORD,    BedarfCheck,    (LPCSTR datei))               /* BD_* was fe
 
 /* ---- Speicher ------------------------------------------------------------ */
 RDF(0x144, WORD,    KernHome,       (LPCSTR ordner))              /* RD2 laeuft ab jetzt aus diesem Ordner (gleiche Dateien), z. B. "C:\\RD2\\"; nur fuer INSTALL, 22.12.2026 */
+RDF(0x152, WORD,    HomePath,       (WORD n, LPCSTR name, LPSTR ziel, WORD len))   /* Pfad im RD2-Ordner: n 0 = RD2, 1 = SYSTEM, 2 = TREIBER, 3 = PROG, 4 = DEMO; 0 = gibt es nicht (Diskette, n > 4); len mindestens 96, 24.12.2026 */
 RDF(0x037, HMEM,    MemAlloc,       (DWORD size, WORD flags))     /* MEM_* */
 RDF(0x038, HMEM,    MemFree,        (HMEM h))                     /* 0 = ok */
 RDF(0x039, LPLOW,   MemLock,     (HMEM h))                     /* 0 = verworfen/Fehler */

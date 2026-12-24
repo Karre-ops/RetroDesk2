@@ -837,11 +837,12 @@ static short lwbei(short x, short y)
 }
 static WORD werkzeug(char *p, LPCSTR n)            /* <RD2>\n, 1 = vorhanden */
 {
-    SYSINFO si; FINDDATA f;
+    SYSINFO si; short f;
     KernInfo(&si); scpy(p, si.home, 80);
     if (slen(p) && p[slen(p) - 1] != '\\') scat(p, "\\", 80);
     scat(p, n, 80);
-    return FileFindFirst(p, 0, &f) == 0;
+    if ((f = FileOpen(p, FO_READ)) < 0) return 0;   /* FileOpen sucht auch in PROG und SYSTEM */
+    FileClose(f); return 1;
 }
 #define rdformat(p) werkzeug(p, "RDFORMAT.EXE")
 static void einrichten(void)                      /* Laufwerksmenue: Festplatte einrichten */
@@ -1037,7 +1038,7 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
 {
     WNDCLASS wc; MSG m; HDC d; WORD k; BYTE fweiter = 0;
     (void)show;
-    inst = i; if (cmd[0] == '/' && (cmd[1] | 0x20) == 'i') instneu = 1;   /* /I: Kern, RD2SETUP "I" von CD (keine RD2.INI) */
+    inst = i; if (cmd[0] == '/' && (cmd[1] | 0x20) == 'i') instneu = 1;   /* /I: Kern, RD2SETUP "I" */
     d = GetDC(0); W = GetCaps(d, CAPS_W); H = GetCaps(d, CAPS_H); th = GetCaps(d, CAPS_TEXTH); if (W <= 320) ZB = 60;
     if (GetCaps(d, CAPS_FARBEN) > 2) {             /* Schreibtischfarbe: RD2.INI [Farben] Schreibtisch= 0..15 (Optionen), sonst tuerkis */
         static const COLOR f16[16] = { RGB(0,0,0), RGB(0,0,170), RGB(0,170,0), RGB(0,170,170), RGB(170,0,0), RGB(170,0,170), RGB(170,85,0), RGB(170,170,170),
@@ -1068,7 +1069,7 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
           if (mf && mf() && werkzeug(u, "RDFORMAT.EXE") && TaskExec(u, "/W", SW_SHOW)) fweiter = 1;   /* RDFORMAT startet danach INSTALL */
           ModFree(h);
       } }
-    { SYSINFO si; char p[80], u[80]; int n; KernInfo(&si);   /* Menuepunkt nur von Diskette; RD2SETUP "I" startet die Installation auch aus einem Festplattenordner */
+    { SYSINFO si; char p[80], u[80]; KernInfo(&si);   /* Menuepunkt nur von Diskette; RD2SETUP "I" startet die Installation auch aus einem Festplattenordner */
       MenuEnable(msys, CM_ZUB + 12, (si.home[0] | 0x20) < 'c' && werkzeug(u, "INSTALL.EXE"));
       MenuEnable(msys, CM_ZUB + 13, werkzeug(u, "RDEDIT.EXE"));     /* Editor liegt auf der Programmdiskette */
       MenuEnable(msys, CM_ZUB + 14, werkzeug(u, "RD2AVERW.EXE"));   /* Softwareverwaltung (RDP-Pakete, 08.12.2026) */
@@ -1078,8 +1079,6 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
       if ((si.home[0] | 0x20) >= 'c') MenuText(msys, CM_ZUB + 12, 0);   /* Installation: nur von Diskette sichtbar */
       if (fweiter) ;                              /* Formatieren laeuft weiter, INSTALL kommt danach von RDFORMAT */
       else if (instneu && werkzeug(u, "INSTALL.EXE")) TaskExec(u, "", SW_SHOW);
-      else if (werkzeug(p, "RD2.INI") && (n = ProfileGetInt(p, "System", "Installieren", 0)) >= 1 && n <= 2 && werkzeug(u, "INSTALL.EXE"))
-          { ProfileSetStr(p, "System", "Installieren", "0"); TaskExec(u, n == 2 ? "F" : "", SW_SHOW); }   /* 2: nach RDSYS ohne XMS nur Schlussmeldung (31.10.) */
       if (werkzeug(p, "RD2.INI") && ProfileGetStr(p, "System", "GrafikAlt", "", u, 4) && werkzeug(u, "OPTIONEN.EXE")) TaskExec(u, "B", SW_SHOW); }   /* neue Grafik: "Behalten?" */
     if (klang0) SndSystem("START");
     dbg("bereit");
