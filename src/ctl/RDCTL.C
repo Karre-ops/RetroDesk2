@@ -719,7 +719,7 @@ static void seite(HWND h, WORD nr)
         for (i = 0; i < n; i++) if (stil(k[i], WS_SEITE)) { ShowWindow(k[i], SW_STILL); DestroyWindow(k[i]); k[i] = 0; }
         InvalidateRect(h, 0, TRUE); UpdateWindow(h);
         elemente(h, v, inst, WS_SEITE);
-        for (i = 0; i < n; i++) if (k[i] && TYP(k[i]) != T_REG) SetWindowData(k[i], WD_ZORDER, 0);   /* Tab-Reihenfolge: Register, Seite, Knoepfe */
+        for (i = 1; i < n; i++) if (k[i]) SetWindowData(k[i], WD_ZORDER, 0);   /* Tab-Reihenfolge: erstes Element (Register, Liste), Seite, Knoepfe */
         MemUnlock(r);
         if (!GetFocus()) SendMessage(h, M_SETFOCUS, 0, 0);
     }

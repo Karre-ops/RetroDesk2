@@ -417,12 +417,13 @@ static void install2(void)
     c = DlgChecked(dl, ID_CFG) ? config() : -2;
     CursorBusy(FALSE);
     SendMessage(DlgItem(dl, ID_BALKEN), C_SETPOS, 0, 4L * TEIL);   /* fertig: Balken ganz voll */
-    cpy(z2, ziel); cat(z2, "RD2.STA"); FileDelete(z2);   /* alter Fensterzustand der vorigen Installation weg */
-    cpy(z2, ziel); cat(z2, "RD.EXE"); FileDelete(z2);    /* alter Kern (bis 12.11.2026 RD.EXE, jetzt RD2.EXE) */
+    { static const char *const weg[] = { "RD2.STA", "RD.EXE", "ZENTRALE.EXE" };   /* alter Fensterzustand, alter Kern (bis 12.11.2026), altes Optionen-Fenster (bis 24.12.2026) */
+      for (n = 0; n < 3; n++) { cpy(z2, ziel); cat(z2, weg[n]); FileDelete(z2); } }
     cpy(pfad, ziel); cat(pfad, "PAPIERK.EXE");    /* Papierkorb auf den Schreibtisch (nur neue PROGRAMM.LST) */
     cpy(z2, ziel); cat(z2, "PROGRAMM.LST");
-    if (gibts(pfad) && !gibts(z2)) { ProfileSetStr(z2, "Papierk", "Datei", pfad); ProfileSetStr(z2, "Papierk", "Schreibtisch", "1");
-        cpy(pfad, ziel); cat(pfad, "ZENTRALE.EXE"); if (gibts(pfad)) { ProfileSetStr(z2, "Optionen", "Datei", pfad); ProfileSetStr(z2, "Optionen", "Schreibtisch", "1"); } }
+    n = !gibts(z2); if (n && gibts(pfad)) { ProfileSetStr(z2, "Papierk", "Datei", pfad); ProfileSetStr(z2, "Papierk", "Schreibtisch", "1"); }
+    cpy(pfad, ziel); cat(pfad, "OPTIONEN.EXE");
+    if (gibts(pfad)) { ProfileSetStr(z2, "Optionen", "Datei", pfad); if (n) ProfileSetStr(z2, "Optionen", "Schreibtisch", "1"); }   /* vorhandene Liste: nur der neue Name */
     cpy(t, StrGet(hi, 11)); zahl(t, ndat); cat(t, StrGet(hi, nfehl ? 12 : 20));
     if (c == 1) cat(t, StrGet(hi, 19)); else if (c == 3) cat(t, StrGet(hi, 21)); else if (c == 0 || c == -1) cat(t, StrGet(hi, 22));
     text(t);

@@ -76,7 +76,7 @@ RD2AVERW.EXE    25600   32   N  Softwareverwaltung: RDP-Pakete (ZIP mit INSTALL.
 GRUSS.RDP        8192    0   L  Beispielpaket fuer die Softwareverwaltung (HALLO als GRUSS, apps/averw/beispiel, 08.12.2026)
 TASKMAN.EXE      4096    8   P  Zubehoer Taskmanager: Ladeblock, RAM und Swap aktuell/Puffer/frei (1s), Beenden; weiter 3 Cluster
 PAPIERK.EXE      6144    8   P  Zubehoer Papierkorb (RD-Menue): X:\PAPIERK\PAPIERK.LST, wiederherstellen/loeschen/leeren, 8 KB Tabelle beim Lauf
-OPTIONEN.EXE    21504 16.75   P  (17.12.: 21 KB Datei: Register statt Reiter in jeder Vorlage)  (24.11.2026: 25 KB fuer Karte Drucker, Dialog 18 DE/EN) (31.10.: 21 KB Datei, RDKEYB-Zeile wird auch ohne Aenderung gerichtet) (31.10.: 16 KB fuer Belegungsliste *.KBD) (30.10.: 15 KB Speicher fuer 16 Grafikarten) Optionen (30.10.: 20 KB fuer CGA-Farbe und Schreibtischfarbe, 16 Farbnamen DE/EN): Karteikarten Grafik, Klang, Maus, Tastatur, Schoner, System (29.10.: +12 KB fuer alle Einstellungen, 12 Kartendialoge DE/EN, Grafik sofort mit Rueckfrage "Behalten?" 15 s, Maus- und Schonerdialog hierher; beim Lauf 24 KB Puffer fuer CONFIG.SYS/AUTOEXEC.BAT, nur solange offen); 12.11.2026: eigenes Symbol
+OPTIONEN.EXE    28672   20   P  Optionen: ein Fenster, sieben Bereiche mit allen Einstellungen (24.12.2026; ersetzt Karteikarten 21 KB und ZENTRALE.EXE 12 KB). Beim Lauf dazu 24 KB Puffer fuer CONFIG.SYS/AUTOEXEC.BAT, nur solange offen
 HALLO.EXE        4096    0   T  SDK-Beispiel in C (Quelle auf Diskette 4, test/pascal.sh)
 LEER.EXE         2048    0   T  Testprogramm Phase 1 (faellt spaeter weg)
 SYSTEST.EXE      2048    0   T  Testprogramm SysInfo (API 2.3, 19.11.2026), test/sysinfo.sh
@@ -124,7 +124,6 @@ CDSPIEL.EXE      8192   12   P  CD-Spieler (Musik-CDs) und Auswerfen, sdk/CD.C (
 RDCD.COM        11264    0   P  CD-ROM-Treiber (ATAPI, ISO 9660, Musik, ersetzt MSCDEX), resident ca. 19 KB, nur mit CD-Laufwerk geladen (22.12.2026)
 RDVOLL.MOD       7168   12   P  Vollbild 2D (ScreenOpen, ScreenSprite, ScreenFlip ...) ueber den Kartentreiber oder in Software; nur waehrend des Vollbilds geladen (22.12.2026)
 RDHW.MOD         7168   10   P  Hardwareverwaltung: TREIBER.LST lesen, Bedingungen, pruefe(), Installieren/Entfernen (H4, 21.12.2026)
-ZENTRALE.EXE    12288   12   P  Optionen-Fenster: sieben Bereiche, startet die Programme dazu (22.12.2026)
 HWVERW.EXE      12288   16   P  Hardwareverwaltung: erkennen, installieren, entfernen, Modus der Karte (H4, 21.12.2026)
 RDFDISK.EXE     40960    0   P  Partitionieren (GPL v2, aus Free FDISK)
 RDFORMAT.EXE    73728    0   P  Formatieren Disketten und Festplatte: FreeDOS FORMAT 0.92a (GPL v2) mit RD2-Oberflaeche; englische FreeDOS-Texte bleiben fuers Protokoll (24.10., Karsten: Option 1, 72 KB)

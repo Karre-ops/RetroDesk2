@@ -87,6 +87,11 @@ nach den sichtbaren, text = Spalten durch Tabulator getrennt. Nachrichten
 TA_*, BA_*, LE_* in RD2.H, Beispiel \SDK\BEISPIEL\MEHR.ZIP (LISTTEST.C). Braucht
 RDLISTE.MOD (Netzdiskette).
 
+Sanduhr (24.12.2026): Holt das vordere Programm 0,5 s lang keine Nachricht
+ab, zeigt RD2 sie von selbst, ebenso beim Programmstart. Wer vorher weiss, dass
+es dauert, ruft CursorBusy(TRUE), dann steht sie sofort; danach
+CursorBusy(FALSE). Lange Schleifen: PeekMessage holt ab und haelt sie weg.
+
 Karteikarten (17.12.2026, API 2.6): REGISTER "Eins|Zwei|Drei" in einem
 Rahmendialog mit OK und Abbrechen; je Karte ein eigener DIALOG nur mit dem
 Inhalt. Bei M_INITDIALOG und bei M_COMMAND mit N_SELECT vom Register
@@ -314,7 +319,7 @@ Musik, 9..17 bleiben frei fuer Effekte.
 Das Programm zeichnet jede Seite mit den normalen GDI-Funktionen in einen
 Drucker-DC; RD2 rastert sie in Baendern und schickt sie an den Treiber aus
 RD2.INI [Drucker] (EPSON9 9 Nadeln, ESCP24 24 Nadeln/ESC/P2, PCL HP LaserJet
-und DeskJet; Auswahl in Optionen, Karte Drucker).
+und DeskJet; Auswahl in Optionen > Drucker).
   static PRNJOB j;  j.groesse = sizeof j; j.name = "Brief"; j.kopien = 1;
   j.flags = PJ_DIALOG;                 Druckdialog zeigen (Drucker, Kopien)
   dc = PrnOpen(fenster, &j);           0 = Fehler/Abbruch, LastError
@@ -349,7 +354,7 @@ SideWinder 3D Pro und Precision Pro werden von selbst erkannt (digital, ab
 386) und kalibrieren sich selbst; JoyRead liefert bei ihnen x, y und zwei
 Tasten. Der erste Aufruf sucht und dauert bis zu 0,2 s, danach hoechstens 1 ms
 (gesperrte Interrupts), neue Werte kommen alle 14 ms. JoyCalibrate(0) sucht neu.
-Kalibrierung und vier Achsen: JOYSTICK.EXE (Optionen > Maus), RD2.INI
+Kalibrierung und vier Achsen: JOYSTICK.EXE (Optionen > Eingabe), RD2.INI
 [Joystick] A0=..A3=, Vier=1. RD2/32: dieselben Funktionen (RD32.MOD).
 
 5f. FM-Klang (AdLib, OPL2/OPL3)

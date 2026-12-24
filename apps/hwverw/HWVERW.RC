@@ -1,10 +1,7 @@
 ; Ressourcen fuer HWVERW.EXE (Hardwareverwaltung, docs/HARDWARE.md, H4, 21.12.2026)
 SPRACHE DE
 TEXTE
-  1 "Hardware"
-  2 "32 Bit, 16,7 Mio."
-  3 "256 Farben"
-  4 "16 Bit, 65.536 Farben"
+  1 "Neue Hardware suchen"
   5 "Dieser Treiber bleibt: er ist gewÑhlt oder ein Grundtreiber."
   6 "RD2 startet dazu neu. Danach kînnen Sie die Einstellung behalten oder zurÅckholen."
   7 "Das ging nicht. Liegt der Treiber in der Quelle, ist der DatentrÑger voll oder schreibgeschÅtzt?"
@@ -27,15 +24,13 @@ TEXTE
  24 "Maus"
  25 "Netz"
  26 "Joystick"
- 27 "Modus gibt es nur bei einem installierten Kartentreiber."
- 28 "15 Bit, 32.768 Farben, 3D im Fenster"
  29 "3D-Karte"
  30 "GewÑhlt. Gilt ab dem nÑchsten Start eines 3D-Programms."
  31 "%s braucht eine 3D-Grafikkarte."
  32 "In diesem Rechner wurde keine gefunden, die RD2 kennt."
  33 "Gefunden wurde: %s. DafÅr hat RD2 noch keinen Treiber."
  34 "Gefunden wurde: %s. Der Treiber fehlt aber im RD2-Ordner. Er kommt mit der Installation von RD2/32."
- 35 "Gefunden wurde: %s. Sie ist aber abgeschaltet. Hardwareverwaltung îffnen, um sie zu wÑhlen?"
+ 35 "Gefunden wurde: %s. Sie ist aber abgeschaltet. Hardware îffnen, um sie zu wÑhlen?"
  36 "Gefunden wurde: %s. Diese Karte kann nicht: "
  40 "zwei Texturen"
  41 "Stencil"
@@ -46,29 +41,20 @@ TEXTE
  46 "KantenglÑttung"
  47 "WÅrfeltexturen"
 ENDE
-DIALOG 10 "Hardware" 0 0 300 166
+DIALOG 10 "Neue Hardware suchen" 0 0 300 166
   STATIC   "&Quelle:"     -1   8   7  40 10
   EDIT                    50  50   6 170 12
-  BUTTON   "&Erkennen"    51 226   5  66 14
+  BUTTON   "&Suchen"      51 226   5  66 14
   LIST                    41   8  24 284 82 WS_VSCROLL
   STATIC   ""             42   8 110 284 20
-  CHECK    "&Alle zeigen" 55   8 132 100 10
+  CHECK    "&Alle Treiber zeigen" 55   8 132 100 10
   BUTTON   "&Installieren" 52   8 146  66 14
   BUTTON   "E&ntfernen"   53  80 146  66 14
-  BUTTON   "&Modus..."    54 152 146  66 14
   BUTTON   "Schlie·en"     2 226 146  66 14
-ENDE
-DIALOG 11 "Modus" 0 0 200 130
-  LIST                    41   8   6 184 92 WS_VSCROLL
-  BUTTON   "ö&bernehmen"   1  20 108  76 14
-  BUTTON   "Abbrechen"     2 104 108  76 14
 ENDE
 SPRACHE EN
 TEXTE
-  1 "Hardware"
-  2 "32 bit, 16.7M colours"
-  3 "256 colours"
-  4 "16 bit, 65,536 colours"
+  1 "Find new hardware"
   5 "This driver stays: it is selected or a base driver."
   6 "RD2 restarts for this. Afterwards you can keep the setting or go back."
   7 "That did not work. Is the driver in the source, is the disk full or write-protected?"
@@ -91,8 +77,6 @@ TEXTE
  24 "Mouse"
  25 "Network"
  26 "Joystick"
- 27 "Mode is only available for an installed card driver."
- 28 "15 bit, 32,768 colours, 3D in windows"
  29 "3D card"
  30 "Selected. Applies when the next 3D program starts."
  31 "%s needs a 3D graphics card."
@@ -110,20 +94,14 @@ TEXTE
  46 "anti-aliasing"
  47 "cube maps"
 ENDE
-DIALOG 10 "Hardware" 0 0 300 166
+DIALOG 10 "Find new hardware" 0 0 300 166
   STATIC   "&Source:"     -1   8   7  40 10
   EDIT                    50  50   6 170 12
-  BUTTON   "&Detect"      51 226   5  66 14
+  BUTTON   "&Find"        51 226   5  66 14
   LIST                    41   8  24 284 82 WS_VSCROLL
   STATIC   ""             42   8 110 284 20
-  CHECK    "Show &all"    55   8 132 100 10
+  CHECK    "Show &all drivers"    55   8 132 100 10
   BUTTON   "&Install"     52   8 146  66 14
   BUTTON   "&Remove"      53  80 146  66 14
-  BUTTON   "&Mode..."     54 152 146  66 14
   BUTTON   "Close"         2 226 146  66 14
-ENDE
-DIALOG 11 "Mode" 0 0 200 130
-  LIST                    41   8   6 184 92 WS_VSCROLL
-  BUTTON   "&Apply"        1  20 108  76 14
-  BUTTON   "Cancel"        2 104 108  76 14
 ENDE

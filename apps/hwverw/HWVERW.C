@@ -1,8 +1,8 @@
-/* HWVERW.C - Hardwareverwaltung (HWVERW.EXE, docs/HARDWARE.md, H4, 21.12.2026). Optionen > System > Hardware erkennen.
+/* HWVERW.C - Hardwareverwaltung (HWVERW.EXE, docs/HARDWARE.md, H4, 21.12.2026). Optionen > System > Neue Hardware suchen.
  * Zeigt, was RDHW.MOD aus TREIBER.LST erkennt: Grafik, Klang, Drucker, je mit Zustand (gefunden, installiert, gewaehlt).
  * Installieren kopiert den Treiber aus der Quelle (Treiberdiskette, CD, Ordner) und traegt ihn in RD2.INI ein; bei Grafik
- * startet RD2 neu und fragt danach "Behalten?" (OPTIONEN.EXE B). Modus... waehlt den Modus eines Kartentreibers
- * (16 und 32 Bit gibt es nur so). Entfernen loescht einen Treiber, der nicht gewaehlt und kein Grundtreiber ist.
+ * startet RD2 neu und fragt danach "Behalten?" (OPTIONEN.EXE B). Aufloesung und Farben stehen in den Optionen (24.12.2026).
+ * Die Liste zeigt nur, was im Rechner steckt und einen Treiber braucht; "Alle Treiber zeigen" den Rest. Entfernen loescht einen Treiber, der nicht gewaehlt und kein Grundtreiber ist.
  * Befehlszeile fuer Tests: "T": erkennen und alles auf COM1, "I<DATEI>": installieren, "E<DATEI>": entfernen,
  * "b<PROGRAMM>": was an 3D fehlt; "M<DATEI>": Modi zeigen, "S<DATEI> <WxHxB>": Modus setzen; jeweils optional " Q<quelle>" dahinter.
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
@@ -13,7 +13,6 @@
 #define ID_SUCHEN 51
 #define ID_INST   52
 #define ID_WEG    53
-#define ID_MODUS  54
 #define ID_ZALLE   55
 #define ID_LISTE  41
 #define ID_TEXT   42
@@ -48,7 +47,16 @@ static void zeile(char *t, WORD i)                /* Liste: hoechstens 32 Zeiche
     *t++ = (char)((f->inst & HI_GEWAEHLT) ? '*' : (f->inst & HI_DATEI) ? '+' : f->status == HS_DA ? '>' : ' ');
     *t++ = ' ';
     t = kopie(t, StrGet(hi, (WORD)(f->bereich == HB_3D ? 29 : 20 + (f->bereich < 7 ? f->bereich : 0)))); *t++ = ':'; *t++ = ' ';
-    kopie(t, f->name);
+    kopie(t, f->status == HS_DA && f->text[0] && f->bereich == HB_GRAFIK ? f->text : f->name);   /* "S3 Trio64V+ 2 MB" statt der Liste aller Chips */
+}
+static BYTE zeigen(HWFUND *f)                     /* gehoert der Eintrag in die kurze Liste? */
+{
+    WORD i;
+    if (alle || (f->inst & HI_GEWAEHLT)) return 1;
+    if (f->status != HS_DA || ((f->flags & HF_GRUND) && f->bereich != HB_3D)) return 0;
+    if (f->bereich != HB_GRAFIK || gleich(f->schluessel, "Karte")) return 1;
+    for (i = 0; i < nf; i++) if (fu[i].bereich == HB_GRAFIK && fu[i].status == HS_DA && gleich(fu[i].schluessel, "Karte")) return 0;   /* Karte mit eigenem Treiber: kein EGA, VGA daneben */
+    return 1;
 }
 static void fuellen(HWND d)
 {
@@ -57,9 +65,10 @@ static void fuellen(HWND d)
     SendMessage(l, L_CLEAR, 0, 0); nz = 0;
     for (b = 1; b < 8; b++)                       /* nach Bereich, darin wie in TREIBER.LST (nach Dateiname) */
         for (i = 0; i < nf; i++)
-            if (fu[i].bereich == b && (alle || fu[i].status == HS_DA || fu[i].inst || fu[i].erkennung == HE_HAND))
+            if (fu[i].bereich == b && zeigen(&fu[i]))
                 { zeile(t, i); SendMessage(l, L_ADD, 0, (DWORD)(LPSTR)t); zu[nz++] = i; }
     DlgSetText(d, ID_TEXT, StrGet(hi, (WORD)(nf ? 11 : 12)));
+    EnableWindow(DlgItem(d, ID_WEG), alle);
     if (nz) SendMessage(l, L_SETSEL, 0, 0);
 }
 static WORD gewaehlt(HWND d) { WORD i = (WORD)SendMessage(DlgItem(d, ID_LISTE), L_GETSEL, 0, 0); return i < nz ? zu[i] : 0xFFFF; }
@@ -77,14 +86,6 @@ static void zeige(HWND d, WORD i)                 /* Zustand des gewaehlten Eint
 }
 static void neustart(void) { if (test) { DbgPrint("HWVERW: Neustart"); return; } RunDos("", "", RD_DOS_NEU); }
 static void melde(const char *was, WORD e) { char *p = kopie(z, "HWVERW: "); p = kopie(p, was); p = kopie(p, " "); zahl(p, e); DbgPrint(z); }
-/* Modus in km, der vorausgewaehlt wird: der eingestellte, sonst der erste mit 15 Bit (ViRGE: 3D auch im Fenster im Chip), sonst der erste */
-static WORD vorwahl(void)
-{
-    char t[16], a[16]; WORD k, v = 0xFFFF;
-    ProfileGetStr(ini, "System", "Modus", "", a, sizeof a);
-    for (k = 0; k < nk; k++) { wxh(t, k); if (gleich(t, a)) return k; if (v == 0xFFFF && km[k].bpp == 15) v = k; }
-    return v == 0xFFFF ? 0 : v;
-}
 static void installieren(HWND d, WORD i)
 {
     WORD e; HWFUND *f; BYTE neu;
@@ -132,30 +133,11 @@ static void modus_setzen(HWND d, WORD k)          /* k: Index in km */
     if (test) { kopie(kopie(z, "HWVERW: Modus "), t); DbgPrint(z); }
     neustart();
 }
-static BOOL RDCALLBACK mproc(HWND d, WORD msg, WORD p1, DWORD p2)
+static void modus(WORD i)                         /* Modi eines Kartentreibers, nur Test */
 {
-    WORD i; char t[40], *p; HWND l;
-    if (msg == M_INITDIALOG) {
-        l = DlgItem(d, ID_LISTE);
-        for (i = 0; i < nk; i++) {
-            p = zahl(t, km[i].w); *p++ = 'x'; p = zahl(p, km[i].h); p = kopie(p, ", ");
-            kopie(p, StrGet(hi, (WORD)(km[i].bpp == 8 ? 3 : km[i].bpp == 15 ? 28 : km[i].bpp == 16 ? 4 : 2)));
-            SendMessage(l, L_ADD, 0, (DWORD)(LPSTR)t);
-        }
-        if (nk) SendMessage(l, L_SETSEL, vorwahl(), 0);
-        return FALSE;
-    }
-    if (msg != M_COMMAND) return FALSE;
-    i = (WORD)SendMessage(DlgItem(d, ID_LISTE), L_GETSEL, 0, 0);
-    if ((p1 == ID_LISTE && (HIWORD(p2) == N_DBLCLK || HIWORD(p2) == N_ENTER)) || p1 == ID_OK) { modus_setzen(d, i); DialogEnd(d, ID_OK); return TRUE; }
-    return FALSE;
-}
-static void modus(HWND d, WORD i)
-{
-    if (i >= nf || !gleich(fu[i].schluessel, "Karte") || !(fu[i].inst & HI_DATEI)) { if (!test) MsgBox(d, StrGet(hi, 27), StrGet(hi, 1), MB_OK | MB_INFO); return; }
+    if (i >= nf || !gleich(fu[i].schluessel, "Karte") || !(fu[i].inst & HI_DATEI)) return;
     nk = modi(fu[i].datei, km, MMAX);
-    if (test) { WORD k; for (k = 0; k < nk; k++) { wxh(kopie(z, "HWVERW: Modus da "), k); DbgPrint(z); } return; }
-    DialogRun(hi, 11, d, mproc, 0);
+    { WORD k; for (k = 0; k < nk; k++) { wxh(kopie(z, "HWVERW: Modus da "), k); DbgPrint(z); } }
 }
 static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
 {
@@ -166,7 +148,6 @@ static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
     case ID_SUCHEN: DlgGetText(d, ID_QUELLE, quelle, sizeof quelle); { BYTE ok = laden(d); fuellen(d); if (!ok) DlgSetText(d, ID_TEXT, StrGet(hi, 12)); } return TRUE;
     case ID_INST: installieren(d, gewaehlt(d)); return TRUE;
     case ID_WEG: entfernen(d, gewaehlt(d)); return TRUE;
-    case ID_MODUS: modus(d, gewaehlt(d)); return TRUE;
     case ID_ZALLE: alle = (BYTE)!alle; DlgCheck(d, ID_ZALLE, alle); fuellen(d); return TRUE;
     }
     return FALSE;
@@ -200,7 +181,7 @@ static void testlauf(LPCSTR cmd)
     i = finde(arg);
     if (op == 'I') installieren(0, i);
     if (op == 'E') entfernen(0, i);
-    if (op == 'M') modus(0, i);
+    if (op == 'M') modus(i);
     if (op == 'S') { nk = i < nf ? modi(fu[i].datei, km, MMAX) : 0; for (k = 0; k < nk; k++) { wxh(z, k); if (gleich(z, arg2)) break; } if (k < nk) modus_setzen(0, k); else DbgPrint("HWVERW: Modus fehlt"); }
     DbgPrint("HWVERW: Ende");
 }

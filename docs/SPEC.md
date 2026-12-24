@@ -224,6 +224,7 @@ weder formatieren noch löschen.
 - Seit API 2.6: `FileType` nennt Typ (`SYM_*`) und Programm zu einer Datei, eigene Zuordnungen in `RD2.INI [Dateitypen]`; Schreibtisch und Programme führen keine eigenen Listen von Endungen mehr.
 - Seit API 2.6: `FileIcon` zeichnet das Symbol einer Datei groß (32 x 32) oder klein (`FI_KLEIN`), Code in `RDSYMB.MOD`. Der Kern lädt seitdem bis zu 16 Module zugleich (vorher 12).
 - Seit API 2.6: `TABELLE`, `BAUM` und `LEISTE` in `RDLISTE.MOD` (verwerfbar, nur bei Bedarf geladen), siehe `docs/LISTEN.md`. Neue Programme bauen Listen nicht mehr selbst.
+- Sanduhr (24.12.2026): `task_tick` zählt die Takte, in denen das vordere Programm bereit ist, aber keine Nachricht holt; `fetch` setzt den Zähler zurück. Ab 37 Takten (0,5 s) ruft der Kern `k_wnd(6, ...)` (RDUSER wählt die Form) und `k_mausget(0)` (RDGDI zeichnet sie), auch mitten in DOS-Aufrufen. `task_load` setzt den Zähler kurz vor die Grenze, damit sie beim Programmstart sofort kommt. Zeichnet RDGDI gerade, versucht es der nächste Takt. Ohne Zeitscheiben (kooperativ) und ohne Maus gibt es sie nicht. Test `test/sanduhr.sh`.
 - Seit API 2.6: `REGISTER` (Karteikarten, in RDCTLX) und `DM_SEITE` (17.12.2026). Ein Rahmendialog mit Register und Knöpfen bleibt stehen, je Karte gibt es eine Vorlage nur mit dem Inhalt; `DM_SEITE` mit `p1` = Dialognummer tauscht die Elemente mit `WS_SEITE` aus. OPTIONEN und RDNET arbeiten so.
 - Gezeichnet wird nur, was sich ändert (17.12.2026): Liste die betroffenen Zeilen (Rollen per `ScrollWindow`), Eingabefeld ab der geänderten Stelle, Knopf nur die Umkehrung, Optionsfeld nur den Kreis, Fortschritt nur die Differenz. Die Klassen füllen ihren Grund selbst (`RD_NOBG`), außer `GROUP` und dem Dialog. Listen zeigen nur ganze Zeilen.
 - Tempo auf XT-Niveau misst `test/fenbench.sh` (DOSBox, 8086 mit 315 Takten je ms, CGA | Hercules | VGA s/w).
@@ -314,7 +315,7 @@ Sprache=DE
 Systemklang=1
 [Joystick]          ; JOYSTICK.EXE: A0=..A3= klein,mitte,gross je Achse, Vier=1 ein Joystick mit vier Achsen
 
-[Drucker]           ; OPTIONEN, Karte Drucker
+[Drucker]           ; OPTIONEN, Bereich Drucker
 Treiber=ESCP24      ; EPSON9 (9 Nadeln), ESCP24 (24 Nadeln, ESC/P2), PCL (HP PCL 3/5)
 Port=1              ; 1, 2 = LPT1/LPT2, 0 = Datei (Datei=Pfad, sonst DRUCK.PRN)
 Entwurf=0           ; 1 = Entwurf: 60/120/150 dpi statt 120/180/300

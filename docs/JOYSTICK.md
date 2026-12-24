@@ -14,7 +14,7 @@ Stand 16.12.2026. Joysticks am Gameport (15-polig, Adresse 201h). USB-Joysticks 
 
 ## Benutzen
 
-**Optionen → Maus → „Joystick…“** zeigt, welcher Joystick erkannt wurde, dazu Lage, Regler und Tasten.
+**Optionen → Eingabe → „Joystick…“** zeigt, welcher Joystick erkannt wurde, dazu Lage, Regler und Tasten.
 
 - **Kalibrieren** (nur analog): Knüppel loslassen, Weiter, in alle Richtungen bis zum Anschlag bewegen, Weiter. Die Werte
   stehen in `RD2.INI` unter `[Joystick]` und gelten für alle RD2-Programme. SideWinder kalibrieren sich selbst.
@@ -27,7 +27,7 @@ Gesucht: SideWinder 3D Pro oder Precision Pro an einem Rechner ab 486 mit Gamepo
 
 1. Branch `Dateimanager` bauen (siehe README) und RD2 von dem damit erzeugten Diskettensatz installieren oder aktualisieren.
    Nur `JOYSTICK.EXE` zu kopieren reicht nicht, es braucht den neuen Kern (ab API 2.5). `JOYSTICK.EXE` liegt auf der Netzdiskette.
-2. Joystick an den Gameport stecken, **Optionen → Maus → „Joystick…“** öffnen.
+2. Joystick an den Gameport stecken, **Optionen → Eingabe → „Joystick…“** öffnen.
 3. Steht oben das richtige Modell?
 4. Alles einmal bewegen: Knüppel, Drehgriff, Schub, Rundblick und jede Taste. Laufen Ruder und Schub in die richtige
    Richtung? Passen Rundblick und Tastennummern?

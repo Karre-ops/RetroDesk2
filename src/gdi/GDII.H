@@ -24,8 +24,8 @@ typedef struct {
     short cx, cy;
 } DCX;
 /* Export 0x3C + 8: gemeinsame Daten RDGDI/RDUSER. kclip = 1 nach Clip-Aenderung, zb = Zeigerbild
-   (32 Bytes UND, 32 Bytes XOR), hx/hy = Hotspot. Neu zeigen: GetPixel am Zeiger (nimmt ihn weg, danach kommt er mit zb wieder) */
-typedef struct { BYTE kclip, zneu, hx, hy; const BYTE FAR *zb; BYTE kopie; } GK;   /* kopie: BitBlt Schirm auf Schirm, 0 nein, 1 jede Lage, 8 nur gleicher Versatz im Byte (18.12.2026) */
+   (32 Bytes UND, 32 Bytes XOR), hx/hy = Hotspot. */
+typedef struct { BYTE kclip, zneu, hx, hy; const BYTE FAR *zb; BYTE kopie; WORD (RDAPI *zeig)(WORD FAR *); } GK;   /* zeig(0): Zeiger sofort neu zeigen, Interrupts gesperrt (24.12.2026); kopie: BitBlt Schirm auf Schirm, 0 nein, 1 jede Lage, 8 nur gleicher Versatz im Byte (18.12.2026) */
 typedef struct {
     short ox, oy;                                 /* Ursprung des DC */
     BYTE  brnone;                                 /* Pinsel "keiner" */

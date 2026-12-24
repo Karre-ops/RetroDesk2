@@ -693,7 +693,7 @@ static void installieren(void)
     if (z[0]) { startfaehig('C', y + 4, ziel); remove(z); }   /* G24: nur C: startet (aktive Partition der 1. Platte) */
     sprintf(nach, "%sRD2.INI", ziel);
     sprintf(z, "%sPAPIERK.EXE", ziel);           /* Papierkorb-Symbol auf den Schreibtisch (nur neue PROGRAMM.LST) */
-    if (gibts(z)) { FILE *f; sprintf(z, "%sPROGRAMM.LST", ziel); if (!gibts(z) && (f = fopen(z, "w")) != NULL) { fwrite(buf, 1, sprintf(buf, "[Papierk]\nDatei=%sPAPIERK.EXE\nSchreibtisch=1\n", ziel), f); sprintf(z, "%sZENTRALE.EXE", ziel); if (gibts(z)) fwrite(buf, 1, sprintf(buf, "[Optionen]\nDatei=%s\nSchreibtisch=1\n", z), f); fclose(f); } }
+    if (gibts(z)) { FILE *f; sprintf(z, "%sPROGRAMM.LST", ziel); if (!gibts(z) && (f = fopen(z, "w")) != NULL) { fwrite(buf, 1, sprintf(buf, "[Papierk]\nDatei=%sPAPIERK.EXE\nSchreibtisch=1\n", ziel), f); sprintf(z, "%sOPTIONEN.EXE", ziel); if (gibts(z)) fwrite(buf, 1, sprintf(buf, "[Optionen]\nDatei=%s\nSchreibtisch=1\n", z), f); fclose(f); } }
     strcpy(ini, nach);
 }
 

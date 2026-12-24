@@ -562,7 +562,7 @@ static void prgladen(void)                        /* PROGRAMM.LST lesen, Menue P
     npm = ndm = 0;
     for (i = 0; i < nprg; i++) {                  /* Papierkorb steht im RD-Menue (Symbol bleibt) */
         BYTE r, *z; WORD id;
-        if (muell(i) || istprg(i, "ZENTRALE.EXE")) continue;   /* beide stehen im RD-Menue */
+        if (muell(i) || istprg(i, zn[3])) continue;   /* beide stehen im RD-Menue */
         r = rd2prg(prg[i]); z = r ? &npm : &ndm; id = (r ? CM_PRG : CM_DPRG) + *z;   /* RD2-Programm: eigenes Menue */
         t[0] = '&'; t[1] = (char)(*z < 9 ? '1' + *z : 'A' + *z - 9); t[2] = ' '; scpy(t + 3, prgn[i], sizeof t - 3);
         (r ? pm : dm)[*z] = (BYTE)i; (*z)++; MenuText(mbar, id, t);
@@ -1010,7 +1010,7 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
         else if (p1 == CM_PWEG && lsel >= nlw) pdesk(prgn[psy[lsel - nlw]], 0);
         else if (p1 == CM_FDISK) einrichten();
         else if (p1 >= CM_ZUB && p1 < CM_ZUB + 17) { char p[80];
-            if (p1 == CM_ZUB + 3 && werkzeug(p, "ZENTRALE.EXE")) starten(p); else if (werkzeug(p, zn[p1 - CM_ZUB])) starten(p); }
+            if (werkzeug(p, zn[p1 - CM_ZUB])) starten(p); }
         else if (p1 == CM_SYMB || p1 == CM_LISTE) ansicht(p1 == CM_LISTE);
         else if (p1 >= CM_SORT && p1 < CM_SORT + 4) sortwahl((BYTE)(p1 - CM_SORT));
         else if (p1 == CM_VERST) { verst ^= 1; MenuCheck(mord, CM_VERST, verst); dbgh("versteckte", verst); alle_neu(); }
@@ -1073,7 +1073,7 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
       MenuEnable(msys, CM_ZUB + 13, werkzeug(u, "RDEDIT.EXE"));     /* Editor liegt auf der Programmdiskette */
       MenuEnable(msys, CM_ZUB + 14, werkzeug(u, "RD2AVERW.EXE"));   /* Softwareverwaltung (RDP-Pakete, 08.12.2026) */
       MenuEnable(msys, CM_ZUB + 15, un && werkzeug(u, "RDUSB.EXE"));   /* USB-Sticks suchen (09.12.2026) */
-      if (werkzeug(u, "ZENTRALE.EXE")) { MenuText(msys, CM_ZUB + 14, 0); MenuText(msys, CM_ZUB + 15, 0); }   /* steht im Optionen-Fenster (22.12.2026) */
+      if (werkzeug(u, zn[3])) { MenuText(msys, CM_ZUB + 14, 0); MenuText(msys, CM_ZUB + 15, 0); }   /* steht im Optionen-Fenster (22.12.2026) */
       { WORD k = nlw; while (k && lt[k - 1] != DT_CDROM) k--; if (!k || !werkzeug(u, zn[16])) MenuText(msys, CM_ZUB + 16, 0); }   /* CD-Spieler nur mit CD-Laufwerk (22.12.2026) */
       if ((si.home[0] | 0x20) >= 'c') MenuText(msys, CM_ZUB + 12, 0);   /* Installation: nur von Diskette sichtbar */
       if (fweiter) ;                              /* Formatieren laeuft weiter, INSTALL kommt danach von RDFORMAT */

@@ -170,7 +170,8 @@ static void mkbrush(DCX *d)
  * weg (ex). Ereignisse sammelt ein Ring, der Kern holt sie mit g_MausHole ab. */
 static const BYTE cmb[64] = { 0x7F,0xFF,0x3F,0xFF,0x1F,0xFF,0x0F,0xFF,0x07,0xFF,0x03,0xFF,0x01,0xFF,0x00,0xFF,0x00,0x7F,0x00,0x3F,0x01,0xFF,0x10,0xFF,0x30,0xFF,0x78,0x7F,0xF8,0x7F,0xFC,0xFF,
                                0x00,0x00,0x00,0x00,0x40,0x00,0x60,0x00,0x70,0x00,0x78,0x00,0x7C,0x00,0x7E,0x00,0x7F,0x00,0x7C,0x00,0x6C,0x00,0x46,0x00,0x06,0x00,0x03,0x00,0x03,0x00,0x00,0x00 };
-static GK gk = { 1, 0, 0, 0, cmb, 0 };               /* kclip: Ursprung/Clip/Treiber geaendert */
+WORD RDEXPORT g_MausHole(WORD FAR *e);
+static GK gk = { 1, 0, 0, 0, cmb, 0, g_MausHole };               /* kclip: Ursprung/Clip/Treiber geaendert */
 #define kclip gk.kclip
 static SYSINFO si;
 static BYTE maus, con, cvis;
@@ -207,11 +208,17 @@ static void zhin(void)                            /* Zeiger an (mx, my) zeichnen
     con = 1;
     drv->cursor(zx, zy, gk.zb);
 }
+static void zneu(void) { zweg(); zspaet = 0; zhin(); }
 /* Zeichenaufruf beruehrt l..r-1, t..b-1 (Geraetekoordinaten). Waagrecht mit Rand: die Treiber sichern unter dem
    Zeiger ganze Bytes (x & ~7, 24 Punkte), sonst kaeme dort spaeter altes Bild zurueck (16.12.2026) */
 static void ex(short l, short t, short r, short b)
 {
     if (con && dv == drv && l < zx + 24 && r > zx - 8 && t < zy + zh && b > zy) zweg();
+}
+static void mein(BYTE art, BYTE taste)            /* Ereignis in den Ring, voll: verloren */
+{
+    volatile MEV *e = &mq[mqs & 15];
+    if ((BYTE)(mqs - mqk) < 16) { e->art = art; e->taste = taste; e->x = mx; e->y = my; mqs++; }
 }
 #pragma aux mhandler parm [ax] [bx] [cx] [dx]
 static void __far __loadds mhandler(WORD ev, WORD bt, WORD x, WORD y)
@@ -219,21 +226,14 @@ static void __far __loadds mhandler(WORD ev, WORD bt, WORD x, WORD y)
     WORD i;
     mx = (short)x; my = (short)y; mbt = bt & 0xFF;
     if (ev & 1) moved = 1;
-    if ((ev & 0x80) && (BYTE)(mqs - mqk) < 16) {  /* Mausrad (WheelAPI, BH = Raststufen, + = zum Benutzer hin) */
-        volatile MEV *e = &mq[mqs & 15];
-        e->art = 4; e->taste = (BYTE)(bt >> 8); e->x = (short)x; e->y = (short)y; mqs++;
-    }
+    if (ev & 0x80) mein(4, (BYTE)(bt >> 8));      /* Mausrad (WheelAPI, BH = Raststufen, + = zum Benutzer hin) */
     for (i = 0; i < 3; i++) {                     /* Bits 1/2 links, 3/4 rechts, 5/6 Mitte */
         WORD a = (ev >> (1 + 2 * i)) & 3;
         WORD k;                                   /* a = 3: Druecken und Loslassen in einem Aufruf (kurzer Klick, */
         for (k = 1; k <= 2; k++)                  /* langsamer Rechner/Treiber): beides melden, erst gedrueckt */
-            if ((a & k) && (BYTE)(mqs - mqk) < 16) {
-                volatile MEV *e = &mq[mqs & 15];
-                e->art = (BYTE)(k + 1); e->taste = (BYTE)(i + 1); e->x = (short)x; e->y = (short)y;
-                mqs++;
-            }
+            if (a & k) mein((BYTE)(k + 1), (BYTE)(i + 1));
     }
-    if (!gbusy && (con ? zx != mx - gk.hx || zy != my - gk.hy : zspaet)) { zweg(); zspaet = 0; zhin(); }   /* bewegt: auch mitten im Zeichnen wieder zeigen */
+    if (!gbusy && (con ? zx != mx - gk.hx || zy != my - gk.hy : zspaet)) zneu();   /* bewegt: auch mitten im Zeichnen wieder zeigen */
 }
 static void mausan(void)                          /* Kern hat den Treiber schon gefunden und zurueckgesetzt */
 {
@@ -259,6 +259,7 @@ static void mausaus(void)
 WORD RDEXPORT g_MausHole(WORD FAR *e)
 {
     WORD r = 1;
+    if (!e) { if (gbusy) return 0; if (cvis) zneu(); return 1; }   /* Kern im Zeitgeber, RDUSER (Interrupts gesperrt): Zeiger in neuer Form, 0 = RDGDI zeichnet gerade */
     cli();
     if (zspaet && !gbusy) { zspaet = 0; zhin(); }   /* Programm wartet auf Eingaben: Zeichnen ist fertig */
     if (mqk != mqs) {
@@ -433,22 +434,15 @@ short RDEXPORT g_GetCaps(HDC h, WORD i)
         BMPH FAR *bh = (BMPH FAR *)MemLock(d->bmp); short v = 0;
         if (!bh) return 0;
         if (i == CAPS_W) v = (short)bh->w; else if (i == CAPS_H) v = (short)bh->h;
-        else if (i == CAPS_BPP) v = 1; else if (i == CAPS_FARBEN) v = 2;
-        else if (i == CAPS_TEXTH) v = (short)syshoehe(); else if (i == CAPS_ASPX || i == CAPS_ASPY) v = 100; else if (i == CAPS_TECH) v = 1;
+        else if (i == CAPS_BPP || i == CAPS_TECH) v = 1; else if (i == CAPS_FARBEN) v = 2;
+        else if (i == CAPS_TEXTH) v = (short)syshoehe(); else if (i == CAPS_ASPX || i == CAPS_ASPY) v = 100;
         MemUnlock(d->bmp);
         return v;
     }
-    switch (i) {
-    case CAPS_W: return (short)gm.w;
-    case CAPS_H: return (short)gm.h;
-    case CAPS_BPP: return (short)gm.bpp;
-    case CAPS_FARBEN: return (short)gm.farben;
-    case CAPS_ASPX: return (short)gm.aspx;
-    case CAPS_ASPY: return (short)gm.aspy;
-    case CAPS_DPI: return 72; case CAPS_GFX: return (short)gfxtyp;
-    case CAPS_TEXTH: return (short)syshoehe();
-    default: return 0;
-    }
+    if (i <= CAPS_ASPY) return ((short *)&gm)[i];   /* CAPS_W bis CAPS_ASPY: Reihenfolge wie GFXMODE */
+    if (i == CAPS_DPI) return 72;
+    if (i == CAPS_TEXTH) return (short)syshoehe();
+    return i == CAPS_GFX ? (short)gfxtyp : 0;
 }
 COLOR RDEXPORT g_SetPen(HDC h, COLOR c)        { DCX *d = getdc(h); COLOR o; if (!d) return 0; o = d->pen; if (o != c) { d->pen = c; kdirty = 1; } return o; }
 COLOR RDEXPORT g_SetBrush(HDC h, COLOR c, WORD m) { DCX *d = getdc(h); COLOR o; if (!d) return 0; o = d->brush; if (o != c || d->pat != m) { d->brush = c; d->pat = m; kdirty = 1; } return o; }
@@ -462,7 +456,8 @@ void  RDEXPORT g_SetClip(HDC h, const RECT FAR *r)
 {
     DCX *d = getdc(h);
     if (!d) return;
-    if (r) { d->ucl = *r; d->uclip = 1; } else d->uclip = 0;
+    d->uclip = 0;
+    if (r) { d->ucl = *r; d->uclip++; }
     kclip = 1;
 }
 

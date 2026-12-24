@@ -84,6 +84,11 @@ table stay in your program: it asks for the visible ones only with M_ZEILE,
 text = columns separated by tabs. Messages TA_*, BA_*, LE_* in RD2.H, example
 \SDK\BEISPIEL\MEHR.ZIP (LISTTEST.C). Needs RDLISTE.MOD (network disk).
 
+Hourglass (2026-12-24): RD2 shows it by itself when the program in front has
+not fetched a message for 0.5 s, and while a program starts. If you know that
+work will take long, call CursorBusy(TRUE) to show it at once, then
+CursorBusy(FALSE). In long loops PeekMessage fetches and keeps it away.
+
 Tabs (2026-12-17, API 2.6): REGISTER "One|Two|Three" in a frame dialog with
 OK and Cancel, plus one DIALOG per page that holds the contents only. On
 M_INITDIALOG and on M_COMMAND with N_SELECT from the tab control call
@@ -298,7 +303,7 @@ music uses 0..8, 9..17 stay free for effects.
 The program draws each page with the normal GDI functions into a printer
 DC; RD2 rasterises it in bands and sends it to the driver from RD2.INI
 [Drucker] (EPSON9 9 pins, ESCP24 24 pins/ESC/P2, PCL HP LaserJet and
-DeskJet; chosen in Options, Printer tab).
+DeskJet; chosen in Options > Printer).
   static PRNJOB j;  j.groesse = sizeof j; j.name = "Letter"; j.kopien = 1;
   j.flags = PJ_DIALOG;                 show the print dialog
   dc = PrnOpen(window, &j);            0 = error/cancel, LastError
@@ -332,7 +337,7 @@ SideWinder 3D Pro and Precision Pro are detected automatically (digital, from
 386) and calibrate themselves; JoyRead returns x, y and two buttons for them.
 The first call searches and takes up to 0.2 s, later calls at most 1 ms
 (interrupts off), new values every 14 ms. JoyCalibrate(0) searches again.
-Calibration and four axes: JOYSTICK.EXE (Options > Mouse), RD2.INI
+Calibration and four axes: JOYSTICK.EXE (Options > Input), RD2.INI
 [Joystick] A0=..A3=, Vier=1. RD2/32: same functions (RD32.MOD).
 
 5f. FM sound (AdLib, OPL2/OPL3)

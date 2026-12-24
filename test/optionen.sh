@@ -7,8 +7,8 @@ IMG=obj/optionen.img; SER=obj/optionen_com1.txt; SOCK=/tmp/qmon_optionen.sock
 cat > obj/ae_optionen.txt <<'AE'
 @echo off
 A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\OPTIONEN.EXE T A:\T1\
-A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\OPTIONEN.EXE T A:\T1\
-A:\RD2\RD2.EXE /NOMAUS /CGA A:\RD2\OPTIONEN.EXE T A:\T2\
+A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\OPTIONEN.EXE T7 A:\T1\
+A:\RD2\RD2.EXE /NOMAUS /CGA A:\RD2\OPTIONEN.EXE T7 A:\T2\
 A:\FDAPM.COM POWEROFF
 AE
 FMT=720 bash tools/mkdisk.sh $IMG obj/ae_optionen.txt || exit 1
@@ -27,13 +27,13 @@ Q() { python3 obj/qmon_optionen.py "$@"; }
 waitn() { for i in $(seq 600); do [ "$(grep -c "$1" $SER 2>/dev/null || true)" -ge "$2" ] 2>/dev/null && return 0; sleep 0.2; done; return 1; }
 lauf() {
   waitn "OPTIONEN: bereit" 1 || { echo "FEHLER: Optionen 1 startet nicht"; return; }; sleep 3
-  Q "sendkey alt-2" sleep0.8 "sendkey alt-k" sleep0.5 "screendump obj/optionen3_vga.ppm" sleep0.3 "sendkey alt-6" sleep0.8 "sendkey alt-s" sleep0.6 "screendump obj/optionen1_vga.ppm" sleep0.3 "sendkey ret"   # Karten seit 29.10.: Alt+2 Klang, Alt+6 System
+  Q "sendkey down" sleep1 "sendkey alt-k" sleep0.5 "screendump obj/optionen3_vga.ppm" sleep0.3 "sendkey shift-tab" sleep0.3 "sendkey shift-tab" sleep0.4 "sendkey down" sleep1 "sendkey down" sleep1 "sendkey down" sleep1 "sendkey down" sleep1 "sendkey down" sleep1 "sendkey alt-s" sleep0.6 "screendump obj/optionen1_vga.ppm" sleep0.3 "sendkey ret"   # Liste: runter Klang, zurueck in die Liste, fuenfmal runter System
   waitn "OPTIONEN: gespeichert" 1 || echo "FEHLER: Lauf 1 speichert nicht"
   waitn "OPTIONEN: bereit" 2 || { echo "FEHLER: Optionen 2 startet nicht"; return; }; sleep 3
-  Q "sendkey ctrl" sleep0.4 "sendkey alt-6" sleep0.8 "sendkey alt-s" sleep0.4 "sendkey ret"
+  Q "sendkey ctrl" sleep0.4 "sendkey alt-s" sleep0.4 "sendkey ret"
   waitn "OPTIONEN: gespeichert" 2 || echo "FEHLER: Lauf 2 speichert nicht"
   waitn "OPTIONEN: bereit" 3 || { echo "FEHLER: Optionen 3 startet nicht"; return; }; sleep 3
-  Q "sendkey ctrl" sleep0.4 "sendkey alt-6" sleep0.8 "sendkey alt-s" sleep0.4 "sendkey ret"; sleep 2.5
+  Q "sendkey ctrl" sleep0.4 "sendkey alt-s" sleep0.4 "sendkey ret"; sleep 2.5
   Q "screendump obj/optionen2_cga.ppm" sleep0.3 "sendkey ret" sleep1.0 "sendkey esc"
 }
 lauf

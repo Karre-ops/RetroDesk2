@@ -147,6 +147,7 @@ extern WORD xrb[64]; WORD xrel(int f, WORD i); int k_auf(const char *path); void
 WORD  k_imgload(const char *path, const char *typen, WORD *seg, WORD *paras);   /* 0 = ok, sonst RD_ERR_* */
 void  task_api(void);
 extern void (__far __pascal *k_taskende)(WORD t);
+int k_lebt(WORD n);
 extern DWORD (__far __pascal *k_wnd)(WORD art, HWND w, WORD msg, WORD p1, DWORD p2);   /* von RDUSER */
 WORD  task_load(LPCSTR path, LPCSTR cmd, WORD show);   /* HTASK oder 0 */
 void  task_run_all(void);                         /* Kern wartet, bis alle Programme beendet sind */

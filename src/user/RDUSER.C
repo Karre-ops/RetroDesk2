@@ -1327,35 +1327,37 @@ static const BYTE zbild[4][66] = {   /* CUR_WAIT, CUR_TEXT, CUR_CROSS, CUR_HAND:
     { 5, 0, 0xF3,0xFF,0xE1,0xFF,0xE1,0xFF,0xE0,0x7F,0xE0,0x0F,0xE0,0x03,0x80,0x01,0x00,0x01,0x00,0x01,0x80,0x01,0x80,0x03,0xC0,0x03,0xC0,0x07,0xE0,0x07,0xE0,0x07,0xE0,0x07,0x00,0x00,0x0C,0x00,0x0C,0x00,0x0C,0x00,0x0D,0x80,0x0D,0xB0,0x0D,0xB4,0x6F,0xFC,0x7F,0xFC,0x3F,0xFC,0x3F,0xF8,0x1F,0xF8,0x1F,0xF0,0x0F,0xF0,0x0F,0xF0,0x00,0x00 },   /* HAND */
 };
 static const BYTE FAR *pfeil0;                   /* Pfeil aus RDGDI */
+static BYTE wart;                                /* Kern: vorderes Programm arbeitet, Sanduhr ueberall */
 static BYTE tz[16], zakt, zeig[66], zeigt;        /* zeig: eigene Form (Ressource RT_CURSOR), zeigt = Programm */
 /* mpx, mpy oben */
 static BYTE zwo(short x, short y)                 /* Form fuer den Punkt */
 {
     WORD z = cap ? cap : y < mh ? 0 : bei(0, x, y); BYTE f; RECT r;
+    if (wart) return CUR_WAIT;
     if (!z || w_[z].task >= 16) return 0;
     f = tz[w_[z].task]; crect(z, &r);
     if (f & 0x80) return CUR_WAIT;
     return x < r.l || x >= r.r || y < r.t || y >= r.b ? 0 : f;
 }
-void cli_(void);
-#pragma aux cli_ = "cli"
-void sti_(void);
-#pragma aux sti_ = "sti"
+WORD cli_(void);                                  /* auch im Zeitgeber gerufen: Zustand merken statt sti */
+#pragma aux cli_ = "pushf" "pop ax" "cli" value [ax]
+void sti_(WORD f);
+#pragma aux sti_ = "push ax" "popf" parm [ax]
 static int zform(BYTE k)                          /* 1 = geaendert */
 {
-    const BYTE FAR *b;
+    const BYTE FAR *b; WORD f;
     if (k == zakt) return 0;
     zakt = k;
-    cli_();
+    f = cli_();
     if (!k) { gk->hx = gk->hy = 0; gk->zb = pfeil0; }
     else { b = k == 5 ? zeig : zbild[k - 1]; gk->hx = b[0]; gk->hy = b[1]; gk->zb = b + 2; }
-    sti_();
+    sti_(f);
     return 1;
 }
 static void zjetzt(void)                          /* aus einem API-Aufruf: gleich neu zeigen */
 {
-    HDC d;
-    if (zform(zwo(mpx, mpy)) && (d = gdc(0)) != 0) { GetPixel(d, mpx, mpy); DCFree(d); }
+    WORD f;
+    if (zform(zwo(mpx, mpy))) { f = cli_(); gk->zeig(0); sti_(f); }
 }
 void RDEXPORT u_CursorSet(HINST inst, WORD id)
 {
@@ -1456,8 +1458,9 @@ DWORD RDEXPORT u_hook(WORD art, HWND h, WORD msg, WORD p1, DWORD p2)
         zjetzt();
         return 0;
     }
+    if (art == 6) { wart = (BYTE)msg; zform(zwo(mpx, mpy)); return 0; }   /* im Zeitgeber */
     if (art == 4) return frage((WORD)h, p1, (LPCSTR)p2);
-    if (art == 5) { r.l = r.t = 0; r.r = r.b = 0x7FFF; aufdecken(&r); return 0; }   /* nach RunDos: Bild neu */
+    if (art == 5) { allesneu(); return 0; }   /* nach RunDos: Bild neu */
     if (art != 2) return 0;
     m = (MSG FAR *)p2;
     if (!w_[0].child) return 0xFFFF;              /* noch keine Fenster: Programm bekommt alles */

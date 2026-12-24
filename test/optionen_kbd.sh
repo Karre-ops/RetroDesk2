@@ -9,12 +9,12 @@ for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*) grep -qa "
 cat > obj/ae_optkbd.txt <<'AE'
 @echo off
 A:\RD2\RDKEYB.COM DE
-A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\OPTIONEN.EXE T A:\T1\
+A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\OPTIONEN.EXE T3 A:\T1\
 A:\KEYTEST.COM
-A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\OPTIONEN.EXE T A:\T1\
+A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\OPTIONEN.EXE T3 A:\T1\
 A:\KEYTEST.COM
 copy A:\T2\PC10.INI A:\RD2\RD2.INI > NUL
-A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\OPTIONEN.EXE T A:\T2\
+A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\OPTIONEN.EXE T3 A:\T2\
 A:\KEYTEST.COM
 A:\FDAPM.COM POWEROFF
 AE
@@ -31,16 +31,16 @@ Q() { timeout 10 python3 test/qemu/qmon.py "$@" >/dev/null 2>&1; }
 waitn() { local c; for i in $(seq 400); do c=$(grep -c "$1" $SER 2>/dev/null); [ "${c:-0}" -ge "${2:-1}" ] && return 0; sleep 0.2; done; return 1; }
 zeichen() { grep -o "K [0-9A-F]*" $SER | cut -c3- | awk -v n=$1 '$0=="011B"{b++; next} b==n{print substr($0,3,2)}' | tr '\n' ' ' | sed 's/ $//'; }
 waitn "OPTIONEN: bereit" 1 || { echo "FEHLER Optionen 1 startet nicht"; F=1; }; sleep 3
-Q "sendkey alt-4" sleep0.8 "sendkey alt-b" sleep0.4 "sendkey down" sleep0.5 "screendump obj/optkbd_vga.ppm" sleep0.3 "sendkey ret"
+Q "sendkey alt-r" sleep0.4 "sendkey down" sleep0.5 "screendump obj/optkbd_vga.ppm" sleep0.3 "sendkey ret"
 waitn "KEYTEST: bereit" 1 || { echo "FEHLER KEYTEST 1"; F=1; }
 for k in grave_accent backslash equal esc; do Q "sendkey $k"; sleep 0.3; done
 waitn "OPTIONEN: bereit" 2 || { echo "FEHLER Optionen 2 startet nicht"; F=1; }; sleep 3
 mcopy -o -i $IMG ::/T1/CONFIG.SYS obj/optkbd/neu.sys 2>/dev/null; mcopy -o -i $IMG ::/RD2/RD2.INI obj/optkbd/neu.ini 2>/dev/null
-Q "sendkey alt-4" sleep0.8 "sendkey alt-b" sleep0.4 "sendkey up" sleep0.5 "sendkey ret"
+Q "sendkey alt-r" sleep0.4 "sendkey up" sleep0.5 "sendkey ret"
 waitn "KEYTEST: bereit" 2 || { echo "FEHLER KEYTEST 2"; F=1; }
 for k in grave_accent a backslash esc; do Q "sendkey $k"; sleep 0.3; done
 waitn "OPTIONEN: bereit" 3 || { echo "FEHLER Optionen 3 startet nicht"; F=1; }; sleep 3
-Q "sendkey alt-4" sleep0.8 "sendkey alt-b" sleep0.4 "sendkey ret"   # 3: INI sagt PC10, CONFIG.SYS "RDKEYB.COM DE" (wie nach der Installation): nur OK
+Q "sendkey alt-r" sleep0.4 "sendkey ret"   # 3: INI sagt PC10, CONFIG.SYS "RDKEYB.COM DE" (wie nach der Installation): nur OK
 waitn "KEYTEST: bereit" 3 || { echo "FEHLER KEYTEST 3"; F=1; }
 for k in grave_accent backslash esc; do Q "sendkey $k"; sleep 0.3; done
 wait $QP 2>/dev/null

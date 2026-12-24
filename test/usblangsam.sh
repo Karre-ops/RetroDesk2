@@ -9,7 +9,7 @@
 cd "$(dirname "$0")/.."
 B=obj/usbl; mkdir -p $B
 LISTE=${*:-piix3-usb-uhci pci-ohci usb-ehci qemu-xhci}
-# ---- gemeinsame Bilder (mkdisk.sh benutzt obj/disk.tmp, deshalb nacheinander) ----
+# ---- gemeinsame Bilder ----
 stick() {   # $1 Bild, $2 Inhalt von EINS.TXT
   rm -f $1; truncate -s 32M $1; mformat -i $1 -T 65536 -h 16 -s 32 -c 4 -v LANGSAM :: >/dev/null
   printf "$2\r\n" > $B/eins.txt; mcopy -i $1 $B/eins.txt ::/EINS.TXT; mcopy -i $1 $B/gross.bin ::/GROSS.BIN

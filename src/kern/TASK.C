@@ -33,18 +33,18 @@ WORD RDK TaskKill(HTASK n, WORD code);
 void (__far __pascal *k_taskende)(WORD t);      /* RD32.MOD ueber rd_api[RDO_TASKENDE]: 32-Bit-Teil eines beendeten Tasks freigeben */
 static void reap(void)
 {
-    WORD i;
-    for (i = 1; i < MAXTASK; i++)
-        if (k_task[i].state == T_ZOMBIE && i != k_cur) {
+    WORD i; TASK *t;
+    for (i = 1, t = &k_task[1]; i < MAXTASK; i++, t++)
+        if (t->state == T_ZOMBIE && i != k_cur) {
             if (k_taskende) k_taskende(i);        /* zuerst: RD32 gibt Taskblock und DPMI-Speicher selbst frei */
             if (k_wnd) k_wnd(3, i, 0, 0, 0);       /* RDUSER: Fenster des Tasks weg */
             profile_flush();                      /* INI-Zwischenspeicher gehoert evtl. diesem Task */
-            mod_unwind(&k_task[i]);
+            mod_unwind(t);
             file_owner_close(i);
             mem_owner_free(i);
-            if (k_task[i].stk) mem_put(k_task[i].stk);
-            k_task[i].stk = k_task[i].base = k_task[i].paras = k_task[i].q = k_task[i].xs = 0;
-            k_task[i].state = T_FREE;
+            if (t->stk) mem_put(t->stk);
+            t->stk = t->base = t->paras = t->q = t->xs = 0;
+            t->state = T_FREE;
         }
 }
 #if NTIMER != 4
@@ -74,10 +74,11 @@ static void switch_to(WORD n)
     if (k_fpu) rd_frstor(FPU(k_cur));
     reap();
 }
+int k_lebt(WORD n) { return n && n < MAXTASK && (WORD)(k_task[n].state - T_READY) < 2; }   /* bereit oder wartet */
 static int alive(void)
 {
     WORD i;
-    for (i = 1; i < MAXTASK; i++) if (k_task[i].state == T_READY || k_task[i].state == T_WAIT) return 1;
+    for (i = 1; i < MAXTASK; i++) if (k_lebt(i)) return 1;
     return 0;
 }
 /* Naechsten lauffaehigen Task suchen (reihum, der aktuelle zuletzt).
@@ -89,6 +90,8 @@ WORD (__far __pascal *k_mausget)(WORD __far *e);
 WORD k_focus;
 static int enqueue(WORD n, HWND w, WORD msg, WORD p1, DWORD p2);
 static BYTE inpoll, kbext = 0xFF;
+#define WARTN 37                                  /* Takte zu 13,7 ms */
+static BYTE wart, wartn;                          /* Sanduhr an, Takte ohne GetMessage */
 static DWORD lastdown; static short ldx, ldy; static WORD ldb; WORD k_dbl = 500; static DWORD k_ein;   /* RD2.INI [Maus] Doppelklick */
 static MSG im;                                    /* Eingabe auf dem Weg zum Fenster */
 DWORD (__far __pascal *k_wnd)(WORD art, HWND w, WORD msg, WORD p1, DWORD p2);
@@ -105,15 +108,16 @@ static void post_in(WORD msg, WORD p1, DWORD p2, short x, short y)
     if (!(t->qn && im.msg == M_MOUSEMOVE && LETZT->msg == M_MOUSEMOVE) && enqueue(n, im.w, im.msg, im.p1, im.p2) <= 0) return;
     m = LETZT; im.time = ms_now(); *m = im;       /* letzte Bewegung ersetzen statt anhaengen */
 }
+static WORD umsch(void) { BYTE b = *(BYTE __far *)MK_FP(0x40, 0x17); return (b & 3 ? KS_SHIFT : 0) | (b & (KS_CTRL | KS_ALT)); }
 void input_poll(void)
 {
-    static WORD e[4], sndt = 0xFFFF; WORD i, ks, k; BYTE a, sc; BYTE __far *bda = (BYTE __far *)MK_FP(0x40, 0);
+    static WORD e[4], sndt = 0xFFFF; WORD i, ks, k; DWORD l; BYTE a, sc; BYTE __far *bda = (BYTE __far *)MK_FP(0x40, 0);
     if (inpoll) return;
     inpoll = 1;
     if (kbext == 0xFF) kbext = (BYTE)((bda[0x96] & 0x10) ? 0x10 : 0);   /* 101-Tasten-BIOS */
-    if (!k_focus || (k_task[k_focus].state != T_READY && k_task[k_focus].state != T_WAIT))
+    if (!k_lebt(k_focus))
         for (k_focus = 0, i = MAXTASK - 1; i > 0; i--)
-            if (k_task[i].state == T_READY || k_task[i].state == T_WAIT) { k_focus = i; break; }
+            if (k_lebt(i)) { k_focus = i; break; }
     for (i = 0; i < 8 && *(WORD __far *)(bda + 0x1A) != *(WORD __far *)(bda + 0x1C); i++) {   /* Puffer leer: kein INT 16h */
         kr.ax = (WORD)(kbext + 1) << 8; rd_int(0x16, &kr);
         if (kr.flags & 0x40) break;               /* ZF: keine Taste */
@@ -121,18 +125,19 @@ void input_poll(void)
         if (!k_focus) continue;
         a = (BYTE)kr.ax; sc = (BYTE)(kr.ax >> 8);
         if (a == 0xE0 && sc) a = 0;               /* graue Tasten der 101er-Tastatur */
-        ks = (bda[0x17] & 3 ? KS_SHIFT : 0) | (bda[0x17] & (KS_CTRL | KS_ALT));
+        if (kr.ax == 0x0F00) a = K_TAB;           /* Umschalt+Tab: das BIOS liefert kein Zeichen (24.12.2026) */
+        ks = umsch();
         if (ks & KS_SHIFT && !(bda[0x17] & 0x20) && sc >= 0x47 && sc <= 0x53 && sc != 0x4A && sc != 0x4E) a = 0;   /* Umschalt+Ziffernblock (XT): Pfeil statt Ziffer, fuers Markieren */
         if (a > ' ' && (ks & KS_ALT)) ks &= ~(KS_CTRL | KS_ALT);   /* Zeichen trotz Alt: AltGr (RDKEYB Strg+Alt, rechte Alt), sonst verwerfen es die Textfelder (31.10.2026) */
         k = a ? a : 0x100 + sc;
-        post_in(M_KEY, k, ((DWORD)ks << 16) | 1, 0, 0); k_ein = ms_now();
-        if (a) post_in(M_CHAR, a, ((DWORD)ks << 16) | 1, 0, 0);
+        l = ((DWORD)ks << 16) | 1; post_in(M_KEY, k, l, 0, 0); k_ein = ms_now();
+        if (a) post_in(M_CHAR, a, l, 0, 0);
     }
     if (k_mausget) while (k_mausget((WORD __far *)e)) {
         short x = (short)e[2], y = (short)e[3]; DWORD now = ms_now(), xy = ((DWORD)e[3] << 16) | e[2];
         if (!k_focus) continue;
         k_ein = now;
-        ks = (bda[0x17] & 3 ? KS_SHIFT : 0) | (bda[0x17] & (KS_CTRL | KS_ALT));
+        ks = umsch();
         if (e[0] == 1) post_in(M_MOUSEMOVE, e[1], xy, x, y);
         else if (e[0] == 2) {
             if (e[1] == ldb && now - lastdown < k_dbl && x - ldx < 5 && ldx - x < 5 && y - ldy < 5 && ldy - y < 5) {
@@ -149,6 +154,7 @@ void input_poll(void)
     inpoll = 0;
 }
 
+static int kann(TASK *t) { return t->halt != 1 && (t->state == T_READY || (t->state == T_WAIT && has_work(t))); }   /* kann laufen */
 static void schedule(int wait)
 {
     WORD i, n; TASK *t;
@@ -158,7 +164,7 @@ static void schedule(int wait)
     for (;;) {
         for (i = 1, n = k_cur, t = &k_task[n]; i <= MAXTASK; i++) {   /* reihum ohne Division */
             if (++n == MAXTASK) { n = 1; t = &k_task[1]; i++; } else t++;
-            if (t->halt != 1 && (t->state == T_READY || (t->state == T_WAIT && has_work(t)))) {
+            if (t->state && kann(t)) {
                 t->state = T_READY;
                 switch_to(n);
                 return;
@@ -176,11 +182,11 @@ static void schedule(int wait)
    und nicht wartet (also rechnet oder haengt). Laeuft im Zeitgeber-Interrupt. */
 static void notbeenden(WORD cs)
 {
-    WORD i, best = 0; DWORD now = ms_now(), alt = 5000;
+    WORD i, best = 0; DWORD now = ms_now(), alt = 5000; TASK *t = &k_task[k_cur];
     if (indos[0] || indos[-1]) return;            /* DOS aktiv: beim naechsten Takt noch einmal */
     for (i = 1; i < MAXTASK; i++)
         if (k_task[i].state == T_READY && now - k_task[i].lastget > alt) { alt = now - k_task[i].lastget; best = i; }
-    if (!k_cur || cs < k_task[k_cur].base || cs >= k_task[k_cur].base + k_task[k_cur].paras)
+    if (!k_cur || cs < t->base || cs >= t->base + t->paras)
         return;                                   /* Kern/Modul/BIOS unterbrochen: nie mitten darin aufraeumen, naechster Takt (Audit 24.11.) */
     rd_killreq = 0;
     if (!best) { k_out("Notbeenden: keins", 2); return; }
@@ -193,6 +199,10 @@ void __cdecl task_tick(WORD cs)
     TASK *t = &k_task[k_cur];
     WORD i, n;
     if (rd_killreq) notbeenden(cs);
+    if (k_task[k_focus].state != T_READY) wartn = 0;   /* Sanduhr (24.12.2026): vorderes Programm holt 0,5 s keine Nachricht ab */
+    else if (wartn < WARTN) wartn++;
+    i = wartn == WARTN;
+    if (i != wart && k_wnd) { k_wnd(6, 0, i, 0, 0); if (k_mausget(0)) wart = (BYTE)i; }   /* auch mitten in DOS: nur der Zeiger; 0 = RDGDI zeichnet gerade, naechster Takt */
     if (!k_cur || t->state != T_READY) return;
     if (t->slice) t->slice--;
     if (cs < t->base || cs >= t->base + t->paras) return;   /* nicht im eigenen Code */
@@ -201,7 +211,7 @@ void __cdecl task_tick(WORD cs)
     if (t->slice) return;
     for (i = 1; i < MAXTASK; i++) {
         n = (k_cur + i) % MAXTASK;
-        if (n && k_task[n].halt != 1 && (k_task[n].state == T_READY || (k_task[n].state == T_WAIT && has_work(&k_task[n])))) {
+        if (n && kann(&k_task[n])) {
             k_task[n].state = T_READY;
             switch_to(n);                         /* Interruptrahmen bleibt auf dem Stack */
             return;
@@ -330,6 +340,7 @@ WORD task_load(LPCSTR app, LPCSTR cmd, WORD show)
     reap();
     for (n = 1; n < MAXTASK && k_task[n].state != T_FREE; n++) ;
     if (n == MAXTASK) return FAIL(RD_ERR_FULL);
+    wartn = WARTN - 1;                            /* Sanduhr gleich zeigen, bis das neue Programm seine erste Nachricht holt */
     mkpath(app);
     if ((e = k_imgload(path, "P", &seg, &paras)) != 0) return FAIL(e);
     t = &k_task[n];
@@ -361,7 +372,7 @@ WORD task_load(LPCSTR app, LPCSTR cmd, WORD show)
 static int enqueue(WORD n, HWND w, WORD msg, WORD p1, DWORD p2)
 {
     TASK *t = &k_task[n]; MSG __far *m;
-    if (n == 0 || n >= MAXTASK || (t->state != T_READY && t->state != T_WAIT)) return FAIL(RD_ERR_HANDLE);
+    if (!k_lebt(n)) return FAIL(RD_ERR_HANDLE);
     if (t->qn >= QLEN) return FAIL(RD_ERR_FULL);
     m = (MSG __far *)MK_FP(t->q, 0) + (t->qh + t->qn) % QLEN;
     m->w = w; m->msg = msg; m->p1 = p1; m->p2 = p2; m->time = ms_now(); m->pt.x = m->pt.y = 0;
@@ -372,7 +383,7 @@ static int enqueue(WORD n, HWND w, WORD msg, WORD p1, DWORD p2)
 static int fetch(MSG FAR *m, int remove)
 {
     TASK *t = &k_task[k_cur]; MSG __far *q; WORD j; DWORD now = ms_now();
-    t->lastget = now;
+    t->lastget = now; if (k_cur == k_focus) wartn = 0;
     if (t->qn) {
         q = (MSG __far *)MK_FP(t->q, 0) + t->qh;
         *m = *q;
@@ -448,7 +459,7 @@ void __cdecl takt_isr(void)
     WORD i; TAKT *s;
     for (i = 0, s = tk; i < 8; i++, s++) {
         if (!s->f) continue;
-        if (k_task[s->t].state != T_READY && k_task[s->t].state != T_WAIT) { s->f = 0; k_ntakt--; continue; }
+        if (!k_lebt(s->t)) { s->f = 0; k_ntakt--; continue; }
         if (++s->zahl >= s->teil) { s->zahl = 0; s->f(); }
     }
 }
@@ -471,7 +482,7 @@ DWORD RDK TaktCount(void) { DWORD v; _disable(); v = rd_takt; _enable(); return 
 WORD RDK TaskKill(HTASK n, WORD code)
 {
     TASK *t;
-    if (!n || n >= MAXTASK || (k_task[n].state != T_READY && k_task[n].state != T_WAIT)) return FAIL(RD_ERR_HANDLE);
+    if (!k_lebt(n)) return FAIL(RD_ERR_HANDLE);
     t = &k_task[n];
     t->quitcode = code;
     t->state = T_ZOMBIE;
@@ -484,7 +495,7 @@ static HTASK info(WORD n, TASKINFO FAR *ti)
 {
     WORD i;
     for (; n < MAXTASK; n++)
-        if (k_task[n].state == T_READY || k_task[n].state == T_WAIT) {
+        if (k_lebt(n)) {
             ti->t = n; ti->i = n; ti->kb = (k_task[n].paras + 63) >> 6; ti->flags = 0;
             for (i = 0; i < 16; i++) ti->name[i] = k_task[n].name[i];
             return n;
@@ -518,7 +529,7 @@ BOOL RDK PostMessage(HWND w, WORD msg, WORD p1, DWORD p2)
 void RDK ExitRD(WORD flags)
 {
     WORD i;
-    for (i = 1; i < MAXTASK; i++) if (k_task[i].state == T_READY || k_task[i].state == T_WAIT) { k_task[i].quit = 1; k_task[i].quitcode = flags; }
+    for (i = 1; i < MAXTASK; i++) if (k_lebt(i)) { k_task[i].quit = 1; k_task[i].quitcode = flags; }
 }
 DWORD RDK InstRes(HINST i, LPSTR pfad, WORD len)
 {

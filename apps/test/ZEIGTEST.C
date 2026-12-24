@@ -2,6 +2,9 @@
  *   1: Fadenkreuz ueber dem Fenster (CursorSet)         -> Bild zeig1
  *   2: Sanduhr ohne Mausbewegung (CursorBusy)          -> Bild zeig2
  *   3: Textzeiger, danach Bewegung                      -> Bild zeig3
+ * Fuer test/sanduhr.sh (24.12.2026), je rund 2,5 s Arbeit ohne Nachrichten abzuholen:
+ *   5: DOS-Aufrufe mit CursorBusy, 6: DOS-Aufrufe ohne, 7: nur rechnen, 8: DOS nur 250 ms, 9: Programm starten,
+ *   a: PeekMessage-Schleife (holt ab, keine Sanduhr), b: dauernd zeichnen
  * Position und Form meldet das Programm auf COM1, test/zeiger_pruef.py vergleicht die Bilder. */
 #include "RD2.H"
 
@@ -10,6 +13,20 @@ static void pos(LPCSTR t, WORD form)
 {
     POINT p; CursorPos(&p);
     DbgHex(t, MAKELONG(p.x, p.y)); DbgHex("ZEIGTEST: Form", form);
+}
+static void arbeit(HWND h, char k)
+{
+    DWORD t = TickCount(); WORD ms = k == '8' ? 250 : 2500, i = 0; MSG m; HDC d;
+    DbgPrint("ZEIGTEST: Arbeit");
+    if (k == '5') CursorBusy(TRUE);
+    while (TickCount() - t < ms) {
+        if (k == '7') { volatile WORD n; for (n = 0; n < 5000; n++) ; }
+        else if (k == 'a') PeekMessage(&m, 0);
+        else if (k == 'b') { RECT r; d = GetDC(h); r.l = 4; r.t = 4; r.r = 60; r.b = 40; SetBrush(d, ++i & 1 ? C_BLACK : C_WHITE, PAT_SOLID); FillRect(d, &r); ReleaseDC(h, d); }
+        else FileAttr("A:\\GIBTS\\NICHT.TXT", 0, 0);
+    }
+    if (k == '5') CursorBusy(FALSE);
+    DbgPrint("ZEIGTEST: Ende Arbeit");
 }
 static DWORD RDCALLBACK proc(HWND h, WORD msg, WORD p1, DWORD p2)
 {
@@ -21,6 +38,9 @@ static DWORD RDCALLBACK proc(HWND h, WORD msg, WORD p1, DWORD p2)
         else if (p1 == '2') { CursorBusy(TRUE); pos("ZEIGTEST: Z2", CUR_WAIT); }
         else if (p1 == '3') { CursorBusy(FALSE); CursorSet(0, CUR_TEXT); DbgPrint("ZEIGTEST: text"); }
         else if (p1 == '4') pos("ZEIGTEST: Z3", CUR_TEXT);
+        else if ((p1 >= '5' && p1 <= '8') || p1 == 'a' || p1 == 'b') arbeit(h, (char)p1);
+        else if (p1 == '9') { DbgPrint("ZEIGTEST: Start"); TaskExec("SHELL.EXE", "", SW_SHOW); DbgPrint("ZEIGTEST: gestartet"); }
+        else if (p1 == 'p') { POINT p; CursorPos(&p); DbgHex("ZEIGTEST: Ort", MAKELONG(p.x, p.y)); }
         else if (p1 == 'q') fertig = 1;
         return 0;
     }

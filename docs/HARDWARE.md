@@ -244,14 +244,14 @@ Grund: Alle Treiber von Diskette zu laden, um sie zu fragen, dauert auf dem XT g
   4. `HwModi(datei, m, max)`: Modi eines Kartentreibers.
 - BIOS-Aufrufe in RDHW gehen über `#pragma aux` statt `int86()`, weil Module mit SS ≠ DS laufen (wie in `GFX1.C`).
   Mit `int86()` fand die erste Fassung weder VGA noch EGA noch VESA.
-- **`HWVERW.EXE`** (`apps/hwverw`, Programmdiskette): Quelle, Erkennen, Liste nach Bereich, Zustand des gewählten
-  Eintrags, „Alle zeigen“, Installieren, Entfernen, Modus... (Kartentreiber), Schließen.
+- **`HWVERW.EXE`** (`apps/hwverw`, Programmdiskette), Fenster „Neue Hardware suchen“ (Umbau 24.12.2026): zeigt nur Gefundenes mit
+  eigenem Treiber und Gewähltes, den Rest über „Alle Treiber zeigen“. Dort lässt sich ein Treiber auch entfernen.
   - Zeichen in der Liste: `*` gewählt, `+` installiert, `>` gefunden.
   - Die Quelle wird in `RD2.INI [Hardware] Quelle=` gemerkt, Vorgabe `A:\TREIBER`. Auf A: oder B: bittet das Programm
     um die Treiberdiskette.
   - Bei Grafik fragt es vorher, danach startet RD2 neu.
-- **Optionen:** Der Knopf „Hardware erkennen...“ startet jetzt `HWVERW.EXE` statt `RD2SETUP.EXE`.
-  Die Modusliste der Karte liegt in der Hardwareverwaltung, nicht auf der Grafik-Seite der Optionen.
+- **Optionen:** Der Knopf „Neue Hardware suchen...“ (Bereich System) startet `HWVERW.EXE`. Den Modus der Karte wählt man
+  im Bereich Anzeige.
 - **Test** `test/hwverw.sh` über den Testbetrieb von HWVERW (Befehlszeile `T`, `I`, `E`, `M`, `S`, `Q`).
 
 Zu klären:
@@ -260,16 +260,23 @@ Zu klären:
 - `HV_PCI` ist gebaut, aber ungeprüft, weil es noch keinen Treiber mit PCI-Bedingung gibt (kommt mit `S3.DRV`).
 - Enter im Dialog schließt ihn, statt den gewählten Eintrag zu installieren.
 
-## Optionen-Fenster (22.12.2026)
+## Optionen-Fenster (24.12.2026)
 
-`ZENTRALE.EXE` (`apps/zentrale`, Programmdiskette) bündelt alle Einstellungen in sieben Bereichen: Anzeige, Klang, Eingabe,
-Geräte, Netzwerk, Programme, System. Jeder Eintrag startet ein vorhandenes Programm (`OPTIONEN.EXE` mit der Nummer der Karte,
-`HWVERW`, `RD2AVERW`, `RDNET`, `RDUSB`, `JOYSTICK`, `LAUT`, `RDSETUP`, `TASKMAN`, `INSTALL`). Was fehlt, steht nicht in der Liste.
-- Aufruf: Symbol „Optionen“ (Logo A) auf dem Schreibtisch und RD-Menü „Optionen...“. Fehlt `ZENTRALE.EXE` (nur Systemdiskette),
-  öffnet das Menü wie bisher `OPTIONEN.EXE`, und Softwareverwaltung und USB-Suche bleiben im RD-Menü.
+`OPTIONEN.EXE` (`apps/optionen`, Programmdiskette) enthält alle Einstellungen in einem Fenster: links sieben Bereiche
+(Anzeige, Klang, Eingabe, Drucker, Netzwerk, Programme, System), rechts gleich die Einstellungen. Jede steht nur an einer Stelle.
+Das frühere Verteilerfenster `ZENTRALE.EXE` (22.12.2026) entfällt.
+- Aufruf: Symbol „Optionen“ (Logo A) auf dem Schreibtisch und RD-Menü „Optionen...“. Eine Zahl in der Befehlszeile (1 bis 7) wählt den Bereich.
+- Eigene Programme gibt es nur noch, wo mehr als eine Einstellung dahintersteht, als Knopf im passenden Bereich
+  (Lautstärke, Joystick, Netzwerk, Softwareverwaltung, Neue Hardware suchen). Was nicht installiert ist, wird ausgeblendet.
+- Anzeige: Ist ein Kartentreiber da, stehen seine Modi mit in der Grafikliste (aus `RDHW.MOD`, `HwModi`). CGA und EGA fehlen in der Liste,
+  sobald die Karte 480 Zeilen kann. Nach dem Neustart fragt RD2 „Behalten?“, sonst gelten wieder `GrafikAlt`, `ProfilAlt` und `ModusAlt`.
+- Klang und Drucker: Fehlt der Treiber zur Auswahl, holen ihn die Optionen aus `RD2\TREIBER`, aus `[Hardware] Quelle=` oder von der
+  Treiberdiskette. Wer dort abbricht, ändert nichts.
+- INSTALL löscht ein altes `ZENTRALE.EXE` und richtet das Symbol auf `OPTIONEN.EXE`. RD2SETUP legt das Symbol nur mit einer neuen
+  `PROGRAMM.LST` an.
 - „Installation auf Festplatte...“ steht im RD-Menü nur noch, wenn RD2 von Diskette läuft.
-- Das Symbol legen INSTALL und RD2SETUP mit einer neuen `PROGRAMM.LST` an, vorhandene Installationen bekommen es nicht von selbst.
-- Logos und Symbole: `tools/logo/` (Logo A und B, Symbole der Bereiche), Test `test/zentrale.sh`.
+- Logos und Symbole: `tools/logo/` (Logo A und B, Symbole der Bereiche), Tests `test/optionen_fenster.sh`, `test/optionen.sh`,
+  `test/optionen_kbd.sh`, `test/drucker_opt.sh`.
 
 ## Reihenfolge
 

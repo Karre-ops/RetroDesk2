@@ -14,7 +14,7 @@ s = open(sys.argv[1], 'rb').read(512); f = open(sys.argv[2], 'r+b'); d = bytearr
 d[0:3] = s[0:3]; d[0x3E:0x200] = s[0x3E:0x200]          # FreeDOS-Bootcode, BPB der formatierten Diskette behalten
 f.seek(0); f.write(d)
 PY
-T=obj/disk.tmp
+T=obj/disk.tmp.$$; trap 'rm -rf "$T"' EXIT   # je Aufruf eigener Ordner: Tests laufen gleichzeitig
 python3 -c "import shutil; shutil.rmtree('$T', True)"; mkdir -p $T
 mcopy -i $SRC ::/KERNEL.SYS $T/; mcopy -i $SRC ::/FREEDOS/BIN/COMMAND.COM $T/; mcopy -i $SRC ::/FREEDOS/BIN/FDAPM.COM $T/
 mcopy -i $IMG $T/KERNEL.SYS $T/COMMAND.COM ::/

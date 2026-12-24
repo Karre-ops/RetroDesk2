@@ -1,4 +1,4 @@
-; Ressourcen fuer OPTIONEN.EXE: Karteikarten 11..16 und 18 (Drucker; 17 ist "Behalten?"), je ein Dialog mit Reitern wie RDNET
+; Ressourcen fuer OPTIONEN.EXE: ein Fenster, sieben Bereiche 11..16 und 18 (17 ist "Behalten?"), 24.12.2026
 SPRACHE DE
 TEXTE
   1 "Optionen"
@@ -10,152 +10,164 @@ TEXTE
   7 "Automatisch"
   8 "Doppelklick erkannt."
   9 "Einfacher Klick."
-  11 "RDKEYB ist geladen, die Belegung gilt sofort."
-  12 "Ein anderer Tastaturtreiber (KEYB) ist geladen."
-  13 "Er bestimmt die Belegung, RD2 Ñndert sie nicht."
-  14 "RDKEYB ist nicht geladen."
-  15 "Die Belegung gilt ab dem nÑchsten Start des PCs."
-  16 "anderer Maustreiber"
-  17 "Programm nicht gefunden."
-  18 "Grafikart fest in der Befehlszeile (/CGA, /VGA ...)."
-  20 "suchen"
-  21 "seriell COM1"
-  22 "seriell COM2"
-  23 "seriell COM3"
-  24 "seriell COM4"
-  25 "Mouse Systems COM1"
-  26 "Mouse Systems COM2"
-  27 "PS/2"
-  28 "Busmaus"
-  29 "InPort 23Ch"
-  30 "InPort 238h"
-  31 "aus"
-  40 "Die Grafik wurde geÑndert. RD2 startet dafÅr jetzt neu, andere offene Programme werden beendet. Abbrechen verwirft die énderung."
-  42 "ZurÅck zur alten Grafik in "
-  43 " s."
-  50 "Schwarz"
-  51 "Blau"
-  52 "GrÅn"
-  53 "TÅrkis"
-  54 "Rot"
-  55 "Lila"
-  56 "Braun"
-  57 "Hellgrau"
-  58 "Dunkelgrau"
-  59 "Hellblau"
-  60 "HellgrÅn"
-  61 "HelltÅrkis"
-  62 "Hellrot"
-  63 "Rosa"
-  64 "Gelb"
-  65 "Wei·"
-  66 " Farben"
-  67 ", S/W"
-  70 "ohne Limit"
-  71 "Swap: Speichern fehlgeschlagen."
-  72 "Epson 9 Nadeln (FX, MX, IBM)"
-  73 "Epson 24 Nadeln (LQ, ESC/P2)"
-  74 "HP PCL (LaserJet, DeskJet)"
-  75 "Datei (DRUCK.PRN)"
+ 11 "RDKEYB ist geladen, die Belegung gilt sofort."
+ 12 "Ein anderer Tastaturtreiber (KEYB) ist geladen."
+ 15 "Die Belegung gilt ab dem nÑchsten Start des PCs."
+ 16 "anderer Maustreiber"
+ 17 "Programm nicht gefunden."
+ 18 "Grafikart fest in der Befehlszeile (/CGA, /VGA ...)."
+ 20 "suchen"
+ 21 "seriell COM1"
+ 22 "seriell COM2"
+ 23 "seriell COM3"
+ 24 "seriell COM4"
+ 25 "Mouse Systems COM1"
+ 26 "Mouse Systems COM2"
+ 27 "PS/2"
+ 28 "Busmaus"
+ 29 "InPort 23Ch"
+ 30 "InPort 238h"
+ 31 "aus"
+ 40 "Die Grafik wurde geÑndert. RD2 startet dafÅr jetzt neu, andere offene Programme werden beendet. Abbrechen verwirft die énderung."
+ 42 "ZurÅck zur alten Grafik in "
+ 43 " s."
+ 50 "Schwarz"
+ 51 "Blau"
+ 52 "GrÅn"
+ 53 "TÅrkis"
+ 54 "Rot"
+ 55 "Lila"
+ 56 "Braun"
+ 57 "Hellgrau"
+ 58 "Dunkelgrau"
+ 59 "Hellblau"
+ 60 "HellgrÅn"
+ 61 "HelltÅrkis"
+ 62 "Hellrot"
+ 63 "Rosa"
+ 64 "Gelb"
+ 65 "Wei·"
+ 66 " Farben"
+ 67 ", S/W"
+ 70 "ohne Limit"
+ 71 "Swap: Speichern fehlgeschlagen."
+ 72 "Epson 9 Nadeln (FX, MX, IBM)"
+ 73 "Epson 24 Nadeln (LQ, ESC/P2)"
+ 74 "HP PCL (LaserJet, DeskJet)"
+ 75 "Datei (DRUCK.PRN)"
+ 76 "Der Treiber dafÅr liegt auf der Diskette RD2 TREIBER. Bitte einlegen."
+ 77 "Der Treiber lie· sich nicht kopieren."
+ 90 "1 (langsam)"
+ 91 "5 (schnell)"
+ 92 "kurz"
+ 93 "mittel"
+ 94 "lang"
+ 95 "Sternenfeld"
+ 96 "Uhr"
+ 97 "Schwarz"
+ 98 "1 Minute"
+ 99 " Minuten"
+100 "Schnell (1 Bit)"
+101 "Komfort (Farbe)"
+102 "PC-Lautsprecher"
+103 "Covox (LPT1)"
+104 ", 256 Farben"
+105 ", 32.768 Farben"
+106 ", 65.536 Farben"
+107 ", 16,7 Mio."
+110 "Anzeige"
+111 "Klang"
+112 "Eingabe"
+113 "Drucker"
+114 "Netzwerk"
+115 "Programme"
+116 "System"
 ENDE
-; Rahmen: bleibt stehen, die Seiten 11.. wechselt DM_SEITE
-DIALOG 20 "Optionen" 0 0 300 150
-  REGISTER "Grafik|Klang|Maus|Tastatur|Schoner|System|Drucker" 90 8 4 284 14
-  BUTTON   "OK"  1 172 130 56 14 STANDARD
-  BUTTON   "Abbrechen"  2 236 130 56 14
+; Rahmen: bleibt stehen, den Bereich (11..) wechselt DM_SEITE. Die Liste muss das erste Element sein (Tab-Reihenfolge).
+DIALOG 20 "Optionen" 0 0 300 166
+  LIST                   40   8   8  80  74
+  STATIC   ""            43  36  96  18  20
+  BUTTON   "OK"  1 172 146  56 14 STANDARD
+  BUTTON   "Abbrechen"  2 236 146  56 14
 ENDE
-DIALOG 11 "Optionen" 0 0 300 150
-  STATIC   "&Grafikart:"  -1  12  27  60 10
-  COMBO                  101  76  26 150 70
-  GROUP    "Profil"  -1   8  44 284 26
-  RADIO    "&automatisch"  102  14  55  70 10
-  RADIO    "&Schnell (1 Bit)"  103  88  55  80 10
-  RADIO    "&Komfort (Farbe)"  104 172  55  84 10
-  STATIC   ""  106  12  90 244 10
-  STATIC   "&Farbe (CGA):"  -1  12 101 62 10
-  COMBO                  107  76 100 90 60
-  STATIC   "Schreib&tisch:"  -1  12 115 62 10
-  COMBO                  108  76 114 90 60
+; Klapplisten muessen offen im Fenster bleiben: Lage + Hoehe hoechstens 160
+DIALOG 11 "Optionen" 0 0 300 166
+  STATIC   "&Grafik:"  -1 100   9  60 10
+  COMBO                  101 160   8 132 100
+  STATIC   "&Profil:"  -1 100  25  60 10
+  COMBO                  102 160  24 132 50
+  STATIC   "Schreib&tisch:"  -1 100  41  60 10
+  COMBO                  108 160  40 132 90
+  STATIC   "&Farbe (CGA):"  -1 100  57  60 10
+  COMBO                  107 160  56 132 90
+  STATIC   ""  106 100  71 192 16
+  STATIC   "&Schoner:"  -1 100  93  60 10
+  COMBO                  181 160  92 132 50
+  STATIC   "&Nach:"  -1 100 109  60 10
+  COMBO                  184 160 108  66 50
+  BUTTON   "&Vorschau"  239 232 107  60 14
 ENDE
-DIALOG 12 "Optionen" 0 0 300 150
-  GROUP    "GerÑt"  -1   8  24 284 40
-  RADIO    "&PC-Lautsprecher"  121  14  35  80 10
-  RADIO    "&AdLib"  122 100  35  60 10
-  RADIO    "Sound &Blaster"  123 166  35  86 10
-  RADIO    "&Covox (LPT1)"  124  14  48  80 10
-  CHECK    "System&klÑnge"  126   8  70 120 10
-  STATIC   "GerÑt und Sound Blaster gelten ab dem nÑchsten Start von RD2."  -1   8 104 252 10
-  STATIC   "S&B-Einstellung:"  -1   8  85  70 10
-  COMBO                  127  82  84 120 40
+DIALOG 12 "Optionen" 0 0 300 166
+  STATIC   "&GerÑt:"  -1 100   9  60 10
+  COMBO                  121 160   8 132 60
+  STATIC   "S&B-Werte:"  -1 100  25  60 10
+  COMBO                  127 160  24 132 60
+  STATIC   "Gilt ab dem nÑchsten Start von RD2."  -1 100  41 192 10
+  CHECK    "System&klÑnge"  126 100  60 120 10
+  BUTTON   "&LautstÑrke..."  237 100  78  80 14
 ENDE
-DIALOG 13 "Optionen" 0 0 300 150
-  GROUP    "Geschwindigkeit"  -1   8  22 284 24
-  RADIO    "1"  141  14  32  40 10
-  RADIO    "2"  142  62  32  40 10
-  RADIO    "3"  143 110  32  40 10
-  RADIO    "4"  144 158  32  40 10
-  RADIO    "5"  145 206  32  40 10
-  GROUP    "Doppelklick"  -1   8  48 284 24
-  RADIO    "&kurz"  146  14  58  70 10
-  RADIO    "&mittel"  147  96  58  70 10
-  RADIO    "&lang"  148 178  58  70 10
-  CHECK    "Linke und rechte Taste &tauschen"  149   8  76 200 10
-  BUTTON   "Te&st"  150   8  89  50 14
-  STATIC   "Zweimal schnell klicken."  151  66  92 190 10
-  STATIC   "A&nschluss:"  -1   8 109  50 10
-  COMBO                  153  62 108 120 22
-  BUTTON   "&Joystick..."  154   8 130  70 14
+DIALOG 13 "Optionen" 0 0 300 166
+  STATIC   "Maus&anschluss:"  -1 100   9  60 10
+  COMBO                  153 160   8 132 90
+  STATIC   "&Tempo:"  -1 100  25  60 10
+  COMBO                  141 160  24  66 70
+  STATIC   "&Doppelklick:"  -1 100  41  60 10
+  COMBO                  146 160  40  66 50
+  BUTTON   "Te&sten"  150 232  39  60 14
+  STATIC   "Zweimal schnell klicken."  151 160  56 132 10
+  CHECK    "Linke und rechte Taste ta&uschen"  149 100  70 192 10
+  STATIC   "Tastatu&r:"  -1 100  89  60 10
+  COMBO                  161 160  88 132 60
+  STATIC   ""  165 100 103 192 16
+  BUTTON   "&Joystick..."  238 100 122  80 14
 ENDE
-DIALOG 14 "Optionen" 0 0 300 150
-  STATIC   "&Belegung:"  -1  12  31  62 10
-  COMBO                  161  76  30 170 60
-  STATIC   ""  165   8  58 252 10
-  STATIC   ""  166   8  70 252 10
+DIALOG 14 "Optionen" 0 0 300 166
+  STATIC   "&Drucker:"  -1 100   9  60 10
+  COMBO                  221 160   8 132 60
+  STATIC   "&Anschluss:"  -1 100  25  60 10
+  COMBO                  222 160  24 132 50
+  CHECK    "&Entwurf (schneller, grîber)"  223 100  42 192 10
+  STATIC   "24 Nadeln: auch ESC/P2 (Stylus, Canon BJ, NEC, Star, OKI)."  -1 100  62 192 20
+  STATIC   "PCL: LaserJet ab IIP, DeskJet ab 500 und Kompatible."  -1 100  86 192 20
 ENDE
-DIALOG 15 "Optionen" 0 0 300 150
-  GROUP    "Art"  -1   8  22 284 26
-  RADIO    "S&ternenfeld"  181  14  33  70 10
-  RADIO    "&Uhr"  182  96  33  60 10
-  RADIO    "Sch&warz"  183 178  33  64 10
-  GROUP    "Starten nach"  -1   8  52 284 40
-  RADIO    "&aus"  184  14  63  70 10
-  RADIO    "1 &Minute"  185  96  63  70 10
-  RADIO    "2 M&inuten"  186 178  63  70 10
-  RADIO    "5 Mi&nuten"  187  14  76  70 10
-  RADIO    "1&0 Minuten"  188  96  76  70 10
-  RADIO    "15 Minut&en"  189 178  76  70 10
-  BUTTON   "&Vorschau"  190   8  98  60 14
+DIALOG 15 "Optionen" 0 0 300 166
+  STATIC   "Netzkarte, Adresse, Uhrzeit aus dem Netz und Dienste, mit Verbindungstest."  -1 100   9 192 20
+  BUTTON   "Netzwerk &einrichten..."  230 100  34 120 14
 ENDE
-; Klapplisten muessen offen im Client bleiben: Swap 64+60, XMS 84+40 < OK bei 130.
-DIALOG 16 "Optionen" 0 0 300 150
-  CHECK    "&Start nach dem Booten"  201   8  26 180 10
-  STATIC   "Start gilt ab dem nÑchsten Booten."  -1  20  37 236 10
-  CHECK    "&Netzzeit beim Booten"  202   8  84 120 10
-  BUTTON   "Netz&werk..."  204   8 100  80 14
-  BUTTON   "&Hardware erkennen..."  205  96 100 110 14
-  STATIC   "XMS/Swap ab RD2-Neustart." -1 8 118 252 10
-  STATIC   "&XMS-Ablage:"  -1 138  85  64 10
-  COMBO                  207 204  84  56 40
-  CHECK    "Swap" 211 8 50 180 10
-  STATIC   "Max. (KB):" -1 20 65 52 10
-  COMBO                  212 72 64 60 60
-  STATIC   "Reserve KB:" -1 138 65 64 10
-  COMBO                  213 204 64 56 60
+DIALOG 16 "Optionen" 0 0 300 166
+  BUTTON   "&Softwareverwaltung..."  231 100   8 132 14
+  STATIC   "RD2-Programme (.RDP) installieren und entfernen."  241 100  25 192 10
+  BUTTON   "&Paket mit SETUP.INF..."  232 100  42 132 14
+  STATIC   "Programme, die eine Datei SETUP.INF mitbringen."  242 100  59 192 10
+ENDE
+DIALOG 18 "Optionen" 0 0 300 166
+  CHECK    "&Start nach dem Booten"  201 100   8 192 10
+  CHECK    "&Auslagern auf Platte (Swap)"  211 100  22 192 10
+  STATIC   "&Datei hîchstens (KB):"  -1 110  37  90 10
+  COMBO                  212 208  36  84 80
+  STATIC   "&Frei lassen (KB):"  -1 110  53  90 10
+  COMBO                  213 208  52  84 80
+  STATIC   "&XMS-Ablage:"  -1 100  69 100 10
+  COMBO                  207 208  68  84 60
+  STATIC   "Speicher gilt ab dem nÑchsten Start von RD2."  -1 100  84 192 10
+  BUTTON   "Neue &Hardware suchen..."  234 100 100 110 14
+  BUTTON   "&USB suchen"  235 216 100  76 14
 ENDE
 DIALOG 17 "Grafik" 0 0 200 60
   STATIC   "Neue Grafik behalten?"  -1  12   8 180 10
   STATIC   ""  172  12  22 180 10
   BUTTON   "&Ja"  6  36  40  56 14 STANDARD
   BUTTON   "&Nein"  7 108  40  56 14
-ENDE
-DIALOG 18 "Optionen" 0 0 300 150
-  STATIC   "&Drucker:"  -1  12  31  62 10
-  COMBO                  221  76  30 200 60
-  STATIC   "&Anschluss:"  -1  12  51  62 10
-  COMBO                  222  76  50 100 50
-  CHECK    "&Entwurf (schneller, grîber)"  223  12  72 200 10
-  STATIC   "24 Nadeln: auch ESC/P2 (Stylus, Canon BJ, NEC, Star, OKI)."  -1  12  92 280 10
-  STATIC   "PCL: LaserJet ab IIP, DeskJet ab 500 und Kompatible."  -1  12 104 280 10
 ENDE
 SPRACHE EN
 TEXTE
@@ -168,136 +180,156 @@ TEXTE
   7 "Automatic"
   8 "Double-click detected."
   9 "Single click."
-  11 "RDKEYB is loaded, the layout applies at once."
-  12 "Another keyboard driver (KEYB) is loaded."
-  13 "It decides the layout, RD2 does not change it."
-  14 "RDKEYB is not loaded."
-  15 "The layout applies the next time the PC starts."
-  16 "other mouse driver"
-  17 "Program not found."
-  18 "Display fixed on the command line (/CGA, /VGA ...)."
-  20 "search"
-  21 "serial COM1"
-  22 "serial COM2"
-  23 "serial COM3"
-  24 "serial COM4"
-  25 "Mouse Systems COM1"
-  26 "Mouse Systems COM2"
-  27 "PS/2"
-  28 "Bus mouse"
-  29 "InPort 23Ch"
-  30 "InPort 238h"
-  31 "off"
-  40 "The display was changed. RD2 restarts now for this, other open programs will be closed. Cancel discards the change."
-  42 "Back to the old display in "
-  43 " s."
-  50 "Black"
-  51 "Blue"
-  52 "Green"
-  53 "Cyan"
-  54 "Red"
-  55 "Magenta"
-  56 "Brown"
-  57 "Light grey"
-  58 "Dark grey"
-  59 "Light blue"
-  60 "Light green"
-  61 "Light cyan"
-  62 "Light red"
-  63 "Pink"
-  64 "Yellow"
-  65 "White"
-  66 " colours"
-  67 ", mono"
-  70 "no limit"
-  71 "Swap: save failed."
-  72 "Epson 9 pins (FX, MX, IBM)"
-  73 "Epson 24 pins (LQ, ESC/P2)"
-  74 "HP PCL (LaserJet, DeskJet)"
-  75 "File (DRUCK.PRN)"
+ 11 "RDKEYB is loaded, the layout applies at once."
+ 12 "Another keyboard driver (KEYB) is loaded."
+ 15 "The layout applies the next time the PC starts."
+ 16 "other mouse driver"
+ 17 "Program not found."
+ 18 "Display fixed on the command line (/CGA, /VGA ...)."
+ 20 "search"
+ 21 "serial COM1"
+ 22 "serial COM2"
+ 23 "serial COM3"
+ 24 "serial COM4"
+ 25 "Mouse Systems COM1"
+ 26 "Mouse Systems COM2"
+ 27 "PS/2"
+ 28 "Bus mouse"
+ 29 "InPort 23Ch"
+ 30 "InPort 238h"
+ 31 "off"
+ 40 "The display was changed. RD2 restarts now for this, other open programs will be closed. Cancel discards the change."
+ 42 "Back to the old display in "
+ 43 " s."
+ 50 "Black"
+ 51 "Blue"
+ 52 "Green"
+ 53 "Cyan"
+ 54 "Red"
+ 55 "Magenta"
+ 56 "Brown"
+ 57 "Light grey"
+ 58 "Dark grey"
+ 59 "Light blue"
+ 60 "Light green"
+ 61 "Light cyan"
+ 62 "Light red"
+ 63 "Pink"
+ 64 "Yellow"
+ 65 "White"
+ 66 " colours"
+ 67 ", mono"
+ 70 "no limit"
+ 71 "Swap: save failed."
+ 72 "Epson 9 pins (FX, MX, IBM)"
+ 73 "Epson 24 pins (LQ, ESC/P2)"
+ 74 "HP PCL (LaserJet, DeskJet)"
+ 75 "File (DRUCK.PRN)"
+ 76 "The driver is on the disk RD2 TREIBER. Please insert it."
+ 77 "The driver could not be copied."
+ 90 "1 (slow)"
+ 91 "5 (fast)"
+ 92 "short"
+ 93 "medium"
+ 94 "long"
+ 95 "Star field"
+ 96 "Clock"
+ 97 "Black"
+ 98 "1 minute"
+ 99 " minutes"
+100 "Fast (1 bit)"
+101 "Comfort (colour)"
+102 "PC speaker"
+103 "Covox (LPT1)"
+104 ", 256 colours"
+105 ", 32,768 colours"
+106 ", 65,536 colours"
+107 ", 16.7 mio."
+110 "Display"
+111 "Sound"
+112 "Input"
+113 "Printer"
+114 "Network"
+115 "Programs"
+116 "System"
 ENDE
-; Rahmen: bleibt stehen, die Seiten 11.. wechselt DM_SEITE
-DIALOG 20 "Options" 0 0 300 150
-  REGISTER "Display|Sound|Mouse|Keyboard|Saver|System|Printer" 90 8 4 284 14
-  BUTTON   "OK"  1 172 130 56 14 STANDARD
-  BUTTON   "Cancel"  2 236 130 56 14
+DIALOG 20 "Options" 0 0 300 166
+  LIST                   40   8   8  80  74
+  STATIC   ""            43  36  96  18  20
+  BUTTON   "OK"  1 172 146  56 14 STANDARD
+  BUTTON   "Cancel"  2 236 146  56 14
 ENDE
-DIALOG 11 "Options" 0 0 300 150
-  STATIC   "&Display:"  -1  12  27  60 10
-  COMBO                  101  76  26 150 70
-  GROUP    "Profile"  -1   8  44 284 26
-  RADIO    "&automatic"  102  14  55  70 10
-  RADIO    "&Fast (1 bit)"  103  88  55  80 10
-  RADIO    "&Comfort (colour)"  104 172  55  84 10
-  STATIC   ""  106  12  90 244 10
-  STATIC   "CGA c&olour:"  -1  12 101 62 10
-  COMBO                  107  76 100 90 60
-  STATIC   "&Desktop:"  -1  12 115 62 10
-  COMBO                  108  76 114 90 60
+DIALOG 11 "Options" 0 0 300 166
+  STATIC   "&Graphics:"  -1 100   9  60 10
+  COMBO                  101 160   8 132 100
+  STATIC   "&Profile:"  -1 100  25  60 10
+  COMBO                  102 160  24 132 50
+  STATIC   "Desk&top:"  -1 100  41  60 10
+  COMBO                  108 160  40 132 90
+  STATIC   "&CGA colour:"  -1 100  57  60 10
+  COMBO                  107 160  56 132 90
+  STATIC   ""  106 100  71 192 16
+  STATIC   "&Saver:"  -1 100  93  60 10
+  COMBO                  181 160  92 132 50
+  STATIC   "&After:"  -1 100 109  60 10
+  COMBO                  184 160 108  66 50
+  BUTTON   "Pre&view"  239 232 107  60 14
 ENDE
-DIALOG 12 "Options" 0 0 300 150
-  GROUP    "Device"  -1   8  24 284 40
-  RADIO    "&PC speaker"  121  14  35  80 10
-  RADIO    "&AdLib"  122 100  35  60 10
-  RADIO    "Sound &Blaster"  123 166  35  86 10
-  RADIO    "&Covox (LPT1)"  124  14  48  80 10
-  CHECK    "System &sounds"  126   8  70 120 10
-  STATIC   "Device and Sound Blaster take effect the next time RD2 starts."  -1   8 104 252 10
-  STATIC   "S&B setting:"  -1   8  85  70 10
-  COMBO                  127  82  84 120 40
+DIALOG 12 "Options" 0 0 300 166
+  STATIC   "&Device:"  -1 100   9  60 10
+  COMBO                  121 160   8 132 60
+  STATIC   "S&B values:"  -1 100  25  60 10
+  COMBO                  127 160  24 132 60
+  STATIC   "Takes effect the next time RD2 starts."  -1 100  41 192 10
+  CHECK    "System soun&ds"  126 100  60 120 10
+  BUTTON   "Vo&lume..."  237 100  78  80 14
 ENDE
-DIALOG 13 "Options" 0 0 300 150
-  GROUP    "Speed"  -1   8  22 284 24
-  RADIO    "1"  141  14  32  40 10
-  RADIO    "2"  142  62  32  40 10
-  RADIO    "3"  143 110  32  40 10
-  RADIO    "4"  144 158  32  40 10
-  RADIO    "5"  145 206  32  40 10
-  GROUP    "Double-click"  -1   8  48 284 24
-  RADIO    "&short"  146  14  58  70 10
-  RADIO    "&medium"  147  96  58  70 10
-  RADIO    "&long"  148 178  58  70 10
-  CHECK    "Swap left and right &buttons"  149   8  76 200 10
-  BUTTON   "&Test"  150   8  89  50 14
-  STATIC   "Click twice quickly."  151  66  92 190 10
-  STATIC   "P&ort:"  -1   8 109  50 10
-  COMBO                  153  62 108 120 22
-  BUTTON   "&Joystick..."  154   8 130  70 14
+DIALOG 13 "Options" 0 0 300 166
+  STATIC   "Mouse p&ort:"  -1 100   9  60 10
+  COMBO                  153 160   8 132 90
+  STATIC   "&Speed:"  -1 100  25  60 10
+  COMBO                  141 160  24  66 70
+  STATIC   "&Double-click:"  -1 100  41  60 10
+  COMBO                  146 160  40  66 50
+  BUTTON   "&Test"  150 232  39  60 14
+  STATIC   "Click twice quickly."  151 160  56 132 10
+  CHECK    "Swap left and right b&uttons"  149 100  70 192 10
+  STATIC   "&Keyboard:"  -1 100  89  60 10
+  COMBO                  161 160  88 132 60
+  STATIC   ""  165 100 103 192 16
+  BUTTON   "&Joystick..."  238 100 122  80 14
 ENDE
-DIALOG 14 "Options" 0 0 300 150
-  STATIC   "&Layout:"  -1  12  31  62 10
-  COMBO                  161  76  30 170 60
-  STATIC   ""  165   8  58 252 10
-  STATIC   ""  166   8  70 252 10
+DIALOG 14 "Options" 0 0 300 166
+  STATIC   "&Printer:"  -1 100   9  60 10
+  COMBO                  221 160   8 132 60
+  STATIC   "P&ort:"  -1 100  25  60 10
+  COMBO                  222 160  24 132 50
+  CHECK    "&Draft (faster, coarser)"  223 100  42 192 10
+  STATIC   "24 pins: also ESC/P2 (Stylus, Canon BJ, NEC, Star, OKI)."  -1 100  62 192 20
+  STATIC   "PCL: LaserJet from IIP, DeskJet from 500 and compatibles."  -1 100  86 192 20
 ENDE
-DIALOG 15 "Options" 0 0 300 150
-  GROUP    "Type"  -1   8  22 284 26
-  RADIO    "S&tarfield"  181  14  33  70 10
-  RADIO    "&Clock"  182  96  33  60 10
-  RADIO    "&Black"  183 178  33  64 10
-  GROUP    "Start after"  -1   8  52 284 40
-  RADIO    "&off"  184  14  63  70 10
-  RADIO    "1 &minute"  185  96  63  70 10
-  RADIO    "2 m&inutes"  186 178  63  70 10
-  RADIO    "5 mi&nutes"  187  14  76  70 10
-  RADIO    "1&0 minutes"  188  96  76  70 10
-  RADIO    "15 minut&es"  189 178  76  70 10
-  BUTTON   "&Preview"  190   8  98  60 14
+DIALOG 15 "Options" 0 0 300 166
+  STATIC   "Network card, address, network time and services, with a connection test."  -1 100   9 192 20
+  BUTTON   "Set up n&etwork..."  230 100  34 120 14
 ENDE
-DIALOG 16 "Options" 0 0 300 150
-  CHECK    "&Start after boot"  201   8  26 180 10
-  STATIC   "Start applies from the next boot."  -1  20  37 236 10
-  CHECK    "&Network time at boot"  202   8  84 120 10
-  BUTTON   "Net&work..."  204   8 100  80 14
-  BUTTON   "&Hardware detection..."  205  96 100 110 14
-  STATIC   "XMS/swap after RD2 restart." -1 8 118 252 10
-  STATIC   "&XMS buffer:"  -1 138  85  64 10
-  COMBO                  207 204  84  56 40
-  CHECK    "Swap" 211 8 50 180 10
-  STATIC   "Max. (KB):" -1 20 65 52 10
-  COMBO                  212 72 64 60 60
-  STATIC   "Reserve KB:" -1 138 65 64 10
-  COMBO                  213 204 64 56 60
+DIALOG 16 "Options" 0 0 300 166
+  BUTTON   "&Software manager..."  231 100   8 132 14
+  STATIC   "Install and remove RD2 programs (.RDP)."  241 100  25 192 10
+  BUTTON   "&Package with SETUP.INF..."  232 100  42 132 14
+  STATIC   "Programs that bring a file SETUP.INF."  242 100  59 192 10
+ENDE
+DIALOG 18 "Options" 0 0 300 166
+  CHECK    "&Start after booting"  201 100   8 192 10
+  CHECK    "Sw&ap to disk"  211 100  22 192 10
+  STATIC   "&Maximum file (KB):"  -1 110  37  90 10
+  COMBO                  212 208  36  84 80
+  STATIC   "&Keep free (KB):"  -1 110  53  90 10
+  COMBO                  213 208  52  84 80
+  STATIC   "&XMS store:"  -1 100  69 100 10
+  COMBO                  207 208  68  84 60
+  STATIC   "Memory: takes effect the next time RD2 starts."  -1 100  84 192 10
+  BUTTON   "Find new &hardware..."  234 100 100 110 14
+  BUTTON   "Find &USB"  235 216 100  76 14
 ENDE
 DIALOG 17 "Display" 0 0 200 60
   STATIC   "Keep the new display?"  -1  12   8 180 10
@@ -305,14 +337,12 @@ DIALOG 17 "Display" 0 0 200 60
   BUTTON   "&Yes"  6  36  40  56 14 STANDARD
   BUTTON   "&No"  7 108  40  56 14
 ENDE
-DIALOG 18 "Options" 0 0 300 150
-  STATIC   "&Printer:"  -1  12  31  62 10
-  COMBO                  221  76  30 200 60
-  STATIC   "P&ort:"  -1  12  51  62 10
-  COMBO                  222  76  50 100 50
-  CHECK    "&Draft (faster, coarser)"  223  12  72 200 10
-  STATIC   "24 pins: also ESC/P2 (Stylus, Canon BJ, NEC, Star, OKI)."  -1  12  92 280 10
-  STATIC   "PCL: LaserJet IIP and later, DeskJet 500 and later, compatibles."  -1  12 104 280 10
-ENDE
 SPRACHE ALLE
 SYMBOL 1 "OPTIONEN.ICO"
+SYMBOL 2 "ANZEIGE.ICO"
+SYMBOL 3 "KLANG.ICO"
+SYMBOL 4 "EINGABE.ICO"
+SYMBOL 5 "DRUCKER.ICO"
+SYMBOL 6 "NETZ.ICO"
+SYMBOL 7 "PROGRAMM.ICO"
+SYMBOL 8 "SYSTEM.ICO"

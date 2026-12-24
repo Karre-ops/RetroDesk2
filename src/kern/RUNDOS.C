@@ -39,7 +39,7 @@ static void cpy(char __far *d, LPCSTR q, WORD max)
 static WORD neustart(void)                        /* alle Programme beenden; main startet danach den Rest */
 {
     WORD i;
-    for (i = 1; i < MAXTASK; i++) if (i != k_cur && (k_task[i].state == T_READY || k_task[i].state == T_WAIT)) TaskKill(i, 0);
+    for (i = 1; i < MAXTASK; i++) if (i != k_cur && k_lebt(i)) TaskKill(i, 0);
     return TaskKill(k_cur, 0);
 }
 WORD k_stub(WORD mode)                            /* Block ganz oben, RDSWAP.BIN laden; 0 = Fehler (k_lasterr) */

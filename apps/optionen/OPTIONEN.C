@@ -1,27 +1,30 @@
-/* OPTIONEN.C - RD > Optionen: alle Einstellungen auf Karteikarten (29.10.2026, Karsten). Je Karte ein Dialog
- * (11..16, 18) mit Reitern "1 Grafik" .. "6 System", "7 Drucker" (Alt+1..7) wie RDNET; die Werte bleiben beim Wechsel erhalten,
- * geschrieben wird erst bei OK.
- *  1 Grafik:   Grafikart (GfxList: nur, was die Karte kann) oder automatisch, Profil. RD2.INI [System] Grafik=, Profil=.
- *  2 Klang:    Geraet, Sound-Blaster-Einstellung, Systemklaenge. [System] Sound=, SB=, Systemklang=.
- *  3 Maus:     Tempo, Doppelklick, Tasten tauschen ([Maus], bisher MAUS.EXE), Anschluss (Schalter der RDMAUS-Zeile in
- *              CONFIG.SYS, [System] MausHW=). Ohne RDMAUS-Zeile (anderer Treiber) ist der Anschluss gesperrt.
- *  4 Tastatur: Liste aller *.KBD im RD2-Ordner (31.10.; die gewaehlte wird sofort ins laufende RDKEYB kopiert). Ist RDKEYB geladen (INT 2Fh AD80h, "RDKB"), schaltet es sofort um; dazu [System] Tastatur=
- *              und der Schalter der RDKEYB-Zeile in CONFIG.SYS. Fremder KEYB: gesperrt.
- *  5 Schoner:  Art und Wartezeit ([Schoner], bisher Dialog in SCHONER.EXE), Vorschau startet SCHONER.EXE S.
- *  6 System:   Start nach dem Booten, Netzzeit, XMS-Ablage ([System] XMS=), Netzwerk... (RDNET), Hardware erkennen...
- *              (RD2SETUP im Textmodus ueber RunDos; danach liest Optionen die Werte neu).
+/* OPTIONEN.C - RD > Optionen: ein Fenster fuer alle Einstellungen (24.12.2026, Karsten: "vieles ist doppelt gemoppelt"). Links sieben
+ * Bereiche, rechts gleich die Einstellungen, jede nur an einer Stelle; vorher ZENTRALE.EXE (Verteiler) plus Karteikarten. Je Bereich ein
+ * Dialog (11..16, 18), DM_SEITE wechselt ihn; die Werte bleiben beim Wechsel erhalten, geschrieben wird erst bei OK.
+ *  1 Anzeige:   Grafik (GfxList; mit Kartentreiber dazu seine Modi aus RDHW.MOD: eine Liste fuer Karte, Aufloesung und Farben),
+ *               Profil, Farben, Bildschirmschoner. [System] Grafik=, Modus=, Profil=, [Farben], [Schoner].
+ *  2 Klang:     Geraet, Sound-Blaster-Einstellung, Systemklaenge, Lautstaerke (LAUT.EXE). [System] Sound=, SB=, Systemklang=.
+ *  3 Eingabe:   Maus: Tempo, Doppelklick, Tasten tauschen ([Maus]), Anschluss (Schalter der RDMAUS-Zeile in CONFIG.SYS, [System] MausHW=;
+ *               ohne RDMAUS-Zeile gesperrt). Tastatur: Liste aller *.KBD im RD2-Ordner; geladenes RDKEYB (INT 2Fh AD80h, "RDKB") schaltet
+ *               sofort um, dazu [System] Tastatur= und die RDKEYB-Zeile in CONFIG.SYS. Fremder KEYB: gesperrt. Joystick (JOYSTICK.EXE).
+ *  4 Drucker:   Art, Anschluss, Entwurf. [Drucker].
+ *  5 Netzwerk:  RDNET.EXE.   6 Programme: RD2AVERW.EXE, RDSETUP.EXE.
+ *  7 System:    Start nach dem Booten, Auslagern, XMS, neue Hardware suchen (HWVERW.EXE), USB suchen.
+ * Klang- und Druckertreiber, die noch nicht im RD2-Ordner liegen, holt OK von der Treiberdiskette (hole).
  * Start nach dem Booten: RD2 startet als SHELL= in CONFIG.SYS (RD2SETUP). Aus: die RD-Zeile und INSTALL=-Zeilen, deren
  * Programm auch in AUTOEXEC.BAT steht, werden "REM RD2 ", die alte "REM SHELL="-Zeile gilt wieder. An: umgekehrt.
  * Aus geht nur, wenn danach eine Shell da ist (alte SHELL=-Datei oder COMMAND.COM), sonst startet der Rechner nicht.
  * Grafik gilt sofort (Karsten, 29.10.2026): nach OK startet RD2 neu (RunDos RD_DOS_NEU, andere Programme enden), die
- * alten Werte stehen in [System] GrafikAlt=/ProfilAlt=. Die Shell startet dann "OPTIONEN.EXE B": "Behalten?" mit 15 s;
+ * alten Werte stehen in [System] GrafikAlt=/ModusAlt=/ProfilAlt=. Die Shell startet dann "OPTIONEN.EXE B": "Behalten?" mit 15 s;
  * Ja loescht GrafikAlt, Nein oder Zeit um stellt die alten Werte zurueck und startet RD2 noch einmal neu.
- * Befehlszeile "T[n] [Ordner]": Testmodus ab Karte n (1..6), CONFIG.SYS/AUTOEXEC.BAT/COMMAND.COM aus dem Ordner. */
+ * Befehlszeile: "n" = Bereich n (1..7) zuerst; "T[n] [Ordner]": Testmodus, CONFIG.SYS/AUTOEXEC.BAT/COMMAND.COM aus dem Ordner. */
 #include "RD2.H"
+#include "RD2DRV.H"
 
 #define MKFP(s, o) ((BYTE FAR *)(((DWORD)(s) << 16) | (WORD)(o)))
-#define ID_REG  90                                /* REGISTER; Seiten = Dialoge DLG(0..6) */
-#define NS      7                                 /* Karte 7 (Drucker) ist Dialog 18 */
+#define ID_BER  40                                /* Bereiche; Seiten = Dialoge DLG(0..6) */
+#define ID_SYM  43
+#define NS      7                                 /* 17 ist "Behalten?" */
 #define DLG(k)  ((WORD)((k) < 6 ? 11 + (k) : 18))
 #define CMAX    8192
 static HINST hi; static BYTE test, seite; static char ord[64], cs[80], home[66], ini[80];
@@ -30,11 +33,13 @@ static SYSINFO si;
 
 /* Werte aller Karten (0 = erste Auswahl), *0 = Stand beim Oeffnen */
 static GFXINFO gl[16]; static WORD gn; static BYTE gsel, gsel0, prof, prof0;
+static KMODE km[16]; static struct { BYTE g, m; } gz[32]; static WORD gzn;   /* Zeile der Grafikliste -> Eintrag in gl, Modus in km + 1 (0 = keiner) */
+static char kname[10], quelle[66];
 static BYTE snd, snd0, sb, sb0, sysk; static char sbeig[16];
 static BYTE tempo, dk, tausch, mw0, mhw, mhw0, rdm; static DWORD letzt;
 static BYTE tast, tast0, kbart; static BYTE FAR *kbm;    /* kbart 0 kein Treiber, 1 RDKEYB, 2 fremd */
-static BYTE sart, szeit, szeit0, start, start0, netz, xms, xms0;
-static BYTE drv, dport, dent; static const char *const drvw[] = { "EPSON9", "ESCP24", "PCL" };
+static BYTE sart, szeit, szeit0, start, start0, xms, xms0;
+static BYTE drv, drv0, dport, dent; static const char *const drvw[] = { "EPSON9", "ESCP24", "PCL" };
 static BYTE swap, swap0; static WORD swmax, swmax0, swfrei, swfrei0;
 static const WORD swkb[] = { 0, 64, 128, 256, 512, 1024, 4096, 16384 };
 
@@ -62,7 +67,7 @@ static HWND it(HWND d, WORD id) { return DlgItem(d, id); }
 static void ladd(HWND d, WORD id, LPCSTR s) { SendMessage(it(d, id), L_ADD, 0, (DWORD)s); }
 static void lsel(HWND d, WORD id, WORD i) { SendMessage(it(d, id), L_SETSEL, i, 0); }
 static BYTE lget(HWND d, WORD id) { WORD i = (WORD)SendMessage(it(d, id), L_GETSEL, 0, 0); return (BYTE)(i == 0xFFFF ? 0 : i); }
-static BYTE radio(HWND d, WORD id, BYTE n) { BYTE i; for (i = 0; i < n; i++) if (DlgChecked(d, (WORD)(id + i))) return i; return 0; }
+static void sadd(HWND d, WORD id, WORD t) { ladd(d, id, StrGet(hi, t)); }   /* die Liste kopiert den Text */
 
 /* ---- CONFIG.SYS ---------------------------------------------------------------------------------- */
 static BYTE beginnt(const char FAR *a, LPCSTR k) { while (*k) if (gr(*a++) != (BYTE)*k++) return 0; return 1; }
@@ -203,6 +208,18 @@ static void tastatur(void)
     tast = kbliste(0, 0xFF, w); if (tast == 0xFF) tast = 0;
 }
 
+/* Modi des Kartentreibers ([System] Karte=) aus RDHW.MOD */
+static WORD karte(void)
+{
+    char n[14]; HMOD h; WORD k = 0, i;
+    ProfileGetStr(ini, "System", "Karte", "", n, sizeof n);
+    if (n[0] && (h = ModLoad("?RDHW.MOD")) != 0) { k = ((HWMODI)ModProc(h, 4))(n, km, 16); ModFree(h); }
+    for (i = 0; i < 9 && n[i] && n[i] != '.'; i++) kname[i] = n[i];
+    kname[i] = 0; return k;
+}
+static void modname(char *p, const KMODE *m) { zahl(p, (short)m->w); scat(p, "x", 16); zahl(p + slen(p), (short)m->h); scat(p, "x", 16); zahl(p + slen(p), (short)m->bpp); }
+static void gzeile(BYTE g, WORD m) { if (gzn < 32) { gz[gzn].g = g; gz[gzn++].m = (BYTE)m; } }
+
 /* ---- Werte laden ---------------------------------------------------------------------------------- */
 static BYTE cgaf, deskf, farb0;                   /* [Farben] CGA= (Vordergrund Modus 6), Schreibtisch= (Farbmodi), 29./30.10.2026 */
 static void laden(void)
@@ -214,7 +231,16 @@ static void laden(void)
         while (j && ((DWORD)gl[j - 1].w * gl[j - 1].h < (DWORD)t.w * t.h || ((DWORD)gl[j - 1].w * gl[j - 1].h == (DWORD)t.w * t.h && gl[j - 1].farben < t.farben))) { gl[j] = gl[j - 1]; j--; }
         gl[j] = t;
     }
-    for (i = 0; i < gn; i++) if (gl[i].flags & GI_GEWAEHLT) gsel = (BYTE)(i + 1);
+    gzn = 0;
+    { char mo[16], t[16]; WORD k, n, hoch = 0; ProfileGetStr(ini, "System", "Modus", "", mo, sizeof mo);
+      for (i = 0; i < gn; i++) if (gl[i].h > hoch) hoch = gl[i].h;
+      for (i = 0; i < gn; i++) {
+        BYTE w1 = (BYTE)(gl[i].flags & GI_GEWAEHLT);
+        if (gl[i].typ == GFX_KARTE && (n = karte()) != 0) {   /* statt "Karte" jeder Modus der Karte */
+            if (w1) gsel = (BYTE)(gzn + 1);
+            for (k = 0; k < n; k++) { modname(t, &km[k]); if (w1 && gleich(t, mo)) gsel = (BYTE)(gzn + 1); gzeile((BYTE)i, k + 1); }
+        } else if (hoch < 480 || gl[i].h >= 480 || w1) { if (w1) gsel = (BYTE)(gzn + 1); gzeile((BYTE)i, 0); }   /* CGA, EGA nur, wo es nichts Besseres gibt */
+      } }
     ProfileGetStr(ini, "System", "Profil", "AUTO", w, sizeof w);
     prof = (BYTE)((w[0] | 0x20) == 's' ? 1 : (w[0] | 0x20) == 'k' ? 2 : 0);
     ProfileGetStr(ini, "System", "Sound", "SPEAKER", w, sizeof w);
@@ -241,18 +267,18 @@ static void laden(void)
     v = ProfileGetInt(ini, "Schoner", "Zeit", 300);
     for (szeit = 5; szeit > 0 && zt[szeit] > v; szeit--) ;
     start = an();
-    netz = (BYTE)(ProfileGetInt(ini, "Netz", "Zeit", 0) != 0);
     v = ProfileGetInt(ini, "System", "XMS", 256);
     for (xms = 4; xms > 0 && xw[xms] > v; xms--) ;
     swap = swap0 = (BYTE)(ProfileGetInt(ini, "System", "Auslagern", 1) != 0);
     v = ProfileGetInt(ini, "System", "SwapMaxKB", 0); swmax = swmax0 = v < 0 ? 0 : (WORD)v;
     v = ProfileGetInt(ini, "System", "SwapReserveKB", 64); swfrei = swfrei0 = v < 0 ? 64 : (WORD)v;
     cgaf = (BYTE)(ProfileGetInt(ini, "Farben", "CGA", 15) & 15); deskf = (BYTE)(ProfileGetInt(ini, "Farben", "Schreibtisch", 3) & 15); farb0 = (BYTE)(cgaf | deskf << 4);
-    mw0 = (BYTE)(tempo | dk << 3 | tausch << 5); gsel0 = gsel; prof0 = prof; snd0 = snd; sb0 = sb; mhw0 = mhw; tast0 = tast; szeit0 = szeit; start0 = start; xms0 = xms;
+    mw0 = (BYTE)(tempo | dk << 3 | tausch << 5); gsel0 = gsel; prof0 = prof; snd0 = snd; drv0 = drv; sb0 = sb; mhw0 = mhw; tast0 = tast; szeit0 = szeit; start0 = start; xms0 = xms;
 }
 
 /* ---- Karten fuellen und lesen --------------------------------------------------------------------- */
-static void klang_en(HWND d) { BYTE i = radio(d, 121, 4); en(d, 127, (BYTE)(i == 2)); }
+static void klang_en(HWND d) { en(d, 127, (BYTE)(lget(d, 121) == 2)); }
+static void cga_en(HWND d) { HDC c = GetDC(d); WORD fw = (WORD)GetCaps(c, CAPS_FARBEN); BYTE i = lget(d, 101); ReleaseDC(d, c); en(d, 107, (BYTE)(i ? gl[gz[i - 1].g].farben == 2 : fw == 2)); }   /* Farbe von Modus 6 */
 static void swap_en(HWND d) { BYTE an = (BYTE)DlgChecked(d, 211); en(d, 212, an); en(d, 213, an); }
 static WORD swindex(WORD v) { WORD i; for (i = 0; i < 8 && swkb[i] != v; i++) ; return i; }
 static void swliste(HWND d, WORD id, WORD v, WORD nulltext)
@@ -263,58 +289,66 @@ static void swliste(HWND d, WORD id, WORD v, WORD nulltext)
     i = swindex(v); if (i == 8) { zahl(t, (short)v); ladd(d, id, t); }
     lsel(d, id, i);
 }
+static const char *const pexe[] = { "RDNET.EXE", "RD2AVERW.EXE", "RDSETUP.EXE", 0, "HWVERW.EXE", "RDUSB.EXE", 0, "LAUT.EXE", "JOYSTICK.EXE", "SCHONER.EXE" };   /* Knopf 230 + n */
+#define ID_PRG 230
+static WORD farbtext(WORD bpp) { return (WORD)(bpp == 8 ? 104 : bpp == 15 ? 105 : bpp == 16 ? 106 : 107); }
+WORD u2f(void);                                   /* RDUSB.SYS geladen? AL = FFh */
+#pragma aux u2f = "push bp" "push si" "push di" "push es" "mov ax,0D500h" "xor bx,bx" "xor cx,cx" "xor dx,dx" "int 2Fh" "pop es" "pop di" "pop si" "pop bp" value [ax] modify [bx cx dx];
 static void fuellen(HWND d)
 {
-    WORD i; char t[24];
+    WORD i; char t[80];
+    for (i = 0; i < 10; i++) if (it(d, (WORD)(ID_PRG + i))) {   /* was es hier nicht gibt, steht nicht da */
+        scpy(t, home, sizeof t); scat(t, pexe[i], sizeof t);
+        if (!gibts(t) || (i == 5 && (u2f() & 0xFF) != 0xFF)) { ShowWindow(it(d, (WORD)(ID_PRG + i)), SW_HIDE); if (it(d, (WORD)(240 + i))) ShowWindow(it(d, (WORD)(240 + i)), SW_HIDE); }
+    }
     switch (seite) {
     case 0:
-        scpy(t, StrGet(hi, 7), sizeof t); ladd(d, 101, t);
-        for (i = 0; i < gn; i++) {                /* "VGA 640x480, 16 Farben" */
-            char z[40], n[8]; WORD v, k;
-            scpy(z, gl[i].name, sizeof z);
-            for (k = 0; k < 3; k++) {
-                char *q = n + 7; v = k == 0 ? gl[i].w : k == 1 ? gl[i].h : gl[i].farben; *q = 0;
-                do *--q = (char)('0' + v % 10); while (v /= 10);
-                if (k == 2 && gl[i].farben == 2) break;
-                scat(z, k == 0 ? " " : k == 1 ? "x" : ", ", sizeof z); scat(z, q, sizeof z);
-            }
-            scat(z, StrGet(hi, (WORD)(gl[i].farben == 2 ? 67 : 66)), sizeof z);
-            ladd(d, 101, z);
+        sadd(d, 101, 7);
+        for (i = 0; i < gzn; i++) {               /* "VGA 640x480, 16 Farben", "S3 1024x768, 65.536 Farben" */
+            GFXINFO *g = &gl[gz[i].g]; KMODE *k = gz[i].m ? &km[gz[i].m - 1] : 0;
+            scpy(t, k ? kname : g->name, sizeof t); scat(t, " ", sizeof t); zahl(t + slen(t), (short)(k ? k->w : g->w));
+            scat(t, "x", sizeof t); zahl(t + slen(t), (short)(k ? k->h : g->h));
+            if (k || g->farben >= 0x7FFF) scat(t, StrGet(hi, farbtext(k ? k->bpp : 16)), sizeof t);
+            else if (g->farben == 2) scat(t, StrGet(hi, 67), sizeof t);
+            else { scat(t, ", ", sizeof t); zahl(t + slen(t), (short)g->farben); scat(t, StrGet(hi, 66), sizeof t); }
+            ladd(d, 101, t);
         }
-        lsel(d, 101, gsel); DlgCheck(d, (WORD)(102 + prof), 1);
+        lsel(d, 101, gsel);
+        sadd(d, 102, 7); sadd(d, 102, 100); sadd(d, 102, 101); lsel(d, 102, prof);
         if (si.grafik) DlgSetText(d, 106, StrGet(hi, 18));
-        for (i = 0; i < 16; i++) { scpy(t, StrGet(hi, (WORD)(50 + i)), sizeof t); ladd(d, 107, t); ladd(d, 108, t); }
-        lsel(d, 107, cgaf); lsel(d, 108, deskf);
+        for (i = 0; i < 16; i++) { sadd(d, 107, (WORD)(50 + i)); sadd(d, 108, (WORD)(50 + i)); }
+        lsel(d, 107, cgaf); lsel(d, 108, deskf); cga_en(d);
+        for (i = 0; i < 3; i++) sadd(d, 181, (WORD)(95 + i));
+        lsel(d, 181, sart);
+        sadd(d, 184, 31); sadd(d, 184, 98);
+        for (i = 2; i < 6; i++) { zahl(t, (short)(zt[i] / 60)); scat(t, StrGet(hi, 99), sizeof t); ladd(d, 184, t); }
+        lsel(d, 184, szeit);
         break;
     case 1:
-        DlgCheck(d, (WORD)(121 + snd), 1); DlgCheck(d, 126, sysk);
+        sadd(d, 121, 102); ladd(d, 121, "AdLib"); ladd(d, 121, "Sound Blaster"); sadd(d, 121, 103); lsel(d, 121, snd);
+        DlgCheck(d, 126, sysk);
         for (i = 0; i < 5; i++) ladd(d, 127, sbt[i]);
         if (sb == 5) ladd(d, 127, sbeig);
         lsel(d, 127, sb); klang_en(d);
         break;
     case 2:
-        DlgCheck(d, (WORD)(141 + tempo), 1); DlgCheck(d, (WORD)(146 + dk), 1); DlgCheck(d, 149, tausch);
-        if (rdm) for (i = 0; i < NM; i++) { scpy(t, StrGet(hi, (WORD)(20 + i)), sizeof t); ladd(d, 153, t); }
-        else { scpy(t, StrGet(hi, 16), sizeof t); ladd(d, 153, t); }
+        sadd(d, 141, 90); for (i = 2; i < 5; i++) { zahl(t, (short)i); ladd(d, 141, t); } sadd(d, 141, 91); lsel(d, 141, tempo);
+        for (i = 0; i < 3; i++) sadd(d, 146, (WORD)(92 + i));
+        lsel(d, 146, dk); DlgCheck(d, 149, tausch);
+        if (rdm) for (i = 0; i < NM; i++) sadd(d, 153, (WORD)(20 + i));
+        else sadd(d, 153, 16);
         lsel(d, 153, rdm ? mhw : 0); en(d, 153, rdm);
-        break;
-    case 3:
         i = kbliste(d, 0xFF, 0); lsel(d, 161, tast);
         if (kbart == 2 || !i) en(d, 161, 0);
-        DlgSetText(d, 165, StrGet(hi, (WORD)(kbart == 1 ? 11 : kbart == 2 ? 12 : 14)));
-        if (kbart != 1) DlgSetText(d, 166, StrGet(hi, (WORD)(kbart == 2 ? 13 : 15)));
+        DlgSetText(d, 165, StrGet(hi, (WORD)(kbart == 1 ? 11 : kbart == 2 ? 12 : 15)));   /* eine Zeile genuegt */
         break;
-    case 4:
-        DlgCheck(d, (WORD)(181 + sart), 1); DlgCheck(d, (WORD)(184 + szeit), 1);
-        break;
-    case 6:
-        for (i = 0; i < 3; i++) ladd(d, 221, StrGet(hi, (WORD)(72 + i)));   /* die Liste kopiert den Text */
-        ladd(d, 222, "LPT1"); ladd(d, 222, "LPT2"); ladd(d, 222, StrGet(hi, 75));
+    case 3:
+        for (i = 0; i < 3; i++) sadd(d, 221, (WORD)(72 + i));
+        ladd(d, 222, "LPT1"); ladd(d, 222, "LPT2"); sadd(d, 222, 75);
         lsel(d, 221, drv); lsel(d, 222, dport); DlgCheck(d, 223, dent);
         break;
-    case 5:
-        DlgCheck(d, 201, start); DlgCheck(d, 202, netz);
-        scpy(t, StrGet(hi, 31), sizeof t); ladd(d, 207, t);
+    case 6:
+        DlgCheck(d, 201, start); sadd(d, 207, 31);
         for (i = 1; i < 5; i++) ladd(d, 207, xt[i]);
         lsel(d, 207, xms); DlgCheck(d, 211, swap);
         swliste(d, 212, swmax, 70); swliste(d, 213, swfrei, 31); swap_en(d);
@@ -324,16 +358,47 @@ static void fuellen(HWND d)
 static void holen(HWND d)
 {
     switch (seite) {
-    case 0: gsel = lget(d, 101); prof = radio(d, 102, 3); cgaf = (BYTE)lget(d, 107); deskf = (BYTE)lget(d, 108); break;
-    case 1: snd = radio(d, 121, 4); sysk = (BYTE)DlgChecked(d, 126); sb = lget(d, 127); break;
-    case 2: tempo = radio(d, 141, 5); dk = radio(d, 146, 3); tausch = (BYTE)DlgChecked(d, 149); if (rdm) mhw = lget(d, 153); break;
-    case 3: if (kbart != 2) tast = lget(d, 161); break;
-    case 4: sart = radio(d, 181, 3); szeit = radio(d, 184, 6); break;
-    case 6: drv = lget(d, 221); dport = lget(d, 222); dent = (BYTE)DlgChecked(d, 223); break;
-    case 5: { BYTE m = lget(d, 212), f = lget(d, 213);
-        start = (BYTE)DlgChecked(d, 201); netz = (BYTE)DlgChecked(d, 202); xms = lget(d, 207);
+    case 0: gsel = lget(d, 101); prof = lget(d, 102); cgaf = lget(d, 107); deskf = lget(d, 108); sart = lget(d, 181); szeit = lget(d, 184); break;
+    case 1: snd = lget(d, 121); sysk = (BYTE)DlgChecked(d, 126); sb = lget(d, 127); break;
+    case 2: tempo = lget(d, 141); dk = lget(d, 146); tausch = (BYTE)DlgChecked(d, 149); if (rdm) mhw = lget(d, 153); if (kbart != 2) tast = lget(d, 161); break;
+    case 3: drv = lget(d, 221); dport = lget(d, 222); dent = (BYTE)DlgChecked(d, 223); break;
+    case 6: { BYTE m = lget(d, 212), f = lget(d, 213);
+        start = (BYTE)DlgChecked(d, 201); xms = lget(d, 207);
         swap = (BYTE)DlgChecked(d, 211); if (m < 8) swmax = swkb[m]; if (f < 8) swfrei = swkb[f]; break; }
     }
+}
+/* Treiber in den RD2-Ordner holen, wenn er dort fehlt: aus RD2\TREIBER oder der Quelle der Hardwaresuche. 0 = abgebrochen */
+static BYTE hole(HWND d, LPCSTR name)
+{
+    char q[80], z[80]; short a, b; WORD n, e; HMEM m; char FAR *puf;
+    scpy(z, home, sizeof z); scat(z, name, sizeof z); scat(z, ".DRV", sizeof z);
+    if (gibts(z)) return 1;
+    ProfileGetStr(ini, "Hardware", "Quelle", "A:\\TREIBER", quelle, sizeof quelle);
+    for (;;) {
+        scpy(q, home, sizeof q); scat(q, "TREIBER\\", sizeof q); scat(q, name, sizeof q); scat(q, ".DRV", sizeof q);
+        if (gibts(q)) break;
+        scpy(q, quelle, sizeof q); if (slen(q) && q[slen(q) - 1] != '\\') scat(q, "\\", sizeof q);
+        scat(q, name, sizeof q); scat(q, ".DRV", sizeof q);
+        if (gibts(q)) break;
+        if (MsgBox(d, StrGet(hi, 76), StrGet(hi, 1), MB_OKCANCEL | MB_INFO) != ID_OK) return 0;
+        _asm { mov ah, 0Dh
+               int 21h }                          /* neue Diskette: DOS-Puffer verwerfen */
+    }
+    e = 1; m = MemAlloc(4096, MEM_MOVABLE);
+    if (m && (puf = (char FAR *)MemLock(m)) != 0) {
+        if ((a = FileOpen(q, FO_READ | FO_DENYNONE)) >= 0) {
+            if ((b = FileCreate(z, 0)) >= 0) {
+                do { SetLastError(0); n = FileRead(a, puf, 4096); e = (WORD)(LastError() || n > 4096 || (n && FileWrite(b, puf, n) != n)); } while (!e && n);
+                FileClose(b); if (e) FileDelete(z);
+            }
+            FileClose(a);
+        }
+        MemUnlock(m);
+    }
+    if (m) MemFree(m);
+    if (e) MsgBox(d, StrGet(hi, 77), StrGet(hi, 1), MB_OK | MB_WARN);
+    if (test) DbgHex("OPTIONEN: Treiber geholt, Fehler", e);
+    return (BYTE)!e;
 }
 
 /* ---- Speichern: 0 ok, sonst Text-Nr. der Warnung ------------------------------------------------- */
@@ -348,7 +413,9 @@ static WORD speichern(void)
         char a[16];
         ProfileGetStr(ini, "System", "Grafik", "AUTO", a, sizeof a); ProfileSetStr(ini, "System", "GrafikAlt", a);
         ProfileGetStr(ini, "System", "Profil", "AUTO", a, sizeof a); ProfileSetStr(ini, "System", "ProfilAlt", a);
-        GfxSelect(gsel ? gl[gsel - 1].typ : 0); gneu = 1;
+        ProfileGetStr(ini, "System", "Modus", "", a, sizeof a); ProfileSetStr(ini, "System", "ModusAlt", a);
+        if (gsel && gz[gsel - 1].m) { modname(a, &km[gz[gsel - 1].m - 1]); ProfileSetStr(ini, "System", "Modus", a); if (gsel != gsel0) prof = 2; }   /* Kartentreiber: Farbe */
+        GfxSelect(gsel ? gl[gz[gsel - 1].g].typ : 0); gneu = 1;
         ProfileSetStr(ini, "System", "Profil", prof == 1 ? "SCHNELL" : prof == 2 ? "KOMFORT" : "AUTO");
     }
     if ((BYTE)(cgaf | deskf << 4) != farb0) { setze("Farben", "CGA", cgaf); setze("Farben", "Schreibtisch", deskf); neurd = 1; }   /* gilt nach dem Neustart von RD2 */
@@ -375,7 +442,6 @@ static WORD speichern(void)
     }
     t[0] = (char)('0' + sart); t[1] = 0; ProfileSetStr(ini, "Schoner", "Art", t);
     setze("Schoner", "Zeit", zt[szeit]); if (szeit != szeit0) neurd = 1;
-    ProfileSetStr(ini, "Netz", "Zeit", netz ? "1" : "0");
     ProfileSetStr(ini, "Drucker", "Treiber", drvw[drv < 3 ? drv : 0]);
     t[0] = (char)(dport == 0 ? '1' : dport == 1 ? '2' : '0'); t[1] = 0; ProfileSetStr(ini, "Drucker", "Port", t);
     ProfileSetStr(ini, "Drucker", "Entwurf", dent ? "1" : "0");
@@ -394,28 +460,51 @@ static WORD speichern(void)
     }
     return 0;
 }
-static void starte(HWND d, LPCSTR n, LPCSTR a, BYTE dos)    /* Programm aus dem RD2-Verzeichnis */
+static void starte(HWND d, LPCSTR n, LPCSTR a)    /* Programm aus dem RD2-Verzeichnis */
 {
     char p[80]; scpy(p, home, sizeof p); scat(p, n, sizeof p);
     if (!gibts(p)) { MsgBox(d, StrGet(hi, 17), StrGet(hi, 1), MB_OK | MB_WARN); return; }
-    if (dos) RunDos(p, a, RD_DOS_KEEP); else TaskExec(p, a, SW_SHOW);
+    TaskExec(p, a, SW_SHOW);
 }
-static void zeige(HWND d)                         /* Karte seite in den stehenden Dialog */
+static DWORD RDCALLBACK sproc(HWND w, WORD msg, WORD p1, DWORD p2)   /* Symbol des Bereichs, unter der Liste */
 {
-    SendMessage(d, DM_SEITE, DLG(seite), 0); fuellen(d);
+    PAINT ps; HDC d; RECT r;
+    if (msg != M_PAINT) return DefWindowProc(w, msg, p1, p2);
+    d = BeginPaint(w, &ps); GetClientRect(w, &r); SetBrush(d, C_WHITE, PAT_SOLID); FillRect(d, &r);
+    IconDraw(d, 0, 0, hi, (WORD)(2 + seite)); EndPaint(w, &ps); return 0;
+}
+static void zeige(HWND d)                         /* Bereich seite in den stehenden Dialog */
+{
+    SendMessage(d, DM_SEITE, DLG(seite), 0); InvalidateRect(it(d, ID_SYM + 100), 0, FALSE); fuellen(d);
     if (test) { char t[24]; scpy(t, "OPTIONEN: Karte ", sizeof t); t[16] = (char)('1' + seite); t[17] = 0; DbgPrint(t); }
 }
 static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
 {
     WORD e;
-    if (msg == M_INITDIALOG) { SendMessage(DlgItem(d, ID_REG), L_SETSEL, seite, 0); zeige(d); return FALSE; }
+    if (msg == M_INITDIALOG) {
+        HWND h = it(d, ID_SYM); RECT r; POINT o; HDC c = GetDC(d); short hoch = (short)(GetCaps(c, CAPS_H) > 200 ? 32 : 16); ReleaseDC(d, c);
+        for (e = 0; e < NS; e++) sadd(d, ID_BER, (WORD)(110 + e));
+        lsel(d, ID_BER, seite); GetWindowRect(h, &r); o.x = r.l; o.y = r.t; ScreenToClient(d, &o);
+        CreateWindow("RdOptSym", "", WS_CHILD | WS_VISIBLE, o.x, o.y, 32, hoch, d, ID_SYM + 100, hi);
+        zeige(d); return FALSE;
+    }
     if (msg != M_COMMAND) return FALSE;
-    if (p1 == ID_REG) { holen(d); seite = (BYTE)SendMessage(DlgItem(d, ID_REG), L_GETSEL, 0, 0); zeige(d); return TRUE; }
+    if (p1 == ID_BER) {
+        static const WORD erst[NS] = { 101, 121, 153, 221, 230, 231, 201 };
+        e = lget(d, ID_BER); if (e != seite) { holen(d); seite = (BYTE)e; zeige(d); }
+        if (HIWORD(p2) == N_ENTER || HIWORD(p2) == N_DBLCLK) SetFocus(it(d, erst[seite]));
+        return TRUE;
+    }
+    if (p1 >= ID_PRG && p1 < ID_PRG + 10) {
+        if (p1 == ID_PRG + 9) { char t[2]; t[0] = (char)('0' + lget(d, 181)); t[1] = 0; ProfileSetStr(ini, "Schoner", "Art", t); }   /* Vorschau: Art gilt sofort */
+        starte(d, pexe[p1 - ID_PRG], p1 == ID_PRG + 9 ? "S" : p1 == ID_PRG + 7 ? "200" : ""); return TRUE;
+    }
     if (p1 == ID_OK) {
         holen(d);
+        if ((snd != snd0 && snd && !hole(d, sndw[snd])) || (drv != drv0 && !hole(d, drvw[drv < 3 ? drv : 0]))) return TRUE;
         e = speichern();
         if (test) DbgHex("OPTIONEN: gespeichert, Fehler", e);
-        if (e) { MsgBox(d, StrGet(hi, e), StrGet(hi, 1), MB_OK | MB_WARN); if (seite == 5) DlgCheck(d, 201, start); return TRUE; }
+        if (e) { MsgBox(d, StrGet(hi, e), StrGet(hi, 1), MB_OK | MB_WARN); if (seite == 6) DlgCheck(d, 201, start); return TRUE; }
         if (!test && !gneu) {
             char m[200]; scpy(m, StrGet(hi, 4), sizeof m);
             if (neurd) scat(m, StrGet(hi, 5), sizeof m);
@@ -424,21 +513,15 @@ static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
         }
         DialogEnd(d, ID_OK); return TRUE;
     }
-    if (seite == 1 && p1 >= 121 && p1 <= 124) { klang_en(d); return FALSE; }
-    if (seite == 2 && p1 == 150) {                /* Doppelklick-Test mit der gewaehlten Zeit */
-        DWORD n = TickCount(), g = (DWORD)dz[radio(d, 146, 3)];
+    if (p1 == 101) { cga_en(d); return FALSE; }
+    if (p1 == 121) { klang_en(d); return FALSE; }
+    if (p1 == 150) {                              /* Doppelklick-Test mit der gewaehlten Zeit */
+        DWORD n = TickCount(), g = (DWORD)dz[lget(d, 146)];
         DlgSetText(d, 151, StrGet(hi, (WORD)(letzt && n - letzt < g ? 8 : 9)));
         letzt = letzt && n - letzt < g ? 0 : n;
         return TRUE;
     }
-    if (seite == 4 && p1 == 190) {                /* Vorschau: Art gilt sofort */
-        char t[2]; t[0] = (char)('0' + radio(d, 181, 3)); t[1] = 0; ProfileSetStr(ini, "Schoner", "Art", t);
-        starte(d, "SCHONER.EXE", "S", 0); return TRUE;
-    }
-    if (seite == 2 && p1 == 154) { starte(d, "JOYSTICK.EXE", "", 0); return TRUE; }
-    if (seite == 5 && p1 == 211) { swap_en(d); return TRUE; }
-    if (seite == 5 && p1 == 204) { starte(d, "RDNET.EXE", "", 0); return TRUE; }
-    if (seite == 5 && p1 == 205) { holen(d); starte(d, "HWVERW.EXE", "", 1); laden(); zeige(d); return TRUE; }   /* Hardwareverwaltung (H4, 21.12.2026), vorher RD2SETUP */
+    if (p1 == 211) { swap_en(d); return TRUE; }
     (void)p2;
     return FALSE;
 }
@@ -462,6 +545,7 @@ static void behalten(void)
     if (DialogRun(hi, 17, 0, bproc, 0) == ID_YES) { ProfileSetStr(ini, "System", "GrafikAlt", ""); if (test) DbgPrint("OPTIONEN: Grafik behalten"); return; }
     ProfileGetStr(ini, "System", "GrafikAlt", "AUTO", a, sizeof a); ProfileSetStr(ini, "System", "Grafik", a);
     ProfileGetStr(ini, "System", "ProfilAlt", "AUTO", a, sizeof a); ProfileSetStr(ini, "System", "Profil", a);
+    ProfileGetStr(ini, "System", "ModusAlt", "", a, sizeof a); if (a[0]) ProfileSetStr(ini, "System", "Modus", a);
     ProfileSetStr(ini, "System", "GrafikAlt", "");
     if (test) DbgPrint("OPTIONEN: alte Grafik");
     neustart();
@@ -473,7 +557,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     scpy(ini, home, sizeof ini); scat(ini, "RD2.INI", sizeof ini);   /* im RD2-Verzeichnis wie RD2SETUP */
     ord[0] = (char)('@' + (si.bootlw ? si.bootlw : 3)); ord[1] = ':'; ord[2] = '\\'; ord[3] = 0;
     if (cmd && cmd[0] == 'B') { test = (BYTE)(cmd[1] == 'T'); behalten(); return 0; }
-    if (cmd && *cmd >= '1' && *cmd <= '0' + NS) seite = (BYTE)(*cmd - '1');   /* Karte zuerst (ZENTRALE.EXE) */
+    if (cmd && *cmd >= '1' && *cmd <= '0' + NS) seite = (BYTE)(*cmd - '1');   /* Bereich zuerst */
     if (cmd && cmd[0] == 'T') {
         test = 1; cmd++;
         if (*cmd >= '1' && *cmd <= '0' + NS) seite = (BYTE)(*cmd++ - '1');
@@ -486,6 +570,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     scpy(cs, ord, sizeof cs); scat(cs, "CONFIG.SYS", sizeof cs); nein = lesen(cs, ein);
     laden();
     if (test) DbgPrint(start ? "OPTIONEN: bereit, Start an" : "OPTIONEN: bereit, Start aus");
+    { WNDCLASS wc; wc.name = "RdOptSym"; wc.proc = sproc; wc.stil = 0; wc.daten = 0; wc.inst = hi; wc.symbol = 0; wc.hinter = RD_NOBG; RegisterClass(&wc); }
     DialogRun(inst, 20, 0, dproc, 0);
     MemUnlock(hm); MemFree(hm);
     if (gneu) neustart();                          /* neue Grafik gilt sofort (beim OK bestaetigt): RD2 neu starten, danach "Behalten?" */
