@@ -28,7 +28,7 @@ enum { STATUS = 0, FBZCOLOR = 0x104, FOGMODE = 0x108, ALPHAMODE = 0x10C, FBZMODE
 static int pcib(DWORD ax, DWORD bx, DWORD cx, DWORD dx, DWORD si, DWORD di, RMR *m)
 {
     WORD i; R32 r; for (i = 0; i < sizeof *m; i++) ((BYTE *)m)[i] = 0;
-    m->eax = ax; m->ebx = bx; m->ecx = cx; m->edx = dx; m->esi = si; m->edi = di;
+    m->eax = ax; m->ebx = bx; m->ecx = cx; m->edx = dx; m->esi = si; m->edi = di; BSTAPEL(m);
     r.eax = 0x0300; r.ebx = 0x1A; r.ecx = 0; r.edx = 0; r.esi = 0; r.edi = (DWORD)m; rd32_int31(&r);
     return !r.cf && !(m->fl & 1) && !(m->eax & 0xFF00);
 }
@@ -43,6 +43,17 @@ static void ruecklage(int ein)
 {
     TW(TB_RUECK) = 0; if (!ein) return;
     rueck(0, 1, (DWORD)bdf << 16 | 0x40, 1); rueck(1, 2, lin_ + INIT0, 0x410UL | (passinv ? 1 : 0)); rueck(2, 1, (DWORD)bdf << 16 | 0x40, 0); TW(TB_RUECK) = 3;
+}
+
+/* ---- Protokoll RD3D.LOG im RD2-Ordner: nach jedem Schritt geschlossen, damit es auch einen Haenger uebersteht ------------------------------- */
+static BYTE logneu;
+static void log_(const char *s, DWORD w)
+{
+    static char p[96], z[80]; SYSINFO si; WORD i = 0, n = 0; short f; DbgHex(s, w);
+    KernInfo(&si); while (si.home[i] && i < 80) { p[i] = si.home[i]; i++; } if (i && p[i - 1] != '\\') p[i++] = '\\'; for (n = 0; (p[i + n] = "RD3D.LOG"[n]) != 0; n++) ;
+    for (n = 0; s[n] && n < 60; n++) z[n] = s[n]; z[n++] = ' '; for (i = 0; i < 8; i++) z[n++] = "0123456789ABCDEF"[w >> (28 - 4 * i) & 15]; z[n++] = 13; z[n++] = 10;
+    f = logneu ? FileCreate(p, 0) : FileOpen(p, FO_RW); logneu = 0; if (f < 0) return;
+    FileSeek(f, 0, 2); FileWrite(f, z, n); FileClose(f);
 }
 
 /* ---- Warten --------------------------------------------------------------------------------------------------------------------------------- */
@@ -110,15 +121,15 @@ static int start(WORD w, WORD h, BYTE verz)        /* verz: Verzoegerung zwische
     M(INIT0) = L(INIT0) | 6; ruhe0(); M(INIT0) = L(INIT0) & ~4UL; ruhe0(); M(INIT0) = L(INIT0) & ~2UL; ruhe0();
     M(INIT0) = 0x410UL | passinv; M(INIT1) = 0x00201102UL; M(INIT2) = 0x80000040UL; M(INIT3) = i3; M(INIT4) = 1; ruhe0();
     M(INIT1) = 0x0020110AUL; M(INIT4) = 3; ruhe0();   /* Bildspeicher lesbar */
-    EIN(7); i = (WORD)dacsuche(); if (!i) { EIN(3); DbgPrint("VOODOO: Taktgeber unbekannt"); return 0; }
-    takt(50000UL, 0); EIN(3);
+    EIN(5); i = (WORD)dacsuche(); if (!i) { EIN(3); log_("Taktgeber unbekannt, INIT2", L(INIT2)); return 0; }   /* 5 statt 7: der DAC darf nicht ueber den FIFO gehen (wie Glide und sstfb) */
+    log_("Taktgeber", dacart); takt(50000UL, 0); EIN(3); log_("Chiptakt gesetzt, Status", L(STATUS));
     M(TREX0) = 0x5441UL; ruhe0(); M(TREX1) = (DWORD)tf << 12 | 8UL << 7 | 8UL << 2; lesen0(100);
     i3 = 8UL << 17 | (DWORD)ft << 13 | (gr ? 14UL : 23UL) << 1 | (DWORD)(h - 1) << 22; M(INIT3) = i3; ruhe0();
     M(BACKPORCH) = gr ? 23UL << 16 | 86 : 25UL << 16 | 38; M(DIMENS) = (DWORD)h << 16 | (w - 1);
     M(HSYNC) = gr ? 927UL << 16 | 127 : 704UL << 16 | 96; M(VSYNC) = gr ? 624UL << 16 | 4 : 523UL << 16 | 2;
     i2 = 0x18000040UL | (gr ? 247UL : 150UL) << 11 | 0xA0UL | 1UL << 21; M(INIT2) = i2; ruhe0();   /* 16 ms Auffrischung, schnelle Zugriffe */
     i1 = 0x0020E10AUL | 1UL << 16 | (DWORD)(gr ? 13 : 10) << 4; M(INIT1) = i1; ruhe0();
-    EIN(7); dac16(); takt(gr ? 40000UL : 25175UL, 1); EIN(3);
+    EIN(5); dac16(); takt(gr ? 40000UL : 25175UL, 1); EIN(3); log_("Bildtakt gesetzt, Status", L(STATUS));
     psetz(0xC0, 0); kurz(20000);
     M(INIT2) = i2 | 1UL << 22; ruhe0(); M(INIT1) = i1 & ~0x100UL; ruhe0();
     for (i = 0; i < 33; i++) M(CLUT) = (DWORD)i << 24 | (DWORD)(i == 32 ? 255 : i * 8) * 0x10101UL;   /* gerade Kennlinie */
@@ -341,7 +352,7 @@ static int selbsttest(void)
     for (i = 0; i < sizeof tt; i++) ((BYTE *)&tt)[i] = 0; tt.w = tt.h = 8; tt.lw = tt.lh = 3; tt.stufen = 1; tt.bild[0] = probe;
     if (!v_zustand(&tz)) return 0; v_clear(f, 0, 0xFFFFFFFFUL, 0); probedreieck(0.2f, 0xFF20F840UL); probedreieck(0.4f, 0xFFF80000UL);   /* das zweite liegt dahinter */
     ok = nah(punkt(12, 12), 0x20F840UL) && nah(punkt(8, 8), 0x20F840UL) && !punkt(7, 12) && !punkt(30, 30) && !punkt(breite - 1, hoehe - 1);
-    if (!ok || tot) { DbgPrint("VOODOO: Selbsttest Dreieck"); return 0; }
+    if (!ok || tot) { log_("Selbsttest Dreieck falsch, Punkt", punkt(12, 12)); return 0; }
     /* Bildspeicher gross genug? Vorder-, Rueck- und Tiefenspeicher duerfen sich nicht ueberschreiben */
     v_clear(f, 0x2040F8UL, 0x12341234UL, 0); platz(8); M(FBZMODE) = 1UL << 9; M(COLOR1) = 0xF80000UL; M(FASTFILL) = 0; if (ruhe()) return 0;
     M(LFBMODE) = 2UL << 6; ruhe(); if (LFB(3, 3) != 0x1234 || LFB(breite - 2, hoehe - 2) != 0x1234 || LFB(breite / 2, 0) != 0x1234) return 0;
@@ -353,7 +364,7 @@ static int selbsttest(void)
     if (!texmem) {                                 /* 2 MB: andere Speicheraufteilung */
         ruhe(); M(TREX0) = 0x2441UL; ruhe(); einfarbig(0x100000UL, 0xFFF800F8UL, 0); einfarbig(0, 0xFF00F8F8UL, 0); texmem = einfarbig(0x100000UL, 0xFFF800F8UL, 1) ? 0x200000UL : 0x100000UL;
     }
-    ok = einfarbig(0, 0xFF00F8F8UL, 1) && !tot; ntx = 0; tt.platz = 0; if (!ok) DbgPrint("VOODOO: Selbsttest Textur"); return ok;
+    ok = einfarbig(0, 0xFF00F8F8UL, 1) && !tot; ntx = 0; tt.platz = 0; if (!ok) log_("Selbsttest Textur falsch", 0); return ok;
 }
 static int v_da(void)
 {
@@ -371,12 +382,13 @@ static int v_open(R3BILD *b)
 {
     DWORD c; WORD w, h, v; bl = b; tot = 0; ntx = 0; sel = 0;
     if (!(b->art & R3_VOLL)) return 0;             /* Fenster kann die Karte nicht */
+    logneu = 1; log_("Karte, Revision", rev); log_("Adresse", phys);
     c = plies(4); if (!(c & 2)) psetz(4, c & 0xFFFF | 2);
     if (!(sel = selneu(phys, 0x1000000UL))) return 0;
-    { R32 r; r.eax = 0x0006; r.ebx = sel; rd32_int31(&r); lin_ = (r.ecx & 0xFFFF) << 16 | (r.edx & 0xFFFF); } ruecklage(1);
+    { R32 r; r.eax = 0x0006; r.ebx = sel; rd32_int31(&r); lin_ = (r.ecx & 0xFFFF) << 16 | (r.edx & 0xFFFF); } ruecklage(1); log_("Zugriff frei, Status", L(STATUS));
     for (w = (WORD)(b->w > 640 ? 800 : 640); w >= 640; w -= 160) {
         h = (WORD)(w == 800 ? 600 : 480);
-        for (v = 0; v < 2; v++) if (start(w, h, (BYTE)v) && selbsttest()) { DbgHex("VOODOO: Texturspeicher", texmem);
+        for (v = 0; v < 2; v++) if (start(w, h, (BYTE)v) && selbsttest()) { log_("Texturspeicher", texmem); log_("laeuft, Breite", w);
             b->w = w; b->h = h; b->bpp = 16; v_clear(R3C_FARBE | R3C_TIEFE, 0, 0xFFFFFFFFUL, 0); v_flip(0); v_clear(R3C_FARBE, 0, 0, 0); durch(1); return 1; }
     }
     return 0;

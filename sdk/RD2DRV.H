@@ -257,6 +257,7 @@ typedef struct {
  *   2 HWINST   WORD HwInstall(LPCSTR quelle, HWFUND FAR *f)   0 = ok; kopiert und traegt in RD2.INI ein
  *   3 HWWEG    WORD HwEntfernen(HWFUND FAR *f)                0 = ok; nicht bei Grundtreibern und dem gewaehlten
  *   4 HWMODI   WORD HwModi(LPCSTR datei, KMODE FAR *m, WORD max)   Modi eines installierten Kartentreibers
+ *   5 HW3D     WORD Hw3D(WORD mit, HWKARTE3D FAR *k)         H3_*: gibt es eine 3D-Karte mit Treiber, die alle B3_* aus mit kann?
  * quelle ist ein Ordner mit TREIBER.LST und den Treibern, etwa "A:\TREIBER". */
 #define HA_GRUND   0x0002                         /* art: nur die Grundtreiber der Systemdiskette, ohne TREIBER.LST */
 #define HA_RISKANT 0x0001                         /* art: auch riskante Pruefungen (nach Rueckfrage) */
@@ -277,6 +278,14 @@ typedef WORD (RDAPI *HWSUCHE)(LPCSTR quelle, HWFUND FAR *f, WORD max, WORD art);
 typedef WORD (RDAPI *HWINST)(LPCSTR quelle, HWFUND FAR *f);
 typedef WORD (RDAPI *HWWEG)(HWFUND FAR *f);
 typedef WORD (RDAPI *HWMODI)(LPCSTR datei, KMODE FAR *m, WORD max);
+#define H3_OK      0
+#define H3_KEINE   1                              /* keine 3D-Karte, die RD2 kennt */
+#define H3_FREMD   2                              /* Karte da, aber RD2 hat keinen Treiber */
+#define H3_DATEI   3                              /* der Treiber fehlt im RD2-Ordner */
+#define H3_AUS     4                              /* Beschleunigung=0, Treiber3D=SOFT oder ein anderer Treiber gewaehlt */
+#define H3_FEHLT   5                              /* die Karte kann nicht alles: fehlt */
+typedef struct { char name[32], treiber[13]; BYTE fehlt; } HWKARTE3D;
+typedef WORD (RDAPI *HW3D)(WORD mit, HWKARTE3D FAR *k);
 #pragma pack(pop)
 
 #endif /* RD2DRV_H */

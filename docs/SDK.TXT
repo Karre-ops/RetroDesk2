@@ -7,7 +7,7 @@ oder Assembler. Englische Fassung: SDK_EN.TXT.
 
   \SDK\RD2.H         Typen, Konstanten, Nachrichten, Strukturen
   \SDK\RD2API.H      alle Funktionen des Kerns und der Module (Nummern fest)
-  \SDK\RD2DRV.H      Schnittstelle fuer Treiber (Grafik, Klang, Netz)
+  \SDK\TREIBER.ZIP   RD2DRV.H (gepackt): Schnittstelle fuer Treiber
   \SDK\RD2ORD.H      Kurzform der Funktionsnummern
   \SDK\RD2START.ASM  Startcode fuer Programme (wasm)
   \SDK\RD2MOD.ASM    Startcode fuer Module (.MOD) und Treiber (.DRV)
@@ -433,7 +433,9 @@ Eine Zeile in der .RC sagt, was das Programm braucht:
 Alles ist freiwillig. CPU 8088|8086|186|286|386|486|586, FPU = 8087 noetig,
 FARBEN 4|16|256, RAM und XMS in KB frei, KLANG LAUTSPRECHER|OPL2|OPL3|PCM|MIDI
 (mehrfach erlaubt, alle noetig), NETZ = Paketreiber, 3D SOFTWARE (ab 386)
-oder BESCHLEUNIGER (3D-Karte laut RD2SETUP). Die Shell prueft vor dem Start
+oder BESCHLEUNIGER (3D-Karte mit RD2-Treiber), dahinter bei Bedarf
+MIT ZWEITEXTUREN|STENCIL|BUMP|MISCHEN|NEBEL|FENSTER|KANTENGLAETTUNG|WUERFEL
+(mehrere erlaubt; docs/RD3D.md). Die Shell prueft vor dem Start
 und meldet, was fehlt; im Menue "RD2-Programme" steht ein Programm grau, wenn
 etwas ausser dem Speicher fehlt (der zaehlt erst beim Start).
 BedarfCheck(datei) liefert dieselbe Pruefung als BD_*-Maske, 0 = passt oder
@@ -515,6 +517,11 @@ ctype, setjmp, time, printf/sscanf mit Gleitkomma. Uebersetzen mit -fpc
 -i=RD32C (vor den Watcom-Headern), linken mit "library RD32C,math3r,clib3r".
 Gleitkomma laeuft mit 387 in Hardware, sonst in Software. printf schreibt ins
 RD2-Protokoll, Dateien gehen ueber die RD2-API. Beispiel TESTC32.C.
+
+16-Bit-Module (.MOD): Export 1 ist der Abschluss. Der Kern ruft ihn beim Ende
+von RD2 ohne Parameter auf. Gibt es nichts aufzuraeumen, bleibt er leer; eigene
+Funktionen beginnen bei Export 2. Module, die der Kern verwerfen darf
+(PF_DISCARD, /F:128), gibt er ohne diesen Aufruf frei.
 
 32-Bit-Module (.M32): Code, der zur Laufzeit nachgeladen wird (etwa Treiber).
 Ein Modul laeuft im Adressraum des Programms, Exporte nach Namen:

@@ -892,7 +892,7 @@ typedef struct {
     BYTE  farben;                                 /* 0 egal, 1 = 4, 2 = 16, 3 = 256 Farben */
     BYTE  netz;                                   /* 1 = Paketreiber noetig */
     BYTE  d3;                                     /* 0 egal, 1 = Software-3D, 2 = 3D-Karte */
-    BYTE  frei;
+    BYTE  mit;                                    /* B3_*: was die 3D-Karte koennen muss (3D BESCHLEUNIGER MIT ...) */
     WORD  kb_ram;                                 /* freier Speicher in KB */
     WORD  kb_xms;                                 /* freies XMS in KB */
     WORD  klang;                                  /* SC_*, alle noetig */
@@ -905,7 +905,15 @@ typedef struct {
 #define BD_XMS    0x0010
 #define BD_KLANG  0x0020
 #define BD_NETZ   0x0040
-#define BD_3D     0x0080
+#define BD_3D     0x0080                          /* dann stehen im oberen Byte die verlangten B3_* */
+#define B3_TEX2     0x01                          /* zwei Texturen auf einer Flaeche; ein Ersatzweg von RD3D zaehlt als vorhanden */
+#define B3_STENCIL  0x02
+#define B3_BUMP     0x04
+#define B3_MISCHEN  0x08
+#define B3_NEBEL    0x10
+#define B3_FENSTER  0x20                          /* 3D im Fenster */
+#define B3_AA       0x40
+#define B3_WUERFEL  0x80                          /* Cube-Map */
 
 /* ---- Funktionen ------------------------------------------------------------ */
 #ifndef RD2_KERNEL                                /* der Kern deklariert selbst (mit __loadds) */

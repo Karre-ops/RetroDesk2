@@ -66,7 +66,7 @@ static const char *soft_(void) { SYSINFO si; KernInfo(&si); return si.fpu ? "SOF
 #endif
 static int nimm(const char *datei)                 /* Treiber laden, Karte suchen, Bild oeffnen */
 {
-    const R3TREIBER *(*f)(void); R3BILD b = bl;
+    const R3TREIBER *(*f)(void); static R3BILD b; b = bl;   /* static: der Treiber behaelt den Zeiger (vorher Stapel: Software zeichnete ins falsche Fenster oder mit falscher Farbtiefe, 23.12.2026) */
     if (!(mod = ld->laden(datei))) return 0;
     if ((f = (const R3TREIBER *(*)(void))ld->proc(mod, "R3Treiber")) != 0 && (tr = f()) != 0 && tr->fassung == R3FASSUNG && tr->finden()) {
         if (tr->open(&b)) { bl = b; return 1; }
@@ -75,7 +75,7 @@ static int nimm(const char *datei)                 /* Treiber laden, Karte suche
     ld->weg(mod); mod = 0; tr = 0; return 0;
 }
 #ifndef R3HOST
-static int suche(char *z)                          /* alle 3D-Treiber im RD2-Ordner fragen, der hoechste Rang mit Karte gewinnt */
+static int suche(char *z, WORD *unter)             /* alle 3D-Treiber im RD2-Ordner fragen, der hoechste Rang mit Karte (kleiner als *unter) gewinnt */
 {
     static FINDDATA f; static char n[8][14], p[96]; SYSINFO si; WORD i = 0, k = 0, j, best = 0; int ok;
     KernInfo(&si); while (si.home[i] && i < 80) { p[i] = si.home[i]; i++; } if (i && p[i - 1] != '\\') p[i++] = '\\'; for (j = 0; (p[i + j] = "*.3DT"[j]) != 0; j++) ;
@@ -84,10 +84,10 @@ static int suche(char *z)                          /* alle 3D-Treiber im RD2-Ord
     }
     for (i = 0; i < k; i++) {
         const R3TREIBER *(*g)(void), *q; void *m = ld->laden(n[i]); if (!m) continue;
-        if ((g = (const R3TREIBER *(*)(void))ld->proc(m, "R3Treiber")) != 0 && (q = g()) != 0 && q->fassung == R3FASSUNG && q->rang > best && q->finden()) { best = q->rang; for (j = 0; j < 14; j++) z[j] = n[i][j]; }
+        if ((g = (const R3TREIBER *(*)(void))ld->proc(m, "R3Treiber")) != 0 && (q = g()) != 0 && q->fassung == R3FASSUNG && q->rang > best && q->rang < *unter && q->finden()) { best = q->rang; for (j = 0; j < 14; j++) z[j] = n[i][j]; }
         ld->weg(m);
     }
-    return best != 0;
+    *unter = best; return best != 0;
 }
 #endif
 static void vorgabe(void)
@@ -112,7 +112,8 @@ static int k_open(HWND f, WORD w, WORD h, WORD bpp, WORD art)
         ProfileGetStr("RD2.INI", "System", "Treiber3D", "", t, sizeof t);
         if (t[0] && nimm(t)) chip = 1;
 #ifndef R3HOST
-        if (!t[0] && suche(t) && nimm(t)) chip = 1;   /* Treiber3D=SOFT schaltet die Suche ab: die Datei gibt es nicht */
+        if (!t[0]) { WORD u = 0xFFFF; while (!chip && suche(t, &u)) if (nimm(t)) chip = 1; }   /* Fenster: die Voodoo kann es nicht, eine ViRGE daneben schon */
+          /* Treiber3D=SOFT schaltet die Suche ab: die Datei gibt es nicht */
 #endif
     }
     if (!tr && !nimm(SOFT)) return 0;

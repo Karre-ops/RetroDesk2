@@ -414,8 +414,8 @@ static BYTE ftp_hin(LPCSTR p)                     /* Server: verbinden, sonst Or
     }
     if (!fm) {
         if (!(fm = ModLoad("DATFTP.MOD"))) { ftpwart = 0; vnicht = 0; statz(15, "DATFTP.MOD"); return 0; }
-        fstart = (F_START)ModProc(fm, 1); fmsg = (F_MSG)ModProc(fm, 2); fordner = (F_ORDNER)ModProc(fm, 3); fende = (F_ENDE)ModProc(fm, 4);
-        fauf = (F_AUFTRAG)ModProc(fm, 5); fantw = (F_ANTWORT)ModProc(fm, 6); fabbr = (F_ABBRUCH)ModProc(fm, 7);
+        fstart = (F_START)ModProc(fm, 2); fmsg = (F_MSG)ModProc(fm, 3); fordner = (F_ORDNER)ModProc(fm, 4); fende = (F_ENDE)ModProc(fm, 5);
+        fauf = (F_AUFTRAG)ModProc(fm, 6); fantw = (F_ANTWORT)ModProc(fm, 7); fabbr = (F_ABBRUCH)ModProc(fm, 8);
         if (!fstart || !fmsg || !fordner || !fende || !fauf || !fantw || !fabbr) { ModFree(fm); fm = 0; ftpwart = 0; vnicht = 0; statz(15, "DATFTP.MOD"); return 0; }
     }
     ini_datei(ini, sizeof ini); fstart(hw, ini, z, test); return 1;

@@ -507,5 +507,6 @@ WORD RDEXPORT FtpAntwort(WORD id)                 /* auf FM_FRAGE */
 }
 WORD RDEXPORT FtpAbbruch(void) { stopp(T_ABBR, ""); return 0; }
 
-static struct { WORD n; FARPROC f[7]; } ex = { 7, { (FARPROC)FtpStart, (FARPROC)FtpMsg, (FARPROC)FtpOrdner, (FARPROC)FtpEnde, (FARPROC)FtpAuftrag, (FARPROC)FtpAntwort, (FARPROC)FtpAbbruch } };
+static void RDEXPORT ftpnichts(void) { }           /* Export 1 ruft der Kern beim Ende von RD2, ohne Parameter (23.12.2026) */
+static struct { WORD n; FARPROC f[8]; } ex = { 8, { (FARPROC)ftpnichts, (FARPROC)FtpStart, (FARPROC)FtpMsg, (FARPROC)FtpOrdner, (FARPROC)FtpEnde, (FARPROC)FtpAuftrag, (FARPROC)FtpAntwort, (FARPROC)FtpAbbruch } };
 void FAR * RDAPI RdModInit(void) { return &ex; }

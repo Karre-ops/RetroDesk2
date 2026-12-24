@@ -143,7 +143,7 @@ void  task_init(void);
 typedef struct { WORD sig, cblp, cp, crlc, cparhdr, minalloc, maxalloc, ss, sp, csum, ip, cs, lfarlc, ovno; } KMZ;
 typedef struct { char sig[4]; WORD api, flags, stack, kb; char name[16]; WORD ver, nexp, nres, oexp, ores, res[5]; } KRD2;
 #pragma pack(pop)
-extern KMZ k_mz; extern KRD2 k_rb;
+extern WORD xrb[64]; WORD xrel(int f, WORD i); int k_auf(const char *path); void k_zu(int f); extern KMZ k_mz; extern KRD2 k_rb;
 WORD  k_imgload(const char *path, const char *typen, WORD *seg, WORD *paras);   /* 0 = ok, sonst RD_ERR_* */
 void  task_api(void);
 extern void (__far __pascal *k_taskende)(WORD t);

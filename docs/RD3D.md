@@ -112,17 +112,28 @@ unterschiedlicher Rundung der Tiefe. Fehlt dem Chip etwas, gilt diese Reihenfolg
 ```
 BEDARF CPU 586 3D BESCHLEUNIGER MIT ZWEITEXTUREN STENCIL
 ```
-- `BESCHLEUNIGER` heißt künftig: Karte da **und** Treiber installiert. Heute genügt die gefundene Karte.
-- `MIT ...` braucht ein Byte in `RDBEDARF`, dort ist `frei` noch unbenutzt (8 Merkmale). Alte Programme ändern sich nicht.
-- Welche Merkmale die Karte hat, trägt die Hardwareverwaltung beim Installieren des Treibers in `RD2.INI` ein. So braucht die Prüfung keinen 32-Bit-Teil.
+- `BESCHLEUNIGER` heißt: Karte da **und** Treiber im RD2-Ordner **und** nicht abgeschaltet. Vorher genügte die Karte, die das Setup eingetragen hatte.
+- `MIT` nennt ein oder mehrere Merkmale: `ZWEITEXTUREN STENCIL BUMP MISCHEN NEBEL FENSTER KANTENGLAETTUNG WUERFEL` (`B3_*`, Byte `mit` in `RDBEDARF`). Alte Programme ändern sich nicht.
+- **Ein Ersatzweg zählt als vorhanden**, zum Beispiel zwei Texturen auf der Voodoo 1.
+- Was die Karten können, steht als Tabelle in `RDHW.MOD` (`k3`). So braucht die Prüfung keinen 32-Bit-Teil. Neuer Treiber heißt also: dort eine Zeile.
+- `BedarfCheck` setzt `BD_3D` und legt die verlangten Merkmale ins obere Byte. Fehlt sonst nichts, ruft die Shell `HWVERW.EXE B<Programm>` für die genaue Meldung.
 
 | Lage | Verhalten |
 |---|---|
 | Programm verlangt keine Karte, keine da | läuft in Software |
-| Karte da, Treiber fehlt | „In diesem Rechner steckt eine 3dfx Voodoo, der Treiber ist nicht installiert.“ mit Knopf zur Hardwareverwaltung. Verlangt das Programm keine Karte: einmaliger Hinweis, dann Software |
-| Programm verlangt Karte, keine da | „SPIEL braucht eine 3D-Grafikkarte. In diesem Rechner wurde keine gefunden.“ |
-| Karte da, Merkmal fehlt | „SPIEL braucht Stencil. Die Karte 3dfx Voodoo kann das nicht.“ |
-| Chip antwortet nicht oder Selbsttest falsch | Software, wie heute bei der ViRGE |
+| Karte verlangt, keine da | „SPIEL.EXE braucht eine 3D-Grafikkarte. In diesem Rechner wurde keine gefunden, die RD2 kennt.“ |
+| Karte da, RD2 hat keinen Treiber (Voodoo 2, Riva, Rage ...) | „Gefunden wurde: 3dfx Voodoo2. Dafür hat RD2 noch keinen Treiber.“ |
+| Karte da, Treiberdatei fehlt | „... Der Treiber fehlt aber im RD2-Ordner. Er kommt mit der Installation von RD2/32.“ |
+| Karte abgeschaltet | „... Sie ist aber abgeschaltet. Hardwareverwaltung öffnen, um sie zu wählen?“ Ja öffnet sie |
+| Merkmal fehlt | „Gefunden wurde: 3dfx Voodoo. Diese Karte kann nicht: Stencil.“ |
+| Chip antwortet nicht oder Selbsttest falsch | erst beim Start zu merken: Software, `R3Info.chip` ist 0 |
+
+**Hardwareverwaltung:** Unter „3D-Karte“ stehen die gefundenen Karten mit Treiber und „Software“. „Installieren“ wählt einen davon (`[System] Treiber3D=`). Ohne Eintrag
+nimmt RD2 von selbst die beste Karte.
+
+**Zwei 3D-Karten:** Kann die beste einen Auftrag nicht, versucht der Kern die nächste. Mit Voodoo und ViRGE zeichnet Vollbild die Voodoo und das Fenster die ViRGE.
+
+Geprüft mit `test/bedarf3d.sh` (DOSBox-X) und `test/sysinfo.sh` (QEMU).
 
 ## Treiberschnittstelle
 ```c
@@ -239,7 +250,7 @@ Kann die Karte einen Effekt nicht, steht `Ersatz` oder `fehlt` daneben, und der 
 | **A7** | Cube-Map, Bump-Map, DXT, Kantenglättung in Software | Testtafel Stufe 4 |
 | **A8** | Voodoo 2 | echte Karte oder 86Box |
 
-Stand 23.12.2026: A1 bis A5 sind gebaut. A5 lief nur in DOSBox-X, der Lauf auf dem Pentium MMX fehlt.
+Stand 23.12.2026: A1 bis A6 sind gebaut. A5 lief nur in DOSBox-X, der Lauf auf dem Pentium MMX fehlt.
 
 Nach A6 kann der Branch nach `main`. A7 und A8 hängen daran nicht.
 
@@ -291,3 +302,7 @@ prüft das mit 200 Texturen bei 32 Blöcken.
 - Taktgeber: DOSBox-X bildet nur den ICS 5342 nach. AT&T 20C409 und TI TVP3409 sind geschrieben, aber nie gelaufen.
 - Verzögerungen zwischen den Chips: angenommen ist ein Texturchip der Fassung 1.
 - Polarität der Bildumschaltung auf Karten mit Spannungsregler.
+
+**Protokoll:** Beim Öffnen schreibt der Voodoo-Treiber `RD3D.LOG` in den RD2-Ordner, nach jedem Schritt eine Zeile (Karte, Taktgeber, Chiptakt, Bildtakt, Selbsttest, Texturspeicher). Bleibt ein Rechner dabei hängen, steht der letzte erreichte Schritt am Ende.
+
+**BIOS-Aufrufe:** `RD32.MOD` legt für DPMI 0300h einen eigenen Stapel von 1 KB an (`TB_BSTAPEL`), der Host gibt sonst nur 256 Bytes.

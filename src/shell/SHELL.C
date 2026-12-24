@@ -258,9 +258,9 @@ static WORD bedarf(LPCSTR p)                      /* BEDARF der Programmdatei (A
 {
     WORD m = BedarfCheck(p), i; char l[160];
     if (!m) return 0;
+    if ((BYTE)m == BD_3D && werkzeug(l, "HWVERW.EXE")) { buf[0] = 'B'; scpy(buf + 1, p, 80); if (TaskExec(l, buf, SW_SHOW)) return m; }   /* nur die 3D-Karte: genaue Meldung */
     l[0] = 0;
     for (i = 0; i < 8; i++) if (m & (1 << i)) { if (l[0]) scat(l, ",\n", sizeof l); scat(l, StrGet(inst, 42 + i), sizeof l); }
-    dbgh("Bedarf fehlt", m);
     fmt(buf, StrGet(inst, 41), p, l); MsgBox(0, buf, "RD", MB_OK | MB_WARN);
     return m;
 }

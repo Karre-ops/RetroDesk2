@@ -220,29 +220,51 @@ void RDK TaskHalt(HTASK h, BOOL an)
 }
 
 /* ---- Laden und Start ----------------------------------------------------- */
-static int rdat(int f, DWORD pos, void *buf, WORD n)
+int rdat(int f, DWORD pos, void __far *buf, WORD n)
 {
     kr.ax = 0x4200; kr.bx = f; kr.cx = (WORD)(pos >> 16); kr.dx = (WORD)pos;
     if (!k_dos()) return 0;
-    kr.ax = 0x3F00; kr.bx = f; kr.cx = n; kr.dx = (WORD)buf; kr.ds = FP_SEG((void __far *)&kr);
-    return k_dos() && kr.ax == n;
+    kr.ax = 0x3F00; kr.bx = f; kr.cx = n; kr.dx = FP_OFF(buf); kr.ds = FP_SEG(buf);
+    if (k_dos() && kr.ax == n) return 1;
+    k_lasterr = RD_ERR_DISK; return 0;            /* FreeDOS kuerzt nur, ohne Fehler zu melden */
 }
-/* Datei pruefen und laden. typen: erlaubte Typbuchstaben ("P" oder "MD"). Ergebnis in k_mz, k_rb. */
-WORD k_imgload(const char *path, const char *typen, WORD *seg, WORD *paras)
+/* naechste hoechstens 32 Verschiebungen ab Nummer i nach xrb; Ergebnis Anzahl, 0 = Lesefehler */
+WORD xrel(int f, WORD i)
 {
-    int f, ok; WORD i, sum = 0; DWORD img, sz; const char *t;
-    static struct { WORD seg, reloc; } pb;
+    WORD n = k_mz.crlc - i; if (n > 32) n = 32;
+    return rdat(f, k_mz.lfarlc + (DWORD)i * 4, xrb, n * 4) ? n : 0;
+}
+int k_auf(const char *path)
+{
     kr.ax = 0x3D00; kr.dx = (WORD)path; kr.ds = FP_SEG((void __far *)&kr);
-    if (!k_dos()) return k_lasterr;
-    f = kr.ax;
+    return k_dos();
+}
+void k_zu(int f) { kr.ax = 0x3E00; kr.bx = f; rd_int(0x21, &kr); }
+/* Bild selbst lesen (23.12.2026): FreeDOS meldet bei 4B03h keinen Lesefehler, RD2 liefe in halb geladene Module */
+static int bild(int f, WORD seg, DWORD n)
+{
+    WORD i, k, s = 0;
+    for (; n; n -= k, s += 0x800) {
+        k = n > 0x8000UL ? 0x8000 : (WORD)n;
+        if (!rdat(f, (DWORD)(k_mz.cparhdr + s) << 4, MK_FP(seg + s, 0), k)) return 0;
+    }
+    for (i = 0; i < k_mz.crlc; i++) {
+        k = (i & 31) * 2;
+        if (!k && !xrel(f, i)) return 0;
+        *(WORD __far *)MK_FP(seg + xrb[k + 1], xrb[k]) += seg;
+    }
+    return 1;
+}
+static WORD lade(int f, const char *typen, WORD *seg, WORD *paras)
+{
+    int ok; WORD i, sum = 0; DWORD img, sz; const char *t;
     kr.ax = 0x4202; kr.bx = f; kr.cx = 0; kr.dx = 0;
     ok = k_dos();
     sz = ((DWORD)kr.dx << 16) | kr.ax;
     ok = ok && sz > sizeof k_mz + 16 && rdat(f, 0, &k_mz, sizeof k_mz) && k_mz.sig == 0x5A4D &&
          rdat(f, sz - 16, &tr, sizeof tr) && tr.sig[0] == 'R' && tr.sig[1] == 'D' && tr.sig[2] == '2' && tr.sig[3] == '!' &&
          tr.blk < sz && rdat(f, tr.blk, &k_rb, sizeof k_rb) && k_rb.sig[0] == 'R' && k_rb.sig[1] == 'D' && k_rb.sig[2] == '2';
-    kr.ax = 0x3E00; kr.bx = f; rd_int(0x21, &kr);
-    if (!ok) return RD_ERR_FORMAT;
+    if (!ok) return k_lasterr ? RD_ERR_DISK : RD_ERR_FORMAT;
     for (t = typen; *t && *t != k_rb.sig[3]; t++) ;
     if (!*t) return RD_ERR_FORMAT;
     for (i = 0; i < sizeof k_rb; i++) sum += ((BYTE *)&k_rb)[i];
@@ -253,10 +275,24 @@ WORD k_imgload(const char *path, const char *typen, WORD *seg, WORD *paras)
     *paras = (WORD)((img + 15) >> 4) + k_mz.minalloc;
     if (*paras < k_mz.minalloc) return RD_ERR_FORMAT;   /* G12: Ueberlauf ueber 64K Paragraphen */
     if (!(*seg = mem_get(*paras, typen[0] == 'M' ? B_HIGH : 0, 0))) return RD_ERR_NOMEM;
-    pb.seg = *seg; pb.reloc = *seg;
-    kr.ax = 0x4B03; kr.dx = (WORD)path; kr.ds = FP_SEG((void __far *)&kr); kr.bx = (WORD)&pb; kr.es = kr.ds;
-    if (!k_dos()) { mem_put(*seg); return k_lasterr; }
+    if (!bild(f, *seg, img)) { mem_put(*seg); return RD_ERR_DISK; }
     return 0;
+}
+/* Datei pruefen und laden. typen: erlaubte Typbuchstaben ("P" oder "MD"). Ergebnis in k_mz, k_rb. */
+WORD k_imgload(const char *path, const char *typen, WORD *seg, WORD *paras)
+{
+    int f; WORD e;
+neu:
+    if (!k_auf(path)) return k_lasterr;
+    f = kr.ax; k_lasterr = 0;
+    e = lade(f, typen, seg, paras);
+    k_zu(f);
+    if (e == RD_ERR_DISK && !k_wnd) {             /* beim Start: sagen, was nicht lesbar ist, und nochmal versuchen */
+        k_txt("Lesefehler: ", 3); k_txt(path, 1); k_out(" Taste=nochmal Esc=weiter", 1);
+        kr.ax = 0; rd_int(0x16, &kr);
+        if ((BYTE)kr.ax != 27) goto neu;
+    }
+    return e;
 }
 static void mkpath(LPCSTR app)
 {

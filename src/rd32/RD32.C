@@ -32,7 +32,8 @@
 #define TB_XBUF 320
 #define XBUF 3072
 #define TB_RUECK (TB_XBUF + XBUF)               /* wie RD32INT.H */
-#define TBSIZE (TB_RUECK + 48)
+#define TB_BSTAPEL 102                          /* SP (SS = Taskblock) fuer BIOS-Aufrufe ueber DPMI 0300h: der Host gibt sonst nur 256 Bytes */
+#define TBSIZE (TB_RUECK + 48 + 1024)
 
 typedef struct { DWORD entry, r2p, p2r; WORD p2rsel, pcs, pds, flat, rmss, rmsp, rmds, rmcs, svcnr, err, stsize, svcsp;
                  DWORD a, b, c, d, api; WORD tab[16]; } GLOB;
@@ -204,7 +205,7 @@ static short RDEXPORT run32(HINST inst, LPCSTR cmd, WORD show)
     D(TB_PMCB) = h.cb; D(TB_PMSTART) = h.start; D(TB_PMESP) = gesamt - 16; D(TB_BASE) = lin; D(TB_LIN) = (DWORD)tseg << 4;
     D(TB_THUNK) = fp(wp0); D(TB_THUNK + 4) = fp(wp1); D(TB_THUNK + 8) = fp(wp2); D(TB_THUNK + 12) = fp(wp3);
     D(TB_THUNK2) = fp(wp4); D(TB_THUNK2 + 4) = fp(wp5); D(TB_THUNK2 + 8) = fp(wp6); D(TB_THUNK2 + 12) = fp(wp7);
-    W(TB_INST) = inst; W(TB_SHOW) = show; W(TB_HTASK) = TaskSelf();
+    W(TB_INST) = inst; W(TB_SHOW) = show; W(TB_HTASK) = TaskSelf(); W(TB_BSTAPEL) = TBSIZE;
     { SYSINFO si; KernInfo(&si); tb[124] = (BYTE)(si.fpu != 0); }   /* TB_FPU: Laufzeit rechnet Gleitkomma in Hardware (ab 386 ist jede FPU ein 387) */
     for (n = 0; cmd && cmd[n] && n < 127; n++) tb[TB_CMD + n] = cmd[n];
     for (k = 0; k < 8 && g.tab[2 * k]; k++) ;

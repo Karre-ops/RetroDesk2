@@ -197,7 +197,7 @@ int main(void)
     k_hex("Speicher frei", vor, 3);
     k_hex("CPU", k_cpu, 3);
     k_hex("8087", k_fpu, 3);
-    k_out(koop ? "nur kooperativ" : "Zeitscheiben an", 3);
+    k_out(koop ? "kooperativ" : "Zeitscheiben an", 3);
     rd_preempt = koop ? 0 : 1;
     rd_timer_on(8192);
     rd_api[RDO_NETHAKEN] = (FARPROC)(void __far *)&k_netpause;

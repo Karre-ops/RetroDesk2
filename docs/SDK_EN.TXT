@@ -7,7 +7,7 @@ SDK.TXT.
 
   \SDK\RD2.H         types, constants, messages, structures
   \SDK\RD2API.H      all functions of the kernel and modules (fixed numbers)
-  \SDK\RD2DRV.H      driver interface (graphics, sound, network)
+  \SDK\TREIBER.ZIP   RD2DRV.H (packed): driver interface
   \SDK\RD2ORD.H      short form of the function numbers
   \SDK\RD2START.ASM  startup code for programs (wasm)
   \SDK\RD2MOD.ASM    startup code for modules (.MOD) and drivers (.DRV)
@@ -438,7 +438,9 @@ One line in the .RC states what the program needs:
 Everything is optional. CPU 8088|8086|186|286|386|486|586, FPU = 8087 needed,
 FARBEN 4|16|256 colours, RAM and XMS free KB, KLANG LAUTSPRECHER|OPL2|OPL3|PCM|
 MIDI (may repeat, all needed), NETZ = packet driver, 3D SOFTWARE (386 and up)
-or BESCHLEUNIGER (3D card as detected by RD2SETUP). The shell checks before
+or BESCHLEUNIGER (3D card with an RD2 driver), optionally followed by
+MIT ZWEITEXTUREN|STENCIL|BUMP|MISCHEN|NEBEL|FENSTER|KANTENGLAETTUNG|WUERFEL
+(may repeat; docs/RD3D.md). The shell checks before
 starting and says what is missing; in the "RD2 programs" menu a program is
 greyed out when anything but memory is missing (memory counts at start).
 BedarfCheck(file) returns the same check as a BD_* mask, 0 = fits or no
@@ -514,6 +516,11 @@ C runtime (RD32C.LIB, headers in \SDK32\RD32C): stdio,
 stdlib, string, ctype, setjmp, time, printf/sscanf with floating point;
 compile with -fpc -i=RD32C, link "library RD32C,math3r,clib3r". printf
 writes to the RD2 log, files go through the RD2 API. Example TESTC32.C.
+16-bit modules (.MOD): export 1 is the shutdown routine. The kernel calls it
+without parameters when RD2 ends. Leave it empty if there is nothing to clean
+up; your own functions start at export 2. Discardable modules (PF_DISCARD) are
+released without this call.
+
 32-bit modules (.M32): m = rd32_modload("X.M32"); f = rd32_modproc(m, "Name");
 rd32_modfree(m). The module provides int RdMod32Init(void) (0 = ok), linked
 with RD32M0 first; tools/rd32mod.py or under DOS MKM32 NAME (NAME.LNK,

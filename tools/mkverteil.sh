@@ -86,4 +86,4 @@ mmd -i $P ::/RD2; mmd -i $P ::/RD2/K16; mcopy -i $P $T/d1/KERNEL.SYS ::/RD2/K16/
 sed 's/$/\r/' tools/dist/VERTEIL.TXT > $V/LIESMICH.TXT
 (cd $V && find . -type f ! -name SHA256.TXT ! -name LIESMICH.TXT | sort | sed 's|^\./||' | xargs sha256sum > SHA256.TXT)
 for f in $(cd $V && find . -type f | sort); do printf '%-34s %9d\n' "${f#./}" $(stat -c %s $V/$f); done
-for f in 2_386_144MB/RD2_386A.IMG 2_386_144MB/RD2_386B.IMG 2_386_144MB/RD2_386C.IMG 2_386_144MB/RD2_386D.IMG 5_XT_720KB/RD2_720A.IMG 5_XT_720KB/RD2_720B.IMG 5_XT_720KB/RD2_720C.IMG 5_XT_720KB/RD2_720D.IMG 5_XT_720KB/RD2_720E.IMG; do echo "$f: frei $(minfo -i $V/$f :: 2>/dev/null | true; mdir -i $V/$f :: | tail -1)"; done
+for f in 2_386_144MB/RD2_386A.IMG 2_386_144MB/RD2_386B.IMG 2_386_144MB/RD2_386C.IMG 2_386_144MB/RD2_386D.IMG 5_XT_720KB/RD2_720A.IMG 5_XT_720KB/RD2_720B.IMG 5_XT_720KB/RD2_720C.IMG 5_XT_720KB/RD2_720D.IMG 5_XT_720KB/RD2_720E.IMG; do [ -f "$V/$f" ] || continue; echo "$f: frei $(minfo -i $V/$f :: 2>/dev/null | true; mdir -i $V/$f :: | tail -1)"; done

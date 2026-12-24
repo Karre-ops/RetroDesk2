@@ -183,7 +183,7 @@ static void fertig(W typ, W nr, W sp)
 }
 
 static const char *klassen[] = { "BUTTON", "CHECK", "RADIO", "STATIC", "EDIT", "TEXT", "LIST", "COMBO",
-                                 "SCROLL", "PROGRESS", "GROUP", "REGISTER", 0 };
+                                 "SCROLL", "PROGRESS", "GROUP", "REGISTER", "EIGEN", 0 };
 static int ohne_text(const char *k)
 {
     return !stricmp(k, "EDIT") || !stricmp(k, "TEXT") || !stricmp(k, "LIST") || !stricmp(k, "COMBO") ||
@@ -236,9 +236,13 @@ static void dialog(W nr, W sp)
         if (gleich(0, "ENDE")) break;
         for (k = 0; klassen[k] && stricmp(klassen[k], tok[0]); k++);
         if (!klassen[k] || tokart[0] != 'w') fehler("unbekannte Klasse %s", tok[0]);
-        raus(klassen[k], strlen(klassen[k]) + 1);
         i = 1;
-        if (ntok > 1 && tokart[1] == 's') { text(1); i = 2; }
+        if (!stricmp(klassen[k], "EIGEN")) {     /* der Text ist der Name der Klasse, das Element selbst hat keinen */
+            if (ntok < 2 || tokart[1] != 's') fehler("%s braucht einen Text", klassen[k]);
+            text(1); raus("", 1); i = 2;
+        } else raus(klassen[k], strlen(klassen[k]) + 1);
+        if (i == 2) ;
+        else if (ntok > 1 && tokart[1] == 's') { text(1); i = 2; }
         else if (ohne_text(klassen[k])) raus("", 1);
         else fehler("%s braucht einen Text", klassen[k]);
         if (ntok < i + 5) fehler("Element: id x y w h", 0);
@@ -310,6 +314,8 @@ static void bedarf(void)
     static const char *const fw[] = { "4", "16", "256", 0 }; static const unsigned char fv[] = { 1, 2, 3 };
     static const char *const kw[] = { "LAUTSPRECHER", "OPL2", "ADLIB", "OPL3", "PCM", "MIDI", 0 }; static const unsigned char kv[] = { 1, 2, 2, 4, 8, 16 };
     static const char *const dw[] = { "SOFTWARE", "BESCHLEUNIGER", 0 }; static const unsigned char dv[] = { 1, 2 };
+    static const char *const mw[] = { "ZWEITEXTUREN", "STENCIL", "BUMP", "MISCHEN", "NEBEL", "FENSTER", "KANTENGLAETTUNG", "WUERFEL", 0 };
+    static const unsigned char mv[] = { 1, 2, 4, 8, 16, 32, 64, 128 };
     unsigned char b[6]; W ram = 0, xms = 0, klang = 0; int i = 1;
     memset(b, 0, sizeof b);                       /* cpu, fpu, farben, netz, 3d, frei */
     while (i < ntok) {
@@ -318,6 +324,10 @@ static void bedarf(void)
         else if (gleich(i, "FARBEN")) { b[2] = (unsigned char)bwert(i, fw, fv, "FARBEN"); i += 2; }
         else if (gleich(i, "NETZ")) { b[3] = 1; i++; }
         else if (gleich(i, "3D")) { b[4] = (unsigned char)bwert(i, dw, dv, "3D"); i += 2; }
+        else if (gleich(i, "MIT")) {
+            int k; b[5] |= (unsigned char)bwert(i, mw, mv, "MIT"); i += 2;
+            while (i < ntok) { for (k = 0; mw[k] && !gleich(i, mw[k]); k++) ; if (!mw[k]) break; b[5] |= mv[k]; i++; }
+        }
         else if (gleich(i, "KLANG")) { klang |= (W)bwert(i, kw, kv, "KLANG"); i += 2; }
         else if (gleich(i, "RAM") || gleich(i, "XMS")) { mind(i + 2); if (gleich(i, "RAM")) ram = (W)zahl(i + 1); else xms = (W)zahl(i + 1); i += 2; }
         else fehler("BEDARF: unbekannt: %s", tok[i]);

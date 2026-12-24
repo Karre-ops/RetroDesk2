@@ -301,6 +301,7 @@ static void sichern(void)                         /* Tabellensektor vor dem Aend
 static void neustart(void)                        /* DOS-Puffer schreiben, dann Warmstart (wie RDFDISK) */
 {
     static union REGS r; static struct SREGS s; void (__far *reset)(void) = (void (__far *)(void))MK_FP(0xFFFF, 0);
+    TaskYield();                                   /* Kern schreibt geaenderte INI erst beim Taskwechsel */
     segread(&s); r.h.ah = 0x0D; dInt(0x21, (union REGS FAR *)&r, (union REGS FAR *)&r, (struct SREGS FAR *)&s);
     DbgPrint("RDFORMAT: Neustart");
     *(WORD __far *)MK_FP(0x40, 0x72) = 0x1234;
@@ -326,6 +327,10 @@ static void umstellen(void)                       /* Typ aendern, Merker, Neusta
     { WORD i; for (i = 0; i < 512; i++) sek[i] = 0; }   /* alten Startsektor (und FAT32-Kopie in Sektor 6) loeschen: */
     sektor(pt.disk, pt.start, sek, 1);             /* DOS nimmt sonst das alte Dateisystem statt der Vorgabe zum neuen Typ */
     if (fs_ist == 32) sektor(pt.disk, pt.start + 6, sek, 1);
+    if (inst_cl[0]) {                              /* mitten in der Installation: Merker 3, dann fragt der Kern nach dem Neustart nicht nach der Treiberdiskette (INSTALL loescht ihn) */
+        SYSINFO si; WORD i; KernInfo(&si); for (i = 0; i < 66 && si.home[i]; i++) txt[i] = si.home[i]; if (i && txt[i - 1] != '\\') txt[i++] = '\\'; txt[i] = 0;
+        scat(txt, "RD2.INI", sizeof txt); if (ProfileGetInt(txt, "System", "Installieren", 9) != 9) ProfileSetStr(txt, "System", "Installieren", "3");
+    }
     DbgPrint(fs_soll == 32 ? "RDFORMAT: Typ FAT32" : "RDFORMAT: Typ FAT16");
     neustart();
 }

@@ -242,6 +242,7 @@ WORD RDK DiskRequest(WORD drive, DWORD serial, LPCSTR label)   /* drive 1 = A: *
         /* Seriennummer UND Name vergleichen: zwei im selben Moment formatierte Disketten
            koennen dieselbe Seriennummer haben */
         if (!media(drive - 1, &ms, mlab) && ms == serial) {
+            kr.ax = 0x0D00; rd_int(0x21, &kr);    /* DOS haelt sonst das Verzeichnis der vorigen Diskette (INT 25h liest daran vorbei): Datei nicht gefunden */
             if (!label || !*label) return 0;
             for (i = 0; i < 11 && label[i] == mlab[i] && mlab[i]; i++) ;
             if (label[i] == mlab[i] || (i == 11)) return 0;

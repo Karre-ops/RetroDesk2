@@ -99,7 +99,7 @@ static void outb(WORD p, BYTE v);
 #pragma aux outb = "out dx, al" parm [dx] [al];
 static int rmint(BYTE nr, RMR *m)
 {
-    R32 r; m->fl = 0; m->sp = m->ss = 0; m->fs = m->gs = 0;
+    R32 r; m->fl = 0; BSTAPEL(m); m->fs = m->gs = 0;
     r.eax = 0x0300; r.ebx = nr; r.ecx = 0; r.edi = (DWORD)m; rd32_int31(&r);
     return !r.cf;
 }
@@ -152,21 +152,31 @@ static int abbilden(DWORD phys, DWORD gr)        /* linearen Bildspeicher erreic
     }
     return 1;
 }
-/* Das BIOS kennt nur Baenke, der Modus ist gesetzt: Kann der Kartentreiber den linearen Bildspeicher einschalten (22.12.2026)? Erst glauben,
-   wenn Fenster A und die lineare Adresse dieselben Bytes zeigen, in Bank 0 und dahinter. */
+/* Das BIOS kennt nur Baenke, der Modus ist gesetzt: Kann der Kartentreiber den linearen Bildspeicher einschalten (22.12.2026)? Fenster A
+   ist danach bei S3 tot (es liest FFh, belegt 23.12.2026 mit 86Box, Trio64V+): Muster vorher durch Fenster A, in Bank 0 und bei 128 KB,
+   danach muss es an der linearen Adresse stehen. Sonst setzt der Aufrufer den Modus neu, das BIOS schaltet Fenster A wieder ein. */
+#define MUSTER(k, i) (0x5A3C0F96UL * ((i) + 1 + (k) * 16))
+static int bankw(DWORD off)
+{
+    RMR m; null(&m, sizeof m); m.eax = 0x4F05; m.ebx = 0; m.edx = off / ((DWORD)wgran << 10);
+    return rmint(0x10, &m) && (WORD)m.eax == 0x004F;
+}
 static int kartenlfb(DWORD gr)
 {
-    RMR m; HMOD h = ModLoad("RDVOLL.MOD"); DWORD phys = 0, i, off; volatile DWORD __far *z = (volatile DWORD __far *)LOWP((DWORD)wseg << 4); WORD k;
+    HMOD h = ModLoad("RDVOLL.MOD"); DWORD phys, i, off[2]; volatile DWORD *l; volatile DWORD __far *z = (volatile DWORD __far *)LOWP((DWORD)wseg << 4); WORD k;
     if (!h) return 0;
+    off[0] = 0; off[1] = ((DWORD)wgran << 10) * (128 / wgran);
+    for (k = 2; k--; ) {                          /* zuletzt Bank 0: so bleibt sie eingestellt */
+        if (!bankw(off[k])) { ModFree(h); return 0; }
+        for (i = 0; i < 16; i++) z[i] = MUSTER(k, i);
+    }
     phys = VollLinear(); ModFree(h);
     if (!phys || !abbilden(phys, (gr + 4095) & ~4095UL)) return 0;
     for (k = 0; k < 2; k++) {
-        off = k ? ((DWORD)wgran << 10) * ((0x20000UL >> 10) / wgran) : 0;   /* 0 und 128 KB */
-        null(&m, sizeof m); m.eax = 0x4F05; m.ebx = 0; m.edx = off / ((DWORD)wgran << 10); if (!rmint(0x10, &m) || (WORD)m.eax != 0x004F) return 0;
-        for (i = 0; i < 16; i++) z[i] = 0x5A3C0F96UL * (i + 1 + k * 16);
-        for (i = 0; i < 16; i++) if (((volatile DWORD *)(lfb + off))[i] != 0x5A3C0F96UL * (i + 1 + k * 16)) return 0;
-        for (i = 0; i < 16; i++) ((volatile DWORD *)(lfb + off))[i] = ~i;
-        for (i = 0; i < 16; i++) { if (z[i] != ~i) return 0; z[i] = 0; }
+        l = (volatile DWORD *)(lfb + off[k]);
+        for (i = 0; i < 16; i++) if (l[i] != MUSTER(k, i)) return 0;
+        for (i = 0; i < 16; i++) l[i] = ~i;
+        for (i = 0; i < 16; i++) { if (l[i] != ~i) return 0; l[i] = 0; }
     }
     return 1;
 }
@@ -188,11 +198,14 @@ static int vesa(WORD w, WORD h, WORD bpp)         /* VESA-Modus nach Groesse und
             if (!(schat = rd32_alloc(gr))) { schgr = 0; SetLastError(RD_ERR_NOMEM); return 0; }
             schgr = gr; for (z = (DWORD *)schat, gr /= 4; gr; gr--) *z++ = 0;
         }
-        null(&m, sizeof m); m.eax = 0x4F02; m.ebx = nr[i];
-        if (!rmint(0x10, &m) || (WORD)m.eax != 0x004F) { SetLastError(RD_ERR_NOTSUP); return 0; }
         vw = w; vh = h; vb = bpp; bank = 1;
-        if (!zw && kartenlfb((DWORD)lfbz * h)) { bank = 0; rd32_free(schat); schat = 0; schgr = 0; DbgPrint("RD2/32: linear ueber den Kartentreiber"); }
-        return 1;
+        for (;;) {
+            null(&m, sizeof m); m.eax = 0x4F02; m.ebx = nr[i];
+            if (!rmint(0x10, &m) || (WORD)m.eax != 0x004F) { SetLastError(RD_ERR_NOTSUP); return 0; }
+            if (zw) return 1;
+            if (kartenlfb((DWORD)lfbz * h)) { bank = 0; rd32_free(schat); schat = 0; schgr = 0; DbgPrint("RD2/32: linear ueber den Kartentreiber"); return 1; }
+            zw = 1;                               /* Modus noch einmal: Fenster A wieder an, Muster weg */
+        }
     }
     phys = *(DWORD __far *)(mi + 0x28); lfbz = *(WORD __far *)(mi + 0x10);
     if (*(WORD __far *)mi & 0x0400 && *(WORD __far *)(mi + 0x32)) lfbz = *(WORD __far *)(mi + 0x32);   /* VBE 3: Zeilenbytes linear */

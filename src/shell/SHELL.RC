@@ -135,7 +135,7 @@ TEXTE
   28 "(leer)"
   29 "Es kînnen hîchstens 12 Programme\nangeheftet sein."
   40 "MÅll"
-  41 "%s braucht, was hier fehlt:\n%s"
+  41 "%s braucht noch:\n%s"
   42 "einen schnelleren Prozessor"
   43 "einen 8087"
   44 "mehr Farben (Grafik in Optionen)"
@@ -143,7 +143,7 @@ TEXTE
   46 "mehr XMS"
   47 "eine Klangkarte"
   48 "ein Netz (Paketreiber)"
-  49 "3D (3D-Karte oder 386)"
+  49 "3D-Karte"
   50 "%s wollte resident bleiben.\nRD2 hat es danach wieder entfernt.\n\nKÅnftig allein starten (RD2 beendet sich\nund startet danach neu)?"
 ENDE
 SPRACHE EN
@@ -291,7 +291,7 @@ TEXTE
   46 "more XMS"
   47 "a sound card"
   48 "a network (packet driver)"
-  49 "3D (3D card or 386)"
+  49 "3D card"
   50 "%s wanted to stay resident.\nRD2 removed it afterwards.\n\nRun it alone from now on (RD2 exits\nand restarts afterwards)?"
 ENDE
 SPRACHE ALLE

@@ -29,12 +29,14 @@ mmd -i $O/RD2_1.IMG ::/RD2; kopie RD2_1.IMG $(liste S)
 neu RD2_2.IMG "RD2 PROG"; mmd -i $O/RD2_2.IMG ::/RD2; kopie RD2_2.IMG $(liste P); mcopy -i $O/RD2_2.IMG $T/COPYING $T/QUELLEN.TXT ::/
 neu RD2_3.IMG "RD2 NETZ"; mmd -i $O/RD2_3.IMG ::/RD2; kopie RD2_3.IMG $(liste N); mcopy -i $O/RD2_3.IMG $T/COPYING $T/QUELLEN.TXT ::/
 neu RD2_6.IMG "RD2 SDK"; mmd -i $O/RD2_6.IMG ::/SDK
-mcopy -i $O/RD2_6.IMG sdk/RD2.H sdk/RD2API.H sdk/RD2DRV.H sdk/RD2ORD.H sdk/RD2START.ASM sdk/RD2MOD.ASM out/RD2.LIB out/RDRC.EXE out/ICO2RDB.EXE ::/SDK/
+mcopy -i $O/RD2_6.IMG sdk/RD2.H sdk/RD2API.H sdk/RD2ORD.H sdk/RD2START.ASM sdk/RD2MOD.ASM out/RD2.LIB out/RDRC.EXE out/ICO2RDB.EXE ::/SDK/
 mcopy -i $O/RD2_6.IMG docs/SDK.TXT docs/SDK_EN.TXT ::/SDK/; mmd -i $O/RD2_6.IMG ::/SDK/BEISPIEL; mcopy -i $O/RD2_6.IMG apps/hallo/HALLO.C apps/hallo/HALLO.RC sdk/SWAPSAFE.C ::/SDK/BEISPIEL/
 python3 -c "import zipfile,sys; z=zipfile.ZipFile('$T/MEHR.ZIP','w',zipfile.ZIP_DEFLATED,compresslevel=9); [z.write(f, f.split('/')[-1].upper()) for f in sys.argv[1:]]" apps/test/GESAMT.C apps/test/VOLLTEST.C apps/test/VESATEST.C apps/test/VOLLMAUS.C apps/test/VOLL2D.C apps/test/TAKTTEST.C apps/test/MIXTEST.C apps/test/PRNTEST.C apps/test/LISTTEST.C
 mcopy -i $O/RD2_6.IMG $T/MEHR.ZIP ::/SDK/BEISPIEL/   # weitere Beispiele gepackt (SDK-Diskette voll, 21.12.2026: RD2DRV.H mit Kartentreibern)   # PLAN_API 6: Beispiele zu Vollbild, VESA, Maus, Takt, Mischer, Drucken
 python3 -c "import zipfile,sys; z=zipfile.ZipFile('$T/PASCAL.ZIP','w',zipfile.ZIP_DEFLATED,compresslevel=9); [z.write(f, f.split('/')[-1].upper()) for f in sys.argv[1:]]" out/RD2.PAS sdk/RD2PAS.ASM apps/pascal/PHALLO.PAS apps/pascal/PTEST.PAS docs/PASCAL.TXT
 mcopy -i $O/RD2_6.IMG $T/PASCAL.ZIP ::/SDK/   # Pascal-Teil gepackt (SDK-Diskette voll, 24.11.2026): RDZIP entpackt ihn
+python3 -c "import zipfile; z=zipfile.ZipFile('$T/TREIBER.ZIP','w',zipfile.ZIP_DEFLATED,compresslevel=9); z.write('sdk/RD2DRV.H','RD2DRV.H')"
+mcopy -i $O/RD2_6.IMG $T/TREIBER.ZIP ::/SDK/   # nur fuer Treiber noetig; gepackt, weil die SDK-Diskette voll ist (23.12.2026)
 mcopy -i $O/RD2_6.IMG $T/COPYING $T/LIZENZ.TXT $T/QUELLEN.TXT ::/
 # Diskette 5 (1,44 MB, ab 386): RD2/32 mit SDK (PLAN_32BIT Schritt 4)
 rm -f $O/RD2_5.IMG; mformat -C -f 1440 -v "RD2 32" -N $(echo RD2_5.IMG | md5sum | cut -c1-8) -i $O/RD2_5.IMG ::; mmd -i $O/RD2_5.IMG ::/RD2; kopie RD2_5.IMG $(liste Z | grep -v '\.OBJ$')

@@ -26,7 +26,7 @@ static char FAR *pu; static HMEM hpu; static WORD puf;
 static DWORD gesamt, fertig; static WORD dnr, ndat, nfehl, verloren;
 static char buf[6144], neu[6144], pathz[128];
 
-static const char *const muster[] = { "*.EXE", "*.MOD", "*.DRV", "*.FNT", "*.LNG", "*.BIN", "*.DAT", "*.HLP", "*.COM", "*.TXT", "*.KBD", "COPYING", 0 };
+static const char *const muster[] = { "*.EXE", "*.MOD", "*.DRV", "*.FNT", "*.LNG", "*.BIN", "*.DAT", "*.HLP", "*.COM", "*.TXT", "*.KBD", "COPYING", "*.M32", "*.3DT", 0 };   /* die letzten beiden nur ab 386 */
 static const char *const nicht[] = { "REM", "ECHO", "SET", "PATH", "PROMPT", "CLS", "GOTO", "IF", "CALL", "PAUSE", "FOR",
                                      "SHIFT", "VER", "CD", "CHDIR", "COMMAND", "WIN", "DOSSHELL", "EXIT", 0 };
 
@@ -91,7 +91,7 @@ static void diskette(void)                        /* alle RD2-Dateien aus quelle
     FINDDATA fd; WORD i, pass;
     gesamt = fertig = 0;
     for (pass = 0; pass < 2; pass++)              /* 1. Groesse zaehlen, 2. kopieren */
-        for (i = 0; muster[i]; i++) {
+        for (i = 0; i < 14 - 2 * alt; i++) {
             cpy(pfad, quelle); cat(pfad, muster[i]);
             if (FileFindFirst(pfad, 0, &fd)) continue;
             do {
@@ -211,7 +211,7 @@ static void ini(void)
     cpy(a, quelle); cat(a, "RD2.INI"); cpy(b, ziel); cat(b, "RD2.INI");
     if (!gibts(a)) { DbgPrint("INSTALL: ohne RD2.INI (Einrichtung beim ersten Start)"); return; }   /* CD: RD2SETUP laeuft dann von C: */
     if (!kopieren(a, b, 0)) nfehl++;
-    ProfileSetStr(b, "System", "Installieren", "0");
+    ProfileSetStr(b, "System", "Installieren", "0"); ProfileSetStr(a, "System", "Installieren", "0");   /* a: Merker 3 von RDFORMAT */
 }
 
 #include "../../src/cd/CDDA.H"

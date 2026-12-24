@@ -31,6 +31,6 @@ static DWORD lfbadr(WORD w, WORD h, WORD bpp)      /* physische Adresse des line
     for (i = 0; i < n; i++) if (l[i].w == w && l[i].h == h && l[i].bpp == bpp) break;
     if (i == n) return 0;
     n = i; for (i = 0; i < sizeof m; i++) z[i] = 0;
-    m.eax = 0x4F01; m.ecx = l[n].nr; m.es = (WORD)(rd32_tlin >> 4); m.edi = TB_XBUF + rd32_xp; r.eax = 0x0300; r.ebx = 0x10; r.ecx = 0; r.edi = (DWORD)&m; rd32_int31(&r);
+    m.eax = 0x4F01; m.ecx = l[n].nr; m.es = (WORD)(rd32_tlin >> 4); m.edi = TB_XBUF + rd32_xp; BSTAPEL(&m); r.eax = 0x0300; r.ebx = 0x10; r.ecx = 0; r.edi = (DWORD)&m; rd32_int31(&r);
     return r.cf || (WORD)m.eax != 0x004F ? 0 : *(DWORD __far *)(mi + 0x28);
 }

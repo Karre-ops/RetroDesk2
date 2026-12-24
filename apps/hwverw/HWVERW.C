@@ -4,7 +4,7 @@
  * startet RD2 neu und fragt danach "Behalten?" (OPTIONEN.EXE B). Modus... waehlt den Modus eines Kartentreibers
  * (16 und 32 Bit gibt es nur so). Entfernen loescht einen Treiber, der nicht gewaehlt und kein Grundtreiber ist.
  * Befehlszeile fuer Tests: "T": erkennen und alles auf COM1, "I<DATEI>": installieren, "E<DATEI>": entfernen,
- * "M<DATEI>": Modi zeigen, "S<DATEI> <WxHxB>": Modus setzen; jeweils optional " Q<quelle>" dahinter.
+ * "b<PROGRAMM>": was an 3D fehlt; "M<DATEI>": Modi zeigen, "S<DATEI> <WxHxB>": Modus setzen; jeweils optional " Q<quelle>" dahinter.
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2.H"
 #include "RD2DRV.H"
@@ -21,7 +21,7 @@
 #define MMAX      16
 
 static HINST hi; static HMOD hm; static HWSUCHE suche; static HWINST inst; static HWWEG weg; static HWMODI modi;
-static HWFUND fu[NMAX]; static WORD nf, zu[NMAX], nz; static BYTE alle, test;
+static HWFUND fu[NMAX]; static WORD nf, zu[NMAX], nz; static BYTE alle, test, nur3d;   /* nur3d: aus der Meldung geoeffnet, keine Treiberdiskette noetig */
 static KMODE km[MMAX]; static WORD nk;
 static char ini[80], quelle[66], z[96], arg[16], arg2[16];
 
@@ -33,6 +33,7 @@ static WORD finde(const char *d) { WORD i; for (i = 0; i < nf; i++) if (gleich(f
 
 static BYTE laden(HWND d)                         /* TREIBER.LST lesen; auf Diskette um die Treiberdiskette bitten */
 {
+    if (nur3d) { nur3d = 0; return (BYTE)((nf = suche(quelle, fu, NMAX, HA_GRUND)) != 0); }   /* "Erkennen" fragt danach wie immer */
     for (;;) {
         CursorBusy(TRUE); nf = suche(quelle, fu, NMAX, 0); CursorBusy(FALSE);
         if (nf) { ProfileSetStr(ini, "Hardware", "Quelle", quelle); return 1; }
@@ -46,7 +47,7 @@ static void zeile(char *t, WORD i)                /* Liste: hoechstens 32 Zeiche
     HWFUND *f = &fu[i];
     *t++ = (char)((f->inst & HI_GEWAEHLT) ? '*' : (f->inst & HI_DATEI) ? '+' : f->status == HS_DA ? '>' : ' ');
     *t++ = ' ';
-    t = kopie(t, StrGet(hi, (WORD)(20 + (f->bereich < 7 ? f->bereich : 0)))); *t++ = ':'; *t++ = ' ';
+    t = kopie(t, StrGet(hi, (WORD)(f->bereich == HB_3D ? 29 : 20 + (f->bereich < 7 ? f->bereich : 0)))); *t++ = ':'; *t++ = ' ';
     kopie(t, f->name);
 }
 static void fuellen(HWND d)
@@ -93,6 +94,10 @@ static void installieren(HWND d, WORD i)
     if (!test && f->status != HS_DA && MsgBox(d, StrGet(hi, 9), StrGet(hi, 1), MB_OKCANCEL | MB_WARN) != ID_OK) return;
     neu = (BYTE)!(f->inst & HI_GEWAEHLT);
     e = inst(quelle, f);
+    if (!e && f->bereich == HB_3D) {               /* einen waehlen heisst: kein anderer; abgeschaltet war vielleicht alles */
+        WORD k; for (k = 0; k < nf; k++) if (k != i && fu[k].bereich == HB_3D) fu[k].inst &= (BYTE)~HI_GEWAEHLT;
+        if (!gleich(f->wert, "SOFT") && !ProfileGetInt(ini, "System", "Beschleunigung", 1)) ProfileSetStr(ini, "System", "Beschleunigung", "1");
+    }
     if (test) melde("installiert", e);
     if (!e && neu && gleich(f->schluessel, "Karte")) {   /* neue Karte mit 15 Bit: diese Tiefe vorgeben, Aufloesung moeglichst wie bisher */
         char t[16], a[16]; WORD k, v = 0xFFFF, n;
@@ -105,7 +110,7 @@ static void installieren(HWND d, WORD i)
     }
     if (e) { if (!test) MsgBox(d, StrGet(hi, 7), StrGet(hi, 1), MB_OK | MB_ERROR); return; }
     if (f->bereich == HB_GRAFIK) { neustart(); return; }
-    if (!test) { MsgBox(d, StrGet(hi, 8), StrGet(hi, 1), MB_OK | MB_INFO); fuellen(d); }
+    if (!test) { MsgBox(d, StrGet(hi, (WORD)(f->bereich == HB_3D ? 30 : 8)), StrGet(hi, 1), MB_OK | MB_INFO); fuellen(d); }
 }
 static void entfernen(HWND d, WORD i)
 {
@@ -166,6 +171,20 @@ static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
     }
     return FALSE;
 }
+static char *mitname(char *p, LPCSTR t, LPCSTR n) { while (*t) if (t[0] == '%' && t[1] == 's') { p = kopie(p, n); t += 2; } else *p++ = *t++; *p = 0; return p; }
+/* "B<Programm>": Shell und Softwareverwaltung rufen das, wenn einem Programm nur die 3D-Karte fehlt (BEDARF, docs/RD3D.md). 1 = Verwaltung oeffnen */
+static BYTE bedarf3d(LPCSTR p)
+{
+    static char t[400]; static HWKARTE3D k; char *z1 = t; WORD m = BedarfCheck(p), e, i; LPCSTR n = p, q; BYTE erst = 1;
+    for (q = p; *q; q++) if (*q == '\\' || *q == ':') n = q + 1;
+    if (!(m & BD_3D)) return 0;
+    e = ((HW3D)ModProc(hm, 5))((WORD)(m >> 8), &k); if (!e) return 0;
+    z1 = mitname(z1, StrGet(hi, 31), n); *z1++ = '\n'; z1 = mitname(z1, StrGet(hi, (WORD)(31 + e)), k.name);
+    if (e == H3_FEHLT) { for (i = 0; i < 8; i++) if (k.fehlt >> i & 1) { if (!erst) z1 = kopie(z1, ", "); z1 = kopie(z1, StrGet(hi, (WORD)(40 + i))); erst = 0; } kopie(z1, "."); }
+    kopie(kopie(z, "HWVERW: 3D fehlt, Grund "), ""); { char *y = z; while (*y) y++; zahl(y, e); } DbgPrint(z); DbgPrint(t);
+    if (test) return 0;
+    return (BYTE)(MsgBox(0, t, StrGet(hi, 1), e == H3_AUS ? MB_YESNO | MB_WARN : MB_OK | MB_WARN) == ID_YES);
+}
 static void testlauf(LPCSTR cmd)
 {
     WORD i, k; char *p; BYTE op = (BYTE)(*cmd++ & 0xDF);
@@ -173,7 +192,7 @@ static void testlauf(LPCSTR cmd)
     arg[k] = 0; while (*cmd == ' ') cmd++;
     if (op == 'S') { for (k = 0; *cmd > ' ' && k < 15; ) arg2[k++] = *cmd++; arg2[k] = 0; while (*cmd == ' ') cmd++; }
     if ((*cmd & 0xDF) == 'Q') { for (k = 0, cmd++; *cmd > ' ' && k < 65; ) quelle[k++] = *cmd++; quelle[k] = 0; }
-    if (!laden(0)) { DbgPrint("HWVERW: keine Liste"); return; }
+    if (!laden(0)) { DbgPrint("HWVERW: keine Liste"); nf = suche(quelle, fu, NMAX, HA_GRUND); }   /* Grundtreiber und 3D gehen auch ohne */
     if (op == 'T') for (i = 0; i < nf; i++) {
         p = kopie(z, "HWVERW: "); p = kopie(p, fu[i].datei); p = kopie(p, " s="); p = zahl(p, fu[i].status);
         p = kopie(p, " i="); p = zahl(p, fu[i].inst); p = kopie(p, " text="); kopie(p, fu[i].text); DbgPrint(z);
@@ -193,7 +212,8 @@ short RDAPI RdMain(HINST inst_, LPCSTR cmd, WORD show)
     ProfileGetStr(ini, "Hardware", "Quelle", "A:\\TREIBER", quelle, sizeof quelle);
     if (!(hm = ModLoad("RDHW.MOD"))) { MsgBox(0, StrGet(hi, 7), StrGet(hi, 1), MB_OK | MB_ERROR); return 1; }
     suche = (HWSUCHE)ModProc(hm, 1); inst = (HWINST)ModProc(hm, 2); weg = (HWWEG)ModProc(hm, 3); modi = (HWMODI)ModProc(hm, 4);
-    if (cmd && *cmd > ' ') { test = 1; testlauf(cmd); }
+    if (cmd && (*cmd | 32) == 'b') { test = (BYTE)(*cmd == 'b');   /* b: nur auf COM1 */ if (bedarf3d(cmd + 1)) nur3d = 1, DialogRun(hi, 10, 0, dproc, 0); }
+    else if (cmd && *cmd > ' ') { test = 1; testlauf(cmd); }
     else DialogRun(hi, 10, 0, dproc, 0);
     ModFree(hm);
     return 0;

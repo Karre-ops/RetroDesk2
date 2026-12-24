@@ -3,7 +3,7 @@
 # Platte 300 MB mit FAT16-Partition (06h), altem DOS und Daten. Lauf 1: Einrichtung "I", INSTALL, Formatieren + FAT32,
 # Warnung Ja, RDFORMAT (FAT32 vorgewaehlt), Rueckfrage 36 Ja -> Typ 0Bh, Neustart (QEMU endet).
 # Lauf 2: RD2 von Diskette, SHELL findet den Merker, RDFORMAT /W formatiert FAT32, INSTALL macht weiter (Disketten 2, 1),
-# RDSYS mit dem FAT32-Kern. Lauf 3: Start von C: bis zur Oberflaeche. Laeuft etwa 6 Minuten.
+# RDSYS mit dem FAT32-Kern. Mit Sound Blaster (Klangtreiber nur auf Diskette B, Befund Pentium 23.12.2026). Lauf 3: Start von C: bis zur Oberflaeche. Laeuft etwa 6 Minuten.
 cd "$(dirname "$0")/.."
 F=0; S=/tmp/qmon_i32.sock; SER=obj/com1_i32.txt; export QMON=$S; V=out/verteilung
 Q() { timeout 10 python3 test/qemu/qmon.py "$@" >/dev/null 2>&1; }
@@ -27,7 +27,7 @@ mformat -i $P -T $NSEK -h 16 -s 63 -H 63 -v ALTHDD ::
 printf 'x' > obj/i32_io.tmp; mcopy -i $P obj/i32_io.tmp ::/IO.SYS; mmd -i $P ::/SPIELE; mcopy -i $P obj/i32_io.tmp ::/SPIELE/SIMCITY.EXE
 start() { rm -f $S $SER; touch $SER
   timeout ${2:-400} qemu-system-i386 -cpu pentium -m 16 -display none -no-reboot $1 -drive file=$HD,format=raw,if=ide,index=0 \
-    -serial file:$SER -monitor unix:$S,server,nowait >/dev/null 2>&1 & QP=$!; }
+    -audiodev none,id=a0 -device sb16,audiodev=a0 -serial file:$SER -monitor unix:$S,server,nowait >/dev/null 2>&1 & QP=$!; }
 echo "=== Lauf 1: Installation, FAT32 gewaehlt"
 start "-drive file=obj/i32_a.img,format=raw,if=floppy,index=0 -boot a"
 waitscr "Erster Start" 90 && echo "ok     Einrichtung erscheint" || { echo "FEHLER keine Einrichtung"; F=1; }
@@ -43,6 +43,7 @@ start "-drive file=obj/i32_a.img,format=raw,if=floppy,index=0 -boot a" 600
 waitscr "Erster Start" 25 && { echo "ok     Einrichtung (Diskette ohne RD2.INI): I"; sleep 1; Q "sendkey i"; }
 schritt "RDFORMAT: Merker gefunden" "SHELL startet RDFORMAT /W" 1 120
 schritt "RDFORMAT: fertig" "C: als FAT32 formatiert" 1 300 && { sleep 2; Q "sendkey ret"; }
+ok "keine Frage nach RD2 TREIBER vor dem Formatieren (Klangtreiber liegt nur auf B)" "grep -aq 'RDFORMAT: Merker' $SER && ! tr -d '\r' < $SER | grep -a -B99999 'RDFORMAT: Merker' | grep -aq 'Bitte Diskette'"
 schritt "INSTALL: fortgesetzt" "INSTALL macht von selbst weiter" 1 60
 ok "INSTALL nur einmal" "[ \$(tr -d '\r' < $SER | grep -ac 'INSTALL: Start') -le 1 ]"
 waitser "Diskette B (RD2 TREIBER)" 1 200 && { echo "ok     Diskette B"; Q "change floppy0 obj/i32_b.img"; sleep 2; Q "sendkey ret"; } || { echo "FEHLER keine Meldung Diskette B"; F=1; }
@@ -55,7 +56,7 @@ dd if=$HD of=obj/i32_part.img bs=512 skip=63 count=$NSEK 2>/dev/null
 ok "Startsektor FAT32" "[ \"\$(dd if=obj/i32_part.img bs=1 skip=82 count=5 2>/dev/null)\" = FAT32 ]"
 ok "fsck.fat sauber" "fsck.fat -n obj/i32_part.img >/dev/null 2>&1"
 ok "C:\\KERNEL.SYS ist der FAT32-Kern" "mcopy -n -i $P ::/KERNEL.SYS obj/i32_k.sys 2>/dev/null && cmp -s obj/i32_k.sys src/disk/fdkern/F32/KERNEL.SYS"
-m=""; for f in RD2/RD2.EXE RD2/SHELL.EXE RD2/RDFORMAT.EXE RD2/RD32.MOD CONFIG.SYS; do mdir -i $P ::/$f >/dev/null 2>&1 || m="$m $f"; done
+m=""; for f in RD2/RD2.EXE RD2/SHELL.EXE RD2/RDFORMAT.EXE RD2/RD32.MOD RD2/RD3D.M32 RD2/SOFT3D.3DT RD2/S3V.3DT RD2/VOODOO.3DT RD2/SB.DRV CONFIG.SYS; do mdir -i $P ::/$f >/dev/null 2>&1 || m="$m $f"; done
 ok "RD2 auf C:${m:+ - fehlt:$m}" "[ -z '$m' ]"
 ok "alte Dateien weg" "! mdir -i $P ::/SPIELE >/dev/null 2>&1"
 echo "=== Lauf 3: Start von C:"

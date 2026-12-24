@@ -3,6 +3,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2.H"
 #include "RD2ORD.H"
+#include "RD2DRV.H"
 
 typedef struct { WORD typ, nr, lang, flags; DWORD off, len; } RESDIR;
 static short bfind(LPCSTR p, DWORD FAR *pos, WORD FAR *len)   /* FAR: Modul laeuft mit dem Stack des Aufrufers (-zu) */   /* BEDARF-Ressource im RD2-Block am Dateiende */
@@ -61,11 +62,16 @@ static WORD emsfrei(void)                         /* EMS: Geraet EMMXXXX0 hinter
     }
     return s << 4;                                /* Seiten zu 16 KB */
 }
+static BYTE karte3d(WORD mit, HWKARTE3D FAR *k)   /* 3D-Karte mit Treiber, die alles kann? RDHW.MOD (23.12.2026); mit 0xFFFF: 3D-Felder von SysInfo fuellen */
+{
+    HMOD m = ModLoad("?RDHW.MOD"); BYTE e = 0;
+    if (m) { e = (BYTE)!((HW3D)ModProc(m, 5))(mit, k); ModFree(m); }
+    return e;
+}
 static WORD RDEXPORT k_SysInfo(RDSYSDATA FAR *sd)
 {
     static RDSYSDATA d; SYSINFO si; char w[12]; WORD i, n;
     static const char ini[] = "RD2.INI", sy[] = "System";
-    static const char *const d3n[] = { "VOODOO1", "VOODOO2", "BANSHEE", "VOODOO3", "VOODOO4", "RAGE", "RAGE128", "ATI", "RIVA128", "TNT", "NVIDIA" };
     if (!sd || sd->groesse < 4) { SetLastError(RD_ERR_HANDLE); return RD_ERR_HANDLE; }
     KernInfo(&si);
     for (i = 0; i < sizeof d / 2; i++) ((WORD *)&d)[i] = 0;
@@ -77,14 +83,7 @@ static WORD RDEXPORT k_SysInfo(RDSYSDATA FAR *sd)
     d.sound = SC_SPEAKER | ((w[0] | 0x20) == 'a' ? SC_OPL2 : (w[0] | 0x20) == 's' && (w[1] | 0x20) == 'b' ? SC_OPL2 | SC_PCM : (w[0] | 0x20) == 'c' ? SC_PCM : 0);
     ProfileGetStr(ini, sy, "Netz", "KEIN", w, sizeof w); d.netz = (w[0] | 0x20) == 'p';
     ProfileGetStr(ini, sy, "3D", "KEINE", w, sizeof w);
-    for (i = 0; i < 11; i++) { const char *a = d3n[i]; for (n = 0; a[n] && (a[n] | 0x20) == (w[n] | 0x20); n++) ; if (!a[n] && !w[n]) d.d3 = i + 1; }
-    ProfileGetStr(ini, sy, "3DPCI", "", w, sizeof w);   /* "121A:0002" (Hersteller:Geraet, hex) */
-    for (i = 0, n = 0; w[i] && i < 9; i++) {
-        BYTE c = (BYTE)(w[i] | 0x20);
-        if (c == ':') { d.d3_hersteller = n; n = 0; continue; }
-        n = (n << 4) | (c <= '9' ? c - '0' : c - 'a' + 10);
-    }
-    if (d.d3_hersteller) d.d3_geraet = n;
+    if ((w[0] | 0x20) != 'k') karte3d(0xFFFF, (HWKARTE3D FAR *)&d);   /* 3D= und 3DPCI= liest RDHW.MOD: spart hier Platz (Systemdiskette) */
     n = sd->groesse > sizeof d ? sizeof d : sd->groesse;
     for (i = 2; i < n; i++) ((BYTE FAR *)sd)[i] = ((BYTE *)&d)[i];
     return 0;
@@ -99,7 +98,7 @@ static WORD farbstufe(WORD g)
 }
 static WORD RDEXPORT k_BedarfCheck(LPCSTR datei)
 {
-    static RDBEDARF b; static RDSYSDATA s; DWORD pos; WORD len, i, m = 0; short f;
+    static RDBEDARF b; static RDSYSDATA s; static HWKARTE3D k3; DWORD pos; WORD len, i, m = 0; short f;
     if (!datei) return 0;
     if ((f = bfind(datei, &pos, &len)) < 0) return 0;     /* kein BEDARF: laeuft ueberall */
     for (i = 0; i < sizeof b; i++) ((BYTE *)&b)[i] = 0;
@@ -115,7 +114,8 @@ static WORD RDEXPORT k_BedarfCheck(LPCSTR datei)
     if (s.kb_xms < b.kb_xms) m |= BD_XMS;
     if ((s.sound & b.klang) != b.klang) m |= BD_KLANG;
     if (b.netz && !s.netz) m |= BD_NETZ;
-    if ((b.d3 == 2 && !s.d3) || (b.d3 == 1 && s.cpu < CPU_386)) m |= BD_3D;   /* Software-3D ab 386 */
+    if (b.d3 && (s.cpu < CPU_386 || (b.d3 == 2 && !karte3d(b.mit, &k3)))) m |= BD_3D | (WORD)b.mit << 8;   /* Software-3D ab 386 */
+    if (m) DbgHex("BEDARF fehlt", m);
     return m;
 }
 

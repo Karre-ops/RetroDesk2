@@ -22,7 +22,8 @@ static BYTE vb[256];                               /* VBE-Infoblock, Modusinfo *
 static BYTE tot, pb, akt;                          /* tot: Zeitgrenze abgelaufen; pb: Bytes je Punkt; akt: eingestellte Bank */
 static WORD spk, breite, unge;                     /* spk: Bildspeicher in KB; unge: KI_UNGEPRUEFT oder 0 */
 static const char *name;
-static BYTE alt[6]; static const BYTE altr[6] = { 0x31, 0x40, 0x50, 0x53, 0x55, 0x58 }; static BYTE altda;
+#define NALT 10
+static BYTE alt[NALT]; static const BYTE altr[NALT] = { 0x31, 0x35, 0x40, 0x50, 0x51, 0x53, 0x55, 0x58, 0x59, 0x5A }; static BYTE altda;
 
 static BYTE cr(BYTE i) { outp(CRT, i); return (BYTE)inp(CRT + 1); }
 static void cw(BYTE i, BYTE v) { outpw(CRT, i | (WORD)v << 8); }   /* Index und Wert in einem Zugriff: sicher gegen den Maus-Interrupt */
@@ -172,7 +173,7 @@ static WORD setzen(WORD nr)
     WORD i;
     if (nr >= MODI || !lies(nr)) return RD_ERR_NOTSUP;
     auf();
-    if (!altda) { for (i = 0; i < 6; i++) alt[i] = cr(altr[i]); altda = 1; }
+    if (!altda) { for (i = 0; i < NALT; i++) alt[i] = cr(altr[i]); altda = 1; }
     if (vmode(vn[nr]) != 0x004F) return RD_ERR_NOTSUP;
     pb = (BYTE)((mi.bpp + 7) / 8); breite = mi.w; akt = 0;
     auf();
@@ -185,7 +186,7 @@ static void zurueck(void)                          /* RDFB schaltet danach mit I
     WORD i;
     auf();
     cw(0x45, cr(0x45) & 0xFE); bankreg(0);
-    if (altda) for (i = 0; i < 6; i++) cw(altr[i], alt[i]);
+    if (altda) for (i = 0; i < NALT; i++) cw(altr[i], alt[i]);
 }
 static void RDEXPORT k_bank(WORD n) { akt = (BYTE)n; bankreg(akt); }
 #define TAKT (*(volatile WORD FAR *)MK_FP(0x40, 0x6C))

@@ -21,6 +21,16 @@ start() {   # $1 AUTOEXEC-Zeilen
     -serial file:$SER -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 &
   QP=$!
 }
+# Felder des Taskblocks: jede Lage gehoert genau einem Namen (23.12.2026: TB_BSTAPEL lag auf TB_PREEIP, BIOS-Aufrufe ueberschrieben den DOS-Kern)
+python3 - <<'PY' && echo "ok     Taskblock: keine zwei Felder an derselben Stelle" || { echo "FEHLER Taskblock: Felder ueberlappen"; F=1; }
+import re, sys
+gr = dict(TB_PMESP=4, TB_RES=4, TB_API=4, TB_P2R=6, TB_R2P=4, TB_PMCB=4, TB_PMBACK=4, TB_CBRES=4, TB_BASE=4, TB_LIN=4, TB_PMSTART=4, TB_THUNK=16, TB_THUNK2=16, TB_ARGS=64, TB_CMD=128, TB_PREEIP=4)
+t = lambda p: open(p, encoding='latin-1').read(); f = {}
+for p in ('src/rd32/RD32.C', 'sdk/RD32INT.H'): f.update({(n, int(v)): 1 for n, v in re.findall(r'#define (TB_\w+)\s+(\d+)\b', t(p))})
+a = t('src/rd32/RD32A.ASM'); f.update({(n, int(v)): 1 for n, v in re.findall(r'(TB_\w+)\s+equ\s+(\d+)', a)}); f.update({(n, int(v)): 1 for v, n in re.findall(r'\+(\d+)\][^\n;]*;\s*(TB_\w+)', a)})
+f[('TB_FPU', 124)] = 1; l = sorted((v, v + gr.get(n, 2), n) for n, v in f); e = [(x, y) for i, x in enumerate(l) for y in l[i + 1:] if y[0] < x[1]]
+print(*e, sep='\n', end='\n' if e else ''); sys.exit(1 if e or len(l) < 25 else 0)
+PY
 rm -f obj/r32_*.ppm
 start 'A:\\RD2\\CWSDPMI.EXE -p\r\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\SHELL.EXE\r\n'   # ueber die Shell (Alt+Tab braucht ein zweites Fenster)
 waitn "SHELL: bereit" 1 250 && sleep 3 && $Q "sendkey ret" >/dev/null 2>&1

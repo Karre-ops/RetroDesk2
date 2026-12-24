@@ -121,6 +121,69 @@ static BYTE hgc(void)                              /* wie HGC.DRV: Bit 7 von 3BA
 static const struct { char *datei, *name, *wert; BYTE bereich; } gr[4] = {
     { "CGA.DRV", "CGA (640x200)", "CGA", HB_GRAFIK }, { "HGC.DRV", "Hercules (720x348)", "HGC", HB_GRAFIK },
     { "VGAM.DRV", "VGA schwarzweiss", "VGA", HB_GRAFIK }, { "SPEAKER.DRV", "PC-Lautsprecher", "SPEAKER", HB_KLANG } };
+/* ---- 3D-Karten (docs/RD3D.md, A6, 23.12.2026) ------------------------------------------------------------------
+ * Die Treiber *.3DT sind 32-Bit-Module und liegen mit RD2/32 im RD2-Ordner; der Kern von RD3D sucht sie selbst. Hier steht, was
+ * die Karten koennen (Chip oder Ersatzweg), damit BEDARF und Verwaltung ohne 32-Bit-Teil auskommen. Reihenfolge = Rang. */
+static const struct { WORD hst, ger; char *name, *trb; BYTE kann, fpu; } k3[] = {
+    { 0x121A, 1, "3dfx Voodoo", "VOODOO.3DT", B3_TEX2 | B3_BUMP | B3_MISCHEN | B3_NEBEL, 1 },
+    { 0x5333, 0x5631, "S3 ViRGE", "S3V.3DT", B3_BUMP | B3_MISCHEN | B3_NEBEL | B3_FENSTER, 0 },
+    { 0x5333, 0x883D, "S3 ViRGE/VX", "S3V.3DT", B3_BUMP | B3_MISCHEN | B3_NEBEL | B3_FENSTER, 0 },
+    { 0x121A, 2, "3dfx Voodoo2", 0 }, { 0x121A, 3, "3dfx Banshee", 0 }, { 0x121A, 5, "3dfx Voodoo3", 0 }, { 0x121A, 9, "3dfx Voodoo4/5", 0 },
+    { 0x5333, 0x8A01, "S3 ViRGE/DX, GX", 0 }, { 0x5333, 0x8A10, "S3 ViRGE/GX2", 0 }, { 0x5333, 0x8A22, "S3 Savage4", 0 },
+    { 0x12D2, 0x0018, "NVidia Riva 128", 0 }, { 0x10DE, 0xFFFF, "NVidia", 0 }, { 0x1002, 0xFFFF, "ATI Rage", 0 } };
+#define NK3 (sizeof k3 / sizeof k3[0])
+static BYTE liegt(const char *d) { static FINDDATA fd; imhome(pz, d); return (BYTE)!FileFindFirst(pz, 0, &fd); }
+static BYTE da3(WORD i) { return (BYTE)(si.cpu >= CPU_386 && (!k3[i].fpu || si.fpu) && pci(k3[i].hst, k3[i].ger)); }
+static void sys3d(RDSYSDATA FAR *d)                /* RD2SETUP: [System] 3D= und 3DPCI= fuer SysInfo (vorher in RDINFO.MOD) */
+{
+    WORD i, n;
+    static const char *const d3n[] = { "VOODOO1", "VOODOO2", "BANSHEE", "VOODOO3", "VOODOO4", "RAGE", "RAGE128", "ATI", "RIVA128", "TNT", "NVIDIA" };
+    ProfileGetStr(ini, "System", "3D", "KEINE", w, sizeof w);
+    for (i = 0; i < 11; i++) { const char *a = d3n[i]; for (n = 0; a[n] && (a[n] | 0x20) == (w[n] | 0x20); n++) ; if (!a[n] && !w[n]) d->d3 = i + 1; }
+    ProfileGetStr(ini, "System", "3DPCI", "", w, sizeof w);   /* "121A:0002" (Hersteller:Geraet, hex) */
+    for (i = 0, n = 0; w[i] && i < 9; i++) {
+        BYTE c = (BYTE)(w[i] | 0x20);
+        if (c == ':') { d->d3_hersteller = n; n = 0; continue; }
+        n = (n << 4) | (c <= '9' ? c - '0' : c - 'a' + 10);
+    }
+    if (d->d3_hersteller) d->d3_geraet = n;
+}
+static WORD RDEXPORT d_3D(WORD mit, HWKARTE3D FAR *k)   /* H3_*; k: die Karte, um die es geht */
+{
+    WORD i, n, e, best = H3_KEINE; BYTE aus, f; static char trb[16], md[16];
+    home(); if (mit == 0xFFFF) { sys3d((RDSYSDATA FAR *)k); return 0; }
+    k->name[0] = k->treiber[0] = 0; k->fehlt = 0;
+    aus = (BYTE)!ProfileGetInt(ini, "System", "Beschleunigung", 1); ProfileGetStr(ini, "System", "Treiber3D", "", trb, sizeof trb);
+    ProfileGetStr(ini, "System", "Modus", "", md, sizeof md); ProfileGetStr(ini, "System", "Grafik", "", w, sizeof w); for (n = 0; md[n]; n++) ;
+    f = (BYTE)(gleich(w, "KARTE") && n > 3 && md[n - 3] == 'x' && md[n - 2] == '1' && md[n - 1] == '5' ? 0 : B3_FENSTER);   /* Fenster nur auf einem Schreibtisch mit 15 Bit */
+    for (i = 0; i < NK3; i++) {
+        BYTE fe = (BYTE)(mit & (~k3[i].kann | f));
+        if (!da3(i)) continue;
+        e = !k3[i].trb ? H3_FREMD : !liegt(k3[i].trb) ? H3_DATEI : aus || (trb[0] && !gleich(trb, k3[i].trb)) ? H3_AUS : fe ? H3_FEHLT : H3_OK;
+        if (e == H3_OK || best == H3_KEINE || (best == H3_FREMD && e > best)) {
+            best = e; fkopie(k->name, (BYTE *)k3[i].name, 32); k->treiber[0] = 0; if (k3[i].trb) fkopie(k->treiber, (BYTE *)k3[i].trb, 13); k->fehlt = (BYTE)(e == H3_FEHLT ? fe : 0);
+        }
+        if (e == H3_OK) break;
+    }
+    return best;
+}
+static WORD grund3(HWFUND FAR *f, WORD max)       /* gefundene 3D-Karten mit Treiber und "in Software" zur Auswahl; leer in RD2.INI = von selbst */
+{
+    WORD i, k, n = 0; BYTE FAR *p, wahl = 0;
+    if (si.cpu < CPU_386 || !liegt("RD3D.M32")) return 0;
+    ProfileGetStr(ini, "System", "Treiber3D", "", w, sizeof w); if (w[0]) wahl = 1;
+    for (i = 0; i <= NK3 && n < max; i++) {
+        BYTE soft = (BYTE)(i == NK3);
+        if (!soft && (!k3[i].trb || !da3(i))) continue;
+        for (p = (BYTE FAR *)f, k = 0; k < sizeof *f; k++) p[k] = 0;
+        fkopie(f->datei, (BYTE *)(soft ? "SOFT3D.3DT" : k3[i].trb), 13); fkopie(f->name, (BYTE *)(soft ? "Software" : k3[i].name), 32);
+        fkopie(f->abschnitt, (BYTE *)"System", 12); fkopie(f->schluessel, (BYTE *)"Treiber3D", 12); fkopie(f->wert, (BYTE *)(soft ? "SOFT" : k3[i].trb), 12);
+        f->bereich = HB_3D; f->erkennung = HE_SICHER; f->flags = HF_GRUND | HF_386; f->status = HS_DA; zustand(f);
+        if (!wahl) { f->inst |= HI_GEWAEHLT; wahl = 1; }
+        f++; n++;
+    }
+    return n;
+}
 static WORD grund(HWFUND FAR *f, WORD max)
 {
     WORD i, k; BYTE FAR *p, da;
@@ -133,7 +196,7 @@ static WORD grund(HWFUND FAR *f, WORD max)
         f->status = da ? HS_DA : HS_NICHT; zustand(f);
         if (i == 3) { ProfileGetStr(ini, "System", "Sound", "", w, sizeof w); if (!w[0]) f->inst |= HI_GEWAEHLT; }   /* Vorgabe */
     }
-    return i;
+    return i + grund3(f, (WORD)(max - i));
 }
 static WORD RDEXPORT d_Suche(LPCSTR q, HWFUND FAR *f, WORD max, WORD art)
 {
@@ -226,5 +289,5 @@ static WORD RDEXPORT d_Modi(LPCSTR datei, KMODE FAR *m, WORD max)
     ModFree(h);
     return n;
 }
-static struct { WORD n; FARPROC f[4]; } ext = { 4, { (FARPROC)d_Suche, (FARPROC)d_Install, (FARPROC)d_Entfernen, (FARPROC)d_Modi } };
+static struct { WORD n; FARPROC f[5]; } ext = { 5, { (FARPROC)d_Suche, (FARPROC)d_Install, (FARPROC)d_Entfernen, (FARPROC)d_Modi, (FARPROC)d_3D } };
 void FAR * RDAPI RdModInit(void) { return &ext; }

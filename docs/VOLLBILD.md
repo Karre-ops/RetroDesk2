@@ -53,7 +53,7 @@ ScreenClose(w);
 ## Linearer Bildspeicher über den Kartentreiber
 
 Kennt das BIOS nur Modi mit Bänken (VBE 1.2), fragt `ScreenModeVesa` in RD2/32 den Kartentreiber. Er sucht die Karte über das PCI-BIOS und
-schaltet das Fenster ein (CR58 bis CR5A). Die Bibliothek glaubt der Adresse erst, wenn Fenster A und linearer Speicher dieselben Bytes zeigen.
+schaltet das Fenster ein (CR58 bis CR5A). Die Bibliothek glaubt der Adresse erst, wenn dort das Muster steht, das sie vorher durch Fenster A geschrieben hat. Beides zugleich geht bei S3 nicht: Mit linearem Speicher ist Fenster A tot (86Box, Trio64V+, 23.12.2026). Stimmt das Muster nicht, setzt sie den Modus neu und arbeitet mit Bänken.
 Sonst bleibt es beim Schattenpuffer. ISA- und VLB-Karten haben kein PCI, dort bleibt es immer beim Schattenpuffer.
 
 ## Geprüft

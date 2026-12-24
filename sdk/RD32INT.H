@@ -38,6 +38,8 @@ void rd32_int31(R32 *r);
 #define XFREI (XBUF - 96)
 #define TB_RUECK (TB_XBUF + XBUF)                 /* Rueckschaltung: Zahl, dann je 10 Bytes Art, Adresse, Wert. RD32.MOD schreibt sie bei jedem Programmende (Voodoo: Monitor) */
 #define TB_XP 126
+#define TB_BSTAPEL 102                            /* SP fuer BIOS-Aufrufe ueber DPMI 0300h (1 KB am Ende des Taskblocks; 0 = aeltere RD32.MOD, dann nimmt der Host seinen) */
+#define BSTAPEL(m) ((m)->sp = TW(TB_BSTAPEL), (m)->ss = (WORD)((m)->sp ? rd32_tlin >> 4 : 0))
 #define rd32_xp TW(TB_XP)                         /* belegt im Austauschpuffer (Stapel, Rueckrufe arbeiten darueber) */
 void  rd32_w1(WORD v);
 void  rd32_w2(DWORD v);

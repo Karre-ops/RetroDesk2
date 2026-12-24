@@ -593,7 +593,7 @@ static int startfaehig(char lw, int y, const char *k)   /* Variante A: leere Pla
     zeile(y, e == 0 ? "Festplatte ist startfaehig (FreeDOS-Kern)." : "FEHLER: Festplatte nicht startfaehig (SYS).");
     return e == 0 ? 1 : -1;
 }
-static const char *muster[] = { "*.EXE", "*.MOD", "*.DRV", "*.FNT", "*.LNG", "*.BIN", "*.DAT", "*.HLP", "*.COM", "*.KBD", 0 };   /* BIN: RDSWAP.BIN, DAT: FARBSYM.DAT, HLP: Hilfe, COM: RDKEYB */
+static const char *muster[] = { "*.EXE", "*.MOD", "*.DRV", "*.FNT", "*.LNG", "*.BIN", "*.DAT", "*.HLP", "*.COM", "*.KBD", "*.M32", "*.3DT", 0 };   /* BIN: RDSWAP.BIN, DAT: FARBSYM.DAT, HLP: Hilfe, COM: RDKEYB */
 /* BEDARF CPU einer RD2-Datei (Ressource 10 im RD2-Block, PLAN_32BIT): 32-Bit-Teile nicht auf Rechner unter 386 (Karsten, 20.11.2026) */
 static int zu_neu(const char *p)
 {
@@ -761,7 +761,7 @@ int main(int argc, char **argv)
             if (ini_schreiben(ini) == 1) { inst_grafisch = 0; cls(); printf("RD2SETUP: Die Installation startet in RetroDesk.\n"); return 0; }
             inst_grafisch = 0;                    /* schreibgeschuetzt (CD, 2,88-MB-Abzug): Rueckgabe 3, der Kern startet die Shell mit /I */
             cls(); printf("RD2SETUP: Schreibgeschuetzt, die Installation startet in RetroDesk.\n"
-                          "RD2SETUP: Hardware beim ersten Start von der Festplatte.\n"); return 3;
+                          "Hardware beim ersten Start von Platte.\n"); return 3;
         }
         else if ((k & 0xFF) == 'i' || (k & 0xFF) == 'I') { for (i = 18; i < 25; i++) zeile(i, ""); installieren(); }
         else if (k == T_ESC) {

@@ -44,7 +44,7 @@ static WORD xh; static DWORD xtop, xsize;
 #pragma pack(push, 1)
 static struct { DWORD len; WORD sh; DWORD so; WORD dh; DWORD dofs; } xmv;
 #pragma pack(pop)
-static WORD xrb[64];                              /* 32 Verschiebungen (Offset, Segment) */
+WORD xrb[64];                              /* 32 Verschiebungen (Offset, Segment) */
 static int xmove(WORD sh, DWORD so, WORD dh, DWORD dofs, DWORD len)
 {
     xmv.len = (len + 1) & ~1UL; xmv.sh = sh; xmv.so = so; xmv.dh = dh; xmv.dofs = dofs;
@@ -75,17 +75,13 @@ static void xsave(MODUL *x, WORD seg, WORD paras)
     if (!xh || x->xp || xtop + need > xsize) return;
     if (!xmove(0, KONV(seg), xh, o, (DWORD)imgp << 4)) return;
     o += (DWORD)imgp << 4;
-    kr.ax = 0x3D00; kr.dx = (WORD)x->path; kr.ds = FP_SEG((void __far *)&kr); rd_int(0x21, &kr);
-    if (CARRY) return;
+    if (!k_auf(x->path)) return;
     f = kr.ax;
-    kr.ax = 0x4200; kr.bx = f; kr.cx = 0; kr.dx = k_mz.lfarlc; rd_int(0x21, &kr);
-    for (i = 0; i < k_mz.crlc && !CARRY; i += n) {
-        n = k_mz.crlc - i > 32 ? 32 : k_mz.crlc - i;
-        kr.ax = 0x3F00; kr.bx = f; kr.cx = n * 4; kr.dx = (WORD)xrb; kr.ds = FP_SEG((void __far *)&kr); rd_int(0x21, &kr);
-        if (CARRY || kr.ax != n * 4 || !xmove(0, (DWORD)(void __far *)xrb, xh, o, n * 4)) break;
+    for (i = 0; i < k_mz.crlc; i += n) {
+        if (!(n = xrel(f, i)) || !xmove(0, (DWORD)(void __far *)xrb, xh, o, n * 4)) break;
         o += n * 4;
     }
-    kr.ax = 0x3E00; kr.bx = f; rd_int(0x21, &kr);
+    k_zu(f);
     if (i < k_mz.crlc) return;
     x->xo = xtop; x->xp = imgp; x->xr = k_mz.crlc; x->xseg = seg;
     xtop = (o + 15) & ~15UL;
@@ -334,7 +330,7 @@ HMOD k_sysmod(const char *name, WORD base, WORD n, const WORD *extra)
 void k_modrest(HMOD ausser)                       /* Ende von RD: von Programmen geladene Module (RDTCP ueber RDKX); RDAUSL nicht (ausser, endet nach der Speicherpruefung) */
 {
     WORD m;
-    for (m = 1; m <= MAXMOD; m++) if (m != ausser && md[m].used && md[m].refs) { md[m].refs = 1; k_sysend(m); }
+    for (m = 1; m <= MAXMOD; m++) if (m != ausser && md[m].used && md[m].refs) { md[m].refs = 1; if (md[m].flags & PF_DISCARD) ModFree(m); else k_sysend(m); }   /* verwerfbare (RDHW, SHELLX, DATFTP ...): Export 1 ist dort eine gewoehnliche Funktion mit Parametern */
 }
 void __far *k_modraw(HMOD m, WORD nr)
 {

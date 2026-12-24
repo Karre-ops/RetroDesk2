@@ -94,6 +94,7 @@ static void einrichten(void)
     auf();
     s35 = (BYTE)(cr(0x35) & 0xF0); s51 = (BYTE)(cr(0x51) & 0xF3);
     cw(0x35, s35); cw(0x51, s51); bankreg(akt);    /* alte Bankbits 0 */
+    if (!alte) cw(0x58, cr(0x58) & ~0x10);         /* linearer Bildspeicher aus, sonst ist Fenster A tot */
     cw(0x53, cr(0x53) & ~0x18);                    /* kein MMIO bei A000h */
     cw(0x40, cr(0x40) | 0x01);                     /* Register der 2D-Einheit an */
     v = (BYTE)(cr(0x50) & 0x0E);
@@ -120,7 +121,12 @@ static WORD RDEXPORT k_setmode(WORD nr)
     tab.kf = (nur8 && pb > 1 ? 0 : KF2D) | (zok ? KF_ZEIGER : 0);
     return 0;
 }
-static void RDEXPORT k_textmode(void) { warten(0x0200); zurueck(); outpw(ADVFUNC, 0); }
+static void RDEXPORT k_textmode(void)
+{
+    warten(0x0200); auf(); cw(0x40, cr(0x40) | 0x01);   /* 4AE8h geht nur, solange CR40 die Register freigibt: erst abschalten, dann sperren (echte Karte 23.12.2026: Streifenbild) */
+    outpw(ADVFUNC, 0); if (!alte) cw(0x66, cr(0x66) & ~0x01);
+    zurueck();
+}
 static void RDEXPORT k_neu(void) { einrichten(); }
 
 /* ---- 2D-Einheit -------------------------------------------------------------------------------------------------- */
