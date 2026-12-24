@@ -226,12 +226,12 @@ Grund: Alle Treiber von Diskette zu laden, um sie zu fragen, dauert auf dem XT g
   gelesen. Passt sie, wird er geladen und `pruefe` gerufen (außer bei `HE_HAND`). Die Routine dafür kommt als RD2-Funktion,
   nicht doppelt in Setup und Verwaltung.
 - Heutige Bedingungen: VGA16, VGA4, MCGA `HV_VGA`; EGA, EGA4, EGA200, EGA320, EGAM `HV_EGA`; VESA, VESA800, VESA1024,
-  SVGA16 `HV_VBE`; CGA4, BOCHS, AdLib, SB `HV_KEINE` (BOCHS mit `HF_386`). S3 bekommt `HV_PCI` mit 5333h.
+  SVGA16 `HV_VBE`; CGA4, BOCHS, AdLib, SB `HV_KEINE` (BOCHS mit `HF_386`). S3 hat `HV_PCI` mit 5333h. Genaue Chips nennen seit 24.12.2026 die Kennungen (`HWKENN`).
 - Test `test/treiberliste.sh` (ohne Emulator).
 
 ## H4: Umsetzung (21.12.2026)
 
-- **`RDHW.MOD`** (`src/hw/RDHW.C`, Programmdiskette, verwerfbar) bietet vier Ausfuhren (Typen in `sdk/RD2DRV.H`):
+- **`RDHW.MOD`** (`src/hw/RDHW.C`, Programmdiskette, verwerfbar) bietet sechs Ausfuhren (Typen in `sdk/RD2DRV.H`; 5 ist die 3D-Auswahl, 6 `HwHolen` kopiert einen Treiber mit Prüfung):
   1. `HwSuche(quelle, f, max, art)`: liest `<quelle>\TREIBER.LST`, prüft CPU und Bedingung selbst und lädt einen
      Treiber nur, wenn beides passt. `HE_HAND` wird nie geladen, `HE_RISKANT` nur mit `HA_RISKANT`.
      Ergebnis je Treiber in `HWFUND`: `HS_DA`, `HS_NICHT` oder `HS_OFFEN`, dazu `HI_DATEI` (liegt im RD2-Ordner) und
@@ -257,7 +257,6 @@ Grund: Alle Treiber von Diskette zu laden, um sie zu fragen, dauert auf dem XT g
 Zu klären:
 - Erledigt am 22.12.2026: Die Grundtreiber der Systemdiskette (CGA, HGC, VGA s/w, Lautsprecher) stehen in der Liste. Sie haben aus Platzgründen keine eigene Beschreibung, `RDHW.MOD` kennt sie fest. Ohne `TREIBER.LST` zeigt die Verwaltung wenigstens diese vier.
 - Für riskante Prüfungen (`HA_RISKANT`) gibt es noch kein Bedienelement; heute ist kein Treiber riskant.
-- `HV_PCI` ist gebaut, aber ungeprüft, weil es noch keinen Treiber mit PCI-Bedingung gibt (kommt mit `S3.DRV`).
 - Enter im Dialog schließt ihn, statt den gewählten Eintrag zu installieren.
 
 ## Optionen-Fenster (24.12.2026)
@@ -277,6 +276,65 @@ Das frühere Verteilerfenster `ZENTRALE.EXE` (22.12.2026) entfällt.
 - „Installation auf Festplatte...“ steht im RD-Menü nur noch, wenn RD2 von Diskette läuft.
 - Logos und Symbole: `tools/logo/` (Logo A und B, Symbole der Bereiche), Tests `test/optionen_fenster.sh`, `test/optionen.sh`,
   `test/optionen_kbd.sh`, `test/drucker_opt.sh`.
+
+## Treiberschnittstelle (24.12.2026)
+
+Ziel: Weitere Geräte anbinden, ohne RD2 zu ändern, und mit demselben Quelltext später auch ohne DOS (`docs/PLAN_V86.md`).
+Alte Treiber laufen unverändert weiter, alles Neue ist eine freiwillige Ausfuhr. Typen und Regeln stehen in `sdk/RD2DRV.H`,
+die Makros in `src/drv/HWB.H`, das Muster ist `src/drv/NE2000.C`.
+
+| Ausfuhr eines Treibers | Inhalt |
+|---|---|
+| `ModProc(m, 1)` DrvTab | Tabelle des Bereichs (`GFXDRV`, `SNDDRV`, `NETDRV` ...), wie bisher |
+| `ModProc(m, 2)` HwBeschr | `HWBESCHR`: Name, Eintrag in `RD2.INI`, Prüfung (H3) |
+| `ModProc(m, 3)` HwKenn | `HWKENN`: beliebig viele Kennungen (PCI oder ISA Plug and Play), jede mit Teststand |
+| `ModProc(m, 4)` DrvDienst | nimmt die Dienste von RD2 entgegen (`RDDIENST`) |
+
+### Dienste statt DOS und BIOS (`RDTREIB.MOD`)
+
+- Ein Treiber mit `DrvDienst` ruft weder DOS noch BIOS und fasst Interruptvektoren, PIC, DMA-Baustein und
+  PCI-Konfiguration nicht selbst an, nur die Ports seines Geräts. RD2 gibt ihm Funktionen für: DMA-tauglichen Speicher,
+  Interrupts (auch geteilte), ISA-DMA, Wartezeiten und PCI.
+- Der Lader (`TRLADEN`) lädt den Treiber, prüft die Tabelle und übergibt die Dienste vor `init()`. `TRFREI` gibt ihn frei und
+  löst Interrupts, die er vergessen hat.
+- `RDTREIB.MOD` wird erst mit dem ersten solchen Treiber geladen und bleibt dann bis zum Ende von RD2.
+- Unter RD2V ohne DOS muss später nur `RDTREIB.MOD` ersetzt werden, nicht die Treiber.
+
+### Erkennen und Zuordnen (`RDGERAT.MOD`)
+
+- **PCI:** alle Busse über das PCI-BIOS, auch hinter Brücken. Gelesen wird nur.
+- **ISA Plug and Play:** nur Karten, die das PnP-BIOS schon eingerichtet hat. RD2 vergibt keine Ports und sucht nicht selbst, weil
+  das ältere Karten stören kann. Eine nicht eingeschaltete Karte steht so im Bericht. Unter EMM386 oder ohne PnP-BIOS entfällt
+  die Abfrage, der Bericht nennt den Grund.
+- **Alte ISA-Karten** haben keine Kennung. Sie werden von Hand gewählt.
+- **Zuordnung** ohne einen Treiber zu laden, über den Anhang von `TREIBER.LST` (`RDTX`, Kennungen, Version, nötige RD2-Fassung,
+  Länge, Prüfsumme). Es gewinnt der genauere Treffer: genaue Karte (5), Chip (4), PnP kompatibel (3), Hersteller und Klasse (2),
+  Klasse (1). Bei Gleichstand zählen Teststand, dann Version, dann der Dateiname.
+- Ein Treiber, der ein neueres RD2 braucht, wird genannt, aber nicht als passend gezählt.
+- **Teststand** je Kennung: ungeprüft, im Emulator geprüft, auf Hardware geprüft.
+
+### Prüfsumme und Bericht
+
+- `RDHW.MOD` kopiert einen Treiber erst als `NAME.$$$`, vergleicht Länge und Prüfsumme (CRC-16) mit der Liste und ersetzt erst dann
+  die alte Datei. Das schützt gegen beschädigte Disketten, nicht gegen gefälschte Treiber. Was nicht in der Liste steht, wird
+  ungeprüft installiert.
+- `HWVERW.EXE` zeigt Geräte ohne Treiber mit Kennung („! Netz: 10EC:8139“). Der Knopf „Bericht“ schreibt `GERAETE.TXT` in den
+  RD2-Ordner: nur Kennungen, Ports, IRQ und Treiber, keine Pfade, Seriennummern oder Netzadressen.
+
+### Netztreiber
+
+- `RDTCP.MOD` nimmt weiter zuerst einen geladenen Paketreiber. Gibt es keinen und steht `[Netz] Adapter=NE2000.DRV` in `RD2.INI`,
+  nimmt es diesen Treiber. `[Netz] EA=` ist der Port einer ISA-Karte (Vorgabe 300h). Bei einer eingerichteten PnP-Karte trägt ihn
+  `RDHW.MOD` beim Installieren ein, eine PCI-Karte sucht der Treiber selbst.
+- Der Treiber wird abgefragt und braucht keinen Interrupt. Vor einem DOS-Programm hält RD2 die Karte an und startet sie danach neu.
+- Zurück zum Paketreiber: den Treiber in der Hardwareverwaltung entfernen oder in den Netzwerkeinstellungen eine andere Karte wählen.
+- `NE2000.DRV`: NE2000 mit 16 KB (ISA) und PCI-Nachbauten wie RTL8029. NE1000 (8 Bit, 8 KB) geht nicht.
+
+Tests: `test/treiberliste.sh`, `test/geraete.sh`, `test/treibdienst.sh`, `test/netz.sh` (Paketreiber, ISA, PCI, falscher Port).
+
+Zu klären:
+- Auf echter Hardware ist die Schnittstelle noch nicht gelaufen.
+- Ein Bedienelement für riskante Prüfungen (`HA_RISKANT`) fehlt weiter.
 
 ## Reihenfolge
 

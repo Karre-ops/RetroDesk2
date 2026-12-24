@@ -408,7 +408,11 @@ static WORD RDEXPORT d_pruefe(char FAR *t, WORD n)
     q[-1] = 0;
     return 0;
 }
-HWB(HB_KLANG, HE_SICHER, 0, "Sound Blaster", "System", "Sound", "SB", d_pruefe, HV_KEINE, 0, 0)
+HWK_ANF(4)   /* Klangteil der PnP-Karten; eingestellt hat sie das BIOS, den Port findet d_pruefe */
+    HWK_PNP('C', 'T', 'L', 0x0031, HT_EMULATOR), HWK_PNP('C', 'T', 'L', 0x0001, HT_UNGEPRUEFT), HWK_PNP('C', 'T', 'L', 0x0041, HT_UNGEPRUEFT),
+    HWK_PNP('P', 'N', 'P', 0xB003, HT_UNGEPRUEFT)
+HWK_ENDE
+HWB3(HB_KLANG, HE_SICHER, 0, "Sound Blaster", "System", "Sound", "SB", d_pruefe, HV_KEINE, 0, 0)
 #elif defined(COVOX)
 HWB(HB_KLANG, HE_HAND, 0, "Covox (Druckerport)", "System", "Sound", "COVOX", 0, HV_KEINE, 0, 0)
 #else

@@ -10,6 +10,13 @@ Stand 26.11.2026, Entscheidungen Karsten:
 - 8088 und 286 bleiben unverändert beim heutigen Weg über DOS, das Multitasking dort auch. Die RD2-API bleibt für
   alle Rechner gleich; nur der Unterbau darunter wechselt.
 
+## Ziel ohne DOS (Karsten, 24.12.2026)
+- RD2 soll ab 386 ganz ohne DOS laufen und trotzdem DOS-Programme ausführen.
+- Vorschlag, noch nicht entschieden: RD2 startet selbst, FreeDOS läuft nur noch als Gast unter RD2V. Volle Verträglichkeit mit
+  jedem DOS-Programm lässt sich nicht zusagen.
+- Schon vorbereitet: Treiber mit der Schnittstelle vom 24.12.2026 (`docs/HARDWARE.md`) rufen weder DOS noch BIOS. Für RD2V muss
+  nur `RDTREIB.MOD` ersetzt werden.
+
 ## Rahmen
 - RD2V ist eine eigene Datei (`RD2V.EXE`, 32 Bit, NASM und Open Watcom C), nur auf 386-Installationen. RD2.EXE
   bekommt nur einen kleinen Einsprung (im Kern sind 26 Bytes frei, der Rest kommt in ein Modul).

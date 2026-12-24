@@ -14,7 +14,24 @@ def p(t, ok):
     print(('ok     ' if ok else 'FEHLER ') + t); f |= not ok
 p('Kopf RDTL, Fassung 1.0, Satz 101 Bytes', d[:4] == b'RDTL' and struct.unpack('<HHH', d[4:10])[0] == 0x100 and struct.unpack('<H', d[8:10])[0] == 101)
 n = struct.unpack('<H', d[6:8])[0]
-p('Laenge passt zur Anzahl (%d)' % n, len(d) == 10 + 101 * n)
+v = 10 + 101 * n
+# Anhang (24.12.2026): Dateien mit Laenge, Pruefsumme, Version und API, dazu die Kennungen
+import binascii
+sig, fas, nd, ld, ni, li, c, _ = struct.unpack('<4sHHHHHHI', d[v:v + 20])
+p('Anhang RDTX, Fassung 1.0, %d Dateien, %d Kennungen, Laenge passt' % (nd, ni), sig == b'RDTX' and fas == 0x100 and (ld, li) == (32, 16) and len(d) == v + 20 + nd * ld + ni * li)
+crc = lambda x: binascii.crc_hqx(x, 0xFFFF)
+p('Pruefsumme der Liste', crc(d[:v + 14] + b'\0\0' + d[v + 16:]) == c)
+da = []
+for i in range(nd):
+    r = d[v + 20 + i * ld:][:ld]; da.append((r[:13].split(b'\0')[0].decode(),) + struct.unpack('<IHHH', r[14:24]))
+lies = lambda x: open('out/' + x, 'rb').read()
+p('Laenge und Pruefsumme jeder Datei', all(len(lies(x[0])) == x[1] and crc(lies(x[0])) == x[2] for x in da))
+nam = [x[0] for x in da]
+p('Version 1.0 und API 2.x bei allen 16-Bit-Treibern', all(x[3] == 0x100 and x[4] >> 8 == 2 for x in da if not x[0].endswith('.3DT')))
+ke = {}
+for i in range(ni):
+    r = struct.unpack('<HBBHHHHHH', d[v + 20 + nd * ld + i * li:][:li]); ke.setdefault((r[3], r[4]), []).append((nam[r[0]], r[2]))
+p('Kennungen: Trio64 (Hardware), ViRGE (2D und 3D), Bochs, Voodoo', ke.get((0x5333, 0x8811)) == [('S3.DRV', 3)] and sorted(x[0] for x in ke[(0x5333, 0x5631)]) == ['S3V.3DT', 'S3V.DRV'] and ke[(0x1234, 0x1111)][0][0] == 'BOCHS.DRV' and ke[(0x121A, 1)][0][0] == 'VOODOO.3DT')
 e = {}
 for i in range(n):
     r = d[10 + 101 * i:10 + 101 * (i + 1)]
@@ -22,6 +39,7 @@ for i in range(n):
     e[r[:13].split(b'\0')[0].decode()] = (r[13 + 6], r[13 + 7], struct.unpack('<H', r[13 + 8:13 + 10])[0], z(42, 54), z(54, 66), z(66, 78), r[13 + 82], r[13:17], r[13 + 78:13 + 82])
 h = [l.split()[0] for l in open('tools/budget.txt', encoding='latin-1') if len(l.split()) > 3 and l.split()[3] == 'H' and l.split()[0].endswith('.DRV')]
 p('alle Treiber der Treiberdiskette in der Liste (%d)' % len(h), all(x in e for x in h))
+p('alle Dateien der Treiberdiskette im Anhang', all(l.split()[0] in nam for l in open('tools/budget.txt', encoding='latin-1') if len(l.split()) > 3 and l.split()[3] == 'H' and l.split()[0] != 'TREIBER.LST'))
 p('Kennung RDHW und kein Zeiger in jedem Satz', all(v[7] == b'RDHW' and v[8] == b'\0\0\0\0' for v in e.values()))
 p('VGA16 und EGA als Grundtreiber, sonst keiner', {k for k, v in e.items() if v[2] & 1} == {'VGA16.DRV', 'EGA.DRV'})
 p('Bedingungen: VESA braucht VBE, VGA16 VGA, EGA EGA, SB keine', e['VESA.DRV'][6] == 3 and e['VGA16.DRV'][6] == 1 and e['EGA.DRV'][6] == 2 and e['SB.DRV'][6] == 0)

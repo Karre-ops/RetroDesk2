@@ -1,0 +1,208 @@
+/* RDTREIB.C - Dienste fuer Treiber (RDTREIB.MOD; docs/HARDWARE.md, Treiberschnittstelle, 24.12.2026): DMA-Puffer, Interrupts, ISA-DMA,
+ * Wartezeit, PCI. Vertrag in sdk/RD2DRV.H (RDDIENST). Nicht verwerfbar: die Tabelle enthaelt echte Adressen, auch fuer den Interrupt.
+ * Interrupts: der Treiber quittiert nur und merkt sich etwas, Interrupts bleiben dabei gesperrt. Damit reicht der Stapel des
+ * unterbrochenen Programms, und nichts verschachtelt sich. Module laufen mit SS != DS: Zeiger nur auf static.
+ * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
+#include <i86.h>
+#include <conio.h>
+#pragma intrinsic(inp, outp, _disable, _enable)
+#include "RD2.H"
+#include "RD2DRV.H"
+#include "PCI.H"
+
+static RDDIENST tab;
+WORD flagsaus(void);                              /* Flags holen und Interrupts sperren */
+#pragma aux flagsaus = "pushf" "pop ax" "cli" value [ax]
+void flagszu(WORD f);
+#pragma aux flagszu = "push ax" "popf" parm [ax]
+
+/* ---- Speicher --------------------------------------------------------------------------------------------------- */
+static void RDEXPORT t_pufrei(RDPUFFER FAR *b) { if (b->h) { MemUnlock(b->h); MemFree(b->h); } b->h = 0; b->p = 0; }
+static WORD RDEXPORT t_puffer(RDPUFFER FAR *b, WORD n)
+{
+    HMEM v[4]; WORD i, k; DWORD a; void FAR *p; BYTE ok = 0;
+    b->h = 0; b->p = 0; b->n = n;
+    if (!n) return RD_ERR_NOMEM;
+    for (i = 0; i < 4 && !ok; i++) {              /* liegt der Block ueber einer 64-KB-Grenze: behalten und den naechsten versuchen */
+        if (!(v[i] = MemAlloc(n, MEM_FIXED | MEM_SHARE | MEM_NOEMS))) break;
+        p = MemLock(v[i]); a = ((DWORD)FP_SEG(p) << 4) + FP_OFF(p);
+        ok = (BYTE)(p && a + n <= 0xA0000UL && a >> 16 == (a + n - 1) >> 16);
+    }
+    for (k = 0; k < i; k++) if (!ok || k != i - 1) { MemUnlock(v[k]); MemFree(v[k]); }
+    if (!ok) return RD_ERR_NOMEM;
+    b->h = v[i - 1]; b->p = p; b->bus = a;
+    return 0;
+}
+
+/* ---- Interrupts ------------------------------------------------------------------------------------------------- */
+typedef void (__interrupt __far *VEK)(void);
+static struct { WORD irq; VEK alt; BYTE an, frei; WORD leer; } lt[4];       /* Leitungen; frei: war vor uns schon freigegeben */
+static struct { RDIRQ f; void FAR *g; BYTE l; } ha[8];                      /* angemeldete Treiber, l = Leitung */
+static VEK __far *vektor(WORD irq) { return (VEK __far *)MK_FP(0, (irq < 8 ? 8 + irq : 0x68 + irq) * 4); }
+static WORD maske(WORD irq) { return irq < 8 ? 0x21 : 0xA1; }
+static void eoi(WORD irq) { if (irq >= 8) outp(0xA0, 0x20); outp(0x20, 0x20); }
+static BYTE bedient(WORD irq) { WORD p = irq < 8 ? 0x20 : 0xA0; BYTE r; outp(p, 0x0B); r = (BYTE)inp(p); outp(p, 0x0A); return (BYTE)(r >> (irq & 7) & 1); }
+static void gemein(WORD l)
+{
+    WORD i, irq = lt[l].irq; BYTE da = 0;
+    if ((irq & 7) == 7 && !bedient(irq)) { if (irq == 15) outp(0x20, 0x20); return; }   /* Stoerimpuls: der PIC wartet nicht auf ein EOI */
+    for (i = 0; i < 8; i++) if (ha[i].f && ha[i].l == l && ha[i].f(ha[i].g)) da = 1;       /* alle fragen: mehrere koennen zugleich melden */
+    if (da) { lt[l].leer = 0; eoi(irq); return; }
+    if (lt[l].frei) { lt[l].alt(); return; }      /* gehoert dem frueheren Besitzer der Leitung, der sendet auch das EOI */
+    if (++lt[l].leer >= 1000) { WORD m = maske(irq); outp(m, inp(m) | 1 << (irq & 7)); }   /* niemand quittiert: Leitung zu, sonst steht der Rechner */
+    eoi(irq);
+}
+static void __interrupt __far isr0(void) { gemein(0); }
+static void __interrupt __far isr1(void) { gemein(1); }
+static void __interrupt __far isr2(void) { gemein(2); }
+static void __interrupt __far isr3(void) { gemein(3); }
+static WORD RDEXPORT t_irqan(WORD irq, RDIRQ f, void FAR *g, WORD flags)
+{
+    static const VEK isr[4] = { isr0, isr1, isr2, isr3 };
+    WORD l, i, k, m, fl; BYTE belegt = 0;
+    if (irq == 2 && (tab.bus & RDB_AT)) irq = 9;  /* am AT kommt IRQ 2 als 9 an */
+    if (!f || irq < 2 || irq > 15 || (irq > 7 && !(tab.bus & RDB_AT))) { SetLastError(RD_ERR_NOTSUP); return 0; }
+    for (i = 0; i < 8 && ha[i].f; i++) ;
+    for (l = 0; l < 4 && !(lt[l].an && lt[l].irq == irq); l++) ;
+    if (l < 4) belegt = 1; else for (l = 0; l < 4 && lt[l].an; l++) ;
+    if (i == 8 || l == 4) { SetLastError(RD_ERR_FULL); return 0; }
+    m = maske(irq); k = 1 << (irq & 7);
+    if ((belegt || !(inp(m) & k)) && !(flags & RDI_TEILEN)) { SetLastError(RD_ERR_BUSY); return 0; }
+    fl = flagsaus();
+    ha[i].g = g; ha[i].l = (BYTE)l; ha[i].f = f;
+    if (!belegt) {
+        lt[l].irq = irq; lt[l].leer = 0; lt[l].frei = (BYTE)!(inp(m) & k); lt[l].alt = *vektor(irq); lt[l].an = 1;
+        *vektor(irq) = isr[l]; outp(m, inp(m) & ~k);
+        if (irq > 7) outp(0x21, inp(0x21) & ~4);
+    }
+    flagszu(fl);
+    return i + 1;
+}
+static void RDEXPORT t_irqaus(WORD nr)
+{
+    WORD l, i, m, fl;
+    if (!nr || nr > 8 || !ha[nr - 1].f) return;
+    l = ha[nr - 1].l; fl = flagsaus();
+    ha[nr - 1].f = 0;
+    for (i = 0; i < 8 && !(ha[i].f && ha[i].l == l); i++) ;
+    if (i == 8) {                                 /* der letzte: Leitung wie vorgefunden */
+        m = maske(lt[l].irq); if (!lt[l].frei) outp(m, inp(m) | 1 << (lt[l].irq & 7));
+        *vektor(lt[l].irq) = lt[l].alt; lt[l].an = 0;
+    }
+    flagszu(fl);
+}
+
+/* ---- ISA-DMA ------------------------------------------------------------------------------------------------------ */
+static WORD RDEXPORT t_dmaan(WORD k, DWORD a, WORD n, WORD modus)
+{
+    static const BYTE pg[8] = { 0x87, 0x83, 0x81, 0x82, 0, 0x8B, 0x89, 0x8A };
+    WORD b, w, fl, s;
+    if (k > 7 || k == 4 || k == 0 || (k > 4 && (!(tab.bus & RDB_AT) || (n & 1) || (a & 1))) || !n || a + n > 0x1000000UL) return RD_ERR_NOTSUP;
+    s = k > 4 ? 17 : 16; if (a >> s != (a + n - 1) >> s) return RD_ERR_NOTSUP;   /* Seite zu Ende: der Baustein zaehlt nicht weiter */
+    fl = flagsaus();                              /* das Byte-Flipflop teilen sich alle Kanaele */
+    if (k > 4) {
+        k -= 4; b = 0xC0 + (k << 2); w = (WORD)(a >> 1); n = (n >> 1) - 1;
+        outp(0xD4, 4 | k); outp(0xD8, 0); outp(0xD6, modus | k);
+        outp(b, (BYTE)w); outp(b, (BYTE)(w >> 8)); outp(pg[k + 4], (BYTE)(a >> 16) & 0xFE);
+        outp(b + 2, (BYTE)n); outp(b + 2, (BYTE)(n >> 8)); outp(0xD4, k);
+    } else {
+        n--; b = k << 1;
+        outp(0x0A, 4 | k); outp(0x0C, 0); outp(0x0B, modus | k);
+        outp(b, (BYTE)a); outp(b, (BYTE)(a >> 8)); outp(pg[k], (BYTE)(a >> 16));
+        outp(b + 1, (BYTE)n); outp(b + 1, (BYTE)(n >> 8)); outp(0x0A, k);
+    }
+    flagszu(fl);
+    return 0;
+}
+static WORD RDEXPORT t_dmaaus(WORD k)
+{
+    WORD r, fl, p;
+    if (k > 7 || k == 4 || k == 0 || (k > 4 && !(tab.bus & RDB_AT))) return 0;
+    fl = flagsaus();
+    if (k > 4) { outp(0xD4, k); outp(0xD8, 0); p = 0xC2 + ((k - 4) << 2); } else { outp(0x0A, 4 | k); outp(0x0C, 0); p = (k << 1) + 1; }
+    r = (WORD)inp(p); r |= (WORD)inp(p) << 8;
+    flagszu(fl);
+    r++;                                          /* fertig: der Zaehler steht auf FFFFh */
+    return k > 4 ? r << 1 : r;
+}
+
+/* ---- Zeit --------------------------------------------------------------------------------------------------------- */
+static WORD jems = 1000;                          /* Schleifen je Millisekunde */
+void schleife(WORD n);                            /* Portzugriffe bremsen auch schnelle Rechner auf Bustakt */
+#pragma aux schleife = "l1: in al,61h" "dec cx" "jnz l1" parm [cx] modify [ax]
+static void RDEXPORT t_warte(WORD us)
+{
+    DWORD n = (DWORD)us * jems / 1000 + 1;
+    while (n > 0xFFFF) { schleife(0xFFFF); n -= 0xFFFF; }
+    schleife((WORD)n);
+}
+static void eichen(void)                          /* an zwei RD2-Takten (je 6,87 ms); der hoechste von drei Werten, dazu ein Viertel */
+{
+    DWORD t; WORD i, best = 0; DWORD z;
+    for (i = 0; i < 3; i++) {
+        t = TaktCount(); while (TaktCount() == t) ;
+        t = TaktCount(); z = 0; while (TaktCount() - t < 2) { schleife(16); z += 16; }
+        z = z * 10 / 137; if (z > 50000UL) z = 50000UL; if ((WORD)z > best) best = (WORD)z;
+    }
+    jems = best + (best >> 2) + 1;
+}
+
+/* ---- PCI ----------------------------------------------------------------------------------------------------------- */
+void pcis(WORD ort, WORD reg, WORD v);
+#pragma aux pcis = "push bp" "mov ax,0B10Ch" "int 1Ah" "pop bp" parm [bx] [di] [cx] modify [ax bx cx dx si di es]
+static WORD RDEXPORT t_pcilies(WORD ort, WORD reg) { return (tab.bus & RDB_PCI) ? pciw(ort, reg) : 0xFFFF; }
+static void RDEXPORT t_pcischr(WORD ort, WORD reg, WORD v) { if (tab.bus & RDB_PCI) pcis(ort, reg, v); }
+static WORD RDEXPORT t_pcisuche(WORD hst, WORD ger, WORD nr, RDPCI FAR *g)
+{
+    WORD ort = 0xFFFF, i;
+    if (!(tab.bus & RDB_PCI)) return RD_ERR_NOTFOUND;
+    pci_nb = pci_da();
+    while ((ort = pci_weiter(ort)) != 0xFFFF) {
+        if (pciw(ort, 0) != hst || pciw(ort, 2) != ger || nr--) continue;
+        g->ort = ort; g->hst = hst; g->ger = ger; g->klasse = pciw(ort, 0x0A);
+        i = pciw(ort, 0x3C) & 0xFF; g->irq = i < 16 ? i : 0;
+        for (i = 0; i < 6; i++) g->bar[i] = pciw(ort, 0x10 + 4 * i) | (DWORD)pciw(ort, 0x12 + 4 * i) << 16;
+        return 0;
+    }
+    return RD_ERR_NOTFOUND;
+}
+
+/* ---- Laden ------------------------------------------------------------------------------------------------------------ */
+static struct { HMOD m; DRVHEAD FAR *t; } ge[4]; static HMOD selbst;
+static DRVHEAD FAR * RDEXPORT t_Laden(LPCSTR datei, WORD typ)
+{
+    HMOD m; FARPROC p; DRVHEAD FAR *t; WORD i, e = 0;
+    for (i = 0; i < 4 && ge[i].m; i++) ;
+    if (i == 4) { SetLastError(RD_ERR_FULL); return 0; }
+    if (!selbst) selbst = ModLoad("RDTREIB.MOD");   /* bis zum Ende von RD2 geladen bleiben: Treiber halten Zeiger hierher, und t_Ende muss laufen */
+    if (!(m = ModLoad(datei))) return 0;
+    p = ModProc(m, 1); t = p ? (DRVHEAD FAR *)((void FAR * (RDAPI *)(void))p)() : 0;
+    if (!t || t->sig[0] != 'R' || t->sig[1] != 'D' || t->sig[2] != 'R' || t->sig[3] != 'V' || t->typ != typ) e = RD_ERR_FORMAT;
+    else if ((p = ModProc(m, 4)) != 0) e = ((DRVDIENST)p)(&tab);
+    if (e) { ModFree(m); SetLastError(e); return 0; }
+    ge[i].m = m; ge[i].t = t; SetLastError(0);
+    return t;
+}
+static void RDEXPORT t_Frei(DRVHEAD FAR *t)
+{
+    WORD i;
+    if (!t) return;
+    for (i = 0; i < 8; i++) if (ha[i].f && FP_SEG(ha[i].f) == FP_SEG(t->init)) t_irqaus(i + 1);   /* vergessene Leitungen des Treibers */
+    for (i = 0; i < 4; i++) if (ge[i].m && ge[i].t == t) { ModFree(ge[i].m); ge[i].m = 0; return; }
+}
+static void RDEXPORT t_Ende(void)                 /* RD2 endet: vergessene Leitungen zurueck, sonst zeigt der Vektor auf freien Speicher */
+{
+    WORD i; for (i = 1; i <= 8; i++) t_irqaus(i);
+}
+static RDDIENST tab = { { 'R', 'D', 'D', 'I' }, 0x0100, sizeof(RDDIENST), 0, 0,
+    t_puffer, t_pufrei, t_irqan, t_irqaus, t_dmaan, t_dmaaus, t_warte, t_pcisuche, t_pcilies, t_pcischr };
+static struct { WORD n; FARPROC f[3]; } ext = { 3, { (FARPROC)t_Ende, (FARPROC)t_Laden, (FARPROC)t_Frei } };
+void FAR * RDAPI RdModInit(void)
+{
+    static SYSINFO si; BYTE m = *(BYTE FAR *)MK_FP(0xFFFF, 0x0E);   /* Modellbyte: FFh PC, FEh/FBh XT, FDh PCjr, F9h Convertible */
+    KernInfo(&si); tab.cpu = si.cpu;
+    if (si.cpu >= CPU_286 && m != 0xFF && m != 0xFE && m != 0xFB && m != 0xFD && m != 0xF9) tab.bus |= RDB_AT;
+    if (si.cpu >= CPU_386 && (pci_nb = pci_da()) != 0 && pci_weiter(0xFFFF) != 0xFFFF) tab.bus |= RDB_PCI;   /* manches BIOS meldet PCI auch ohne */
+    eichen();
+    return &ext;
+}

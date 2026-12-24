@@ -1,5 +1,5 @@
 /* RDTCP.C - TCP/IP fuer RD2 (Checkliste Punkt 8), aus RetroDesk 1.x mod/tcp.c, ohne mTCP.
- * Laeuft direkt auf dem Paketreiber: ARP, IPv4 (ohne Fragmente), ICMP-Echo, TCP (Client und Lauschen),
+ * Laeuft auf dem Paketreiber oder, wenn keiner geladen ist, auf einem Netztreiber von RD2 ([Netz] Adapter=NE2000.DRV, NETDRV, 24.12.2026): ARP, IPv4 (ohne Fragmente), ICMP-Echo, TCP (Client und Lauschen),
  * UDP, DHCP, DNS. Alle API-Funktionen kehren sofort zurueck, Ergebnisse kommen als Nachricht
  * (M_NETSTATE, M_NETRESOLVED, M_NETCONNECT, M_NETDATA, M_NETSEND, M_NETCLOSED, M_NETACCEPT).
  * Geladen von RDKX beim ersten NetStart; RdModInit traegt die Exporte in die API-Tabelle ein und
@@ -15,6 +15,7 @@
 #include <string.h>
 #include "RD2.H"
 #include "RD2ORD.H"
+#include "RD2DRV.H"
 
 #define NPAK  32                                  /* wie PKT.ASM: hoechstens so viele Pakete ... */
 #define RING  9216                                /* ... in so viel Platz (volles 8-KB-Fenster: 8 x 1078 oder 16 x 590 Bytes) */
@@ -55,7 +56,8 @@ static WORD nrx, ntx, nwied, pvec, h_ip = 0xFFFF, h_arp = 0xFFFF, nport, mss = 1
 static DWORD dh_xid;
 static HWND warte[4];
 static BYTE tx[SLOT], dhb[16];
-static char ini[80], hname[16], sb[96], fp[96];   /* fp: Einstellungen beim Start (RDNET aendert sie) */
+static NETDRV FAR *nd; static HMOD tm; static WORD ea; static char adapter[13];   /* Netztreiber statt Paketreiber */
+static char ini[80], hname[16], sb[96]; static DWORD fp;   /* fp: Pruefzahl der Einstellungen beim Start, 0 = keine (RDNET aendert sie) */
 static BYTE ipb[4], dmac[6];
 static const BYTE bcast[6] = { 255, 255, 255, 255, 255, 255 };
 static const BYTE ip_bc[4] = { 255, 255, 255, 255 };
@@ -167,7 +169,8 @@ static void pk_release(WORD h) { if (h == 0xFFFF) return; ra = 0x0300; rb = h; p
 static void pk_send(WORD n)
 {
     if (n < 60) { memset(tx + n, 0, 60 - n); n = 60; }
-    ntx++; ra = 0x0400; rsi = (unsigned)tx; rc = n; pk();
+    ntx++; if (nd) { nd->send(tx, n); return; }
+    ra = 0x0400; rsi = (unsigned)tx; rc = n; pk();
 }
 static WORD find_pkt(WORD want)
 {
@@ -180,11 +183,12 @@ static WORD find_pkt(WORD want)
 }
 static BYTE pk_an(void)                           /* Typen IP und ARP anmelden, MAC holen */
 {
+    if (nd) return (BYTE)(!nd->h.init(ea) && !nd->mac(my_mac));
     if ((h_ip = pk_access(0x0800)) == 0xFFFF || (h_arp = pk_access(0x0806)) == 0xFFFF) { pk_release(h_ip); h_ip = h_arp = 0xFFFF; return 0; }
     ra = 0x0600; rb = h_ip; res = dseg(); rdi = (unsigned)my_mac; rc = 6;
     return pk();
 }
-static void pk_aus(void) { pk_release(h_ip); pk_release(h_arp); h_ip = h_arp = 0xFFFF; }
+static void pk_aus(void) { if (nd) { nd->h.done(); return; } pk_release(h_ip); pk_release(h_arp); h_ip = h_arp = 0xFFFF; }
 
 /* ---------------- Ethernet, ARP, IP ---------------- */
 static void eth(const BYTE *dm, WORD typ) { memcpy(tx, dm, 6); memcpy(tx + 6, my_mac, 6); put16(tx + 12, typ); }
@@ -322,7 +326,7 @@ static void fertig(WORD e)                        /* Start beendet: alle Wartend
 {
     WORD i;
     startet = 0; fehler = e; up = e == 0;
-    if (!up) { pk_aus(); fp[0] = 0; }
+    if (!up) { pk_aus(); fp = 0; }
     for (i = 0; i < 4; i++) if (warte[i]) { post(warte[i], M_NETSTATE, up ? NS_OPEN : NS_ERROR, e); warte[i] = 0; }
     if (up) { nport = 1024 + (ticks() & 0x3FFF); DbgPrint("RDTCP: Netz bereit"); ipstr(sb, my_ip); DbgPrint(sb); }
     else { DbgHex("RDTCP: Netz Fehler", e); DbgHex("RDTCP: Pakete", nrx); DbgHex("RDTCP: verworfen", rx_drop); DbgHex("RDTCP: Treiber", pvec); }
@@ -598,13 +602,17 @@ static void dns_takt(void)
 }
 
 /* ---------------- Abfrage (aus input_poll des Kerns) ---------------- */
+static void rein(BYTE *f, WORD n)
+{
+    WORD typ = get16(f + 12);
+    if (typ == 0x0806 && n >= 42) arp_in(f + 14); else if (typ == 0x0800) ip_in(f, n);
+}
 static void takt(void)
 {
     WORD n, i; SOCK *c;
+    if (nd) for (i = 0; i < NPAK && (n = nd->recv(rx_buf, SLOT)) != 0; i++) { rein(rx_buf, n); nrx++; }
     while ((n = rx_len[rx_tail]) != 0) {
-        BYTE *f = rx_buf + rx_off[rx_tail]; WORD typ = get16(f + 12);
-        if (typ == 0x0806 && n >= 42) arp_in(f + 14);
-        else if (typ == 0x0800) ip_in(f, n);
+        rein(rx_buf + rx_off[rx_tail], n);
         i = rx_tail; rx_tail = (i + 1) & (NPAK - 1); rx_len[i] = 0; nrx++;   /* Reihenfolge: PKT.ASM liest rx_tail im Interrupt */
     }
     for (c = so; c < so + NS; c++) if (c->ackn) bestaetigen(c);   /* eine Bestaetigung fuer alles Abgeholte */
@@ -641,7 +649,7 @@ static void takt(void)
 static void RDEXPORT n_Haken(WORD art)
 {
     if (art == 2) { if (!busy && !pausiert && (up || dh_st)) { busy = 1; takt(); busy = 0; } return; }
-    if (art == 0) { if (h_ip != 0xFFFF) { pk_aus(); pausiert = 1; } return; }
+    if (art == 0) { if (!pausiert && (h_ip != 0xFFFF || (nd && (up || startet)))) { pk_aus(); pausiert = 1; } return; }
     if (art == 1 && pausiert) { pausiert = 0; if (!pk_an()) { up = 0; fehler = RD_ERR_NET; } }
 }
 static void sperre(void) { while (busy) TaskYield(); busy = 1; }
@@ -660,20 +668,29 @@ static WORD RDEXPORT n_NetCaps(NETINFO FAR *ni)
 }
 static WORD konfig(void)                          /* RD2.INI [Netz] lesen; 0 = gleich wie beim letzten Start */
 {
-    static SYSINFO s; char *p; WORD i, gl;
+    static SYSINFO s; char *p; WORD i, gl; DWORD h = 1;
     KernInfo(&s);
     _fstrcpy(ini, s.home); if (ini[0] && ini[strlen(ini) - 1] != '\\') strcat(ini, "\\"); strcat(ini, "RD2.INI");
-    p = sb;
-    for (i = 0; i < 7; i++) {
-        static const char *k[7] = { "DHCP", "IP", "Maske", "Gateway", "DNS", "Paket", "MSS" };
-        ProfileGetStr(ini, "Netz", k[i], "", p, 14); p += strlen(p); *p++ = '|';
+    for (i = 0; i < 9; i++) {
+        static const char *k[9] = { "EA", "Adapter", "DHCP", "IP", "Maske", "Gateway", "DNS", "Paket", "MSS" };
+        ProfileGetStr(ini, "Netz", k[i], "", sb, sizeof sb); p = sb; do h = h * 33 + (BYTE)*p; while (*p++);
     }
-    *p = 0; gl = strcmp(sb, fp) == 0; strcpy(fp, sb);
+    gl = h == fp; fp = h;
     use_dhcp = ProfileGetInt(ini, "Netz", "DHCP", 1) != 0;
     mss = (WORD)ProfileGetInt(ini, "Netz", "MSS", 1024); if (mss < 256) mss = 256; if (mss > 1460) mss = 1460;
     ProfileGetStr(ini, "Netz", "Name", "RD2", hname, sizeof hname);
     ProfileGetStr(ini, "Netz", "Paket", "0", sb, sizeof sb); pvec = hexzahl(sb);
+    ProfileGetStr(ini, "Netz", "EA", "0", sb, sizeof sb); ea = hexzahl(sb); ProfileGetStr(ini, "Netz", "Adapter", "", adapter, sizeof adapter);
     return !gl;
+}
+static WORD scheitert(WORD e) { fehler = e; fp = 0; SetLastError(e); return e; }
+static WORD treiber(void)                         /* Netztreiber laden; NOTFOUND nur, wenn keiner eingestellt ist (darauf laedt RDNET den Paketreiber) */
+{
+    WORD e;
+    if (!adapter[0]) return RD_ERR_NOTFOUND;
+    if (!tm && !(tm = ModLoad("RDTREIB.MOD"))) return RD_ERR_NOTSUP;
+    if ((nd = (NETDRV FAR *)((TRLADEN)ModProc(tm, 2))(adapter, DRV_NET)) != 0) return 0;
+    e = LastError(); return e && e != RD_ERR_NOTFOUND ? e : RD_ERR_NOTSUP;
 }
 static WORD RDEXPORT n_NetStart(HWND w)
 {
@@ -682,15 +699,15 @@ static WORD RDEXPORT n_NetStart(HWND w)
     if (up) {                                     /* Einstellungen geaendert (RDNET) und nichts offen: neu starten */
         for (i = 0; i < NS && !so[i].st; i++) ;
         if (!konfig() || i < NS) { post(w, M_NETSTATE, NS_OPEN, 0); return 0; }
-        DbgPrint("RDTCP: neue Einstellungen, Neustart");
         pk_aus(); up = 0;
     } else konfig();
     if (!use_dhcp) {
         ini_ip("IP", my_ip); ini_ip("Maske", mask); ini_ip("Gateway", gw); ini_ip("DNS", dns);
-        if (null4(my_ip) || null4(mask)) { fehler = RD_ERR_FORMAT; SetLastError(fehler); fp[0] = 0; return fehler; }
+        if (null4(my_ip) || null4(mask)) return scheitert(RD_ERR_FORMAT);
     }
-    if (!(pvec = find_pkt(pvec))) { fehler = RD_ERR_NOTFOUND; SetLastError(fehler); fp[0] = 0; DbgPrint("RDTCP: kein Paketreiber"); return fehler; }
-    if (!pk_an()) { fehler = RD_ERR_BUSY; SetLastError(fehler); fp[0] = 0; return fehler; }
+    if (nd) { ((TRFREI)ModProc(tm, 3))(&nd->h); nd = 0; }
+    if (!(pvec = find_pkt(pvec)) && (i = treiber()) != 0) return scheitert(i);
+    if (!pk_an()) return scheitert(nd ? RD_ERR_NOTSUP : RD_ERR_BUSY);
     memset(warte, 0, sizeof warte); warte[0] = w; startet = 1; arpn = 0;
     if (!use_dhcp) { fertig(0); return 0; }
     lease_lesen(); memset(dh_ntp, 0, 4);
@@ -802,7 +819,8 @@ static WORD RDEXPORT n_NetState(HSOCK s)
 static DWORD RDEXPORT n_NetLocalIP(void) { return up ? ipd(my_ip) : 0; }
 static void RDEXPORT n_Ende(void)
 {
-    WORD i; for (i = 0; i < NS; i++) if (so[i].st) frei(&so[i]); pk_aus();
+    WORD i; for (i = 0; i < NS; i++) if (so[i].st) frei(&so[i]);
+    if (!pausiert) pk_aus();                      /* sonst ist die Karte schon still und der Netztreiber vielleicht entladen */
     DbgHex("RDTCP: empfangen", nrx); DbgHex("RDTCP: gesendet", ntx); DbgHex("RDTCP: verworfen", rx_drop); DbgHex("RDTCP: wiederholt", nwied);   /* test/ftpbench.sh */
 }
 

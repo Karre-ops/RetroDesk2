@@ -196,4 +196,10 @@ static KARTE tab = {
     64, k_zform, k_zlage, k_zan, 0, 0, k_linear
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
-HWB(HB_GRAFIK, HE_SICHER, HF_386, "S3 ViRGE, Trio3D", "System", "Karte", "S3V.DRV", k_pruefe, HV_VGA, 0, 0)
+/* PCI-Kennungen; der Teststand gilt je Chip (docs/S3.md) */
+HWK_ANF(9)
+    HWK_PCI(0x5333, 0x5631, HT_EMULATOR), HWK_PCI(0x5333, 0x883D, HT_EMULATOR), HWK_PCI(0x5333, 0x8A01, HT_UNGEPRUEFT),
+    HWK_PCI(0x5333, 0x8A10, HT_UNGEPRUEFT), HWK_PCI(0x5333, 0x8C01, HT_UNGEPRUEFT), HWK_PCI(0x5333, 0x8C02, HT_UNGEPRUEFT),
+    HWK_PCI(0x5333, 0x8C03, HT_UNGEPRUEFT), HWK_PCI(0x5333, 0x8904, HT_UNGEPRUEFT), HWK_PCI(0x5333, 0x8A13, HT_UNGEPRUEFT)
+HWK_ENDE
+HWB3(HB_GRAFIK, HE_SICHER, HF_386, "S3 ViRGE, Trio3D", "System", "Karte", "S3V.DRV", k_pruefe, HV_VGA, 0, 0)

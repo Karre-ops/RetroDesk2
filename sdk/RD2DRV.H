@@ -200,13 +200,49 @@ typedef struct {
     WORD  (RDAPI *joy)(WORD nr, JOYSTATE FAR *js);            /* NULL ohne Joystick */
 } INDRV;
 
-/* ---- Netz (Paketzugang fuer RDNET) --------------------------------------- */
+/* ---- Netz (Paketzugang fuer RDTCP) --------------------------------------- */
+/* init(EA) macht die Karte bereit (EA: Port einer ISA-Karte, 0 = Vorgabe; PCI-Karten sucht der Treiber selbst), done() haelt sie an.
+ * RDTCP ruft done() vor jedem DOS-Programm und am Ende, danach wieder init(). Abgeholt wird durch Abfragen: recv() bei jedem
+ * Durchgang, bis 0 kommt. Der Treiber braucht deshalb keinen Interrupt; die Karte muss Pakete selbst puffern. recv und send
+ * koennen aus dem Zeitgeber-Interrupt kommen (nie beide zugleich): kurz warten nur mit Obergrenze, kein DOS, keine RD2-API.
+ * send: 0 = ok, Rahmen ohne Pruefsumme, mindestens 60 Bytes; recv: Laenge ohne Pruefsumme, Unbrauchbares verwirft der Treiber. */
 typedef struct {
     DRVHEAD h;
     WORD  (RDAPI *mac)(BYTE FAR *mac6);
     WORD  (RDAPI *send)(const BYTE FAR *frame, WORD n);
     WORD  (RDAPI *recv)(BYTE FAR *frame, WORD max);           /* 0 = nichts da */
 } NETDRV;
+
+/* ---- Dienste fuer Treiber: RDTREIB.MOD (docs/HARDWARE.md, Treiberschnittstelle, 24.12.2026) ----------------------------
+ * Neue Treiber rufen weder DOS noch BIOS und fassen Interruptvektoren, PIC, DMA-Baustein und PCI-Konfiguration nicht selbst an,
+ * nur die Ports ihres Geraets. Dafuer liefern sie ModProc(m, 4): WORD DrvDienst(const RDDIENST FAR *d), 0 = angenommen. Der Lader
+ * ruft das vor init(). So laeuft derselbe Quelltext spaeter auch ohne DOS (docs/PLAN_V86.md). Alte Treiber laufen unveraendert.
+ *   RDTREIB: 1 Abschluss (nur der Kern), 2 TRLADEN, 3 TRFREI. Das Modul bleibt geladen, solange ein Treiber es braucht.
+ * Fassung: hohes Byte unvertraeglich (ablehnen), niedriges nur Ergaenzungen; neue Dienste kommen hinten dazu, groesse pruefen. */
+#define RDB_AT   0x0001                           /* zweiter PIC und 16-Bit-DMA */
+#define RDB_PCI  0x0002
+#define RDI_TEILEN 0x0001                         /* irqan: Leitung darf geteilt sein (PCI) */
+typedef struct { void FAR *p; DWORD bus; WORD n, h; } RDPUFFER;   /* Zeiger und Busadresse; h gehoert dem Dienst */
+typedef struct { WORD ort, hst, ger, klasse, irq; DWORD bar[6]; } RDPCI;
+typedef BYTE (RDAPI *RDIRQ)(void FAR *g);         /* 1 = war mein Geraet. Interrupts sind gesperrt und bleiben es: nur quittieren und merken */
+typedef struct {
+    char  sig[4];                                 /* "RDDI" */
+    WORD  version, groesse;                       /* 0x0100 */
+    WORD  cpu, bus;                               /* CPU_*, RDB_* */
+    WORD  (RDAPI *puffer)(RDPUFFER FAR *b, WORD n);   /* 0 = ok: fester Speicher fuer DMA, unter 640 KB, in einer 64-KB-Seite, gehoert keinem Programm */
+    void  (RDAPI *pufrei)(RDPUFFER FAR *b);
+    WORD  (RDAPI *irqan)(WORD irq, RDIRQ f, void FAR *g, WORD flags);   /* Nummer 1..8, 0 = Fehler (LastError); done() muss alles wieder abmelden */
+    void  (RDAPI *irqaus)(WORD nr);
+    WORD  (RDAPI *dmaan)(WORD kanal, DWORD bus, WORD n, WORD modus);    /* ISA-DMA, 0 = ok; modus 0x48 Speicher -> Geraet, 0x44 zurueck, +0x10 Ring */
+    WORD  (RDAPI *dmaaus)(WORD kanal);            /* anhalten; liefert, wie viele Bytes noch fehlten */
+    void  (RDAPI *warte)(WORD us);                /* mindestens so lange; auch im Interrupt */
+    WORD  (RDAPI *pcisuche)(WORD hst, WORD ger, WORD nr, RDPCI FAR *g); /* nr-tes Geraet mit dieser Kennung, 0 = gefunden */
+    WORD  (RDAPI *pcilies)(WORD ort, WORD reg);   /* Konfigurationswort, reg gerade */
+    void  (RDAPI *pcischr)(WORD ort, WORD reg, WORD v);
+} RDDIENST;
+typedef WORD (RDAPI *DRVDIENST)(const RDDIENST FAR *d);
+typedef DRVHEAD FAR * (RDAPI *TRLADEN)(LPCSTR datei, WORD typ);   /* laden, Tabelle pruefen, Dienste uebergeben; init() ruft der Aufrufer. 0 = LastError */
+typedef void (RDAPI *TRFREI)(DRVHEAD FAR *t);     /* nach done() */
 
 /* ---- Hardwarebeschreibung (docs/HARDWARE.md, H1, 21.12.2026) ----------------------------------------------------------
  * Freiwillig: ModProc(m, 2) ist eine Funktion ohne Parameter, die den Zeiger auf HWBESCHR liefert (wie DrvTab bei
@@ -258,6 +294,8 @@ typedef struct {
  *   3 HWWEG    WORD HwEntfernen(HWFUND FAR *f)                0 = ok; nicht bei Grundtreibern und dem gewaehlten
  *   4 HWMODI   WORD HwModi(LPCSTR datei, KMODE FAR *m, WORD max)   Modi eines installierten Kartentreibers
  *   5 HW3D     WORD Hw3D(WORD mit, HWKARTE3D FAR *k)         H3_*: gibt es eine 3D-Karte mit Treiber, die alle B3_* aus mit kann?
+ *   6 HWHOLEN  WORD HwHolen(LPCSTR quelle, LPCSTR datei)   0 = ok; Datei in den RD2-Ordner holen: erst daneben, dann gegen TREIBER.LST pruefen
+ *              (RD_ERR_FORMAT = beschaedigt), erst dann die alte ersetzen. Bei jedem Fehler bleibt die alte (24.12.2026)
  * quelle ist ein Ordner mit TREIBER.LST und den Treibern, etwa "A:\TREIBER". */
 #define HA_GRUND   0x0002                         /* art: nur die Grundtreiber der Systemdiskette, ohne TREIBER.LST */
 #define HA_RISKANT 0x0001                         /* art: auch riskante Pruefungen (nach Rueckfrage) */
@@ -277,6 +315,7 @@ typedef struct {
 typedef WORD (RDAPI *HWSUCHE)(LPCSTR quelle, HWFUND FAR *f, WORD max, WORD art);
 typedef WORD (RDAPI *HWINST)(LPCSTR quelle, HWFUND FAR *f);
 typedef WORD (RDAPI *HWWEG)(HWFUND FAR *f);
+typedef WORD (RDAPI *HWHOLEN)(LPCSTR quelle, LPCSTR datei);
 typedef WORD (RDAPI *HWMODI)(LPCSTR datei, KMODE FAR *m, WORD max);
 #define H3_OK      0
 #define H3_KEINE   1                              /* keine 3D-Karte, die RD2 kennt */
@@ -286,6 +325,64 @@ typedef WORD (RDAPI *HWMODI)(LPCSTR datei, KMODE FAR *m, WORD max);
 #define H3_FEHLT   5                              /* die Karte kann nicht alles: fehlt */
 typedef struct { char name[32], treiber[13]; BYTE fehlt; } HWKARTE3D;
 typedef WORD (RDAPI *HW3D)(WORD mit, HWKARTE3D FAR *k);
+/* ---- Kennungen (docs/HARDWARE.md, Treiberschnittstelle, 24.12.2026) ----------------------------------------------------
+ * Freiwillig: ModProc(m, 3) ist HwKenn und liefert HWKENN: an welchen PCI- und ISA-PnP-Kennungen der Treiber seine Geraete
+ * erkennt. tools/mktlst.py schreibt sie in TREIBER.LST; zugeordnet wird allein aus der Liste, ohne den Treiber zu laden.
+ * Der Rang ergibt sich aus dem Treffer (GerSuche), nicht aus einer Angabe des Treibers. Der Teststand gilt je Kennung. */
+#define HK_PCI 1
+#define HK_PNP 2                                  /* ISA Plug and Play */
+#define HK_EISA(a, b, c) (WORD)(((a) - 64) << 10 | ((b) - 64) << 5 | ((c) - 64))   /* hst bei HK_PNP: HK_EISA('P', 'N', 'P'), ger = 0x80D6 */
+#define HK_ALLE 0xFFFF                            /* dieses Feld nicht vergleichen */
+#define HT_UNBEKANNT  0
+#define HT_UNGEPRUEFT 1                           /* nach Unterlagen gebaut, nie gelaufen */
+#define HT_EMULATOR   2
+#define HT_HARDWARE   3                           /* auf einer echten Karte gelaufen */
+typedef struct {                                  /* 12 Bytes */
+    BYTE  bus, stand;                             /* HK_*, HT_* */
+    WORD  hst, ger;                               /* PCI: Hersteller, Geraet; PnP: EISA-Kennung, zwei Worte wie von der Karte gelesen */
+    WORD  subhst, subger;                         /* PCI: Untersystem oder HK_ALLE */
+    WORD  klasse;                                 /* PCI: Klasse << 8 | Unterklasse oder HK_ALLE */
+} HWID;
+typedef struct {
+    char  sig[4];                                 /* "RDKN" */
+    WORD  version;                                /* 0x0100: hohes Byte unvertraeglich, niedriges nur Ergaenzungen */
+    WORD  groesse;                                /* Bytes bis id[]; neue Felder kommen davor */
+    BYTE  n, frei;                                /* Anzahl Kennungen */
+    HWID  id[1];
+} HWKENN;
+
+/* ---- Geraete finden und zuordnen: RDGERAT.MOD (24.12.2026) ------------------------------------------------------------
+ *   1 GERSUCHE  WORD GerSuche(LPCSTR quelle, HWGERAET FAR *f, WORD max, WORD satz, WORD art)   Anzahl; satz = sizeof(HWGERAET) des Aufrufers.
+ *               LastError: 0, RD_ERR_NOTFOUND (keine Liste), RD_ERR_FORMAT (Liste beschaedigt), RD_ERR_NOTSUP (alte Liste ohne Kennungen);
+ *               die Geraete stehen auch dann in f, nur ohne Treiber.
+ *   2 GERBERICHT WORD GerBericht(LPCSTR datei, LPCSTR quelle, WORD art)     Textdatei schreiben, 0 = ok
+ *   3 GERPRUEFEN WORD GerPruefen(LPCSTR quelle, LPCSTR datei, LPCSTR kopie)  kopie (leer: quelle\datei) gegen Laenge und Pruefsumme der Liste:
+ *               0 = stimmt, RD_ERR_FORMAT = beschaedigt, RD_ERR_NOTSUP = steht nicht in der Liste (ungeprueft), sonst Dateifehler
+ * ISA Plug and Play: nur Karten, die das PnP-BIOS des Rechners schon eingerichtet hat; ohne PnP-BIOS oder unter einem fremden
+ * V86-Monitor (EMM386) stehen sie nicht dabei. Alte ISA-Karten haben keine Kennung.
+ * Nur ab 386; darunter liefert GerSuche 0 Geraete. Es wird nur gelesen, kein Geraet wird umgestellt. */
+#define HG_KEIN    0                              /* status: kein Treiber bekannt */
+#define HG_TREIBER 1                              /* treiber[] passt */
+#define HG_GRUND   2                              /* Grafikkarte ohne eigenen Treiber: laeuft mit VGA oder VESA */
+#define HG_SYSTEM  3                              /* braucht keinen RD2-Treiber (Bruecken, Laufwerke, USB) */
+#define HG_ZUNEU   4                              /* treiber[] passt, braucht aber ein neueres RD2 */
+typedef struct {
+    BYTE  bus, status, stufe, stand;              /* HK_*, HG_*, 0..5, HT_* */
+    WORD  ort;                                    /* PCI: Bus << 8 | Geraet << 3 | Funktion; PnP: Karte << 8 | Teilgeraet */
+    WORD  hst, ger, subhst, subger, klasse;       /* PnP: subhst und subger sind die kompatible Kennung (HK_ALLE = keine), klasse nach PNPxxxx */
+    WORD  io, irq;                                /* 0 = keine */
+    WORD  ver, api;                               /* des Treibers */
+    char  treiber[13]; BYTE aus;                  /* aus 1: PnP-Karte ist da, aber nicht eingeschaltet (kein io, irq) */
+} HWGERAET;
+typedef WORD (RDAPI *GERSUCHE)(LPCSTR quelle, HWGERAET FAR *f, WORD max, WORD satz, WORD art);
+typedef WORD (RDAPI *GERBERICHT)(LPCSTR datei, LPCSTR quelle, WORD art);
+typedef WORD (RDAPI *GERPRUEFEN)(LPCSTR quelle, LPCSTR datei, LPCSTR kopie);
+/* Anhang von TREIBER.LST hinter den alten Saetzen: LSTKOPF, ndat mal ldat Bytes LSTDAT, nid mal lid Bytes LSTID.
+   Gelesen wird mit ldat und lid als Schrittweite, neue Felder kommen hinten dazu. */
+typedef struct { char sig[4]; WORD fassung, ndat, ldat, nid, lid, crc; DWORD frei; } LSTKOPF;   /* "RDTX", 0x0100; crc ueber die ganze Datei, das Feld selbst als 0 */
+typedef struct { char datei[13]; BYTE frei; DWORD laenge; WORD crc, ver, api, frei2[4]; } LSTDAT;   /* ver, api aus dem RD2-Block der Datei */
+typedef struct { WORD dat; HWID id; WORD frei; } LSTID;
+/* Pruefsumme: CRC-16/CCITT (1021h, Anfang FFFFh). Schuetzt gegen beschaedigte Dateien, nicht gegen gefaelschte. */
 #pragma pack(pop)
 
 #endif /* RD2DRV_H */

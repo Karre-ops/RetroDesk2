@@ -77,6 +77,7 @@ MODOBJ=",obj/zm_INFLATE.obj,obj/zm_DEFLATE.obj,obj/zm_CRC.obj" modul src/ctl/RDP
 modul src/disk/RDDISK.C RDDISK.MOD "Laufwerke" 0x0080 M -i=disk
 modul src/gdi/RDVOLL.C RDVOLL.MOD "Vollbild 2D" 0 M   # Zeichnen im Vollbild ueber den Kartentreiber (22.12.2026)
 modul src/hw/RDHW.C RDHW.MOD "Hardware" 0x0080 M   # Hardwareverwaltung: TREIBER.LST, Erkennen, Installieren (H4, 21.12.2026)
+modul src/hw/RDGERAT.C RDGERAT.MOD "Geraete" 0x0080 M   # PCI-Geraete, Zuordnung ueber TREIBER.LST, Pruefsumme, Geraetebericht (24.12.2026)
 modul src/drv/GFX1.C CGA.DRV "CGA" 0 D -dCGA
 modul src/drv/GFX1.C HGC.DRV "Hercules" 0 D "-dHGC -oa"   # -oa: haelt HGC.DRV unter 6144 Bytes (6 KB auf der Systemdiskette)
 modul src/drv/VGA16.C VGA16.DRV "VGA 16 Farben" 0 D -dVGA16
@@ -112,11 +113,14 @@ modul src/drv/ESCP24.C ESCP24.DRV "ESC/P 24-Nadel" 0 D   # 24 Nadeln, ESC/P2 (PL
 modul src/drv/PCL.C PCL.DRV "HP PCL" 0 D   # LaserJet, DeskJet (PLAN_API 7)
 # Netz: RDTCP.MOD (TCP/IP) mit Empfangsroutine src/net/PKT.ASM
 $W -fo=obj/pkt.obj src/net/PKT.ASM
+modul src/hw/RDTREIB.C RDTREIB.MOD "Treiberdienste" 0 M   # DMA, Interrupts, Zeit, PCI fuer Treiber der neuen Schnittstelle (24.12.2026)
+modul src/drv/NE2000.C NE2000.DRV "NE2000" 0 D
+modul apps/test/TREIBTST.C TREIBTST.DRV "Testtreiber" 0 D
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/RDTCP.MOD.obj src/net/RDTCP.C
 wlink option quiet format dos name $O/RDTCP.MOD file obj/rd2mod.obj,obj/RDTCP.MOD.obj,obj/pkt.obj library $O/RD2.LIB,$WATCOM/lib286/dos/clibm.lib option nodefaultlibs,stack=16,map=obj/RDTCP.MOD.map disable 1172 >/dev/null
 mv $O/RDTCP.MOD.exe $O/RDTCP.MOD 2>/dev/null || true
 python3 tools/rd2link.py $O/RDTCP.MOD "TCP/IP" --type M --flags 0 >/dev/null
-for t in MODTEST FILETEST HAENGT STRESS GDITEST GFXWAHL TEXTTEST INPTEST RESTEST WINTEST JOYTEST MENUTEST ZEIGTEST DLGTEST LISTTEST DISKFRAG DOPPFMT SYSTEST VOLLTEST TAKTTEST VOLLMAUS KOPTEST HWTEST S3TEST; do app apps/test/$t.C $t.EXE "$t"; done
+for t in MODTEST FILETEST HAENGT STRESS GDITEST GFXWAHL TEXTTEST INPTEST RESTEST WINTEST JOYTEST MENUTEST ZEIGTEST DLGTEST LISTTEST DISKFRAG DOPPFMT SYSTEST VOLLTEST TAKTTEST VOLLMAUS KOPTEST HWTEST S3TEST TREIBTES; do app apps/test/$t.C $t.EXE "$t"; done
 modul src/shell/SHELLX.C SHELLX.MOD "Shell-Zusatz" 0x0080 M "-ml -r -oa -ol"   # Info, Laufwerksinfo, Eigenschaften, Suchen (verwerfbar)
 APPSTACK=4096 app src/shell/SHELL.C SHELL.EXE "Shell"   # Stack 4 KB (17.12.: beim Laufwerksdialog (RDEIGEN.MOD) blieben von 3,5 KB nur 294 Bytes, COM1 "SHELL: Stapel frei")
 app apps/hilfe/HILFE.C HILFE.EXE "Hilfe"   # F1: HelpShow -> RDKX -> RDPRN.MOD Nr. 6 -> HILFE.EXE

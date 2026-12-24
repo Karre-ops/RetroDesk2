@@ -8,7 +8,7 @@ TEXTE
   8 "Installiert. Der Treiber gilt nach dem n„chsten Start von RD2."
   9 "Diese Hardware wurde nicht erkannt. Trotzdem installieren?"
  10 "Bitte die Treiberdiskette (RD2 TREIBER) einlegen."
- 11 "* gew„hlt   + installiert   > gefunden"
+ 11 "* gew„hlt   + installiert   > gefunden   ! kein Treiber"
  12 "Keine Liste der Treiber (TREIBER.LST) in der Quelle."
  13 "gefunden"
  14 "nur von Hand w„hlbar"
@@ -24,6 +24,8 @@ TEXTE
  24 "Maus"
  25 "Netz"
  26 "Joystick"
+ 27 "RD2 hat dafr noch keinen Treiber. Der Bericht nennt die Kennung des Ger„ts."
+ 28 "Der Treiber dafr braucht eine neuere Fassung von RD2."
  29 "3D-Karte"
  30 "Gew„hlt. Gilt ab dem n„chsten Start eines 3D-Programms."
  31 "%s braucht eine 3D-Grafikkarte."
@@ -40,6 +42,8 @@ TEXTE
  45 "3D im Fenster (ViRGE: Schreibtisch mit 15 Bit)"
  46 "Kantengl„ttung"
  47 "Wrfeltexturen"
+ 48 "Der Treiber ist besch„digt und wurde nicht installiert. Der bisherige bleibt. Bitte eine neue Kopie des Datentr„gers verwenden."
+ 49 "Ger„tebericht gespeichert:"
 ENDE
 DIALOG 10 "Neue Hardware suchen" 0 0 300 166
   STATIC   "&Quelle:"     -1   8   7  40 10
@@ -50,6 +54,7 @@ DIALOG 10 "Neue Hardware suchen" 0 0 300 166
   CHECK    "&Alle Treiber zeigen" 55   8 132 100 10
   BUTTON   "&Installieren" 52   8 146  66 14
   BUTTON   "E&ntfernen"   53  80 146  66 14
+  BUTTON   "&Bericht"     54 152 146  66 14
   BUTTON   "Schlieáen"     2 226 146  66 14
 ENDE
 SPRACHE EN
@@ -61,7 +66,7 @@ TEXTE
   8 "Installed. The driver applies after the next start of RD2."
   9 "This hardware was not detected. Install anyway?"
  10 "Please insert the driver disk (RD2 TREIBER)."
- 11 "* selected   + installed   > found"
+ 11 "* selected   + installed   > found   ! no driver"
  12 "No driver list (TREIBER.LST) in the source."
  13 "found"
  14 "manual choice only"
@@ -77,6 +82,8 @@ TEXTE
  24 "Mouse"
  25 "Network"
  26 "Joystick"
+ 27 "RD2 has no driver for this yet. The report contains the ID of the device."
+ 28 "The driver for this needs a newer version of RD2."
  29 "3D card"
  30 "Selected. Applies when the next 3D program starts."
  31 "%s needs a 3D graphics card."
@@ -93,6 +100,8 @@ TEXTE
  45 "3D in a window (ViRGE: 15 bit desktop)"
  46 "anti-aliasing"
  47 "cube maps"
+ 48 "The driver is damaged and was not installed. The previous one stays. Please use a new copy of the disk."
+ 49 "Device report saved:"
 ENDE
 DIALOG 10 "Find new hardware" 0 0 300 166
   STATIC   "&Source:"     -1   8   7  40 10
@@ -103,5 +112,6 @@ DIALOG 10 "Find new hardware" 0 0 300 166
   CHECK    "Show &all drivers"    55   8 132 100 10
   BUTTON   "&Install"     52   8 146  66 14
   BUTTON   "&Remove"      53  80 146  66 14
+  BUTTON   "Re&port"      54 152 146  66 14
   BUTTON   "Close"         2 226 146  66 14
 ENDE

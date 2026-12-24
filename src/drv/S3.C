@@ -205,4 +205,11 @@ static KARTE tab = {
     64, k_zform, k_zlage, k_zan, 0, k_durch, k_linear
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
-HWB(HB_GRAFIK, HE_SICHER, HF_386, "S3 805, 928, Vision, Trio", "System", "Karte", "S3.DRV", k_pruefe, HV_VGA, 0, 0)
+/* PCI-Kennungen; der Teststand gilt je Chip (docs/S3.md) */
+HWK_ANF(11)
+    HWK_PCI(0x5333, 0x88B0, HT_EMULATOR), HWK_PCI(0x5333, 0x88C0, HT_EMULATOR), HWK_PCI(0x5333, 0x88C1, HT_EMULATOR),
+    HWK_PCI(0x5333, 0x8880, HT_EMULATOR), HWK_PCI(0x5333, 0x88D0, HT_EMULATOR), HWK_PCI(0x5333, 0x88D1, HT_EMULATOR),
+    HWK_PCI(0x5333, 0x88F0, HT_EMULATOR), HWK_PCI(0x5333, 0x8811, HT_HARDWARE), HWK_PCI(0x5333, 0x8812, HT_UNGEPRUEFT),
+    HWK_PCI(0x5333, 0x8814, HT_UNGEPRUEFT), HWK_PCI(0x5333, 0x8901, HT_UNGEPRUEFT)
+HWK_ENDE
+HWB3(HB_GRAFIK, HE_SICHER, HF_386, "S3 805, 928, Vision, Trio", "System", "Karte", "S3.DRV", k_pruefe, HV_VGA, 0, 0)

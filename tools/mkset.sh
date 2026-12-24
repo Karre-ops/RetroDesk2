@@ -35,7 +35,7 @@ python3 -c "import zipfile,sys; z=zipfile.ZipFile('$T/MEHR.ZIP','w',zipfile.ZIP_
 mcopy -i $O/RD2_6.IMG $T/MEHR.ZIP ::/SDK/BEISPIEL/   # weitere Beispiele gepackt (SDK-Diskette voll, 21.12.2026: RD2DRV.H mit Kartentreibern)   # PLAN_API 6: Beispiele zu Vollbild, VESA, Maus, Takt, Mischer, Drucken
 python3 -c "import zipfile,sys; z=zipfile.ZipFile('$T/PASCAL.ZIP','w',zipfile.ZIP_DEFLATED,compresslevel=9); [z.write(f, f.split('/')[-1].upper()) for f in sys.argv[1:]]" out/RD2.PAS sdk/RD2PAS.ASM apps/pascal/PHALLO.PAS apps/pascal/PTEST.PAS docs/PASCAL.TXT
 mcopy -i $O/RD2_6.IMG $T/PASCAL.ZIP ::/SDK/   # Pascal-Teil gepackt (SDK-Diskette voll, 24.11.2026): RDZIP entpackt ihn
-python3 -c "import zipfile; z=zipfile.ZipFile('$T/TREIBER.ZIP','w',zipfile.ZIP_DEFLATED,compresslevel=9); z.write('sdk/RD2DRV.H','RD2DRV.H')"
+python3 -c "import zipfile; z=zipfile.ZipFile('$T/TREIBER.ZIP','w',zipfile.ZIP_DEFLATED,compresslevel=9); z.write('sdk/RD2DRV.H','RD2DRV.H'); z.write('src/drv/HWB.H','HWB.H')"
 mcopy -i $O/RD2_6.IMG $T/TREIBER.ZIP ::/SDK/   # nur fuer Treiber noetig; gepackt, weil die SDK-Diskette voll ist (23.12.2026)
 mcopy -i $O/RD2_6.IMG $T/COPYING $T/LIZENZ.TXT $T/QUELLEN.TXT ::/
 # Diskette 5 (1,44 MB, ab 386): RD2/32 mit SDK (PLAN_32BIT Schritt 4)

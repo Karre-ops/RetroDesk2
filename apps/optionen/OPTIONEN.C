@@ -370,7 +370,7 @@ static void holen(HWND d)
 /* Treiber in den RD2-Ordner holen, wenn er dort fehlt: aus RD2\TREIBER oder der Quelle der Hardwaresuche. 0 = abgebrochen */
 static BYTE hole(HWND d, LPCSTR name)
 {
-    char q[80], z[80]; short a, b; WORD n, e; HMEM m; char FAR *puf;
+    char q[80], z[80]; WORD n, e; HMOD m; HWHOLEN h;
     scpy(z, home, sizeof z); scat(z, name, sizeof z); scat(z, ".DRV", sizeof z);
     if (gibts(z)) return 1;
     ProfileGetStr(ini, "Hardware", "Quelle", "A:\\TREIBER", quelle, sizeof quelle);
@@ -384,18 +384,9 @@ static BYTE hole(HWND d, LPCSTR name)
         _asm { mov ah, 0Dh
                int 21h }                          /* neue Diskette: DOS-Puffer verwerfen */
     }
-    e = 1; m = MemAlloc(4096, MEM_MOVABLE);
-    if (m && (puf = (char FAR *)MemLock(m)) != 0) {
-        if ((a = FileOpen(q, FO_READ | FO_DENYNONE)) >= 0) {
-            if ((b = FileCreate(z, 0)) >= 0) {
-                do { SetLastError(0); n = FileRead(a, puf, 4096); e = (WORD)(LastError() || n > 4096 || (n && FileWrite(b, puf, n) != n)); } while (!e && n);
-                FileClose(b); if (e) FileDelete(z);
-            }
-            FileClose(a);
-        }
-        MemUnlock(m);
-    }
-    if (m) MemFree(m);
+    for (n = slen(q); n && q[n - 1] != '\\'; n--) ;
+    q[n] = 0; scpy(z, name, sizeof z); scat(z, ".DRV", sizeof z);
+    e = 1; if ((m = ModLoad("RDHW.MOD")) != 0) { h = (HWHOLEN)ModProc(m, 6); e = h ? h(q, z) : RD_ERR_VERSION; ModFree(m); }   /* prueft gegen TREIBER.LST */
     if (e) MsgBox(d, StrGet(hi, 77), StrGet(hi, 1), MB_OK | MB_WARN);
     if (test) DbgHex("OPTIONEN: Treiber geholt, Fehler", e);
     return (BYTE)!e;

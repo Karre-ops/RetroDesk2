@@ -84,4 +84,7 @@ static WORD RDEXPORT k_pruefe(char FAR *t, WORD n)
     if (n > 10) _fmemcpy(t, "Bochs VBE", 10); else if (n) *t = 0;
     return 0;
 }
-HWB(HB_GRAFIK, HE_SICHER, HF_386, "Bochs VBE (QEMU, VirtualBox)", "System", "Karte", "BOCHS.DRV", k_pruefe, HV_KEINE, 0, 0)
+HWK_ANF(2)
+    HWK_PCI(0x1234, 0x1111, HT_EMULATOR), HWK_PCI(0x80EE, 0xBEEF, HT_UNGEPRUEFT)
+HWK_ENDE
+HWB3(HB_GRAFIK, HE_SICHER, HF_386, "Bochs VBE (QEMU, VirtualBox)", "System", "Karte", "BOCHS.DRV", k_pruefe, HV_KEINE, 0, 0)

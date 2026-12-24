@@ -1,12 +1,16 @@
 /* NETTEST.C - Test fuer RDTCP.MOD (test/netz.sh). Ablauf in Schritten, jede Meldung ueber DbgPrint:
  * 1 NetStart (DHCP), 2 NetResolve "10.0.2.2" (ohne DNS), 3 TCP-Echo 10.0.2.2:7007 mit 20000 Bytes Muster,
  * 4 UDP-Echo 10.0.2.2:7008, 5 Lauschen auf 2121 (Host verbindet sich, schickt "hallo", wir antworten "welt"),
- * 6 NetResolve "example.com" (nur Hinweis, braucht Internet), dann Ende. */
+ * 6 NetResolve "example.com" (nur Hinweis, braucht Internet), dann Ende.
+ * Befehlszeile: Versatz der Host-Ports (0, 100, 200), damit mehrere Laeufe zugleich gehen. Vor Schritt 4 haelt es das Netz an und
+ * startet es wieder, wie RunDos es um jedes DOS-Programm tut (k_netpause). */
 #include "RD2.H"
+#include "RD2ORD.H"
+extern FARPROC FAR *_rd2api;
 
 #define N 20000U
 static HWND fe; static HSOCK t, u, l, a; static WORD schritt, gesendet, empf, fehler; static DWORD summe, soll;
-static BYTE buf[600];
+static BYTE buf[600]; static WORD ver;
 
 static BYTE muster(WORD i) { return (BYTE)(i * 7 + (i >> 8)); }
 static void hex(LPCSTR s, DWORD v) { DbgHex(s, v); }
@@ -22,15 +26,22 @@ static void tcp_senden(void)
         if (k < n) break;                         /* Puffer voll: spaeter weiter */
     }
 }
+static void anhalten(void)
+{
+    void (__far __pascal * FAR *h)(WORD) = (void (__far __pascal * FAR *)(WORD))_rd2api[RDO_NETHAKEN]; DWORD a;
+    (*h)(0); a = TickCount(); while (TickCount() - a < 300) TaskYield();
+    (*h)(1); DbgPrint("NETTEST: angehalten und weiter");
+}
 static void weiter(void)
 {
+    WORD e;
     NETINFO ni;
     schritt++;
     switch (schritt) {
-    case 1: hex("NETTEST: NetStart", NetStart(fe)); break;
+    case 1: e = NetStart(fe); hex("NETTEST: NetStart", e); if (e) { fehler++; schritt = 99; weiter(); } break;
     case 2: NetCaps(&ni); hex("NETTEST: IP", ni.ip); hex("NETTEST: Resolve", NetResolve(fe, "10.0.2.2")); break;
-    case 3: t = NetOpen(fe, 0x0202000AUL, 7007, NO_TCP); hex("NETTEST: TCP offen", t); break;
-    case 4: u = NetOpen(fe, 0x0202000AUL, 7008, NO_UDP); hex("NETTEST: UDP offen", u); break;
+    case 3: t = NetOpen(fe, 0x0202000AUL, 7007 + ver, NO_TCP); hex("NETTEST: TCP offen", t); break;
+    case 4: anhalten(); u = NetOpen(fe, 0x0202000AUL, 7008 + ver, NO_UDP); hex("NETTEST: UDP offen", u); break;
     case 5: l = NetListen(fe, 2121, 0); hex("NETTEST: Lauschen", l); DbgPrint("NETTEST: lauscht"); break;
     case 6: hex("NETTEST: Resolve DNS", NetResolve(fe, "example.com")); break;
     default: hex("NETTEST: Ende, Fehler", fehler); PostMessage(fe, M_CLOSE, 0, 0); break;
@@ -77,7 +88,9 @@ static DWORD RDAPI proc(HWND w, WORD msg, WORD p1, DWORD p2)
 short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
 {
     WNDCLASS wc; MSG m;
-    (void)cmd; (void)show;
+    (void)show;
+    while (cmd && *cmd == ' ') cmd++;
+    while (cmd && *cmd >= '0' && *cmd <= '9') ver = ver * 10 + (*cmd++ - '0');
     (void)soll;
     wc.name = "NetTest"; wc.proc = proc; wc.stil = 0; wc.daten = 0; wc.inst = inst; wc.symbol = 0; wc.hinter = RD_DEFAULT;
     RegisterClass(&wc);

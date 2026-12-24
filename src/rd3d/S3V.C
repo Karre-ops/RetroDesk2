@@ -303,3 +303,7 @@ static const R3TREIBER tr = { sizeof tr, R3FASSUNG, "S3 ViRGE", R3K_TEXTUR | R3K
     v_da, v_open, v_close, v_clear, v_zustand, v_texladen, v_texweg, v_dreiecke, v_flip, v_lesen, v_tot, v_neu, { 0 } };
 int RdMod32Init(void) { return 0; }
 const R3TREIBER *R3Treiber(void) { return &tr; }
+/* PCI-Kennungen fuer TREIBER.LST (tools/mktlst.py liest sie aus der Datei, HWKENN in sdk/RD2DRV.H, 24.12.2026) */
+const struct { char sig[4]; unsigned short version, groesse; unsigned char n, frei; struct { unsigned char bus, stand; unsigned short w[5]; } id[2]; } r3_kenn = { { 'R', 'D', 'K', 'N' }, 0x0100, 10, 2, 0, {
+    { 1, 2, { 0x5333, 0x5631, 0xFFFF, 0xFFFF, 0xFFFF } },
+    { 1, 2, { 0x5333, 0x883D, 0xFFFF, 0xFFFF, 0xFFFF } } } };

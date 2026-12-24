@@ -124,6 +124,11 @@ CDSPIEL.EXE      8192   12   P  CD-Spieler (Musik-CDs) und Auswerfen, sdk/CD.C (
 RDCD.COM        11264    0   P  CD-ROM-Treiber (ATAPI, ISO 9660, Musik, ersetzt MSCDEX), resident ca. 19 KB, nur mit CD-Laufwerk geladen (22.12.2026)
 RDVOLL.MOD       7168   12   P  Vollbild 2D (ScreenOpen, ScreenSprite, ScreenFlip ...) ueber den Kartentreiber oder in Software; nur waehrend des Vollbilds geladen (22.12.2026)
 RDHW.MOD         7168   10   P  Hardwareverwaltung: TREIBER.LST lesen, Bedingungen, pruefe(), Installieren/Entfernen (H4, 21.12.2026)
+RDTREIB.MOD      6144    8   P  Dienste fuer Treiber: DMA-Puffer, Interrupts, ISA-DMA, Wartezeit, PCI; nur geladen, wenn ein neuer Treiber laeuft (24.12.2026)
+NE2000.DRV       4096    5   H  Netzkarten NE2000 (ISA) und PCI-Nachbauten, erster Treiber der neuen Schnittstelle (24.12.2026)
+TREIBTST.DRV     4096    0   T  Test: Treiberdienste, geladen von TREIBTES.EXE (test/treibdienst.sh)
+TREIBTES.EXE     8192    0   T  Test: Treiberdienste
+RDGERAT.MOD      7168   10   P  Geraete finden und Treibern zuordnen, Pruefsumme der Treiber, Geraetebericht (24.12.2026)
 HWVERW.EXE      12288   16   P  Hardwareverwaltung: erkennen, installieren, entfernen, Modus der Karte (H4, 21.12.2026)
 RDFDISK.EXE     40960    0   P  Partitionieren (GPL v2, aus Free FDISK)
 RDFORMAT.EXE    73728    0   P  Formatieren Disketten und Festplatte: FreeDOS FORMAT 0.92a (GPL v2) mit RD2-Oberflaeche; englische FreeDOS-Texte bleiben fuers Protokoll (24.10., Karsten: Option 1, 72 KB)

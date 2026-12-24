@@ -541,6 +541,11 @@ Drivers and diagnostics that must see everything link RD32C0V instead of
 RD32C0. RD32C0 must come first. The .RC should contain BEDARF CPU 386.
 Examples: FEN32.C (window, dialog, buffer bitmap, file, two tasks), VOLL32.C.
 
+Drivers (.DRV): TREIBER.ZIP holds RD2DRV.H (tables, IDs, services) and HWB.H
+(macros). New drivers call neither DOS nor BIOS but the RD2 services
+(RDDIENST), and list their PCI or PnP IDs (HWKENN). Sample: src/drv/NE2000.C,
+description: docs/HARDWARE.md (German) in the sources.
+
 The full description (program format, modules, drivers, memory, limits) is in
 docs/SPEC.md (German) in the RetroDesk 2 sources:
 https://github.com/Karre-ops/RetroDesk2

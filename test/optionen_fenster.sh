@@ -20,7 +20,7 @@ start() {   # $1 Grafik, $2 AUTOEXEC-Zeile
   FMT=1440 bash tools/mkdisk.sh $IMG obj/ae_optf.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
   for f in OPTIONEN HWVERW LAUT JOYSTICK RDNET RD2AVERW RDSETUP TASKMAN INSTALL RDUSB PAPIERK SCHONER; do mcopy -o -i $IMG out/$f.EXE ::/RD2/; done
   mdel -i $IMG ::/RD2/PCL.DRV 2>/dev/null
-  mcopy -o -i $IMG out/VGA16.DRV out/CGA.DRV out/FARBSYM.DAT ::/RD2/
+  mcopy -o -i $IMG out/VGA16.DRV out/CGA.DRV out/FARBSYM.DAT out/RDHW.MOD out/RDGERAT.MOD ::/RD2/
   printf "[System]\r\nGrafik=$1\r\n[Hardware]\r\nQuelle=A:\\\\QUELLE\r\n" > obj/optf.ini; mcopy -o -i $IMG obj/optf.ini ::/RD2/RD2.INI
   printf '[Papierk]\r\nDatei=A:\\RD2\\PAPIERK.EXE\r\nSchreibtisch=1\r\n[Optionen]\r\nDatei=A:\\RD2\\OPTIONEN.EXE\r\nSchreibtisch=1\r\n' > obj/optf.lst; mcopy -o -i $IMG obj/optf.lst ::/RD2/PROGRAMM.LST
   mmd -i $IMG ::/T1; printf 'FILES=20\r\nSHELL=A:\\RD2\\RD2.EXE /P A:\\RD2\\SHELL.EXE\r\n' > obj/optf.sys; mcopy -o -i $IMG obj/optf.sys ::/T1/CONFIG.SYS

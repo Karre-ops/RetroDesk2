@@ -4,7 +4,7 @@
  * startet RD2 neu und fragt danach "Behalten?" (OPTIONEN.EXE B). Aufloesung und Farben stehen in den Optionen (24.12.2026).
  * Die Liste zeigt nur, was im Rechner steckt und einen Treiber braucht; "Alle Treiber zeigen" den Rest. Entfernen loescht einen Treiber, der nicht gewaehlt und kein Grundtreiber ist.
  * Befehlszeile fuer Tests: "T": erkennen und alles auf COM1, "I<DATEI>": installieren, "E<DATEI>": entfernen,
- * "b<PROGRAMM>": was an 3D fehlt; "M<DATEI>": Modi zeigen, "S<DATEI> <WxHxB>": Modus setzen; jeweils optional " Q<quelle>" dahinter.
+ * "G": PCI-Geraete und ihre Treiber, "R<DATEI>": Geraetebericht schreiben, "b<PROGRAMM>": was an 3D fehlt; "M<DATEI>": Modi zeigen, "S<DATEI> <WxHxB>": Modus setzen; jeweils optional " Q<quelle>" dahinter.
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2.H"
 #include "RD2DRV.H"
@@ -14,13 +14,17 @@
 #define ID_INST   52
 #define ID_WEG    53
 #define ID_ZALLE   55
+#define ID_BERICHT 54
 #define ID_LISTE  41
 #define ID_TEXT   42
 #define NMAX      40
 #define MMAX      16
+#define GMAX      32                              /* PCI-Geraete */
+#define GNR       0x100                           /* zu[]: ab hier Nummern in ge[] */
 
 static HINST hi; static HMOD hm; static HWSUCHE suche; static HWINST inst; static HWWEG weg; static HWMODI modi;
-static HWFUND fu[NMAX]; static WORD nf, zu[NMAX], nz; static BYTE alle, test, nur3d;   /* nur3d: aus der Meldung geoeffnet, keine Treiberdiskette noetig */
+static HMOD gm; static HWGERAET FAR *ge; static WORD ng;   /* gefundene Geraete (RDGERAT.MOD), ge liegt in einem eigenen Block */
+static HWFUND fu[NMAX]; static WORD nf, zu[NMAX + GMAX], nz; static BYTE alle, test, nur3d;   /* nur3d: aus der Meldung geoeffnet, keine Treiberdiskette noetig */
 static KMODE km[MMAX]; static WORD nk;
 static char ini[80], quelle[66], z[96], arg[16], arg2[16];
 
@@ -30,6 +34,16 @@ static BYTE gleich(const char FAR *a, const char FAR *b) { while (*a && (*a | 32
 static char *wxh(char *p, WORD i) { p = zahl(p, km[i].w); *p++ = 'x'; p = zahl(p, km[i].h); *p++ = 'x'; return zahl(p, km[i].bpp); }
 static WORD finde(const char *d) { WORD i; for (i = 0; i < nf; i++) if (gleich(fu[i].datei, d)) return i; return 0xFFFF; }
 
+static char *hex4(char *p, WORD v) { short i; for (i = 12; i >= 0; i -= 4) *p++ = "0123456789ABCDEF"[(v >> i) & 15]; *p = 0; return p; }
+static char *kennung(char *p, const HWGERAET FAR *g) { p = hex4(p, g->hst); *p++ = ':'; return hex4(p, g->ger); }
+static void geraete(void)                         /* PCI-Geraete holen; ein Treiber, den die Kennung nennt, gilt als gefunden */
+{
+    WORD i, k;
+    ng = 0; if (!gm || !ge) return;
+    ng = ((GERSUCHE)ModProc(gm, 1))(quelle, ge, GMAX, sizeof *ge, 0);
+    for (i = 0; i < ng; i++) for (k = 0; k < nf; k++)
+        if (ge[i].status == HG_TREIBER && fu[k].status == HS_OFFEN && !ge[i].aus && gleich(fu[k].datei, ge[i].treiber)) { fu[k].status = HS_DA; if (fu[k].bereich != HB_KLANG) kennung(fu[k].text, &ge[i]); }   /* Klang: text ist SB= */
+}
 static BYTE laden(HWND d)                         /* TREIBER.LST lesen; auf Diskette um die Treiberdiskette bitten */
 {
     if (nur3d) { nur3d = 0; return (BYTE)((nf = suche(quelle, fu, NMAX, HA_GRUND)) != 0); }   /* "Erkennen" fragt danach wie immer */
@@ -40,6 +54,10 @@ static BYTE laden(HWND d)                         /* TREIBER.LST lesen; auf Disk
         if (!(quelle[1] == ':' && (quelle[0] | 32) <= 'b') || MsgBox(d, StrGet(hi, 10), StrGet(hi, 1), MB_OKCANCEL | MB_INFO) != ID_OK) {
             nf = suche(quelle, fu, NMAX, HA_GRUND); return 0; }   /* ohne Liste wenigstens die Grundtreiber (22.12.2026) */
     }
+}
+static BYTE lade(HWND d)                          /* Treiber und Geraete; aus der 3D-Meldung geoeffnet nur, was ohne Treiberdiskette geht */
+{
+    BYTE n = nur3d, ok = laden(d); if (n || (!ok && (quelle[0] | 32) <= 'b')) ng = 0; else geraete(); return ok;   /* Diskette abgelehnt: nicht noch einmal fragen */
 }
 static void zeile(char *t, WORD i)                /* Liste: hoechstens 32 Zeichen */
 {
@@ -58,6 +76,10 @@ static BYTE zeigen(HWFUND *f)                     /* gehoert der Eintrag in die 
     for (i = 0; i < nf; i++) if (fu[i].bereich == HB_GRAFIK && fu[i].status == HS_DA && gleich(fu[i].schluessel, "Karte")) return 0;   /* Karte mit eigenem Treiber: kein EGA, VGA daneben */
     return 1;
 }
+static WORD klasse(WORD k)                        /* Text fuer ein Geraet: Netz, Grafik, Klang oder Geraet */
+{
+    k >>= 8; return k == 2 ? 25 : k == 3 ? 21 : k == 4 ? 22 : 20;
+}
 static void fuellen(HWND d)
 {
     HWND l = DlgItem(d, ID_LISTE); WORD i; char t[48];
@@ -67,6 +89,10 @@ static void fuellen(HWND d)
         for (i = 0; i < nf; i++)
             if (fu[i].bereich == b && zeigen(&fu[i]))
                 { zeile(t, i); SendMessage(l, L_ADD, 0, (DWORD)(LPSTR)t); zu[nz++] = i; }
+    for (i = 0; i < ng; i++) if (ge[i].status == HG_KEIN || ge[i].status == HG_ZUNEU) {   /* gefunden, aber kein (passender) Treiber */
+        char *p = kopie(t, "! "); p = kopie(p, StrGet(hi, klasse(ge[i].klasse))); p = kopie(p, ": "); kennung(p, &ge[i]);
+        SendMessage(l, L_ADD, 0, (DWORD)(LPSTR)t); zu[nz++] = (WORD)(GNR + i);
+    }
     DlgSetText(d, ID_TEXT, StrGet(hi, (WORD)(nf ? 11 : 12)));
     EnableWindow(DlgItem(d, ID_WEG), alle);
     if (nz) SendMessage(l, L_SETSEL, 0, 0);
@@ -75,6 +101,7 @@ static WORD gewaehlt(HWND d) { WORD i = (WORD)SendMessage(DlgItem(d, ID_LISTE), 
 static void zeige(HWND d, WORD i)                 /* Zustand des gewaehlten Eintrags */
 {
     char *p = z; HWFUND *f;
+    if (i >= GNR && i < GNR + ng) { DlgSetText(d, ID_TEXT, StrGet(hi, (WORD)(ge[i - GNR].status == HG_ZUNEU ? 28 : 27))); return; }
     if (i >= nf) return;
     f = &fu[i];
     p = kopie(p, f->datei); p = kopie(p, ": ");
@@ -89,7 +116,7 @@ static void melde(const char *was, WORD e) { char *p = kopie(z, "HWVERW: "); p =
 static void installieren(HWND d, WORD i)
 {
     WORD e; HWFUND *f; BYTE neu;
-    if (i >= nf) return;
+    if (i >= nf) { if (!test) zeige(d, i); return; }
     f = &fu[i];
     if (!test && f->bereich == HB_GRAFIK && MsgBox(d, StrGet(hi, 6), StrGet(hi, 1), MB_OKCANCEL | MB_INFO) != ID_OK) return;
     if (!test && f->status != HS_DA && MsgBox(d, StrGet(hi, 9), StrGet(hi, 1), MB_OKCANCEL | MB_WARN) != ID_OK) return;
@@ -109,9 +136,18 @@ static void installieren(HWND d, WORD i)
         }
         if (v != 0xFFFF) { wxh(t, v); ProfileSetStr(ini, "System", "Modus", t); if (test) { kopie(kopie(z, "HWVERW: vorgewaehlt "), t); DbgPrint(z); } }
     }
-    if (e) { if (!test) MsgBox(d, StrGet(hi, 7), StrGet(hi, 1), MB_OK | MB_ERROR); return; }
+    if (e) { if (!test) MsgBox(d, StrGet(hi, (WORD)(e == RD_ERR_FORMAT ? 48 : 7)), StrGet(hi, 1), MB_OK | MB_ERROR); return; }
     if (f->bereich == HB_GRAFIK) { neustart(); return; }
     if (!test) { MsgBox(d, StrGet(hi, (WORD)(f->bereich == HB_3D ? 30 : 8)), StrGet(hi, 1), MB_OK | MB_INFO); fuellen(d); }
+}
+static WORD bericht(LPCSTR datei) { return gm ? ((GERBERICHT)ModProc(gm, 2))(datei, quelle, 0) : RD_ERR_NOTFOUND; }
+static void bericht_sichern(HWND d)               /* GERAETE.TXT im RD2-Ordner */
+{
+    SYSINFO si; char t[80], *p; WORD e;
+    KernInfo(&si); p = kopie(t, si.home); if (p > t && p[-1] != '\\') p = kopie(p, "\\"); kopie(p, "GERAETE.TXT");
+    CursorBusy(TRUE); e = bericht(t); CursorBusy(FALSE);
+    p = kopie(z, StrGet(hi, (WORD)(e ? 7 : 49))); if (!e) { p = kopie(p, "\n"); kopie(p, t); }
+    MsgBox(d, z, StrGet(hi, 1), e ? MB_OK | MB_ERROR : MB_OK | MB_INFO);
 }
 static void entfernen(HWND d, WORD i)
 {
@@ -141,12 +177,13 @@ static void modus(WORD i)                         /* Modi eines Kartentreibers, 
 }
 static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
 {
-    if (msg == M_INITDIALOG) { DlgSetText(d, ID_QUELLE, quelle); { BYTE ok = laden(d); fuellen(d); if (nz) zeige(d, zu[0]); if (!ok) DlgSetText(d, ID_TEXT, StrGet(hi, 12)); } return FALSE; }
+    if (msg == M_INITDIALOG) { DlgSetText(d, ID_QUELLE, quelle); { BYTE ok = lade(d); fuellen(d); if (nz) zeige(d, zu[0]); if (!ok) DlgSetText(d, ID_TEXT, StrGet(hi, 12)); } return FALSE; }
     if (msg != M_COMMAND) return FALSE;
     switch (p1) {
     case ID_LISTE: if (HIWORD(p2) == N_DBLCLK || HIWORD(p2) == N_ENTER) installieren(d, gewaehlt(d)); else zeige(d, gewaehlt(d)); return TRUE;
-    case ID_SUCHEN: DlgGetText(d, ID_QUELLE, quelle, sizeof quelle); { BYTE ok = laden(d); fuellen(d); if (!ok) DlgSetText(d, ID_TEXT, StrGet(hi, 12)); } return TRUE;
+    case ID_SUCHEN: DlgGetText(d, ID_QUELLE, quelle, sizeof quelle); { BYTE ok = lade(d); fuellen(d); if (!ok) DlgSetText(d, ID_TEXT, StrGet(hi, 12)); } return TRUE;
     case ID_INST: installieren(d, gewaehlt(d)); return TRUE;
+    case ID_BERICHT: bericht_sichern(d); return TRUE;
     case ID_WEG: entfernen(d, gewaehlt(d)); return TRUE;
     case ID_ZALLE: alle = (BYTE)!alle; DlgCheck(d, ID_ZALLE, alle); fuellen(d); return TRUE;
     }
@@ -178,6 +215,11 @@ static void testlauf(LPCSTR cmd)
         p = kopie(z, "HWVERW: "); p = kopie(p, fu[i].datei); p = kopie(p, " s="); p = zahl(p, fu[i].status);
         p = kopie(p, " i="); p = zahl(p, fu[i].inst); p = kopie(p, " text="); kopie(p, fu[i].text); DbgPrint(z);
     }
+    if (op == 'G') { geraete(); melde("Liste", LastError()); for (i = 0; i < ng; i++) {
+        p = kopie(z, "HWVERW: PCI "); p = kennung(p, &ge[i]); p = kopie(p, " k="); p = hex4(p, ge[i].klasse); p = kopie(p, " s="); p = zahl(p, ge[i].status);
+        p = kopie(p, " r="); p = zahl(p, ge[i].stufe); *p++ = ' '; kopie(p, ge[i].treiber); DbgPrint(z);
+    } }
+    if (op == 'R') melde("Bericht", bericht(arg));
     i = finde(arg);
     if (op == 'I') installieren(0, i);
     if (op == 'E') entfernen(0, i);
@@ -187,15 +229,18 @@ static void testlauf(LPCSTR cmd)
 }
 short RDAPI RdMain(HINST inst_, LPCSTR cmd, WORD show)
 {
-    SYSINFO si; char *p;
+    SYSINFO si; char *p; HMEM gh;
     (void)show; hi = inst_;
     KernInfo(&si); p = kopie(ini, si.home); if (p > ini && p[-1] != '\\') p = kopie(p, "\\"); kopie(p, "RD2.INI");
     ProfileGetStr(ini, "Hardware", "Quelle", "A:\\TREIBER", quelle, sizeof quelle);
     if (!(hm = ModLoad("RDHW.MOD"))) { MsgBox(0, StrGet(hi, 7), StrGet(hi, 1), MB_OK | MB_ERROR); return 1; }
+    gm = ModLoad("?RDGERAT.MOD"); gh = MemAlloc(GMAX * (DWORD)sizeof *ge, MEM_MOVABLE); ge = gh ? (HWGERAET FAR *)MemLock(gh) : 0;
     suche = (HWSUCHE)ModProc(hm, 1); inst = (HWINST)ModProc(hm, 2); weg = (HWWEG)ModProc(hm, 3); modi = (HWMODI)ModProc(hm, 4);
     if (cmd && (*cmd | 32) == 'b') { test = (BYTE)(*cmd == 'b');   /* b: nur auf COM1 */ if (bedarf3d(cmd + 1)) nur3d = 1, DialogRun(hi, 10, 0, dproc, 0); }
     else if (cmd && *cmd > ' ') { test = 1; testlauf(cmd); }
     else DialogRun(hi, 10, 0, dproc, 0);
+    if (gh) { if (ge) MemUnlock(gh); MemFree(gh); }
+    if (gm) ModFree(gm);
     ModFree(hm);
     return 0;
 }

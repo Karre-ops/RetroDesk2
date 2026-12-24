@@ -240,11 +240,34 @@ static WORD kopieren(const char *von, const char *nach)
 }
 static WORD hol(LPCSTR q, const char FAR *datei)
 {
-    static char von[80], nach[80];
-    inquelle(von, q, datei); imhome(nach, datei);
-    return kopieren(von, nach);
+    static char von[80], nach[80], neu[80]; char *p; HMOD m; WORD e;
+    inquelle(von, q, datei); imhome(nach, datei); kopie(neu, nach);
+    for (p = neu; *p; p++) ; while (p > neu && *p != '.') p--; if (*p) kopie(p, ".$$$");
+    if ((e = kopieren(von, neu)) != 0) return e;
+    if ((m = ModLoad("?RDGERAT.MOD")) != 0) { e = ((GERPRUEFEN)ModProc(m, 3))(q, datei, neu); ModFree(m); if (e == RD_ERR_NOTSUP) e = 0; }   /* nicht in der Liste: ungeprueft */
+    if (!e) { FileDelete(nach); if (FileRename(neu, nach)) e = LastError() ? LastError() : RD_ERR_DISK; }
+    if (e) FileDelete(neu);
+    return e;
 }
+static WORD RDEXPORT d_Holen(LPCSTR q, LPCSTR datei) { home(); return hol(q, datei); }
 static WORD setz(const char FAR *a, const char FAR *k, const char FAR *v) { static char ab[12], ke[12], va[32]; kopie(ab, a); kopie(ke, k); kopie(va, v); return ProfileSetStr(ini, ab, ke, va); }
+static void pnpport(LPCSTR q, const char FAR *datei)   /* PnP-Netzkarte: ihren Port eintragen, der Treiber kann ihn nicht erfragen */
+{
+    static char ea[8]; HMOD m; HMEM b; HWGERAET FAR *g; WORD n, i, k;
+    if (!(m = ModLoad("?RDGERAT.MOD"))) return;
+    if ((b = MemAlloc(64L * sizeof *g, MEM_MOVABLE)) != 0) {
+        if ((g = (HWGERAET FAR *)MemLock(b)) != 0) {
+            n = ((GERSUCHE)ModProc(m, 1))(q, g, 64, sizeof *g, 0);
+            for (i = 0; i < n; i++) if (g[i].bus == HK_PNP && g[i].io && gleich(g[i].treiber, datei)) {
+                ea[0] = '0'; ea[1] = 'x'; for (k = 0; k < 4; k++) ea[2 + k] = "0123456789ABCDEF"[g[i].io >> (12 - 4 * k) & 15];
+                setz("Netz", "EA", ea); break;
+            }
+            MemUnlock(b);
+        }
+        MemFree(b);
+    }
+    ModFree(m);
+}
 static WORD RDEXPORT d_Install(LPCSTR q, HWFUND FAR *f)
 {
     WORD e;
@@ -265,6 +288,7 @@ static WORD RDEXPORT d_Install(LPCSTR q, HWFUND FAR *f)
     } else {
         e = setz(f->abschnitt, f->schluessel, f->wert);
         if (!e && f->bereich == HB_KLANG && gleich(f->wert, "SB") && f->text[0]) e = setz("System", "SB", f->text);
+        if (!e && f->bereich == HB_NETZ) { pnpport(q, f->datei); setz("Hardware", "Netz", "PAKET"); setz("Netz", "Platz", "0"); }   /* Netz an, kein Platz fuer einen Paketreiber */
     }
     if (!e) f->inst |= HI_DATEI | HI_GEWAEHLT;
     return e;
@@ -272,6 +296,7 @@ static WORD RDEXPORT d_Install(LPCSTR q, HWFUND FAR *f)
 static WORD RDEXPORT d_Entfernen(HWFUND FAR *f)
 {
     home(); f->inst = 0; zustand(f);
+    if (f->bereich == HB_NETZ && (f->inst & HI_GEWAEHLT)) { setz(f->abschnitt, f->schluessel, ""); f->inst &= (BYTE)~HI_GEWAEHLT; }   /* wieder mit Paketreiber */
     if ((f->flags & HF_GRUND) || (f->inst & HI_GEWAEHLT)) return RD_ERR_BUSY;   /* Grundtreiber und der gewaehlte bleiben */
     if (!(f->inst & HI_DATEI)) return 0;
     imhome(pz, f->datei);
@@ -289,5 +314,5 @@ static WORD RDEXPORT d_Modi(LPCSTR datei, KMODE FAR *m, WORD max)
     ModFree(h);
     return n;
 }
-static struct { WORD n; FARPROC f[5]; } ext = { 5, { (FARPROC)d_Suche, (FARPROC)d_Install, (FARPROC)d_Entfernen, (FARPROC)d_Modi, (FARPROC)d_3D } };
+static struct { WORD n; FARPROC f[6]; } ext = { 6, { (FARPROC)d_Suche, (FARPROC)d_Install, (FARPROC)d_Entfernen, (FARPROC)d_Modi, (FARPROC)d_3D, (FARPROC)d_Holen } };
 void FAR * RDAPI RdModInit(void) { return &ext; }

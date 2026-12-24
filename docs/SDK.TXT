@@ -561,6 +561,11 @@ RD32C0 muss zuerst stehen. Die .RC sollte BEDARF CPU 386 enthalten (die
 Shell meldet dann auf 8088/286 "braucht 386"). Beispiele: FEN32.C (Fenster,
 Dialog, Puffer-Bitmap, Datei, zwei Tasks) und VOLL32.C (Vollbild 13h/LFB).
 
+Treiber (.DRV): TREIBER.ZIP enthaelt RD2DRV.H (Tabellen, Kennungen, Dienste)
+und HWB.H (Makros). Neue Treiber rufen weder DOS noch BIOS, sondern die Dienste
+von RD2 (RDDIENST), und nennen ihre PCI- oder PnP-Kennungen (HWKENN). Muster
+ist src/drv/NE2000.C, Beschreibung docs/HARDWARE.md im Quelltext.
+
 Die vollstaendige Beschreibung (Programmformat, Module, Treiber, Speicher,
 Grenzen) steht in docs/SPEC.md im Quelltext von RetroDesk 2:
 https://github.com/Karre-ops/RetroDesk2

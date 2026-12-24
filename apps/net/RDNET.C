@@ -23,6 +23,7 @@ static const struct { const char *name, *datei, *par; } karten[NK] = {
     { "NI5210", "NI5210.COM", "%P %I %A %M" }, { "*", "", "%P" }, { "-", "", "" } };
 static HINST hi; static BYTE test, boot, dhcp, uhr; static WORD seite, karte, zone, regel;
 static char ini[80], ord[64], cs[80], home[66], zl[100];
+static WORD karte0; static char ad[13];                               /* Netztreiber von RD2 ([Netz] Adapter): ohne Paketreiber */
 static char treiber[66], pint[8], irq[4], ea[8], spm[8], ip[16], maske[16], gw[16], dns[16], name[16];
 static char ntp[40], eigen[8], ftp[40], ftpport[6], ftpuser[24], ftppass[24], irc[40], ircport[6], nick[16], kanal[24], ircpass[24];
 static char altzeile[100];                         /* INSTALL=-Zeile beim Laden (Vergleich beim Speichern) */
@@ -212,7 +213,7 @@ static void laden(void)
     if (gleich(t, "Eigener")) karte = K_EIGEN;
     gs("Hardware", "Netz", "PAKET", t, sizeof t); if (gleich(t, "KEIN")) karte = K_KEIN;
     scpy(t, ord, sizeof t); scat(t, "NET\\", sizeof t); scat(t, karten[karte < K_EIGEN ? karte : 1].datei, sizeof t);
-    gs("Netz", "Treiber", t, treiber, sizeof treiber);
+    gs("Netz", "Treiber", t, treiber, sizeof treiber); gs("Netz", "Adapter", "", ad, sizeof ad); karte0 = karte;
     gs("Netz", "Paket", "0x60", pint, sizeof pint); gs("Netz", "IRQ", "3", irq, sizeof irq);
     gs("Netz", "EA", "0x300", ea, sizeof ea); gs("Netz", "Speicher", "", spm, sizeof spm);
     dhcp = ProfileGetInt(ini, "Netz", "DHCP", 1) != 0;
@@ -238,6 +239,7 @@ static void laden(void)
 static WORD speichern(void)
 {
     char t[8];
+    if (ad[0] && karte != karte0 && karte != K_KEIN && karte0 != K_KEIN) { ad[0] = 0; ProfileSetStr(ini, "Netz", "Adapter", ""); }   /* andere Karte gewaehlt: wieder Paketreiber */
     ProfileSetStr(ini, "Hardware", "Netz", karte == K_KEIN ? "KEIN" : "PAKET");
     ProfileSetStr(ini, "Netz", "Karte", karte == K_EIGEN ? "Eigener" : karte == K_KEIN ? "Kein" : karten[karte].name);
     ProfileSetStr(ini, "Netz", "Treiber", treiber); ProfileSetStr(ini, "Netz", "Paket", pint);
@@ -247,7 +249,7 @@ static WORD speichern(void)
     ProfileSetStr(ini, "Netz", "Gateway", gw); ProfileSetStr(ini, "Netz", "DNS", dns); ProfileSetStr(ini, "Netz", "Name", name);
     ProfileSetStr(ini, "Netz", "NTP", ntp);
     { FINDDATA fd; WORD pl = 0;                   /* Platz fuer das Live-Laden: Datei + PSP + Umgebung */
-      if (!boot && karte != K_KEIN && treiber[0] && FileFindFirst(treiber, 0, &fd) == 0) pl = (WORD)((fd.groesse + 15) >> 4) + 64;
+      if (!boot && !ad[0] && karte != K_KEIN && treiber[0] && FileFindFirst(treiber, 0, &fd) == 0) pl = (WORD)((fd.groesse + 15) >> 4) + 64;
       zahl(t, pl, sizeof t); ProfileSetStr(ini, "Netz", "Platz", t); }
     ProfileSetStr(ini, "Netz", "ZoneName", zone == ZONE_EIGEN ? "*" : zonen[zone].name);
     { short m = zone == ZONE_EIGEN ? abw(eigen) : zonen[zone].min; char z[8]; if (m == 0x7FFF) m = 0;
@@ -278,7 +280,7 @@ static void karte_status(HWND d)
 {
     WORD v = pkt(); char t[60], h[4];
     if (v) { scpy(t, StrGet(hi, 2), sizeof t); hex2(h, (BYTE)v); scat(t, h, sizeof t); scat(t, "h.", sizeof t); }
-    else scpy(t, StrGet(hi, boot ? 10 : 3), sizeof t);
+    else scpy(t, ad[0] ? ad : StrGet(hi, boot ? 10 : 3), sizeof t);
     setz(d, 28, t);
 }
 static void adr_felder(HWND d) { WORD i; for (i = 32; i <= 35; i++) en(d, i, !dhcp); }
@@ -435,7 +437,8 @@ static BOOL RDCALLBACK tproc(HWND d, WORD msg, WORD p1, DWORD p2)
     case M_INITDIALOG:
         tz = 0; tw = 0; tzeile = 0; hs = 0; tfertig = 0;
         TimerSet(d, 1, 1000);
-        if ((v = pkt()) != 0) { hex2(t, (BYTE)v); scat(t, "h", sizeof t); zeile(d, StrGet(hi, 20), t); tz = 1; tschritt(d); }
+        v = pkt(); hex2(t, (BYTE)v); scat(t, "h", sizeof t);
+        if (v || ad[0]) { zeile(d, v ? StrGet(hi, 20) : ad, v ? t : ""); tz = 1; tschritt(d); }
         else { zeile(d, StrGet(hi, 21), ""); tz = 6; tschritt(d); }
         return FALSE;
     case M_TIMER:
@@ -496,7 +499,7 @@ static BOOL RDCALLBACK tproc(HWND d, WORD msg, WORD p1, DWORD p2)
 static BYTE lstill;
 static BYTE tlad(void)                            /* Treiber bei Bedarf laden; 1 = RD2 startet neu (Ende), 2 = nein/fehlgeschlagen */
 {
-    if (!pkt() && karte != K_KEIN && treiber[0]) {   /* wie RD1: Treiber bei Bedarf laden (Karsten, 29.10.2026) */
+    if (!ad[0] && !pkt() && karte != K_KEIN && treiber[0]) {   /* wie RD1: Treiber bei Bedarf laden (Karsten, 29.10.2026) */
         char z[120]; WORD n = slen(treiber);
         if (!lstill && MsgBox(0, StrGet(hi, 50), StrGet(hi, 1), MB_YESNO | MB_ASK) != ID_YES) return 2;   /* LS (Netzzeit beim Start): ohne Frage */
         param(z, sizeof z); pr("lade Treiber: ", z);

@@ -128,6 +128,7 @@ Treiber-Tabellen siehe `RD2DRV.H`. Wichtig:
 - Ein Grafiktreiber muss nur `span`, `pixel`, `getpixel`, `put`, `get` liefern, alles Weitere ist optional und wird sonst von RDGDI nachgebaut.
 - Treiber kennen kein Clipping und keine Fenster.
 - Die Treibertabelle wächst nur hinten. `groesse` zeigt, welche Felder es gibt.
+- Neue Treiber bekommen Speicher, Interrupts, DMA, Zeit und PCI von RD2 (`RDTREIB.MOD`) und rufen weder DOS noch BIOS; Kennungen für die Zuordnung liefern sie mit (`docs/HARDWARE.md`, Treiberschnittstelle).
 - Erweiterungen der Grafiktabelle (alle optional, erkannt an `h.groesse`):
   - `GFXDRVF` (`farbe`, `rgb`): Farbtreiber, Index zu einer Farbe und zurück.
   - `GFXDRVR` (30.10.2026): `rohgr`/`rohget`/`rohput` retten einen Bildschirmausschnitt unverändert (Ebenen bzw. Schirmbytes) und schreiben ihn an dieselbe Stelle zurück, auch in Teilen; `symput` setzt farbige Symbole mit Maske.
@@ -355,6 +356,7 @@ Für DOS-Programme kommen dazu: `Parameter=`, `Ordner=`, `Grafik=1` (Programm sc
 ## 10. Netz
 
 - `NetStart` lädt `RDNET.MOD` (TCP/IP aus RetroDesk 1.x `mod/tcp.c`), sucht den Packet-Treiber und holt per DHCP eine Adresse. Das Ergebnis kommt als `M_NETSTATE`.
+- Seit 24.12.2026 geht es auch ohne Paketreiber: `[Netz] Adapter=NE2000.DRV` nennt einen Netztreiber von RD2 (`NETDRV`), `[Netz] EA=` den Port einer ISA-Karte. Ein geladener Paketreiber geht vor (`docs/HARDWARE.md`, Treiberschnittstelle).
 - Alle Netzfunktionen kehren sofort zurück. Ergebnisse kommen als Nachricht an das Fenster, das bei `NetOpen`/`NetResolve` angegeben wurde: `M_NETCONNECT`, `M_NETDATA` (Bytes bereit, abholen mit `NetRecv`), `M_NETCLOSED`, `M_NETACCEPT`.
 - Der Stack arbeitet im Hintergrund, während die Programme `GetMessage` aufrufen. Ein Programm, das nicht abholt, bremst nur seine eigenen Verbindungen (TCP-Fenster).
 - Höchstens 8 Verbindungen gleichzeitig in Modus R, Puffer je Verbindung 2 KB Empfang und 1 KB Senden .
