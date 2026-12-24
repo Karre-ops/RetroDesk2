@@ -191,7 +191,7 @@ int main(void)
     mod_xinit();
     if (k_xmsent) { rd_xms(0x0800, 0, 0); i = k_xdx; } else { kr.ax = 0x8800; rd_int(0x15, &kr); i = kr.ax; }   /* freies XMS bzw. Erweiterungsspeicher in KB */
     kr.ax = 0x1687; rd_int(0x2F, &kr);            /* DPMI-Host da (RD2/32, PLAN_32BIT 4a): DOS-Speicher fuer seine Seitentabellen lassen */
-    if (!kr.ax) mem_tsr(ProfileGetInt(k_ini, "RD32", "DosPlatz", 1280 + ((WORD)i >> 4)));   /* hoechstens 4095: bis 64 MB */   /* je 4 MB XMS eine Seitentabelle mehr (29.11.2026: sonst haengt der Host ab 16 MB) */
+    if (!kr.ax && kr.es != 0x60) mem_tsr(ProfileGetInt(k_ini, "RD32", "DosPlatz", 1280 + ((WORD)i >> 4)));   /* hoechstens 4095: bis 64 MB */   /* je 4 MB XMS eine Seitentabelle mehr (29.11.2026: sonst haengt der Host ab 16 MB) */   /* Einsprung 0060h: der eigene Kern (docs/KERN32.md) braucht unten nichts */
     if ((ausm = ModLoad("RDAUSL.MOD")) != 0) {   /* Auslagern (XMS, RD2.SWP); RD2.INI Auslagern=0 prueft das Modul */
         mem_sw = (DWORD (__far __pascal *)(WORD, WORD, WORD))k_modraw(ausm, 2);
         if (!mem_sw || !mem_sw(3, FP_SEG((void __far *)&mem_swi), (WORD)&mem_swi)) { mem_sw = 0; ModFree(ausm); ausm = 0; }

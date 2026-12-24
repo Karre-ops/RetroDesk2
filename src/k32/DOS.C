@@ -1,0 +1,634 @@
+/* DOS.C - DOS-Schicht des RD2-Kerns: INT 20h, 21h, 25h bis 27h, 2Fh, Programme, Speicherbloecke, CONFIG.SYS (docs/KERN32.md)
+ * Alle Strukturen, die Programme lesen (PSP, JFT, MCB, Umgebung, InDOS), liegen wie bei DOS im unteren Speicher. */
+#include "K.H"
+u8 aktlw; int letztlw;
+static u16 cur, wurzel, dtas, dtao, strat, retcode, lasterr; static u8 brk_, verify_, phantom;
+static u16 jahr; static u8 monat, tag;
+static char pfad[128], pfad2[128]; static u8 kopf[512];
+static u8 conpend; static char zeile[256]; static u32 zl, zp;   /* angefangene Eingabezeile von CON */
+#define PSP(s) ((u8 *)((u32)(u16)(s) << 4))
+#define KRIT (*(u8 *)(INDOS - 1))
+#define MB(s) PSP(s)
+
+/* ---- Zeit ---- */
+static u8 bcd(u8 v) { return (u8)((v >> 4) * 10 + (v & 15)); }
+static u8 zubcd(u32 v) { return (u8)(v / 10 << 4 | v % 10); }
+static u8 mtage(void) { static const u8 t[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }; return (u8)(monat == 2 && !(jahr & 3) && jahr != 2100 ? 29 : t[monat - 1]); }
+static u32 ticks(void)
+{
+    FRAME r; fclr(&r); v86_int(0x1A, &r);
+    if (AL(&r)) { if (++tag > mtage()) { tag = 1; if (++monat > 12) { monat = 1; jahr++; } } }
+    return (u32)CX(&r) << 16 | DX(&r);
+}
+static u32 hsek(void) { u32 t = ticks(); t = t * 5 + t * 591 / 1200; return t > 8639999UL ? 8639999UL : t; }
+u32 k_zeit(void) { u32 h = hsek() / 100; return h / 3600 << 11 | h / 60 % 60 << 5 | h % 60 / 2; }
+u32 k_datum(void) { ticks(); return (u32)(jahr - 1980) << 9 | (u32)monat << 5 | tag; }
+static u8 wtag(void) { static const u8 t[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 }; u32 y = jahr - (monat < 3); return (u8)((y + y / 4 - y / 100 + y / 400 + t[monat - 1] + tag) % 7); }
+static void uhr_init(void)
+{
+    FRAME r; fclr(&r); r.eax = 0x0400; v86_int(0x1A, &r);
+    jahr = 1980; monat = tag = 1;
+    if (!(r.fl & F_CF) && DH(&r)) { jahr = (u16)(bcd(CH(&r)) * 100 + bcd(CL(&r))); monat = bcd(DH(&r)); tag = bcd(DL(&r)); }
+    if (jahr < 1980 || monat < 1 || monat > 12 || tag < 1) { jahr = 1980; monat = tag = 1; }
+}
+
+/* ---- Speicherbloecke ---- */
+static u8 *mnaechst(u8 *m) { return m[0] == 'Z' ? 0 : m + ((u32)W(m + 3) + 1) * 16; }
+static int msammeln(void)                         /* freie Nachbarn zusammenlegen; 7 = Kette zerstoert */
+{
+    u8 *m = MB(MCB0), *n;
+    for (;;) {
+        if (m[0] != 'M' && m[0] != 'Z') { kprintf("K32: Speicherkette zerstoert bei %x\n", (u32)m >> 4); return 7; }
+        if (!(n = mnaechst(m))) return 0;
+        if (!W(m + 1) && (n[0] == 'M' || n[0] == 'Z') && !W(n + 1)) { m[0] = n[0]; W(m + 3) += W(n + 3) + 1; continue; }
+        m = n;
+    }
+}
+static int mhol(u16 n, u16 eig, u16 *seg, u16 *gr)
+{
+    u8 *m, *w = 0; u16 g = 0; int s = strat & 3;
+    if (msammeln()) return 7;
+    for (m = MB(MCB0); m; m = mnaechst(m)) if (!W(m + 1)) {
+        if (W(m + 3) > g) g = W(m + 3);
+        if (W(m + 3) >= n && (!w || s >= 2 || s == 1 && W(m + 3) < W(w + 3))) w = m;
+    }
+    if (gr) *gr = g;
+    if (!w) return 8;
+    if (W(w + 3) > n) {
+        if (s >= 2) { u16 r = (u16)(W(w + 3) - n - 1); m = w + ((u32)r + 1) * 16; m[0] = w[0]; W(m + 3) = n; w[0] = 'M'; W(w + 3) = r; W(w + 1) = 0; w = m; }
+        else { m = w + ((u32)n + 1) * 16; m[0] = w[0]; W(m + 1) = 0; W(m + 3) = (u16)(W(w + 3) - n - 1); w[0] = 'M'; W(w + 3) = n; }
+    }
+    W(w + 1) = eig; kset(w + 8, 0, 8); *seg = (u16)(((u32)w >> 4) + 1); return 0;
+}
+static u8 *mfind(u16 seg) { u8 *m; for (m = MB(MCB0); m && (m[0] == 'M' || m[0] == 'Z'); m = mnaechst(m)) if (((u32)m >> 4) + 1 == seg) return m; return 0; }
+static int mgroesse(u16 seg, u16 n, u16 *gr)
+{
+    u8 *m = mfind(seg), *x; u32 ges; int e = msammeln();
+    if (e) return e; if (!m) return 9;
+    x = mnaechst(m); ges = W(m + 3); if (x && !W(x + 1)) ges += W(x + 3) + 1UL;
+    if (n > ges) { *gr = (u16)ges; return 8; }
+    if (ges > W(m + 3)) { m[0] = x[0]; W(m + 3) = (u16)ges; }
+    if (ges > n) { x = m + ((u32)n + 1) * 16; x[0] = m[0]; W(x + 1) = 0; W(x + 3) = (u16)(ges - n - 1); m[0] = 'M'; W(m + 3) = n; }
+    msammeln(); return 0;
+}
+
+/* ---- Konsole ---- */
+static void caus(u8 c) { FRAME r; fclr(&r); r.eax = c; v86_int(0x29, &r); }
+static void sagen(const char *s) { for (; *s; s++) { if (*s == '\n') caus('\r'); caus(*s); } }
+static int cda(void) { FRAME r; if (conpend) return 1; fclr(&r); r.eax = 0x0100; v86_int(0x16, &r); return !(r.fl & F_ZF); }
+static u8 cein(void)
+{
+    FRAME r; u8 c;
+    if (conpend) { c = conpend; conpend = 0; return c; }
+    while (!cda()) { fclr(&r); v86_int(0x28, &r); v86_wait(); }
+    fclr(&r); v86_int(0x16, &r); c = AL(&r);
+    if (!c) conpend = AH(&r); return c;
+}
+static void beenden(FRAME *f, u8 code, u8 art, u16 bleibt);
+static int abbruch(FRAME *f)                      /* Strg+C: INT 23h; steht dort nur IRET, endet das Programm */
+{
+    FRAME r; sagen("^C\n");
+    if (W(0x23 * 4 + 2) == STUBS >> 4) { beenden(f, 0, 1, 0); return 1; }
+    fclr(&r); r.ds = f->ds; r.es = f->es; v86_int(0x23, &r); return 0;
+}
+/* Zeile mit Rueckschritt lesen, max Zeichen ohne CR; -1 = abgebrochen */
+static int zlesen(FRAME *f, char *b, int max)
+{
+    int n = 0; u8 c;
+    for (;;) {
+        c = cein();
+        if (c == 3) { if (abbruch(f)) return -1; n = 0; continue; }
+        if (c == 13) return n;
+        if (c == 0) { cein(); continue; }
+        if (c == 8) { if (n) { n--; caus(8); caus(' '); caus(8); } continue; }
+        if (c == 27) { while (n) { n--; caus(8); caus(' '); caus(8); } continue; }
+        if (n < max) { b[n++] = (char)c; caus(c < 32 && c != 9 ? '^' : c); } else caus(7);
+    }
+}
+
+/* ---- Netz- und CD-Laufwerke: INT 2Fh AH=11h an den, der den Laufwerkseintrag belegt hat (RDCD, MSCDEX, SHSUCDX) ---- */
+static u8 nsft[MAXSFT][60];
+#define CDS(d) ((u8 *)(CDSB + (d) * 88UL))
+#define SDA ((u8 *)SDAB)
+static int netzlw(int d) { return d >= 0 && d < 26 && (W(CDS(d) + 67) & 0xC000) == 0xC000; }
+int lw_da(int d) { return d >= 0 && d < ndrv || netzlw(d); }
+static int netz(u8 fn, FRAME *r, const char *n1, const char *n2)   /* 0 oder DOS-Fehler */
+{
+    int d = -1; letztlw = -2;
+    if (n1) { kcpy(SDA + 0x9E, n1, kslen(n1) + 1); d = n1[0] - 'A'; } if (n2) kcpy(SDA + 0x11E, n2, kslen(n2) + 1);
+    if (d >= 0) { D(SDA + 0x282) = (u32)(CDSB >> 4) << 16 | d * 88; SDA[0x16] = (u8)d; }
+    W(SDA + 0x10) = cur; r->eax = 0x1100 | fn; r->ds = SDAB >> 4; r->fl |= F_CF; v86_int(0x2F, r);
+    return r->fl & F_CF ? AX(r) == (0x1100 | fn) || !AX(r) ? 1 : AX(r) : 0;
+}
+static int npfad(u8 fn, const char *z) { FRAME r; fclr(&r); return netz(fn, &r, z, 0); }
+static int nauf(const char *z, SFT *s, u8 fn)   /* 16h oeffnen, 17h anlegen */
+{
+    FRAME r; u8 *q = (u8 *)NSFT; int e;
+    kset(q, 0, 60); W(q) = 1; W(q + 2) = s->mode; SDA[0x24E] = s->mode; W(SDA + 0x2DD) = 1; W(SDA + 0x2E1) = s->mode; SDA[0x24D] = 0x16;
+    fclr(&r); r.es = NSFT >> 4;
+    if ((e = netz(fn, &r, z, 0)) != 0) return e;
+    kcpy(nsft[s - sft], q, 60); s->art = 5; s->drv = (u8)(z[0] - 'A'); s->attr = q[4]; s->zeit = W(q + 13); s->datum = W(q + 15); return 0;
+}
+static int ndatei(SFT *s, u8 fn, u8 *b, u32 *n)
+{
+    FRAME r; u8 *q = (u8 *)NSFT; int e;
+    kcpy(q, nsft[s - sft], 60); D(q + 21) = s->pos; fclr(&r); r.es = NSFT >> 4; r.ecx = *n; D(SDA + 0x0C) = ((u32)b >> 4) << 16 | ((u32)b & 15);
+    e = netz(fn, &r, 0, 0); s->pos = D(q + 21); s->size = D(q + 17); kcpy(nsft[s - sft], q, 60); *n = CX(&r); return e;
+}
+
+/* ---- Handles ---- */
+static u8 *jft(u16 p) { u8 *z = PSP(p) + 0x34; return LIN(W(z + 2), W(z)); }
+static SFT *hsft(u16 h) { u8 n; if (h >= W(PSP(cur) + 0x32)) return 0; n = jft(cur)[h]; return n < MAXSFT && sft[n].ref ? &sft[n] : 0; }
+static int hfrei(void) { u32 i, n = W(PSP(cur) + 0x32); u8 *j = jft(cur); for (i = 0; i < n; i++) if (j[i] == 0xFF) return (int)i; return -1; }
+static SFT *sfrei(void) { int i; for (i = 0; i < MAXSFT; i++) if (!sft[i].ref) { kset(&sft[i], 0, sizeof(SFT)); return &sft[i]; } return 0; }
+static int nurfrei;                               /* naechstes szu() schreibt nicht mehr */
+static int szu(SFT *s)
+{
+    int e = 0;
+    if (s->ref == 1 && s->art == 5) { u32 n = 0; e = ndatei(s, 6, 0, &n); }
+    if (s->ref == 1 && !s->art) { if (!nurfrei) e = fat_close(s); if (drv[s->drv].offen) drv[s->drv].offen--; }
+    s->ref--; nurfrei = 0; return e;
+}
+static int hzu(u16 h) { SFT *s = hsft(h); if (!s) return 6; jft(cur)[h] = 0xFF; return szu(s); }
+static int hzu3e(u16 h)                           /* 3Eh: bei einem Geraetefehler bleibt das Handle offen, bis INT 24h entschieden hat */
+{
+    SFT *s = hsft(h); int e;
+    if (s && s->ref == 1 && !s->art) { e = fat_close(s); if (e >= 19 && e <= 31) return e; nurfrei = 1; hzu(h); return e; }
+    return hzu(h);
+}
+static int geraet(const char *n)                  /* Geraetename? sonst 0 */
+{
+    static const char g[] = "CON     NUL     AUX     COM1    PRN     LPT1    CLOCK$  "; static const u8 a[] = { 1, 2, 3, 3, 4, 4, 2 };
+    const char *p = n; u8 f[11]; int i;
+    for (; *p; p++) if (*p == '\\' || *p == '/' || *p == ':') n = p + 1;
+    fat_fcb(n, f); for (i = 0; i < 7; i++) if (!kcmp(f, g + i * 8, 8)) return a[i];
+    return 0;
+}
+static int name(FRAME *f, u16 seg, u16 off, char *z) { (void)f; return fat_pfad((char *)LIN(seg, off), z); }
+static int wild(const char *p) { for (; *p; p++) if (*p == '*' || *p == '?') return 1; return 0; }
+/* art: 0 oeffnen, 1 anlegen oder leeren, 2 nur anlegen; Handle nach AX */
+static int oeffnen(FRAME *f, const char *roh, int art, u8 mode, u8 attr)
+{
+    SFT *s; int h = hfrei(), e, g;
+    if (h < 0) return 4; if (!(s = sfrei())) return 4;
+    s->mode = mode; g = geraet(roh);
+    if (g) s->art = (u8)g;
+    else {
+        if ((e = fat_pfad(roh, pfad)) != 0) return e;
+        if (wild(pfad)) return art ? 3 : 2;
+        if (netzlw(pfad[0] - 'A')) { if ((e = nauf(pfad, s, (u8)(art ? 0x17 : 0x16))) != 0) return e; } else
+        if ((e = art ? fat_neu(pfad, attr, s, art == 2) : fat_open(pfad, s)) != 0) return e;
+    }
+    s->ref = 1; jft(cur)[h] = (u8)(s - sft); AX(f) = (u16)h; return 0;
+}
+static int hlesen(FRAME *f, SFT *s, u8 *b, u32 n, u32 *got)
+{
+    u32 k = 0; int r;
+    *got = 0; if ((s->mode & 3) == 1) return 5;
+    if (!s->art) return fat_read(s, b, n, got);
+    if (s->art == 5) { *got = n; r = ndatei(s, 8, b, got); if (r) *got = 0; return r; }
+    if (s->art != 1) return 0;
+    if (s->attr & 0x20) { while (k < n) { b[k++] = cein(); if (!cda()) break; } *got = k; return 0; }   /* roh */
+    if (zp >= zl) { r = zlesen(f, zeile, 250); if (r < 0) return -1; zeile[r] = 13; zeile[r + 1] = 10; sagen("\n"); zl = r + 2; zp = 0; }
+    while (k < n && zp < zl) b[k++] = zeile[zp++];
+    *got = k; return 0;
+}
+static int hschreiben(SFT *s, const u8 *b, u32 n, u32 *got)
+{
+    u32 i; FRAME r;
+    *got = 0; if (!(s->mode & 3)) return 5;
+    if (!s->art) return fat_write(s, b, n, got);
+    if (s->art == 5) { int e; *got = n; e = ndatei(s, 9, (u8 *)b, got); if (e) *got = 0; return e; }
+    for (i = 0; i < n; i++) {
+        if (s->art == 1) { if (b[i] == 26 && !(s->attr & 0x20)) break; caus(b[i]); }
+        else if (s->art == 4) { fclr(&r); r.eax = b[i]; v86_int(0x17, &r); if (AH(&r) & 0x29) return 28; }
+        else if (s->art == 3) { fclr(&r); r.eax = 0x0100 | b[i]; v86_int(0x14, &r); }
+    }
+    *got = n; return 0;
+}
+static void raushaus(u8 c) { SFT *s = hsft(1); u32 g; if (!s || s->art == 1) caus(c); else hschreiben(s, &c, 1, &g); }
+static u8 reinhol(void) { SFT *s = hsft(0); u32 g; u8 c = 26; if (!s || s->art == 1) return cein(); if (!s->art) fat_read(s, &c, 1, &g); return c; }
+static int reinda(void) { SFT *s = hsft(0); if (!s || s->art == 1) return cda(); return !s->art && s->pos < s->size; }
+
+/* ---- Programme ---- */
+#define NEB 24
+static EBENE eb[NEB];                             /* je Programm: auf welcher Kernebene es laeuft (0, oder tiefer, wenn es aus einem gespiegelten INT 21h kam) */
+static void ebeneneu(u16 p) { int i, k = 0; for (i = 0; i < NEB; i++) { if (eb[i].psp == p) { k = i; break; } if (!eb[i].psp) k = i; } k_ebene(&eb[k]); eb[k].psp = p; eb[k].indos = (u8)(*(u8 *)INDOS ? *(u8 *)INDOS - 1 : 0); }
+const EBENE *dos_ebene(u16 p) { int i; for (i = 0; i < NEB; i++) if (p && eb[i].psp == p) return &eb[i]; return 0; }
+static void pspneu(u16 p, u16 ende, u16 eltern)
+{
+    u8 *q = PSP(p); int i; u8 *j;
+    kset(q, 0, 256); q[0] = 0xCD; q[1] = 0x20; W(q + 2) = ende; q[5] = 0x9A; W(q + 6) = 0xFEF0; W(q + 8) = 0xF01D;
+    D(q + 0x0A) = D(0x22 * 4); D(q + 0x0E) = D(0x23 * 4); D(q + 0x12) = D(0x24 * 4); W(q + 0x16) = eltern;
+    W(q + 0x32) = 20; W(q + 0x34) = 0x18; W(q + 0x36) = p; D(q + 0x38) = 0xFFFFFFFFUL; W(q + 0x40) = 0x0A07;
+    q[0x50] = 0xCD; q[0x51] = 0x21; q[0x52] = 0xCB; q[0x81] = 13; kset(q + 0x5D, ' ', 11); kset(q + 0x6D, ' ', 11);
+    kset(q + 0x18, 0xFF, 20);
+    if (eltern && eltern != p) for (j = jft(eltern), i = 0; i < 20 && i < W(PSP(eltern) + 0x32); i++)
+        if (j[i] < MAXSFT && sft[j[i]].ref && !(sft[j[i]].mode & 0x80)) { q[0x18 + i] = j[i]; sft[j[i]].ref++; }
+}
+static void mweg(u16 p) { u8 *m; for (m = MB(MCB0); m && (m[0] == 'M' || m[0] == 'Z'); m = mnaechst(m)) if (W(m + 1) == p) W(m + 1) = 0; msammeln(); }
+static int fread_(SFT *s, u8 *b, u32 n, u32 *g)  /* auch vom Netzlaufwerk; Ziele im Kern ueber den Plattenpuffer */
+{
+    u32 k; int e;
+    if (s->art != 5) return fat_read(s, b, n, g);
+    for (*g = 0; n; ) { k = n > 8192 ? 8192 : n; if ((e = ndatei(s, 8, (u8 *)BOUNCE, &k)) != 0) return e; if (!k) break; kcpy(b, (u8 *)BOUNCE, k); b += k; n -= k; *g += k; }
+    return 0;
+}
+static int lies(SFT *s, u32 pos, void *b, u32 n) { u32 g; int e; s->pos = pos; e = fread_(s, b, n, &g); return e ? e : g == n ? 0 : 11; }
+static int reloc(SFT *s, u16 basis, u16 plus)
+{
+    static u8 t[512]; u32 n = W(kopf + 6), o = W(kopf + 0x18), k, i; int e;
+    while (n) {
+        k = n > 128 ? 128 : n; if ((e = lies(s, o, t, k * 4)) != 0) return e;
+        for (i = 0; i < k; i++) W(LIN(W(t + i * 4 + 2) + basis, W(t + i * 4))) += plus;
+        n -= k; o += k * 4;
+    }
+    return 0;
+}
+static int startlade(FRAME *f, SFT *s, u8 *pb, u8 al)
+{
+    u32 bild, hdr = 0, n, el, pl; u16 seg, env = 0, par = cur, max, gr, want, src; int exe, e; u8 *q, *m, *t; u32 g; FRAME r;
+    s->pos = 0; kset(kopf, 0, 512); if ((e = fread_(s, kopf, 512, &g)) != 0) return e;
+    exe = g >= 28 && (W(kopf) == 0x5A4D || W(kopf) == 0x4D5A);
+    if (exe) { hdr = (u32)W(kopf + 8) << 4; bild = ((u32)W(kopf + 4) << 9) - (W(kopf + 2) & 511 ? 512 - (W(kopf + 2) & 511) : 0); if (bild < hdr) return 11; bild -= hdr; if (s->size < hdr) return 11; if (bild > s->size - hdr) bild = s->size - hdr; }
+    else { bild = s->size; if (bild > 0xFE00) return 8; }
+    if (al == 3) {                                /* Ueberlagerung */
+        if ((e = lies(s, hdr, LIN(W(pb), 0), bild)) != 0) return e;
+        return exe ? reloc(s, W(pb), W(pb + 2)) : 0;
+    }
+    src = W(pb) ? W(pb) : W(PSP(par) + 0x2C); t = LIN(src, 0); el = 0;
+    if (src) { while (el < 32766 && (t[el] || t[el + 1])) el++; el++; }
+    pl = kslen(pfad) + 1;
+    if ((e = mhol((u16)((el + 1 + 2 + pl + 1 + 15) >> 4), par, &env, 0)) != 0) return e;
+    q = LIN(env, 0); if (src) kcpy(q, t, el); else { q[0] = 0; el = 1; } q[el++] = 0; W(q + el) = 1; kcpy(q + el + 2, pfad, pl);
+    n = ((bild + 15) >> 4) + 16; max = 0xFFFF;
+    if (exe) { if (W(kopf + 0x0C) || W(kopf + 0x0A)) { want = W(kopf + 0x0C); max = (u16)(n + want > 0xFFFF ? 0xFFFF : n + want); } n += W(kopf + 0x0A); } else n += 16;
+    e = mhol(0xFFFF, par, &seg, &gr);             /* schlaegt immer fehl und nennt den groessten Block */
+    if (gr < n || max < n) { mfind(env)[1] = 0; mfind(env)[2] = 0; msammeln(); return 8; }
+    if (max > gr) max = gr;
+    if ((e = mhol(max, par, &seg, 0)) == 0) {
+        W(mfind(seg) + 1) = seg; W(mfind(env) + 1) = seg;
+        e = lies(s, hdr, LIN(seg + 16, 0), bild); if (!e && exe) e = reloc(s, (u16)(seg + 16), (u16)(seg + 16));
+        if (e) { mweg(seg); return e; }
+    } else { W(mfind(env) + 1) = 0; return e; }
+    /* Name in den MCB */
+    m = mfind(seg); { const char *p = pfad, *b = pfad; int i; for (; *p; p++) if (*p == '\\') b = p + 1; for (i = 0; i < 8 && b[i] && b[i] != '.'; i++) m[8 + i] = b[i]; }
+    /* Register des Aufrufers auf seinen Stapel, Ruecksprung in INT 22h */
+    m = LIN(f->ss, f->esp);
+    if (al == 0) { W(0x22 * 4) = W(m); W(0x22 * 4 + 2) = W(m + 2); }
+    pspneu(seg, (u16)(seg + max), par); q = PSP(seg); W(q + 0x2C) = env;
+    m = LIN(W(pb + 4), W(pb + 2)); kcpy(q + 0x80, m, 128);
+    kcpy(q + 0x5C, LIN(W(pb + 8), W(pb + 6)), 16); kcpy(q + 0x6C, LIN(W(pb + 12), W(pb + 10)), 16);
+    if (al == 0) {
+        *(u16 *)&f->esp -= 18; m = LIN(f->ss, f->esp);
+        W(m) = AX(f); W(m + 2) = BX(f); W(m + 4) = CX(f); W(m + 6) = DX(f); W(m + 8) = SI(f); W(m + 10) = DI(f); W(m + 12) = BP(f); W(m + 14) = (u16)f->ds; W(m + 16) = (u16)f->es;
+        W(PSP(par) + 0x2E) = (u16)f->esp; W(PSP(par) + 0x30) = (u16)f->ss;
+    }
+    if (al == 0) ebeneneu(seg);
+    cur = seg; dtas = seg; dtao = 0x80;
+    r = *f; r.ds = r.es = seg;
+    if (exe) { r.cs = (u16)(seg + 16 + W(kopf + 0x16)); r.eip = W(kopf + 0x14); r.ss = (u16)(seg + 16 + W(kopf + 0x0E)); r.esp = W(kopf + 0x10); }
+    else { r.cs = r.ss = seg; r.eip = 0x100; r.esp = max >= 0x1000 ? 0xFFFE : ((u32)max << 4) - 2; W(LIN(seg, r.esp)) = 0; }
+    if (al == 1) { *(u16 *)&r.esp -= 2; W(LIN(r.ss, r.esp)) = 0; W(pb + 14) = (u16)r.esp; W(pb + 16) = (u16)r.ss; W(pb + 18) = (u16)r.eip; W(pb + 20) = (u16)r.cs; return 0; }
+    r.eax = 0; r.ebx = 0; r.ecx = 0xFF; r.edx = seg; r.esi = r.eip; r.edi = r.esp; r.ebp = 0x91C; r.fs = r.gs = 0;
+    r.fl = F_VM | 0x3202; *f = r; return -1;      /* -1: Rahmen ist fertig */
+}
+static int ausfuehren(FRAME *f, const char *roh, u8 *pb, u8 al)
+{
+    SFT *s; int e;
+    if (al != 0 && al != 1 && al != 3) return 1;
+    if ((e = fat_pfad(roh, pfad)) != 0) return e;
+    if (wild(pfad)) return 2; if (!(s = sfrei())) return 4;
+    if ((e = netzlw(pfad[0] - 'A') ? nauf(pfad, s, 0x16) : fat_open(pfad, s)) != 0) return e;
+    s->ref = 1; e = startlade(f, s, pb, al); szu(s); return e;
+}
+static void beenden(FRAME *f, u8 code, u8 art, u16 bleibt)   /* art 0 normal, 1 Strg+C, 2 Fehler, 3 resident */
+{
+    u8 *q = PSP(cur), *m; u16 par = W(q + 0x16), gr, i, n; const EBENE *eb_ = dos_ebene(cur); EBENE ziel;
+    retcode = (u16)(art << 8 | code);
+    if (par == cur) { kprintf("K32: oberstes Programm endet nicht\n"); par = wurzel; }
+    if (art == 3) mgroesse(cur, bleibt, &gr);
+    else { n = W(q + 0x32); for (i = 0; i < n; i++) if (jft(cur)[i] != 0xFF) hzu(i); }
+    D(0x22 * 4) = D(q + 0x0A); D(0x23 * 4) = D(q + 0x0E); D(0x24 * 4) = D(q + 0x12);
+    { u32 r = D(q + 0x0A); if (art != 3) mweg(cur);
+      dpmi_weg(cur); fat_flush(-1); cur = par; dtas = par; dtao = 0x80; q = PSP(par);
+      f->ss = W(q + 0x30); f->esp = W(q + 0x2E); m = LIN(f->ss, f->esp);
+      AX(f) = W(m); BX(f) = W(m + 2); CX(f) = W(m + 4); DX(f) = W(m + 6); SI(f) = W(m + 8); DI(f) = W(m + 10); BP(f) = W(m + 12); f->ds = W(m + 14); f->es = W(m + 16);
+      *(u16 *)&f->esp += 18; m += 18; W(m) = (u16)r; W(m + 2) = (u16)(r >> 16); W(m + 4) = (u16)((W(m + 4) & ~F_CF) | F_IF);
+      f->cs = STUBS >> 4; f->eip = 2 * 4 + 1; f->fl = F_VM | 0x3002; AX(f) = 0;
+      if (eb_) { ziel = *eb_; ((EBENE *)eb_)->psp = 0; if (k_tiefer(&ziel)) k_basis(f, &ziel); } else if (v86_stufe()) k_basis(f, 0); }   /* 2 = S_21: dort steht das IRET */
+}
+
+/* ---- Suchen ---- */
+static void treffer(u8 *t, DENT *e)
+{
+    int i, k = 0; t[21] = e->attr; W(t + 22) = e->zeit; W(t + 24) = e->datum; D(t + 26) = e->size; kset(t + 30, 0, 13);
+    for (i = 0; i < 8 && e->name[i] != ' '; i++) t[30 + k++] = e->name[i];
+    if (e->attr & 8) { for (; i < 8; i++) t[30 + k++] = ' '; for (i = 8; i < 11; i++) { if (i == 8) t[30 + k++] = '.'; t[30 + k++] = e->name[i]; } while (k && (t[29 + k] == ' ' || t[29 + k] == '.')) t[30 + --k] = 0; return; }
+    if (e->name[0] != '.' && e->name[8] != ' ') { t[30 + k++] = '.'; for (i = 8; i < 11 && e->name[i] != ' '; i++) t[30 + k++] = e->name[i]; }
+}
+static int nsuche(u8 *t, int neu, u8 attr)
+{
+    DENT e; FRAME r; int i, k; u8 *g = SDA + 0x1B3;
+    fclr(&r);
+    if (neu) {
+        for (i = (int)kslen(pfad); i > 3 && pfad[i - 1] != '\\'; i--) ;
+        fat_fcb(pfad + i, SDA + 0x22B); SDA[0x24D] = attr; kset(SDA + 0x19E, 0, 53); if ((k = netz(0x1B, &r, pfad, 0)) != 0) return k;
+    } else { kcpy(SDA + 0x19E, t, 21); if ((k = netz(0x1C, &r, 0, 0)) != 0) return k; }
+    kcpy(t, SDA + 0x19E, 21); kcpy(e.name, g, 11); e.attr = g[11]; e.zeit = W(g + 22); e.datum = W(g + 24); e.size = D(g + 28); treffer(t, &e); return 0;
+}
+static int suche(u8 *t, int neu, u8 attr)
+{
+    DENT e; u32 cl, pos = 0; int r, i;
+    if (neu ? netzlw(pfad[0] - 'A') : t[0] & 0x80) return nsuche(t, neu, attr);
+    if (neu) {
+        for (i = (int)kslen(pfad); i > 3 && pfad[i - 1] != '\\'; i--) ;
+        fat_fcb(pfad + i, t + 1); t[0] = (u8)(pfad[0] - 'A' + 1); t[12] = attr; pfad[i > 3 ? i - 1 : 3] = 0;
+        if (i <= 3 && t[1] == ' ') return 18;
+        if ((r = fat_dir(pfad, &cl)) != 0) return r; D(t + 13) = 0; D(t + 17) = cl;
+    } else { if (t[0] < 1 || t[0] > ndrv) return 18; if ((r = drv_bereit(t[0] - 1)) != 0) return r; }
+    pos = D(t + 13); cl = D(t + 17); r = fat_next(t[0] - 1, cl, &pos, t + 1, t[12], &e); if (r) return r;
+    D(t + 13) = pos; treffer(t, &e); return 0;
+}
+
+static int absolut(int d, u8 *pk, int wr)         /* Paket: LBA, Anzahl, Puffer */
+{
+    DRV *v = &drv[d]; u32 lba = D(pk), g = v->bios & 0x80 ? v->pn : v->da ? v->nsec : 0; int e;
+    if (g && (lba >= g || W(pk + 4) > g - lba)) return 27;   /* dahinter liegt die naechste Partition */
+    if (wr) fat_flush(d);
+    e = bios_rw(v->bios, v->lba0 + lba, W(pk + 4), LIN(W(pk + 8), W(pk + 6)), wr);
+    if (wr) { fat_weg(d); v->da = 0; }
+    return e ? e == 3 ? 19 : e == 0x80 ? 21 : 31 : 0;
+}
+/* ---- INT 21h ---- */
+static int lwnr(u8 d) { return d ? d - 1 : aktlw; }
+static void land(u8 *p) { static const u8 l[] = { 1, 0, 'D', 'M', 0, 0, 0, '.', 0, ',', 0, '.', 0, ':', 0, 3, 2, 1 }; kset(p, 0, 34); kcpy(p, l, sizeof l); W(p + 18) = S_LAND * 4; W(p + 20) = STUBS >> 4; p[22] = ';'; }
+static u8 gross(u8 c) { u8 f[11]; char n[2]; if (c < 'a') return c; n[0] = (char)c; n[1] = 0; fat_fcb(n, f); return f[0]; }
+static int tu21(FRAME *f)                         /* 0 ok (CF 0), > 0 Fehler, -1 Rahmen nicht anfassen, -2 CF lassen */
+{
+    u8 *dx = LIN(f->ds, DX(f)), *p; SFT *s; u32 n, g; int e, d; u16 w, w2;
+    switch (AH(f)) {
+    case 0x00: beenden(f, 0, 0, 0); return -1;
+    case 0x01: case 0x08: case 0x07:
+        { u8 c = reinhol(); if (c == 3 && AH(f) != 7) { if (abbruch(f)) return -1; } if (AH(f) == 1) raushaus(c); AL(f) = c; return -2; }
+    case 0x02: raushaus(DL(f)); AL(f) = DL(f); return -2;
+    case 0x05: { FRAME r; fclr(&r); r.eax = DL(f); v86_int(0x17, &r); return -2; }
+    case 0x06:
+        if (DL(f) != 0xFF) { raushaus(DL(f)); AL(f) = DL(f); return -2; }
+        p = LIN(f->ss, (u16)f->esp + 4); if (reinda()) { AL(f) = reinhol(); W(p) &= ~F_ZF; } else { AL(f) = 0; W(p) |= F_ZF; } return -2;
+    case 0x09: for (; *dx != '$'; dx++) raushaus(*dx); AL(f) = '$'; return -2;
+    case 0x0A: if (!dx[0]) return -2; e = zlesen(f, (char *)dx + 2, dx[0] - 1); if (e < 0) return -1; dx[1] = (u8)e; dx[2 + e] = 13; caus(13); return -2;
+    case 0x0B: AL(f) = (u8)(reinda() ? 0xFF : 0); return -2;
+    case 0x0C: while (cda()) cein(); if (AL(f) == 1 || AL(f) == 6 || AL(f) == 7 || AL(f) == 8 || AL(f) == 10) { AH(f) = AL(f); return tu21(f); } AL(f) = 0; return -2;
+    case 0x0D: fat_flush(-1); for (d = 0; d < ndrv; d++) if (!drv[d].offen) { fat_weg(d); drv[d].da = 0; } return -2;
+    case 0x0E: if (lw_da(DL(f))) aktlw = DL(f); AL(f) = (u8)(ndrv < 5 ? 5 : ndrv); return -2;
+    case 0x19: AL(f) = aktlw; return -2;
+    case 0x1A: D(SDA + 0x0C) = f->ds << 16 | DX(f); dtas = (u16)f->ds; dtao = DX(f); return -2;
+    case 0x25: W(AL(f) * 4UL) = DX(f); W(AL(f) * 4UL + 2) = (u16)f->ds; return -2;
+    case 0x26: kcpy(PSP(DX(f)), PSP(cur), 256); return -2;
+    case 0x29: {
+        const char *q = (char *)LIN(f->ds, SI(f)), *q0 = q; u8 *z = LIN(f->es, DI(f)); char t[16]; int k = 0;
+        if (AL(f) & 1) while (*q == ' ' || *q == 9 || *q == ';' || *q == ',' || *q == '=') q++; else while (*q == ' ' || *q == 9) q++;
+        AL(f) = 0; if (q[0] && q[1] == ':') { d = gross(q[0]) - 'A'; z[0] = (u8)(d + 1); if (d < 0 || d >= ndrv) AL(f) = 0xFF; q += 2; } else z[0] = 0;
+        while ((u8)*q > ' ' && *q != '/' && *q != '\\' && *q != ':' && *q != ';' && *q != ',' && *q != '=' && *q != '"' && *q != '<' && *q != '>' && *q != '|' && *q != '+') { if (k < 15) t[k++] = *q; q++; }
+        t[k] = 0; fat_fcb(t, z + 1); D(z + 12) = 0; for (k = 1; k < 12; k++) if (z[k] == '?' && !AL(f)) AL(f) = 1;
+        SI(f) += (u16)(q - q0); return -2; }
+    case 0x2A: ticks(); CX(f) = jahr; DH(f) = monat; DL(f) = tag; AL(f) = wtag(); return -2;
+    case 0x2B: {
+        FRAME r; u16 j = jahr; u8 m = monat, t = tag; if (CX(f) < 1980 || CX(f) > 2099 || DH(f) < 1 || DH(f) > 12) { AL(f) = 0xFF; return -2; }
+        jahr = CX(f); monat = DH(f); if (!DL(f) || DL(f) > mtage()) { jahr = j; monat = m; tag = t; AL(f) = 0xFF; return -2; } tag = DL(f);
+        fclr(&r); r.eax = 0x0500; CH(&r) = zubcd(jahr / 100); CL(&r) = zubcd(jahr % 100); DH(&r) = zubcd(monat); DL(&r) = zubcd(tag); v86_int(0x1A, &r); AL(f) = 0; return -2; }
+    case 0x2C: n = hsek(); CH(f) = (u8)(n / 360000UL); CL(f) = (u8)(n / 6000 % 60); DH(f) = (u8)(n / 100 % 60); DL(f) = (u8)(n % 100); return -2;
+    case 0x2D: {
+        FRAME r; if (CH(f) > 23 || CL(f) > 59 || DH(f) > 59 || DL(f) > 99) { AL(f) = 0xFF; return -2; }
+        n = (CH(f) * 3600UL + CL(f) * 60 + DH(f)) * 100 + DL(f); n = n / 5 - n / 5 * 591 / 6591 ; ticks();
+        fclr(&r); r.eax = 0x0100; r.ecx = n >> 16; r.edx = n & 0xFFFF; v86_int(0x1A, &r);
+        fclr(&r); r.eax = 0x0300; CH(&r) = zubcd(CH(f)); CL(&r) = zubcd(CL(f)); DH(&r) = zubcd(DH(f)); v86_int(0x1A, &r); AL(f) = 0; return -2; }
+    case 0x2E: verify_ = AL(f); return -2;
+    case 0x2F: f->es = dtas; BX(f) = dtao; return -2;
+    case 0x30: AX(f) = 0x0A07; BX(f) = 0xFD00; CX(f) = 0; return -2;
+    case 0x31: beenden(f, AL(f), 3, DX(f) < 6 ? 6 : DX(f)); return -1;
+    case 0x33:
+        switch (AL(f)) {
+        case 0: DL(f) = brk_; return 0; case 1: brk_ = DL(f) & 1; return 0;
+        case 5: DL(f) = (u8)(bootdrv + 1); return 0; case 6: BX(f) = 0x0A07; DX(f) = 0; return 0;
+        } AL(f) = 0xFF; return -2;
+    case 0x34: f->es = INDOS >> 4; BX(f) = INDOS & 15; return -2;
+    case 0x35: f->es = W(AL(f) * 4UL + 2); BX(f) = W(AL(f) * 4UL); return -2;
+    case 0x36:
+        d = lwnr(DL(f)); if (netzlw(d)) { FRAME r; fclr(&r); r.es = CDSB >> 4; r.edi = d * 88UL; if (netz(0x0C, &r, 0, 0)) { AX(f) = 0xFFFF; return -2; } AX(f) = AX(&r); BX(f) = DX(&r); CX(f) = CX(&r); DX(f) = BX(&r); return -2; }
+        if (drv_bereit(d)) { AX(f) = 0xFFFF; return -2; }
+        { DRV *v = &drv[d]; u32 fr = fat_frei(d), sp = v->spc, t = v->ncl; while ((t > 0xFFF6 || fr > 0xFFF6) && sp < 128) { t >>= 1; fr >>= 1; sp <<= 1; } if (t > 0xFFF6) t = 0xFFF6; if (fr > 0xFFF6) fr = 0xFFF6;
+          AX(f) = (u16)sp; BX(f) = (u16)fr; CX(f) = 512; DX(f) = (u16)t; } return -2;
+    case 0x37: if (!AL(f)) DL(f) = '/'; AL(f) = 0; return -2;
+    case 0x38: if (DX(f) == 0xFFFF) return 0; land(dx); BX(f) = 49; AX(f) = 49; return 0;
+    case 0x39: case 0x3A: if ((e = name(f, (u16)f->ds, DX(f), pfad)) != 0) return e; if (wild(pfad)) return 3; if (netzlw(pfad[0] - 'A')) return npfad((u8)(AH(f) == 0x39 ? 3 : 1), pfad); return AH(f) == 0x39 ? fat_mk(pfad) : fat_rm(pfad);
+    case 0x3B: if ((e = name(f, (u16)f->ds, DX(f), pfad)) != 0) return e; if ((e = netzlw(pfad[0] - 'A') ? npfad(5, pfad) : fat_dir(pfad, &n)) != 0) return e; if (kslen(pfad) > 66) return 3; kcpy(CDS(pfad[0] - 'A'), pfad, kslen(pfad) + 1); kcpy(drv[pfad[0] - 'A'].cwd, pfad + 3, kslen(pfad + 3) + 1); return 0;
+    case 0x3C: return oeffnen(f, (char *)dx, 1, 2, (u8)(CX(f) & 0x27));
+    case 0x3D: return oeffnen(f, (char *)dx, 0, AL(f), 0);
+    case 0x3E: return hzu3e(BX(f));
+    case 0x3F: if (!(s = hsft(BX(f)))) return 6; n = s->pos; if ((e = hlesen(f, s, dx, CX(f), &g)) == 0) AX(f) = (u16)g; else s->pos = n; return e;   /* INT 24h kann wiederholen */
+    case 0x40: if (!(s = hsft(BX(f)))) return 6; n = s->pos; if ((e = hschreiben(s, dx, CX(f), &g)) == 0) AX(f) = (u16)g; else s->pos = n; return e;
+    case 0x41: if ((e = name(f, (u16)f->ds, DX(f), pfad)) != 0) return e; if (wild(pfad)) return 2; if (netzlw(pfad[0] - 'A')) { SDA[0x24D] = 0x16; return npfad(0x13, pfad); } return fat_del(pfad);
+    case 0x42:
+        if (!(s = hsft(BX(f)))) return 6; n = (u32)CX(f) << 16 | DX(f); if (AL(f) > 2) return 1;
+        if (s->art && s->art != 5) { DX(f) = AX(f) = 0; return 0; } if (s->art == 5) s->size = D(nsft[s - sft] + 17);
+        s->pos = AL(f) == 0 ? n : AL(f) == 1 ? s->pos + n : s->size + n; DX(f) = (u16)(s->pos >> 16); AX(f) = (u16)s->pos; return 0;
+    case 0x43: if (AL(f) > 1) return 1; if ((e = name(f, (u16)f->ds, DX(f), pfad)) != 0) return e; if (wild(pfad)) return 2;
+        if (netzlw(pfad[0] - 'A')) { FRAME r; fclr(&r); if (AL(f)) return 5; if ((e = netz(0x0F, &r, pfad, 0)) != 0) return e; AX(f) = CX(f) = AX(&r); return 0; }
+        e = fat_attr(pfad, AL(f) ? CX(f) : -1); if (e < 0) return -e; if (!AL(f)) AX(f) = CX(f) = (u16)e; return 0;
+    case 0x44:
+        switch (AL(f)) {
+        case 0: if (!(s = hsft(BX(f)))) return 6; DX(f) = (u16)(s->art == 1 ? 0x80D3 | s->attr : s->art == 2 ? 0x80C4 : s->art == 5 ? 0x8040 | s->drv : s->art ? 0x80C0 : s->drv | (s->neu ? 0 : 0x40)); AX(f) = DX(f); return 0;
+        case 1: if (!(s = hsft(BX(f)))) return 6; if (!s->art) return 1; s->attr = DL(f) & 0x20; return 0;
+        case 6: if (!(s = hsft(BX(f)))) return 6; AL(f) = (u8)(s->art == 1 ? (cda() || zp < zl ? 0xFF : 0) : s->art || s->pos < s->size ? 0xFF : 0); return 0;
+        case 7: if (!hsft(BX(f))) return 6; AL(f) = 0xFF; return 0;
+        case 8: d = lwnr(BL(f)); if (netzlw(d)) return 1; if (d >= ndrv) return 15; AX(f) = (u16)(drv[d].bios & 0x80 ? 1 : 0); return 0;
+        case 9: d = lwnr(BL(f)); if (netzlw(d)) { DX(f) = 0x1000; return 0; } if (d >= ndrv) return 15; DX(f) = (u16)(drv[d].bios & 0x80 ? 2 : 0); return 0;
+        case 10: if (!hsft(BX(f))) return 6; DX(f) = 0; return 0;
+        case 13: case 17:                         /* Blockgeraet: Parameter, Spuren, Kennung */
+            d = lwnr(BL(f)); if (netzlw(d)) return 1; if (d >= ndrv) return 15; if ((CH(f) & 0xBF) != 8) return 1;
+            if (AL(f) == 17) return CL(f) == 0x40 || CL(f) == 0x60 || CL(f) == 0x42 || CL(f) == 0x62 || CL(f) == 0x41 || CL(f) == 0x61 || CL(f) == 0x46 || CL(f) == 0x66 ? 0 : 1;
+            return ioctl_blk(d, CL(f), CH(f) == 0x48, dx);
+        case 14: case 15:                         /* ein Laufwerk, zwei Buchstaben */
+            d = lwnr(BL(f)); if (netzlw(d)) { AL(f) = 0; return 0; } if (d >= ndrv) return 15; if (d > 1 || ndrv < 2 || drv[0].bios != drv[1].bios) { AL(f) = 0; return 0; }
+            if (AL(f) == 15) phantom = (u8)d; AL(f) = (u8)(phantom + 1); return 0;
+        } return 1;
+    case 0x45: if (!(s = hsft(BX(f)))) return 6; if ((d = hfrei()) < 0) return 4; jft(cur)[d] = (u8)(s - sft); s->ref++; AX(f) = (u16)d; return 0;
+    case 0x46: if (!(s = hsft(BX(f))) || CX(f) >= W(PSP(cur) + 0x32)) return 6; if (BX(f) == CX(f)) return 0; if (hsft(CX(f))) hzu(CX(f)); jft(cur)[CX(f)] = (u8)(s - sft); s->ref++; return 0;
+    case 0x47: d = lwnr(DL(f)); if (!lw_da(d)) return 15; p = LIN(f->ds, SI(f)); kcpy(p, drv[d].cwd, kslen(drv[d].cwd) + 1); AX(f) = 0x100; return 0;
+    case 0x48: if ((e = mhol(BX(f), cur, &w, &w2)) != 0) { BX(f) = w2; return e; } AX(f) = w; return 0;
+    case 0x49: if (!(p = mfind((u16)f->es))) return 9; W(p + 1) = 0; return msammeln();
+    case 0x4A: if ((e = mgroesse((u16)f->es, BX(f), &w)) != 0) { if (e == 8) BX(f) = w; return e; } return 0;
+    case 0x4B: return ausfuehren(f, (char *)dx, LIN(f->es, BX(f)), AL(f));
+    case 0x4C: beenden(f, AL(f), 0, 0); return -1;
+    case 0x4D: AX(f) = retcode; retcode = 0; return 0;
+    case 0x4E: if (geraet((char *)dx) && !wild((char *)dx)) return 2; if ((e = name(f, (u16)f->ds, DX(f), pfad)) != 0) return e; e = suche(LIN(dtas, dtao), 1, CL(f)); return e == 18 && !wild(pfad2) ? 18 : e;
+    case 0x4F: return suche(LIN(dtas, dtao), 0, 0);
+    case 0x50: cur = BX(f); return -2;
+    case 0x51: case 0x62: BX(f) = cur; return -2;
+    case 0x52: f->es = SYSV >> 4; BX(f) = SYSV & 15; return -2;
+    case 0x54: AL(f) = verify_; return -2;
+    case 0x56: if ((e = name(f, (u16)f->ds, DX(f), pfad)) != 0 || (e = name(f, (u16)f->es, DI(f), pfad2)) != 0) return e; if (wild(pfad) || wild(pfad2)) return 2; if (netzlw(pfad[0] - 'A')) { FRAME r; fclr(&r); return netz(0x11, &r, pfad, pfad2); } return fat_ren(pfad, pfad2);
+    case 0x57: if (!(s = hsft(BX(f)))) return 6; if (!AL(f)) { CX(f) = s->zeit; DX(f) = s->datum; return 0; } if (AL(f) > 1) return 1; s->zeit = CX(f); s->datum = DX(f); s->neu = 2; return 0;
+    case 0x58:
+        switch (AL(f)) { case 0: AX(f) = strat; return 0; case 1: strat = BX(f); return 0; case 2: AL(f) = 0; return 0; } return 1;
+    case 0x59: AX(f) = lasterr; BX(f) = (u16)(lasterr >= 19 && lasterr <= 31 ? 0x0D04 : 0x0803); CH(f) = 1; return -2;
+    case 0x5D: if (AL(f) == 6) { f->ds = SDAB >> 4; SI(f) = 0; CX(f) = 0x7A0; DX(f) = 0x18; return 0; } return 1;
+    case 0x5A: {
+        char *z = (char *)dx; int l = (int)kslen(z), i; n = ticks(); if (l && z[l - 1] != '\\' && z[l - 1] != '/') z[l++] = '\\';
+        for (g = 0; g < 100; g++, n++) { for (i = 0; i < 8; i++) z[l + i] = (char)('A' + ((n >> (i * 4)) & 15)); z[l + 8] = 0; e = oeffnen(f, z, 2, 2, (u8)(CX(f) & 0x27)); if (e != 80) return e; } return 80; }
+    case 0x5B: return oeffnen(f, (char *)dx, 2, 2, (u8)(CX(f) & 0x27));
+    case 0x60: if ((e = name(f, (u16)f->ds, SI(f), pfad)) != 0) return e; kcpy(LIN(f->es, DI(f)), pfad, kslen(pfad) + 1); return 0;
+    case 0x63: return 1;
+    case 0x65:
+        if (AL(f) == 0x20) { DL(f) = gross(DL(f)); return 0; }
+        if (AL(f) == 0x21) { for (n = 0; n < CX(f); n++) dx[n] = gross(dx[n]); return 0; }
+        if (AL(f) == 0x22) { for (; *dx; dx++) *dx = gross(*dx); return 0; }
+        if (AL(f) == 1) { p = LIN(f->es, DI(f)); if (CX(f) < 41) return 1; p[0] = 1; W(p + 1) = 38; W(p + 3) = 49; W(p + 5) = 437; land(p + 7); CX(f) = 41; return 0; }
+        return 1;
+    case 0x66: if (AL(f) == 1) { BX(f) = DX(f) = 437; } return 0;
+    case 0x67:
+        w = W(PSP(cur) + 0x32); if (BX(f) <= w) return 0; if (BX(f) > 255) return 4;
+        if ((e = mhol((u16)((BX(f) + 15) >> 4), cur, &w2, 0)) != 0) return e;
+        p = LIN(w2, 0); kset(p, 0xFF, (BX(f) + 15) & ~15); kcpy(p, jft(cur), w); { u8 *q = PSP(cur); if (W(q + 0x36) != cur && (p = mfind(W(q + 0x36))) != 0) W(p + 1) = 0; W(q + 0x32) = BX(f); W(q + 0x34) = 0; W(q + 0x36) = w2; } return 0;
+    case 0x68: case 0x6A: if (!(s = hsft(BX(f)))) return 6; if (!s->art) { u8 a = s->neu; e = fat_close(s); (void)a; return e; } return 0;
+    case 0x69: if (AL(f)) return 1; d = lwnr(BL(f)); if ((e = drv_bereit(d)) != 0) return e; W(dx) = 0; D(dx + 2) = drv[d].serial; kcpy(dx + 6, "NO NAME    ", 11); kcpy(dx + 17, drv[d].ft == 12 ? "FAT12   " : drv[d].ft == 16 ? "FAT16   " : "FAT32   ", 8); return 0;
+    case 0x6C: {
+        char *z = (char *)LIN(f->ds, SI(f)); u8 m = BL(f), a = (u8)(CX(f) & 0x27); w = DX(f); e = oeffnen(f, z, 0, m, 0);
+        if (!e) { if ((w & 15) == 1) { CX(f) = 1; return 0; } hzu(AX(f)); if (!(w & 15)) return 80; e = oeffnen(f, z, 1, m, a); if (!e) CX(f) = 3; return e; }
+        if (e != 2 || !(w & 0x10)) return e; e = oeffnen(f, z, 1, m, a); if (!e) CX(f) = 2; return e; }
+    case 0x71: AX(f) = 0x7100; setcf(f, 1); return -2;
+    case 0x73:
+        if (AL(f) == 3) {
+            DRV *v; if ((e = fat_pfad((char *)dx, pfad)) != 0) return e; if (netzlw(pfad[0] - 'A')) return 1; if ((e = drv_bereit(pfad[0] - 'A')) != 0) return e; v = &drv[pfad[0] - 'A'];
+            p = LIN(f->es, DI(f)); kset(p, 0, 44); W(p) = 44; D(p + 4) = v->spc; D(p + 8) = 512; D(p + 12) = D(p + 28) = fat_frei(pfad[0] - 'A'); D(p + 16) = D(p + 32) = v->ncl; D(p + 20) = D(p + 12) * v->spc; D(p + 24) = v->ncl * v->spc; return 0;
+        }
+        if (AL(f) == 2) { d = lwnr(DL(f)); if (netzlw(d)) return 15; if (CX(f) < 63) return 24; if ((e = drv_bereit(d)) != 0) return e; p = LIN(f->es, DI(f)); W(p) = 61; dpb_bau(d, p + 2); return 0; }
+        if (AL(f) == 4) { d = lwnr(DL(f)); if (d >= ndrv) return 15; fat_flush(d); fat_weg(d); drv[d].da = 0; return 0; }
+        if (AL(f) == 5) { d = lwnr(DL(f)); if (CX(f) != 0xFFFF) return 1; if ((e = drv_bereit(d)) != 0 && !drv[d].spt) return e; return absolut(d, LIN(f->ds, BX(f)), SI(f) & 1); }
+        AX(f) = 0x7300; setcf(f, 1); return -2;
+    }
+    if (AH(f) == 0x1F || AH(f) == 0x32) {
+        d = AH(f) == 0x1F ? aktlw : lwnr(DL(f)); AL(f) = 0xFF; if (d >= ndrv || netzlw(d) || drv_bereit(d)) return -2;
+        dpb_bau(d, (u8 *)DPBB); f->ds = DPBB >> 4; BX(f) = DPBB & 15; AL(f) = 0; return -2; }
+    if (AH(f) >= 0x0F && AH(f) <= 0x28) { AL(f) = 0xFF; return -2; }
+    kprintf("K32: INT 21h AX=%x fehlt (PSP %x)\n", AX(f), cur); return 1;
+}
+
+void int21(FRAME *f)
+{
+    int e, w, neu = 0; FRAME r; u8 *indos = (u8 *)INDOS;
+    for (;;) {
+        letztlw = -1; w = AH(f) == 0x40 || AH(f) == 0x3C || AH(f) == 0x39 || AH(f) == 0x41 || AH(f) == 0x56;
+        e = tu21(f);
+        if (e == 34 && !neu && AH(f) != 0x3E && AH(f) != 0x3F && AH(f) != 0x40 && AH(f) != 0x68 && AH(f) != 0x6A) { neu = 1; continue; }   /* andere Diskette, der Name gilt auch dort */
+        if (e < 19 || e > 31 || KRIT || letztlw == -2) break;   /* Netzlaufwerke melden selbst */
+        /* Geraetefehler: INT 24h fragen. RD2 merkt sich dort die Nummer und antwortet mit "Fehler melden" */
+        fclr(&r); r.eax = 0x3800 | (w ? 0x100 : 0) | (letztlw < 0 ? 0 : letztlw); r.edi = e - 19; r.ebp = SYSV >> 4; r.esi = (SYSV & 15) + 0x22;
+        r.ds = f->ds; r.es = f->es; KRIT = 1; w = *indos; *indos = 0; v86_int(0x24, &r); *indos = (u8)w; KRIT = 0;
+        if (AL(&r) == 1) continue;
+        if (AL(&r) == 2) { beenden(f, 0, 2, 0); return; }
+        break;
+    }
+    if (AH(f) == 0x3E && e >= 19 && e <= 31) { nurfrei = 1; hzu(BX(f)); nurfrei = 0; }   /* nicht wiederholt: das Handle ist trotzdem zu */
+    if (e > 0) { lasterr = (u16)e; AX(f) = (u16)e; setcf(f, 1); } else if (!e) setcf(f, 0);
+}
+int dos_hol(u16 par, u16 *seg, u16 *gr) { return mhol(par, cur, seg, gr); }
+int dos_frei(u16 seg) { u8 *p = mfind(seg); if (!p) return 9; W(p + 1) = 0; return msammeln(); }
+int dos_gr(u16 seg, u16 par, u16 *gr) { return mgroesse(seg, par, gr); }
+u16 dos_psp(void) { return cur; }
+void int20(FRAME *f) { beenden(f, 0, 0, 0); }
+void int27(FRAME *f) { beenden(f, 0, 3, (u16)((DX(f) + 15UL) >> 4)); }
+void int2526(FRAME *f, int wr)
+{
+    u8 pk[10], *p = LIN(f->ds, BX(f)); int d = AL(f), e;
+    if (CX(f) != 0xFFFF) { D(pk) = DX(f); W(pk + 4) = CX(f); W(pk + 6) = BX(f); W(pk + 8) = (u16)f->ds; p = pk; }
+    e = d >= ndrv ? 15 : drv_bereit(d); if (e == 26) e = 0;   /* unformatiert darf roh gelesen werden */
+    if (!e) e = absolut(d, p, wr);
+    if (e) { AX(f) = (u16)(e == 19 ? 0x0300 : e == 21 ? 0x8002 : e == 15 ? 0x0101 : 0x0408); f->fl |= F_CF; } else { AX(f) = 0; f->fl &= ~(u32)F_CF; }
+}
+void int2f(FRAME *f)
+{
+    if (AH(f) == 0xD7) { kdrv_api(f); return; }
+    switch (AX(f)) {
+    case 0x4300: if (!ohnexms) AL(f) = 0x80; break;
+    case 0x4310: f->es = STUBS >> 4; BX(f) = 0x80; break;
+    case 0x1687: if (!ohnexms) dpmi_melden(f); break;
+    case 0x1680: v86_wait(); AL(f) = 0; break;    /* wartet und stellt den Interrupt gleich zu */
+    case 0x4A01: case 0x4A02: BX(f) = 0; f->es = 0xFFFF; DI(f) = 0xFFFF; break;   /* HMA gehoert keinem DOS */
+    }                                             /* alles andere unveraendert zurueck = nicht vorhanden */
+}
+void landruf(FRAME *f) { AL(f) = gross(AL(f)); }
+
+/* ---- Start: CONFIG.SYS, dann ein Programm nach dem anderen ---- */
+static u8 cfg[4097]; static u32 cp; static int shell; static char shz[160]; static u8 *envp; static u32 envn;
+static int gleich(const char *a, const char *b) { while (*b) { if (gross(*a) != (u8)*b) return 0; a++; b++; } return 1; }
+static int starte(FRAME *f, char *z)              /* Zeile "PFAD PARAMETER" */
+{
+    static u8 pb[22]; char *a = z; u8 *q = LIN(wurzel, 0x100), c; u32 n; int e;
+    while (*a && *a != ' ' && *a != 9 && *a != '/') a++;
+    c = *a; *a = 0; kcpy(pfad2, z, kslen(z) + 1); *a = c;
+    n = kslen(a); if (n > 126) n = 126;
+    q[0] = (u8)n; kcpy(q + 1, a, n); q[n + 1] = 13;
+    kset(pb, 0, 22); W(pb + 2) = 0x100; W(pb + 4) = wurzel; W(pb + 6) = W(pb + 10) = 0x5C; W(pb + 8) = W(pb + 12) = wurzel;
+    kprintf("K32: starte %s%s\n", pfad2, a);
+    e = ausfuehren(f, pfad2, pb, 0);
+    if (e != -1) { kprintf("K32: %s: Fehler %d\n", pfad2, e); sagen("RD2-Kern: "); sagen(pfad2); sagen(" startet nicht\n"); }
+    return e;
+}
+static void geraetezeile(char *z)                 /* DEVICE=NAME.K32: Kerntreiber. DOS-Treiber (.SYS) laedt dieser Kern noch nicht */
+{
+    u32 i; int e; while (*z && *z != '=') z++; if (*z) z++; while (*z == ' ') z++;
+    for (i = 0; z[i] && z[i] != ' ' && z[i] != 9; i++) ;
+    if (i > 4 && gleich(z + i - 4, ".K32")) { if ((e = kdrv_lade(z)) != 0) { kprintf("K32: %s: Fehler %d\n", z, e); sagen("RD2-Kern: Treiber nicht geladen: "); sagen(z); sagen("\n"); } }
+    else kprintf("K32: nicht geladen: %s\n", z);
+}
+void dos_next(FRAME *f)
+{
+    char *z; static const char *leer = " \t"; (void)leer;
+    cur = wurzel; f->ss = wurzel; f->esp = 0x3FA;
+    W(LIN(wurzel, 0x3FA)) = S_NEXT * 4; W(LIN(wurzel, 0x3FC)) = STUBS >> 4; W(LIN(wurzel, 0x3FE)) = 0x3202;
+    if (retcode) kprintf("K32: Ende mit %x\n", retcode);
+    while (cfg[cp]) {
+        z = (char *)cfg + cp; while (cfg[cp] && cfg[cp] != 10 && cfg[cp] != 13) cp++;
+        while (cfg[cp] == 10 || cfg[cp] == 13) cfg[cp++] = 0;
+        while (*z == ' ' || *z == 9 || *z == '!' || *z == '?' || *z >= '0' && *z <= '9') z++;
+        if (gleich(z, "SET ")) { u32 n; z += 4; n = kslen(z) + 1; if (envn + n < 1000) { kcpy(envp + envn, z, n); envn += n; envp[envn] = 0; } continue; }
+        if (gleich(z, "RDKERN=NOXMS")) { ohnexms = 1; continue; }
+        if (!gleich(z, "INSTALL") && !gleich(z, "SHELL")) { if (gleich(z, "DEVICE")) geraetezeile(z); continue; }
+        { int sh = gleich(z, "SHELL"); while (*z && *z != '=') z++; if (*z) z++; while (*z == ' ') z++;
+          if (sh) { if (kslen(z) < sizeof shz) kcpy(shz, z, kslen(z) + 1); continue; } }
+        if (starte(f, z) == -1) return;
+    }
+    if (shell++) { sagen("\nDie Oberflaeche ist beendet. Taste startet neu.\n"); while (cda()) cein(); cein(); W(0x472) = 0x1234; for (;;) { k_outb(0x64, 0xFE); k_idle(); } }
+    if (!shz[0]) { DENT t; kcpy(shz, "C:\\RD2\\RD2.EXE /P", 19); shz[0] = (char)('A' + bootdrv); fat_pfad("\\RD2\\RD2.EXE", pfad); if (fat_such(pfad, &t)) { kcpy(shz, "C:\\COMMAND.COM /P", 18); shz[0] = (char)('A' + bootdrv); } }
+    { static char s2[160]; kcpy(s2, shz, sizeof s2); if (starte(f, s2) == -1) return; }
+    sagen("Keine Oberflaeche gefunden (SHELL= in CONFIG.SYS). Diskette wechseln, Taste druecken.\n"); cein(); shell = 0;
+    f->cs = STUBS >> 4; f->eip = S_NEXT * 4; f->fl = F_VM | 0x3202;
+}
+void dos_init(void)
+{
+    u8 *s = (u8 *)SYSV, *m = MB(MCB0); int i;
+    kset(SDA, 0, 0x7A0); kset(CDS(0), 0, 26 * 88);
+    m[0] = 'Z'; W(m + 1) = 0; W(m + 3) = (u16)(ki.conv * 64 - MCB0 - 1); kset(m + 5, 0, 11);
+    W(s - 2) = MCB0; D(s) = D(s + 4) = D(s + 8) = 0xFFFFFFFFUL; W(s + 0x10) = 512; D(s + 0x12) = D(s + 0x16) = D(s + 0x1A) = 0xFFFFFFFFUL;
+    s[0x21] = 26; D(s + 0x22) = 0xFFFFFFFFUL; W(s + 0x26) = 0x8004; W(s + 0x28) = W(s + 0x2A) = 0x60; kcpy(s + 0x2C, "NUL     ", 8);
+    uhr_init(); lw_suchen(); s[0x20] = (u8)ndrv; aktlw = (u8)bootdrv; D(s + 0x16) = (u32)(CDSB >> 4) << 16;
+    for (i = 0; i < 26; i++) { u8 *c = CDS(i); c[0] = (u8)('A' + i); c[1] = ':'; c[2] = '\\'; W(c + 67) = (u16)(i < ndrv ? 0x4000 : 0); D(c + 69) = D(c + 73) = 0xFFFFFFFFUL; W(c + 79) = 2; }
+    for (i = 0; i < 3; i++) { sft[i].ref = 1; sft[i].mode = 2; sft[i].art = (u8)(i ? i == 1 ? 3 : 4 : 1); }
+    mhol(0x50, 0, &wurzel, 0); W(mfind(wurzel) + 1) = wurzel; pspneu(wurzel, (u16)(wurzel + 0x50), 0); W(PSP(wurzel) + 0x16) = wurzel;
+    { u8 *j = jft(wurzel); j[0] = j[1] = j[2] = 0; j[3] = 1; j[4] = 2; sft[0].ref = 3; }
+    cur = wurzel; dtas = wurzel; dtao = 0x80;
+    { u16 e; mhol(64, wurzel, &e, 0); envp = LIN(e, 0); kset(envp, 0, 1024); kcpy(envp, "PATH=.", 7); envn = 7; W(PSP(wurzel) + 0x2C) = e; }
+}
+void dos_start(void)
+{
+    FRAME f; SFT *s = sfrei(); u32 g = 0; int e;
+    s->mode = 0; e = fat_pfad("\\FDCONFIG.SYS", pfad); if (!e) e = fat_open(pfad, s);
+    if (e) { fat_pfad("\\CONFIG.SYS", pfad); e = fat_open(pfad, s); }
+    if (!e) { s->ref = 1; fat_read(s, cfg, 4096, &g); szu(s); } else kprintf("K32: CONFIG.SYS: %d\n", e);
+    for (e = 0; e < (int)g; e++) if (cfg[e] == 26 || !cfg[e]) { cfg[e] = 0; break; }
+    fclr(&f); f.cs = STUBS >> 4; f.eip = S_NEXT * 4; f.ss = wurzel; f.esp = 0x400; f.fl = F_VM | 0x3202; f.ds = f.es = wurzel;
+    v86_go(&f);
+}

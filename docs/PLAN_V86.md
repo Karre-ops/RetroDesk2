@@ -11,6 +11,8 @@ Stand 26.11.2026, Entscheidungen Karsten:
   alle Rechner gleich; nur der Unterbau darunter wechselt.
 
 ## Ziel ohne DOS (Karsten, 24.12.2026)
+- **Umgesetzt wird es seit dem 24.12.2026 im Branch `32-Bit-System`, Beschreibung in `docs/KERN32.md`.** Der Kern dort startet den Rechner selbst
+  und stellt DOS, XMS und DPMI bereit; FreeDOS läuft nicht als Gast. Der Plan unten (RD2V aus DOS heraus) bleibt als Vorgeschichte stehen.
 - RD2 soll ab 386 ganz ohne DOS laufen und trotzdem DOS-Programme ausführen.
 - Vorschlag, noch nicht entschieden: RD2 startet selbst, FreeDOS läuft nur noch als Gast unter RD2V. Volle Verträglichkeit mit
   jedem DOS-Programm lässt sich nicht zusagen.

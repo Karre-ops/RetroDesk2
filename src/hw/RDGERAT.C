@@ -151,10 +151,12 @@ static BYTE pbyte(void)                           /* naechstes Byte der Beschrei
 static WORD pwort(void) { BYTE a = pbyte(); return (WORD)(a << 8 | pbyte()); }   /* Kennungen: hohes Byte zuerst */
 WORD msw(void);
 #pragma aux msw = ".286p" "smsw ax" value [ax]
+WORD rd2kern(void);
+#pragma aux rd2kern = "mov ax,0D700h" "int 2Fh" value [ax] modify [bx cx dx]
 static BYTE pnpbios(void)                         /* Funktion 40h: Zahl der Karten und Leseport */
 {
     static WORD ss_, sp_, ds_; static DWORD ein; BYTE FAR *p = 0; WORD s, i, r = 1; BYTE c;
-    if (msw() & 1) return 2;                      /* geschuetzter Modus: V86-Monitor */
+    if (msw() & 1 && rd2kern() != 0x5244) return 2;   /* V86-Monitor; der eigene Kern (docs/KERN32.md) reicht Anschluesse und BIOS durch */
     for (s = 0xF000; s; s++) {
         p = (BYTE FAR *)MK_FP(s, 0);
         if (p[0] != '$' || p[1] != 'P' || p[2] != 'n' || p[3] != 'P' || p[5] < 0x21) continue;

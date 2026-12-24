@@ -3,6 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 export WATCOM=${WATCOM:-/opt/ow} PATH=/opt/ow/binl64:/opt/ow/binl:$PATH INCLUDE=/opt/ow/h
+export WCC=-zld WCC386=-zld WASM=-zld   # keine Pfade des Baurechners in .OBJ und .LIB (die Bibliotheken werden ausgeliefert)
 O=out; mkdir -p $O obj
 python3 tools/apicheck.py >/dev/null
 python3 tools/mkapi.py >/dev/null
@@ -17,6 +18,7 @@ wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VOLL.obj sdk/VOLL.C
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VESA16.obj sdk/VESA16.C   # VESA fuer 16 Bit: ScreenModeVesa, ScreenPut (24.11.2026)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VOLL2D.obj sdk/VOLL2D.C   # ScreenOpen, ScreenClose (22.12.2026)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_CD.obj sdk/CD.C   # CD-Musik, Auswerfen (22.12.2026)
+python3 tools/objkurz.py obj/lib_*.obj obj/rd2start.obj
 wlib -q -n -p=16 $O/RD2.LIB obj/lib_*.obj   # Seitengroesse 16 statt 512: Bibliothek ca. 4x kleiner (SDK-Diskette, 20.11.2026)
 $W -fo=obj/notsup.obj   src/kern/NOTSUP.ASM
 $W -fpi87 -fo=obj/kasm.obj src/kern/KASM.ASM
@@ -116,6 +118,7 @@ modul src/drv/PCL.C PCL.DRV "HP PCL" 0 D   # LaserJet, DeskJet (PLAN_API 7)
 $W -fo=obj/pkt.obj src/net/PKT.ASM
 modul src/hw/RDTREIB.C RDTREIB.MOD "Treiberdienste" 0 M   # DMA, Interrupts, Zeit, PCI fuer Treiber der neuen Schnittstelle (24.12.2026)
 modul src/drv/NE2000.C NE2000.DRV "NE2000" 0 D
+modul src/drv/KNETZ.C KNETZ.DRV "KNETZ" 0 D   # Netz ueber einen Treiber des DOS-freien Kerns (docs/KERN32.md)
 modul apps/test/TREIBTST.C TREIBTST.DRV "Testtreiber" 0 D
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/RDTCP.MOD.obj src/net/RDTCP.C
 wlink option quiet format dos name $O/RDTCP.MOD file obj/rd2mod.obj,obj/RDTCP.MOD.obj,obj/pkt.obj library $O/RD2.LIB,$WATCOM/lib286/dos/clibm.lib option nodefaultlibs,stack=16,map=obj/RDTCP.MOD.map disable 1172 >/dev/null
@@ -189,7 +192,7 @@ wcc386 -bt=dos -mf -zl -zm -s -os -zq -w4 -3r -i=sdk -fo=$O/RD32PRG.OBJ sdk/RD32
 wasm -q -3 -fo=$O/RD32M0.OBJ sdk/RD32M0.ASM   # Startcode fuer 32-Bit-Module (.M32)
 python3 tools/mk32api.py sdk/RD2API.H obj/RD32API.C >/dev/null && wcc386 -bt=dos -mf -zl -zm -s -os -zq -w4 -3r -i=sdk -fo=$O/RD32API.OBJ obj/RD32API.C   # Stufe 4b: alle einfachen API-Funktionen
 wcc -0 -mm -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=$O/RD32STUB.OBJ sdk/RD32STUB.C
-wcc386 -bt=dos -mf -zl -zm -s -os -fpc -zq -w4 -3r -i=sdk -fo=$O/RD32C.OBJ sdk/RD32C.C && rm -f $O/RD32C.LIB && wlib -q -n $O/RD32C.LIB +$O/RD32C.OBJ   # C-Laufzeit fuer RD2/32 (string, stdlib, stdio, printf, time)
+wcc386 -bt=dos -mf -zl -zm -s -os -fpc -zq -w4 -3r -i=sdk -fo=$O/RD32C.OBJ sdk/RD32C.C && python3 tools/objkurz.py $O/RD32*.OBJ && rm -f $O/RD32C.LIB && wlib -q -n $O/RD32C.LIB +$O/RD32C.OBJ   # C-Laufzeit fuer RD2/32 (string, stdlib, stdio, printf, time)
 app32() {   # $1 Quelle  $2 EXE  $3 Anzeigename: 32-Bit-Bild (raw) + 16-Bit-Vorspann + .RC (BEDARF CPU 386); C-Laufzeit: sdk/rd32c vor Watcoms Headern, Gleitkomma -fpc
   local b=obj/$2; wcc386 -bt=dos -mf -zl -s -os -fpc -zq -w4 -3r $APP32INC -i=sdk/rd32c -i=sdk -fo=$b.o32 $1
   wlink option quiet format raw bin name $b.b32 option offset=0 file $O/RD32C0.OBJ,$b.o32$APP32OBJ,$O/RD32LIB.OBJ,$O/RD32PRG.OBJ,$O/RD32API.OBJ library $O/RD32C.LIB,$WATCOM/lib386/math3r.lib,$WATCOM/lib386/dos/clib3r.lib option nodefaultlibs,eliminate,start=rd32_kopf,map=$b.b32map 2>&1 | grep -v "W1014\|W1023" || true
@@ -217,7 +220,7 @@ mod32() {   # $1 Quelle  $2 .M32  $3 Exporte (Komma): 32-Bit-Modul, RD32M0 zuers
 mod32 apps/test32/TESTM32.C TESTM32.M32 Addiere,Zaehler,Text,Ticks,Speicher,Fenster
 # RD3D (docs/RD3D.md, 23.12.2026): Kern und Treiber als 32-Bit-Module, im Programm nur LIB.C und MATHE.C
 wcc386 -bt=dos -mf -zl -zm -s -os -fpc -zq -w4 -3r -i=sdk/rd32c -i=sdk -i=src/rd3d -fo=obj/r3lib.o32 src/rd3d/LIB.C && wcc386 -bt=dos -mf -zl -zm -s -os -fpc -zq -w4 -3r -i=sdk/rd32c -i=sdk -i=src/rd3d -fo=obj/r3mathe.o32 src/rd3d/MATHE.C || exit 1
-rm -f $O/RD3D.LIB; cp obj/r3lib.o32 obj/r3lib.obj; cp obj/r3mathe.o32 obj/r3mathe.obj; wlib -q -n $O/RD3D.LIB +obj/r3lib.obj +obj/r3mathe.obj || exit 1   # fuer das SDK
+rm -f $O/RD3D.LIB; cp obj/r3lib.o32 obj/r3lib.obj; cp obj/r3mathe.o32 obj/r3mathe.obj; python3 tools/objkurz.py obj/r3lib.obj obj/r3mathe.obj; wlib -q -n $O/RD3D.LIB +obj/r3lib.obj +obj/r3mathe.obj || exit 1   # fuer das SDK
 r3mod() {   # $1 Quelle  $2 Ausgabe  $3 Export  $4 weitere Objekte
   wcc386 -bt=dos -mf -zl -s -otex ${FP:--fpc} -zq -w4 -3r -i=sdk/rd32c -i=sdk -i=src/rd3d -fo=obj/$2.o32 $1 || exit 1
   python3 tools/rd32mod.py $O/$2 $3 $O/RD32M0.OBJ,obj/$2.o32$4,$O/RD32LIB.OBJ,$O/RD32API.OBJ $O/RD32C.LIB,$WATCOM/lib386/${FP:+math387r.lib,$WATCOM/lib386/}math3r.lib,$WATCOM/lib386/dos/clib3r.lib >/dev/null || exit 1
@@ -268,5 +271,6 @@ wcc -0 -ms -os -s -zq -w4 -bt=dos -fo=obj/rd2setup.obj src/setup/RD2SETUP.C
 wlink option quiet system dos name $O/RD2SETUP.EXE file obj/rd2setup.obj,obj/setasm.obj option map=obj/rd2setup.map >/dev/null
 # G12-Test: LEER.EXE mit Mindestzuteilung FFFFh (Bild + minalloc laeuft ueber 64K Paragraphen), muss RD_ERR_FORMAT liefern
 python3 -c "import sys; d=bytearray(open('$O/LEER.EXE','rb').read()); d[10:12]=b'\xff\xff'; open('$O/UEBER.EXE','wb').write(d)"
+bash tools/mkk32.sh >/dev/null   # DOS-freier 32-Bit-Kern RDKERN.SYS und seine Treiber *.K32 (docs/KERN32.md)
 python3 tools/mktlst.py $O   # Liste der Treiber fuer Setup und Hardwareverwaltung (21.12.2026)
 python3 tools/budget.py $O ${1:+$1}

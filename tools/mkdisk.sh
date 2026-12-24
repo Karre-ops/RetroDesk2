@@ -17,8 +17,10 @@ PY
 T=obj/disk.tmp.$$; trap 'rm -rf "$T"' EXIT   # je Aufruf eigener Ordner: Tests laufen gleichzeitig
 python3 -c "import shutil; shutil.rmtree('$T', True)"; mkdir -p $T
 mcopy -i $SRC ::/KERNEL.SYS $T/; mcopy -i $SRC ::/FREEDOS/BIN/COMMAND.COM $T/; mcopy -i $SRC ::/FREEDOS/BIN/FDAPM.COM $T/
+[ -z "$KERN32" ] || cp out/RDKERN.SYS $T/KERNEL.SYS   # KERN32=1: DOS-freier Kern statt FreeDOS (docs/KERN32.md)
 mcopy -i $IMG $T/KERNEL.SYS $T/COMMAND.COM ::/
 if [ -n "$SHELLZEILE" ]; then printf '%s\r\n' "$SHELLZEILE" > $T/CONFIG.SYS; else printf 'SHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS; fi
+[ "$KERN32" != NOXMS ] || printf 'RDKERN=NOXMS\r\n' >> $T/CONFIG.SYS   # Rechner ohne XMS und DPMI nachstellen
 sed 's/$/\r/' $AE > $T/AUTOEXEC.BAT
 mcopy -i $IMG $T/CONFIG.SYS $T/AUTOEXEC.BAT $T/FDAPM.COM ::/
 mmd -i $IMG ::/RD2
@@ -37,7 +39,7 @@ if [ -z "$NUR" ]; then   # Vorgabe: Systemdateien (S) + alle in AUTOEXEC/SHELL g
   case " $NUR " in *" RDDATEI.EXE "*) NUR="$NUR RDZIEH.MOD";; esac
   case " $NUR " in *" PING.EXE "*) NUR="$NUR PONG.EXE RECHNE.EXE MEMTEST.EXE";; esac
 fi
-for f in out/*.EXE out/*.MOD out/*.DRV out/*.FNT out/*.LNG out/*.BIN out/*.RDB out/*.HLP out/*.COM out/*.KBD; do [ -f "$f" ] || continue; if [ -n "$NUR" ]; then case " $NUR " in *" ${f##*/} "*) ;; *) continue;; esac; fi; [ "${f##*/}" = RD2SETUP.EXE ] && [ -z "$SETUP" ] && continue; [ "${f##*/}" = INSTALL.EXE ] && [ -z "$SETUP" ] && continue; mcopy -i $IMG "$f" ::/RD2/ 2>/dev/null || { [ -z "$FMT" ] || echo "mkdisk: FEHLER ${f##*/} passt nicht auf $IMG" | tee -a obj/mkdisk_fehler.txt >&2; VOLL=1; }; done   # RD2SETUP und INSTALL nur, wenn SETUP=1 (sonst fragt der erste Start; Platz auf der 360-KB-Testdiskette)
+for f in out/*.EXE out/*.MOD out/*.DRV out/*.FNT out/*.LNG out/*.BIN out/*.RDB out/*.HLP out/*.COM out/*.KBD out/*.K32; do [ -f "$f" ] || continue; if [ -n "$NUR" ]; then case " $NUR " in *" ${f##*/} "*) ;; *) continue;; esac; fi; [ "${f##*/}" = RD2SETUP.EXE ] && [ -z "$SETUP" ] && continue; [ "${f##*/}" = INSTALL.EXE ] && [ -z "$SETUP" ] && continue; mcopy -i $IMG "$f" ::/RD2/ 2>/dev/null || { [ -z "$FMT" ] || echo "mkdisk: FEHLER ${f##*/} passt nicht auf $IMG" | tee -a obj/mkdisk_fehler.txt >&2; VOLL=1; }; done   # RD2SETUP und INSTALL nur, wenn SETUP=1 (sonst fragt der erste Start; Platz auf der 360-KB-Testdiskette)
 python3 -c "import shutil; shutil.rmtree('$T', True)"
 if [ -n "$VOLL" ] && [ -z "$FMT" ]; then   # FreeDOS-Testkern + COMMAND.COM (131 KB) sind groesser als DOS 5: Testdiskette dann 720 KB
     echo "mkdisk: $IMG passt nicht auf 360 KB, baue sie in 720 KB (echte Systemdiskette mit DOS 5 prueft tools/budget.py)" >&2
