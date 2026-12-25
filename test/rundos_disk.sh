@@ -4,6 +4,7 @@
 # DOSTEST erkennt den zweiten Lauf an seiner Marke und ruft RunDos nochmal (jetzt unter dem
 # Rest: Eintrag dort, RD endet mit 0D5h). Im dritten Lauf endet RD normal.
 cd "$(dirname "$0")/.."
+[ -z "$KERN32" ] || export KERN32=NOXMS   # DOS-freier Kern: geprueft wird ein Rechner ohne XMS (docs/KERN32.md)
 IMG=obj/rdisk720.img; F=0
 cat > obj/ae_rdisk.txt <<'AE'
 @echo off

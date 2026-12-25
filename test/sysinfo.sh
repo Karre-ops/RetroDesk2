@@ -6,6 +6,7 @@
 #    XB1.EXE (BEDARF passt), XB3.EXE (3D BESCHLEUNIGER: fuer die Rage 128 hat RD2 keinen Treiber), XB2.EXE (Farben, XMS, Klang MIDI, RAM fehlen), LEER.EXE und eine .COM (ohne BEDARF).
 # 3. Shell: XB2.EXE im Ordner starten -> Meldung, kein Start; XB1.EXE startet.
 cd "$(dirname "$0")/.."
+[ -z "$KERN32" ] || export KERN32=NOXMS   # DOS-freier Kern: geprueft wird ein Rechner ohne XMS (docs/KERN32.md)
 IMG=obj/sysinfo.img; SER=obj/sysinfo_com1.txt; SOCK=/tmp/qmon_sysinfo.sock; F=0
 Q="python3 test/qemu/qmon.py"; export QMON=$SOCK
 pruef() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }

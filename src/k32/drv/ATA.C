@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2K32.H"
 static const KDIENST *d;
-typedef struct { u32 io, st; u8 sl, lba, l48, multi, b32; u32 sekt, zyl, koe, spt; } GER;
+typedef struct { u32 io, st; u8 sl, lba, l48, multi, b32, cache; u32 sekt, zyl, koe, spt; } GER;
 static GER g[4]; static u16 id[256];
 static void kurz(GER *x) { kd_in8(x->st); kd_in8(x->st); kd_in8(x->st); kd_in8(x->st); }   /* 400 ns */
 static int warte(GER *x, u8 m, u8 soll, u32 ms)   /* 0 = ok, 1 = Fehlerbit, 2 = Zeit um */
@@ -65,6 +65,13 @@ static int lauf(GER *x, u32 lba, u32 n, u8 *p, int wr)
 }
 static int __cdecl lesen(void *x, u32 lba, u32 n, void *z) { return lauf((GER *)x, lba, n, (u8 *)z, 0); }
 static int __cdecl schreiben(void *x, u32 lba, u32 n, const void *q) { return lauf((GER *)x, lba, n, (u8 *)q, 1); }
+static int __cdecl leeren(void *g_)               /* FLUSH CACHE; darf nach der Norm 30 s dauern */
+{
+    GER *x = (GER *)g_; int w, e = 0; if (!x->cache) return 1;
+    kd_out8(x->st, 2); waehle(x, (u8)(x->lba ? 0xE0 : 0xA0)); if (warte(x, 0, 0, 5000) == 2) return 0x80;
+    kd_out8(x->io + 7, 0xE7); kurz(x); if ((w = warte(x, 0, 0, 30000)) != 0) e = fehler(x, w);
+    kd_in8(x->io + 7); kd_out8(x->st, 0); return e;
+}
 static int pruefe_(GER *x)                        /* IDENTIFY; 1 = Festplatte */
 {
     int w; u32 i;
@@ -75,7 +82,7 @@ static int pruefe_(GER *x)                        /* IDENTIFY; 1 = Festplatte */
     w = warte(x, 8, 8, 1000); if (w) return 0;   /* CD-Laufwerke lehnen EC ab */
     kd_ins16(x->io, id, 256); if (id[0] & 0x8000 || id[0] == 0x848A && 0) return 0;
     x->zyl = id[1]; x->koe = id[3]; x->spt = id[6]; if (id[53] & 1 && id[55] && id[56]) { x->zyl = id[54]; x->koe = id[55]; x->spt = id[56]; }
-    x->lba = (u8)((id[49] & 0x200) != 0); x->l48 = (u8)((id[83] & 0xC400) == 0x4400);
+    x->lba = (u8)((id[49] & 0x200) != 0); x->l48 = (u8)((id[83] & 0xC400) == 0x4400); x->cache = (u8)((id[83] & 0xD000) == 0x5000);
     x->sekt = x->lba ? id[60] | (u32)id[61] << 16 : x->zyl * x->koe * x->spt;
     if (x->l48) x->sekt = id[102] || id[103] ? 0xFFFFFFFFUL : id[100] | (u32)id[101] << 16;
     if (!x->sekt || !x->lba && (!x->koe || !x->spt)) return 0;
@@ -101,10 +108,10 @@ int __cdecl TreiberStart(const KDIENST *k, const char *z)
         for (j = 0; z[j]; j++) if (z[j] == '/' && z[j + 1] == '1') x->b32 = 0;   /* /16: nur 16 Bit */
         if (!pruefe(x)) continue;
         for (j = 0; j < sizeof p; j++) ((u8 *)&p)[j] = 0;
-        p.groesse = sizeof p; p.g = x; p.sektoren = x->sekt; p.lesen = lesen; p.schreiben = schreiben;
+        p.groesse = sizeof p; p.g = x; p.sektoren = x->sekt; p.lesen = lesen; p.schreiben = schreiben; p.leeren = leeren;
         for (j = 0; s[j]; j++) p.name[j] = s[j]; p.name[j++] = ' '; p.name[j++] = (char)('0' + i);
         { u32 m = id[47]; int da = k->platte(&p) >= 0; if (da) { bloecke(x, m); n++; } else x->sekt = 0;
-          k->melde("ATA: %d: %u Sektoren, %s, %u je Block, %u Bit%s\n", i, p.sektoren, x->l48 ? "LBA48" : x->lba ? "LBA" : "CHS", (u32)x->multi, x->b32 ? 32UL : 16UL, da ? "" : ", bleibt beim BIOS"); }
+          k->melde("ATA: %d: %u Sektoren, %s, %u je Block, %u Bit%s%s\n", i, p.sektoren, x->l48 ? "LBA48" : x->lba ? "LBA" : "CHS", (u32)x->multi, x->b32 ? 32UL : 16UL, x->cache ? "" : ", Schreibcache nicht leerbar", da ? "" : ", bleibt beim BIOS"); }
     }
     return n ? 0 : 2;
 }

@@ -61,7 +61,8 @@ for v in 1 2; do K=$([ $v = 1 ] && echo vga || echo cga)
 done
 wait $QP; kill $HP 2>/dev/null; wait $HP 2>/dev/null
 ok "A: beide Laeufe bis Ende, Speicher vollstaendig zurueck" "[ \$(grep -c 'DATEI: Ende' $SER) = 2 ] && [ \$(grep -c 'Speicher vollstaendig zurueck' $SER) = 2 ]"
-ok "A: nur 512 KB: unter 350 KB frei fuer RD2" "[ \$((16#\$(tr -d '\r' < $SER | grep 'RD2: Speicher frei' | tail -1 | sed 's/.*0x//'))) -lt 358400 ]"
+GR=350; [ -z "$KERN32" ] || GR=440   # der DOS-freie Kern belegt unten weniger; mit 640 KB waeren es 554
+ok "A: nur 512 KB: unter $GR KB frei fuer RD2" "[ \$((16#\$(tr -d '\r' < $SER | grep 'RD2: Speicher frei' | tail -1 | sed 's/.*0x//'))) -lt \$((GR * 1024)) ]"
 ok "A: 620 Dateien ganz gelesen und geordnet" "hat 'DATEI: erster D0000.DAT' && hat 'DATEI: letzter D0619.DAT'"
 ok "A: nach Groesse geordnet (kleinste zuerst, dann Name)" "tr -d '\r' < $SER | grep -B1 'Sortierung 2' | grep -q 'letzter D0591.DAT'"
 ok "A: FTP angemeldet, /pub, langer Name" "hat 'DATEI: letzter ein sehr langer Dateiname.txt'"

@@ -4,6 +4,7 @@
 # danach endet RD; der Rest zeigt "RetroDesk ist beendet", nach einer Taste startet RD wieder.
 # /P ist noetig: der FreeDOS-Kern traegt bei der Shell nicht sich selbst als Eltern ein (MS-DOS schon).
 cd "$(dirname "$0")/.."
+[ -z "$KERN32" ] || export KERN32=NOXMS   # DOS-freier Kern: geprueft wird ein Rechner ohne XMS (docs/KERN32.md)
 F=0
 for lauf in "/P"; do
   IMG=obj/shell720.img; SER=obj/com1_shell.txt; rm -f $SER /tmp/qmon_s.sock

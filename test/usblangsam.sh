@@ -7,6 +7,7 @@
 # Die vier Controller laufen gleichzeitig, sonst reichen die 6 Minuten in voll.sh nicht.
 # Aufruf: test/usblangsam.sh [Controller ...]   (ca. 3 min)
 cd "$(dirname "$0")/.."
+KERN=src/disk/fdkern/KERNEL.SYS; UT=RDUSB.SYS; [ -z "$KERN32" ] || { KERN=out/RDKERN.SYS; UT=USB.K32; }   # KERN32=1: DOS-freier Kern mit USB.K32 (docs/KERN32.md)
 B=obj/usbl; mkdir -p $B
 LISTE=${*:-piix3-usb-uhci pci-ohci usb-ehci qemu-xhci}
 # ---- gemeinsame Bilder ----
@@ -16,11 +17,11 @@ stick() {   # $1 Bild, $2 Inhalt von EINS.TXT
 }
 python3 -c "open('$B/gross.bin', 'wb').write(bytes((i * 7 + i // 512) & 255 for i in range(20480)))"
 stick $B/stick1.img 'HALLO VOM STICK'; stick $B/stick2.img 'ZWEITER STICK'
-printf 'DEVICE=A:\\RDUSB.SYS\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P /F\r\n' > $B/CONFIG.SYS   # /F: "Fehler" statt Rueckfrage
+printf 'DEVICE=A:\\'$UT'\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P /F\r\n' > $B/CONFIG.SYS   # /F: "Fehler" statt Rueckfrage
 disk() {   # $1 Name, $2 AUTOEXEC
   printf "@echo off\n$2echo ENDE\n" > $B/ae.txt
   FMT=720 NUR="RD2.EXE" bash tools/mkdisk.sh $B/$1.img $B/ae.txt >/dev/null 2>&1
-  mcopy -o -i $B/$1.img $B/CONFIG.SYS src/disk/fdkern/KERNEL.SYS src/disk/freecom/COMMAND.COM out/RDUSB.SYS obj/USBSCAN.COM obj/WARTE.COM ::/ || { echo "FEHLER Diskette $1"; exit 1; }
+  mcopy -o -i $B/$1.img $B/CONFIG.SYS src/disk/freecom/COMMAND.COM out/$UT obj/USBSCAN.COM obj/WARTE.COM ::/ && mcopy -o -i $B/$1.img $KERN ::/KERNEL.SYS || { echo "FEHLER Diskette $1"; exit 1; }
 }
 # Stick am Start dran: BIOS C:, RDUSB D:; erst im Betrieb angesteckt: RDUSB C:
 disk langsam 'A:\\USBSCAN.COM\ntype D:\\EINS.TXT\ncopy A:\\COMMAND.COM D:\\CMD.COM\ncopy /B D:\\GROSS.BIN A:\\G.BIN\n'
@@ -28,7 +29,7 @@ disk haengt 'A:\\USBSCAN.COM\ntype D:\\EINS.TXT\necho WARTE1\nA:\\WARTE.COM\ncop
 disk stecken 'A:\\USBSCAN.COM\necho WARTE1\nA:\\WARTE.COM\nA:\\USBSCAN.COM\ntype C:\\EINS.TXT\ncopy A:\\COMMAND.COM C:\\CMD.COM\necho WARTE2\nA:\\WARTE.COM\nA:\\USBSCAN.COM\ntype C:\\EINS.TXT\n'
 
 pruefe() {   # $1 Controller
-  local c=$1 T=$B/$1 F=0 S QP; mkdir -p $T; export QMON=/tmp/qmon_ul_$1.sock
+  local c=$1 T=$B/$1 F=0 S QP; mkdir -p $T; export QMON=${QMDIR:-/tmp}/qmon_ul_$1.sock
   ok() { echo "ok     $c: $1"; }
   fehler() { echo "FEHLER $c: $1"; F=1; echo "$S" | grep -v '^ *$' | tail -8; tail -2 $T/qemu.log; }
   Q() { timeout 30 python3 test/qemu/qmon.py "$@" 2>/dev/null; }
@@ -60,7 +61,7 @@ pruefe() {   # $1 Controller
     && ok "langsamen Stick angesteckt, beschrieben und getauscht" || fehler "langsamen Stick anstecken und tauschen"
   return $F
 }
-for c in $LISTE; do ( pruefe $c ) > $B/$c.txt 2>&1 & done; wait
+for c in $LISTE; do while [ "$(jobs -rp | wc -l)" -ge ${GLEICH:-4} ]; do wait -n; done; ( pruefe $c ) > $B/$c.txt 2>&1 & done; wait   # GLEICH: wie viele QEMU gleichzeitig
 R=0; for c in $LISTE; do cat $B/$c.txt; [ "$(grep -c '^ok' $B/$c.txt)" = 3 ] || R=1; done
 [ $R = 0 ] && echo "USBLANGSAM: alles ok" || echo "USBLANGSAM: FEHLER"
 exit $R

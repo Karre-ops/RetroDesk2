@@ -2,10 +2,11 @@
 # DOS-freier 32-Bit-Kern RDKERN.SYS (docs/KERN32.md), alles in QEMU:
 #  ata16, ata32, bios16: COMMAND.COM kopiert, haengt an, benennt um und loescht auf C: (FAT16 mit ATA.K32, FAT32 mit ATA.K32, FAT16 ueber das
 #                        BIOS); danach vergleicht der Host jede Datei und fsck.fat prueft das Dateisystem.
+#  a20:     A20 ueber den Tastaturcontroller aus- und einschalten (D1h, DDh, DFh, FDh): Kern, Tastatur und Neustart ueber FEh gehen weiter
 #  dpmi:    TAKT32.EXE ohne CWSDPMI (DPMI-Host im Kern)      klein: 2 MB Speicher: Meldung statt Absturz
 #  Ohne FALL laufen alle Faelle gleichzeitig. Die uebrigen Tests laufen mit KERN32=1 (tools/mkdisk.sh) auf demselben Kern.
 cd "$(dirname "$0")/.."
-ALLE="ata16 ata32 bios16 dpmi klein"
+ALLE="ata16 ata32 bios16 dpmi klein a20"
 if [ -z "$FALL" ]; then
   for f in $ALLE; do FALL=$f bash test/k32.sh > obj/k32_$f.log 2>&1 & done; wait
   for f in $ALLE; do echo "=== $f"; grep -E "^(ok|FEHLER|info)" obj/k32_$f.log; done
@@ -15,7 +16,11 @@ export KERN32=1; K=$FALL; IMG=obj/k32_$K.img; SER=obj/k32_${K}_com1.txt; HD=obj/
 SYS="$(awk '$4=="S"{print $1}' tools/budget.txt | grep -v "RD2SETUP\|INSTALL" | tr '\n' ' ')"
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; fi; }
 starte() { rm -f $SER; timeout ${ZEIT:-100} qemu-system-i386 -cpu pentium -m ${MB:-16} -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 "$@" -boot a -serial file:$SER >/dev/null 2>&1; S=$(tr -d '\r' < $SER); }
+heil() { ok "Protokoll des Kerns da, kein Halt, kein Absturz" 'grep -q "^K32: RD2-Kern, Start" <<< "$S" && ! grep -q "K32: HALT\|K32: ABSTURZ" <<< "$S"'; }
 case $K in
+a20)
+  export WATCOM=${WATCOM:-/opt/ow}; export PATH=$WATCOM/binl64:$WATCOM/binl:$PATH INCLUDE=$WATCOM/h; mkdir -p obj/k32_a20
+  wcl -q -bt=dos -ms -os -3 -w3 -fo=obj/k32_a20/USBFALL.OBJ -fe=obj/k32_a20/USBFALL.EXE test/k32/USBFALL.C && python3 test/k32/fall.py obj/k32_a20 a20_1 a20_2 a20_3 a20_4 || echo "FEHLER a20";;
 klein)
   echo "@echo off" > $AE; FMT=1440 NUR="$SYS" bash tools/mkdisk.sh $IMG $AE >/dev/null || exit 1; rm -f $IMG.sock
   timeout 20 qemu-system-i386 -m 2 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a -monitor unix:$IMG.sock,server,nowait >/dev/null 2>&1 &
@@ -26,7 +31,7 @@ dpmi)
   printf '@echo off\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\TAKT32.EXE\nA:\\FDAPM.COM POWEROFF\n' > $AE
   FMT=1440 NUR="$SYS TAKT32.EXE RD32.MOD" bash tools/mkdisk.sh $IMG $AE >/dev/null || exit 1; starte
   ok "32-Bit-Programm ohne DPMI-Host von aussen" 'grep -q "TAKT32: Schleife ok" <<< "$S" && grep -q "TAKT32: Ende" <<< "$S"'
-  ok "Speicher vollstaendig zurueck" 'grep -q "RD2: Speicher vollstaendig zurueck" <<< "$S"';;
+  ok "Speicher vollstaendig zurueck" 'grep -q "RD2: Speicher vollstaendig zurueck" <<< "$S"'; heil;;
 *)
   MBYTE=64; TYP=06; M=; [ $K = ata32 ] && { MBYTE=600; TYP=0C; M=-F; }
   python3 - $HD $MBYTE $TYP <<'PY'
@@ -54,7 +59,7 @@ A:\FDAPM.COM POWEROFF
 AE2
   CF='SHELL=A:\COMMAND.COM A:\ /E:512 /P'; [ $K = bios16 ] || CF=$'DEVICE=A:\\RD2\\ATA.K32\r\n'"$CF"
   SHELLZEILE="$CF" FMT=1440 NUR="$SYS ATA.K32" bash tools/mkdisk.sh $IMG $AE >/dev/null || exit 1; starte -drive file=$HD,format=raw,if=ide,index=0
-  G() { mtype -i $HD@@32256 "::$1" 2>/dev/null; }
+  heil; G() { mtype -i $HD@@32256 "::$1" 2>/dev/null; }
   [ $K = bios16 ] || { ok "ATA.K32 bedient die Platte" 'grep -q "Platte 80 laeuft ueber ATA" <<< "$S"'; grep -a "ATA" <<< "$S" | sed 's/^/info   /'; }
   F=0; n=0; for f in $SYS; do n=$((n+1)); G /KOPIE/TIEF/$f | cmp -s - out/$f || { F=1; echo "info   $f anders"; }; done; ok "$n Dateien zweimal kopiert, Inhalt gleich" '[ $F = 0 ] && [ $n -gt 5 ]'
   cat out/RD2.EXE out/SHELL.EXE out/RDGDI.MOD > obj/k32_$K.sum

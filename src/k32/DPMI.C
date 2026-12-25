@@ -23,18 +23,24 @@ typedef struct {
 } CLIENT;
 static CLIENT *cl, *kl[NCL]; static int ncl;      /* cl: laufendes Programm, kl[0..ncl-1] geschachtelt */
 static struct { u8 da, cl; u32 lin, n; } blk[NBLK + 1];   /* n in Seiten */
-static struct { u32 phys, lin, n; } phb[32]; static u32 phlin = 0x80000000UL;
+static struct { u32 phys, lin, n; u8 tr; } phb[32]; static u32 phlin = 0x80000000UL;
 static struct { u8 da, cl; u16 psel, ssel, ssel2; u32 poff, soff; u16 stk; } cb[16];
-extern u32 gdt[];
 
-#define ESD(f) zeig((u16)(f)->kes, (f)->edi)
+/* Zeiger eines Programms: der Kern prueft die Seiten selbst, denn Ring 0 darf ueberall schreiben. ESD: n Bytes ab ES:(E)DI oder Fehler 8021h */
+#define ESD(f, n) if (!(p = zeig2f((u16)(f)->kes, (f)->edi, n))) return 0x8021
+static u8 *zeig2f(u16 s, u32 off, u32 n); static u32 *pte(u32 lin, int neu);
+static u8 *da(u32 a, u32 n)                       /* gehoeren die n Bytes ab a dem Programm? Sonst 0 */
+{
+    u32 r, *t; if (!n) return (u8 *)BOUNCE; if (a < 0x110000UL && n <= 0x110000UL - a) return (u8 *)a;   /* der untere Speicher ist immer da */
+    if (a >= KBASE || n > KBASE - a) return 0; for (r = a >> 12; r <= (a + n - 1) >> 12; r++) if (!(t = pte(r << 12, 0)) || (*t & 7) != 7) return 0;
+    return (u8 *)a;
+}
 static u32 basis(u16 s)
 {
     u32 *d; if (s == SELS) return PSTUBS; if ((s & ~3) == 0x40) return 0x400; if (!cl || !(s & 4) || (s >> 3) >= NLDT) return 0;
     d = cl->ldt + (s >> 3) * 2; return d[0] >> 16 | (d[1] & 0xFF) << 16 | (d[1] & 0xFF000000UL);
 }
-static u32 grenze(u16 s) { u32 *d = cl->ldt + (s >> 3) * 2, g = (d[0] & 0xFFFF) | (d[1] & 0xF0000UL); return d[1] & 0x800000UL ? g << 12 | 0xFFF : g; }
-static u8 *zeig(u16 s, u32 off) { return (u8 *)(basis(s) + (cl->b32 ? off : off & 0xFFFF)); }
+static u32 grenze(u16 s) { u32 *d, g; if (s == SELS) return 0x3FF; d = cl->ldt + (s >> 3) * 2; g = (d[0] & 0xFFFF) | (d[1] & 0xF0000UL); return d[1] & 0x800000UL ? g << 12 | 0xFFF : g; }
 static int gut(u16 s) { return cl && (s & 4) && (s >> 3) < NLDT && cl->bel[s >> 3]; }
 static int segok(u16 s, int art)                  /* art 0 Daten, 1 Code, 2 Stapel */
 {
@@ -42,7 +48,7 @@ static int segok(u16 s, int art)                  /* art 0 Daten, 1 Code, 2 Stap
     a = cl->ldt[(s >> 3) * 2 + 1]; if (!(a & 0x8000)) return 0;
     if (art == 1) return (a & 0x800) != 0; if (art == 2) return (a & 0xA00) == 0x200; return (a & 0xA00) != 0x800;
 }
-static u16 vek(VEK *v) { if (v->sel && !segok(v->sel, 1)) v->sel = 0; return v->sel; }   /* eingehaengt und noch gueltig? DOS/4GW gibt beim Beenden den Code seines INT-31h-Behandlers frei und ruft weiter INT 31h */
+static u16 vek(VEK *v) { if (v->sel && (!segok(v->sel, 1) || v->off > grenze(v->sel))) v->sel = 0; return v->sel; }   /* eingehaengt und noch gueltig? DOS/4GW gibt beim Beenden den Code seines INT-31h-Behandlers frei und ruft weiter INT 31h */
 static void setbas(u16 s, u32 b) { u32 *d = cl->ldt + (s >> 3) * 2; d[0] = (d[0] & 0xFFFF) | b << 16; d[1] = (d[1] & 0x00FFFF00UL) | (b >> 16 & 0xFF) | (b & 0xFF000000UL); }
 static void setgr(u16 s, u32 g) { u32 *d = cl->ldt + (s >> 3) * 2; d[1] &= 0xFF70FFFFUL; if (g > 0xFFFFF) { g >>= 12; d[1] |= 0x800000UL; } d[0] = (d[0] & 0xFFFF0000UL) | (g & 0xFFFF); d[1] |= g & 0xF0000UL; }
 static u16 ldtneu(u32 n)                          /* n Selektoren hintereinander, 0 = keine */
@@ -90,17 +96,26 @@ static int blkneu(u32 bytes)                      /* 0 = kein Speicher */
     }
     k_flush(); return id;
 }
-static u32 abbild(u32 phys, u32 len)              /* Geraetespeicher; gleiche Abbildung wird wieder benutzt; 0 = Fehler */
+/* Geraetespeicher; gleiche Abbildung wird wieder benutzt; 0 = Fehler. tr: fuer einen Treiber, dann ohne Benutzerbit. Programme bekommen Karten,
+ * aber weder Hauptspeicher (Kern, Treiber, fremde Bloecke) noch Seiten, die ein Treiber abgebildet hat */
+static u32 abbild(u32 phys, u32 len, int tr)
 {
-    u32 a = phys & ~4095UL, n = ((phys & 4095) + len + 4095) >> 12, i, *t; int k;
+    u32 a = phys & ~4095UL, s = phys >> 12, z = (phys + len - 1) >> 12, n = z - s + 1, i, q, *t; int k;   /* s bis z: Seitennummern, denn das Ende kann genau bei 4 GB liegen */
     if (phys + len <= 0x110000UL && phys + len >= phys) return phys;
-    for (k = 0; k < 32 && phb[k].n; k++) if (a >= phb[k].phys && a + (n << 12) <= phb[k].phys + (phb[k].n << 12)) return phb[k].lin + (phys - phb[k].phys);
+    if (!len || phys + len - 1 < phys || !tr && a < ramende) return 0;
+    for (k = 0; k < 32 && phb[k].n; k++) if (q = phb[k].phys >> 12, !tr && phb[k].tr) { if (s < q + phb[k].n && q <= z) return 0; }
+        else if (phb[k].tr == tr && s >= q && z < q + phb[k].n) return phb[k].lin + (phys - phb[k].phys);
     if (k == 32 || !n || n > 0x20000 || phlin + (n << 12) > 0xB0000000UL) return 0;
-    for (i = 0; i < n; i++) { if (!(t = pte(phlin + (i << 12), 1))) return 0; *t = a + (i << 12) | 0x17; }
-    k_flush(); phb[k].phys = a; phb[k].lin = phlin; phb[k].n = n; phlin += (n + 1) << 12; return phb[k].lin + (phys - a);
+    for (i = 0; i < n; i++) { if (!(t = pte(phlin + (i << 12), 1))) return 0; *t = a + (i << 12) | (tr ? 0x13 : 0x17); }
+    k_flush(); phb[k].phys = a; phb[k].lin = phlin; phb[k].n = n; phb[k].tr = (u8)tr; phlin += (n + 1) << 12; return phb[k].lin + (phys - a);
 }
 
-u32 dpmi_abbild(u32 phys, u32 n) { return abbild(phys, n); }
+u32 dpmi_abbild(u32 phys, u32 n) { return abbild(phys, n, 1); }
+int dpmi_abbildweg(int k)                         /* gescheiterter Treiber: alles ab Nummer k; < 0: naechste freie Nummer */
+{
+    u32 i, *t; int m; for (m = 0; m < 32 && phb[m].n; m++) ; if (k < 0) return m;
+    while (m > k) { m--; for (i = 0; i < phb[m].n; i++) if ((t = pte(phb[m].lin + (i << 12), 0)) != 0) *t = 0; phlin = phb[m].lin; phb[m].n = 0; } k_flush(); return m;
+}
 /* ---- Wechsel ---- */
 static void nach_pm(FRAME *f, u16 cs, u32 ip, u16 ss, u32 sp, u16 ds, u16 es)
 {
@@ -112,21 +127,23 @@ static void nach_rm(FRAME *f, u16 cs, u16 ip, u16 ss, u16 sp, u16 ds, u16 es)
 }
 static void roh(FRAME *f)                         /* 0306h: AX DS, CX ES, DX SS, (E)BX (E)SP, SI CS, (E)DI (E)IP */
 {
-    if (f->fl & F_VM) { if (!cl) panik("Umschaltung ohne DPMI-Programm", f); nach_pm(f, SI(f), cl->b32 ? f->edi : DI(f), DX(f), cl->b32 ? f->ebx : BX(f), AX(f), CX(f)); }
+    if (f->fl & F_VM) { if (!cl) dos_sturz(f, "Umschaltung ohne DPMI-Programm", 0); nach_pm(f, SI(f), cl->b32 ? f->edi : DI(f), DX(f), cl->b32 ? f->ebx : BX(f), AX(f), CX(f)); }
     else nach_rm(f, SI(f), DI(f), DX(f), BX(f), AX(f), CX(f));
 }
+static u8 *pstk(FRAME *f, u32 sp, u32 n) { u8 *p = da(basis((u16)f->ss) + sp, n); if (!p) dos_sturz(f, "falscher Stapel", cl->psp); return p; }
+static u32 gross_(FRAME *f) { return cl->ldt[((u16)f->ss >> 3) * 2 + 1] & 0x400000UL; }   /* Stapel mit ESP */
 static void ppush(FRAME *f, u32 v)
 {
-    if (cl->b32) { u32 d = cl->ldt[((u16)f->ss >> 3) * 2 + 1] & 0x400000UL; if (d) { f->esp -= 4; D(basis((u16)f->ss) + f->esp) = v; } else { *(u16 *)&f->esp -= 4; D(basis((u16)f->ss) + (u16)f->esp) = v; } }
-    else { *(u16 *)&f->esp -= 2; W(basis((u16)f->ss) + (u16)f->esp) = (u16)v; }
+    u32 n = cl->b32 ? 4 : 2, g = cl->b32 && gross_(f), sp = g ? f->esp - n : (u16)(f->esp - n); u8 *p = pstk(f, sp, n);
+    if (n == 4) D(p) = v; else W(p) = (u16)v; if (g) f->esp = sp; else *(u16 *)&f->esp = (u16)sp;
 }
 static u32 ppop(FRAME *f)
 {
-    u32 v, sp = cl->ldt[((u16)f->ss >> 3) * 2 + 1] & 0x400000UL ? f->esp : (u16)f->esp, b = basis((u16)f->ss) + sp;
-    if (cl->b32) { v = D(b); sp += 4; } else { v = W(b); sp += 2; }
-    if (cl->ldt[((u16)f->ss >> 3) * 2 + 1] & 0x400000UL) f->esp = sp; else *(u16 *)&f->esp = (u16)sp;
+    u32 v, n = cl->b32 ? 4 : 2, sp = gross_(f) ? f->esp : (u16)f->esp; u8 *p = pstk(f, sp, n);
+    v = n == 4 ? D(p) : W(p); sp += n; if (gross_(f)) f->esp = sp; else *(u16 *)&f->esp = (u16)sp;
     return v;
 }
+static void saeubern(FRAME *f) { if (!segok((u16)f->kds, 0)) f->kds = 0; if (!segok((u16)f->kes, 0)) f->kes = 0; if (!segok((u16)f->kfs, 0)) f->kfs = 0; if (!segok((u16)f->kgs, 0)) f->kgs = 0; }   /* tote Selektoren wuerden den Kern treffen */
 static void piret(FRAME *f) { f->eip = ppop(f); f->cs = (u16)ppop(f); f->fl = (f->fl & 0xFFFF0000UL & ~0x14000UL) | (ppop(f) & 0x8FD5) | 0x3002; }
 
 /* Behandler im Programm geschachtelt laufen lassen. ex < 0: Interrupt (IRET), sonst Ausnahme mit Fehlercode (RETF) */
@@ -135,22 +152,23 @@ static struct { FRAME *f; u32 alt; u8 n, gemeldet; } lauf_[8]; static int tief;
 static u32 stapel(FRAME *f)
 {
     u32 sp = !(f->fl & F_VM) && (u16)f->ss == cl->stksel ? f->esp : cl->pmsp;
-    if (sp > PMSTK || sp < 1536) panik("Behandlerstapel voll", f); return sp & ~3UL;
+    if (sp > PMSTK || sp < 1536) dos_sturz(f, "Behandlerstapel voll", cl->psp); return sp & ~3UL;
 }
+void dpmi_stand(FRAME *f) { if (cl && (u16)f->ss == cl->stksel) cl->pmsp = f->esp; }   /* bei jedem Eintritt, auch beim IRQ: was der Kern danach selbst ruft (Takt, Leeren), legt sich darunter */
 int dpmi_tief(u32 *sp) { *sp = cl ? cl->pmsp : PMSTK; return tief; }
 void dpmi_setz(int t, u32 sp) { tief = t; if (cl) cl->pmsp = sp ? sp : PMSTK; }
 static void pmlauf(VEK *z, FRAME *f, int ex, u8 n)
 {
     FRAME g; int vm = (f->fl & F_VM) != 0;
-    if (tief >= 8) panik("Behandler zu tief geschachtelt", f);
+    if (tief >= 8) dos_sturz(f, "Behandler zu tief geschachtelt", cl->psp);
     g = *f; if (vm) g.kds = g.kes = g.kfs = g.kgs = 0;
-    g.fl = (f->fl & ~(u32)(F_VM | F_IF | F_TF | 0x14000)) | 0x3002; g.cs = z->sel; g.eip = z->off; g.ss = cl->stksel; g.esp = stapel(f);
+    g.fl = (f->fl & ~(u32)(F_VM | F_IF | F_TF | 0x14000)) | 0x3002; g.cs = z->sel | 3; g.eip = z->off; g.ss = cl->stksel; g.esp = stapel(f);
     if (ex >= 0) { ppush(&g, f->ss); ppush(&g, f->esp); }
     ppush(&g, f->fl & 0xFFFF); if (vm) { ppush(&g, SELS); ppush(&g, P_IRET); } else { ppush(&g, f->cs); ppush(&g, f->eip); }
     if (ex >= 0) { ppush(&g, (u32)ex); ppush(&g, SELS); ppush(&g, P_RETF); }
     else { ppush(&g, g.fl); ppush(&g, SELS); ppush(&g, P_IRET); }
     lauf_[tief].f = f; lauf_[tief].n = n; lauf_[tief].gemeldet = 0; lauf_[tief].alt = cl->pmsp; cl->pmsp = g.esp; tief++;
-    v86_go(&g); cl->pmsp = lauf_[tief].alt;
+    saeubern(&g); v86_go(&g); cl->pmsp = lauf_[tief].alt;
 }
 static void pmende(FRAME *h, int ex)              /* Behandler ist zurueck: Register und geaenderter Rahmen */
 {
@@ -171,9 +189,34 @@ int dpmi_irq(FRAME *f, u8 n)
     pmlauf(&cl->pmint[n], f, -1, n);
     return !lauf_[tief].gemeldet;
 }
+/* INT 2Fh im Kern: n Bytes ab s:off ganz im Segment und im vorhandenen Speicher? Sonst 0. n = 0: nicht gebraucht, zeigt dann in den Plattenpuffer */
+static u8 *zeig2f(u16 s, u32 off, u32 n)
+{
+    u32 a, g = 0xFFFF, r; if (!n) return (u8 *)BOUNCE; if (s < 4 || !segok(s, 0)) return 0;
+    if (!cl->b32) off &= 0xFFFF;
+    if ((s & ~3) != 0x40) { g = grenze(s); r = cl->ldt[(s >> 3) * 2 + 1]; if ((r & 0xC00) == 0x400) { if (off <= g) return 0; g = r & 0x400000UL ? 0xFFFFFFFFUL : 0xFFFF; } }   /* nach unten wachsend */
+    if (off > g || n - 1 > g - off) return 0; a = basis(s) + off; return da(a, n);
+}
+static u8 *text2f(u16 s, u32 off) { u8 *p; u32 i; for (i = 0; i < 4096 && (p = zeig2f(s, off + i, 1)) != 0; i++) if (!*p) return zeig2f(s, off, i + 1); return 0; }   /* mit Endezeichen */
+static int dienst2f(FRAME *f)                     /* Kern-API (D7h) und Kerntreiber: die Zeiger sind Selektoren; neues CF, ungueltiger Puffer: AX = 9 */
+{
+    u16 ds = (u16)f->kds, es = (u16)f->kes; u8 al = AL(f), *dx = (u8 *)BOUNCE, *si = dx, *di;
+    if (AH(f) == 0xD7) {
+        di = zeig2f(es, f->edi, al == 1 ? 32 : al == 2 ? 20 : al == 0x10 ? 6 : al == 5 || al == 0x12 ? CX(f) : 0);
+        si = al == 3 || al == 4 ? text2f(ds, f->esi) : zeig2f(ds, f->esi, al == 0x11 ? CX(f) : 0);
+        if (!di || !si) { AX(f) = 9; return 1; } return kdrv_api(f, si, di);
+    }
+    if (AH(f) == 0xD5) { if (!(di = zeig2f(es, f->edi, al == 2 || al == 4 ? 32 : al == 6 ? CX(f) : 0))) { AX(f) = 9; return 1; } }   /* USB.K32 */
+    else {                                        /* Laengen unbekannt: nur das erste Byte ist geprueft */
+        if (!(dx = zeig2f(ds, f->edx, 1))) dx = (u8 *)BOUNCE; if (!(si = zeig2f(ds, f->esi, 1))) si = (u8 *)BOUNCE; if (!(di = zeig2f(es, f->edi, 1))) di = (u8 *)BOUNCE;
+    }
+    return kdrv_2f(f, dx, si, di, (int)(f->fl & F_CF));
+}
 static void spiegeln(FRAME *f, u8 n)              /* INT n aus dem Schutzmodus an DOS oder BIOS */
 {
-    FRAME r; fclr(&r); r.eax = f->eax; r.ebx = f->ebx; r.ecx = f->ecx; r.edx = f->edx; r.esi = f->esi; r.edi = f->edi; r.ebp = f->ebp; r.fl = f->fl;
+    FRAME r;
+    if (n == 0x2F && (AH(f) == 0xD7 || kdrv_2fda(AH(f)))) { int c = dienst2f(f); f->fl = (f->fl & ~(u32)F_CF) | c; return; }
+    fclr(&r); r.eax = f->eax; r.ebx = f->ebx; r.ecx = f->ecx; r.edx = f->edx; r.esi = f->esi; r.edi = f->edi; r.ebp = f->ebp; r.fl = f->fl;
     v86_int(n, &r);
     f->eax = r.eax; f->ebx = r.ebx; f->ecx = r.ecx; f->edx = r.edx; f->esi = r.esi; f->edi = r.edi; f->ebp = r.ebp; f->fl = (f->fl & ~0x8D5UL) | (r.fl & 0x8D5);
 }
@@ -202,9 +245,9 @@ static void raeumen(void)                         /* oberstes Programm abraeumen
     c->da = 0; ncl--; waehle(); kprintf("K32: DPMI-Programm zu Ende\n");
 }
 void dpmi_weg(u16 psp) { while (ncl && kl[ncl - 1]->psp == psp) raeumen(); }
-static void ende(FRAME *f, u16 ax)                /* 4Ch im Schutzmodus: erst aufraeumen, dann 4Ch im V86-Modus */
+void dpmi_ende(FRAME *f, u16 ax)                  /* 4Ch im Schutzmodus: erst aufraeumen, dann 4Ch im V86-Modus */
 {
-    u16 p = cl->psp; raeumen();
+    u16 p = cl->psp; if (kdrv_wartet(dos_ebene(p))) dos_spaeter(p, (u8)ax, 0, 0); raeumen();
     nach_rm(f, STUBS >> 4, ENDCODE - STUBS, ENDSTK >> 4, 0x100, p, p); AX(f) = ax; f->fl |= F_IF;
     { const EBENE *e = dos_ebene(p); if (e ? k_tiefer(e) : tief || v86_stufe()) k_basis(f, e); }
 }
@@ -233,8 +276,8 @@ static u16 int31(FRAME *f)                        /* 0 = ok, sonst Fehlercode */
     case 0x0008: if (!gut(s)) return 0x8022; a = (u32)CX(f) << 16 | DX(f); if (a > 0xFFFFF && (a & 0xFFF) != 0xFFF) return 0x8021; setgr(s, a); return 0;
     case 0x0009: if (!gut(s)) return 0x8022; if ((CL(f) & 0x70) != 0x70) return 0x8021; cl->ldt[(s >> 3) * 2 + 1] = (cl->ldt[(s >> 3) * 2 + 1] & 0xFFAF00FFUL) | (u32)CL(f) << 8 | (u32)(CH(f) & 0x50) << 16; return 0;
     case 0x000A: if (!gut(s)) return 0x8022; if (!(n = ldtneu(1))) return 0x8011; cl->ldt[(n >> 3) * 2] = cl->ldt[(s >> 3) * 2]; cl->ldt[(n >> 3) * 2 + 1] = (cl->ldt[(s >> 3) * 2 + 1] & 0xFFFF00FFUL) | 0xF200; AX(f) = n; return 0;
-    case 0x000B: if (!gut(s)) return 0x8022; kcpy(ESD(f), cl->ldt + (s >> 3) * 2, 8); return 0;
-    case 0x000C: if (!gut(s)) return 0x8022; p = ESD(f); if ((p[5] & 0x70) != 0x70) return 0x8021; kcpy(cl->ldt + (s >> 3) * 2, p, 8); return 0;
+    case 0x000B: if (!gut(s)) return 0x8022; ESD(f, 8); kcpy(p, cl->ldt + (s >> 3) * 2, 8); return 0;
+    case 0x000C: if (!gut(s)) return 0x8022; ESD(f, 8); if ((p[5] & 0x70) != 0x70) return 0x8021; kcpy(cl->ldt + (s >> 3) * 2, p, 8); return 0;
     case 0x000D: if (!(s & 4) || s >> 3 >= 16 || cl->bel[s >> 3]) return 0x8011; cl->bel[s >> 3] = 1; cl->ldt[(s >> 3) * 2] = 0; cl->ldt[(s >> 3) * 2 + 1] = 0xF200; return 0;
     case 0x0100:
         if ((e = dos_hol(s, &w, &g)) != 0) { BX(f) = g; return (u16)e; }
@@ -249,10 +292,10 @@ static u16 int31(FRAME *f)                        /* 0 = ok, sonst Fehlercode */
     case 0x0204: if (cl->pmint[BL(f)].sel) { CX(f) = cl->pmint[BL(f)].sel; a = cl->pmint[BL(f)].off; } else { CX(f) = SELS; a = P_INT + BL(f); } if (cl->b32) f->edx = a; else DX(f) = (u16)a; return 0;
     case 0x0205: if (CX(f) != SELS && !segok(CX(f), 1)) return 0x8022; cl->pmint[BL(f)].sel = CX(f) == SELS ? 0 : CX(f); cl->pmint[BL(f)].off = cl->b32 ? f->edx : DX(f); return 0;
     case 0x0300: case 0x0301: case 0x0302:
-        p = ESD(f); rmholen(&r, p); w = CX(f);
-        { u8 kop[128]; u32 q = basis((u16)f->ss) + (cl->b32 && cl->ldt[((u16)f->ss >> 3) * 2 + 1] & 0x400000UL ? f->esp : (u16)f->esp); if (w > 64) return 0x8021; kcpy(kop, (u8 *)q, w * 2UL);
+        ESD(f, 50); rmholen(&r, p); w = CX(f);
+        { u8 kop[128]; u32 q = basis((u16)f->ss) + (cl->b32 && cl->ldt[((u16)f->ss >> 3) * 2 + 1] & 0x400000UL ? f->esp : (u16)f->esp); if (w > 64 || !da(q, w * 2UL)) return 0x8021; kcpy(kop, (u8 *)q, w * 2UL);
           e = AL(f); if (!e) v86_ruf(W(BL(f) * 4UL + 2), W(BL(f) * 4UL), &r, 1, kop, w); else v86_ruf((u16)r.cs, (u16)r.eip, &r, e == 2, kop, w); }
-        rmgeben(&r, p); return 0;
+        ESD(f, 50); rmgeben(&r, p); return 0;    /* der Aufruf kann den Block freigegeben haben */
     case 0x0303:
         for (i = 0; i < 16 && cb[i].da; i++) ; if (i == 16) return 0x8015;
         cb[i].psel = (u16)f->kds; cb[i].poff = cl->b32 ? f->esi : SI(f); cb[i].ssel = (u16)f->kes; cb[i].soff = cl->b32 ? f->edi : DI(f);
@@ -262,17 +305,17 @@ static u16 int31(FRAME *f)                        /* 0 = ok, sonst Fehlercode */
     case 0x0305: AX(f) = 0; BX(f) = STUBS >> 4; CX(f) = S_RMSAVE * 4; SI(f) = SELS; if (cl->b32) f->edi = P_SAVE; else DI(f) = P_SAVE; return 0;
     case 0x0306: BX(f) = STUBS >> 4; CX(f) = S_R2P * 4; SI(f) = SELS; if (cl->b32) f->edi = P_P2R; else DI(f) = P_P2R; return 0;
     case 0x0400: AX(f) = 0x5A; BX(f) = 5; CL(f) = (u8)k_cpu(); DX(f) = 0x0870; return 0;
-    case 0x0500: p = ESD(f); kset(p, 0xFF, 0x30); a = kb_frei() >> 2; i = pg_frei > 8 ? (pg_frei - 8) << 10 : 0; if (a > i) a = i; D(p) = a << 12; D(p + 4) = D(p + 8) = a; D(p + 12) = 0x70000; D(p + 16) = xmsn >> 12; D(p + 20) = a; D(p + 24) = xmsn >> 12; D(p + 28) = 0x70000; D(p + 32) = 0; return 0;
+    case 0x0500: ESD(f, 0x30); kset(p, 0xFF, 0x30); a = kb_frei() >> 2; i = pg_frei > 8 ? (pg_frei - 8) << 10 : 0; if (a > i) a = i; D(p) = a << 12; D(p + 4) = D(p + 8) = a; D(p + 12) = 0x70000; D(p + 16) = xmsn >> 12; D(p + 20) = a; D(p + 24) = xmsn >> 12; D(p + 28) = 0x70000; D(p + 32) = 0; return 0;
     case 0x0501: if (!(e = blkneu((u32)s << 16 | CX(f)))) return 0x8013; BX(f) = (u16)(blk[e].lin >> 16); CX(f) = (u16)blk[e].lin; SI(f) = 0; DI(f) = (u16)e; return 0;
-    case 0x0502: e = DI(f); if (SI(f) || !e || e > NBLK || !blk[e].da) return 0x8023; blkfrei(e); return 0;
+    case 0x0502: e = DI(f); if (SI(f) || !e || e > NBLK || !blk[e].da || blk[e].cl != ncl) return 0x8023; blkfrei(e); return 0;
     case 0x0503: {
-        int alt = DI(f); if (SI(f) || !alt || alt > NBLK || !blk[alt].da) return 0x8023; if (!(e = blkneu((u32)s << 16 | CX(f)))) return 0x8013;
+        int alt = DI(f); if (SI(f) || !alt || alt > NBLK || !blk[alt].da || blk[alt].cl != ncl) return 0x8023; if (!(e = blkneu((u32)s << 16 | CX(f)))) return 0x8013;
         a = blk[alt].n < blk[e].n ? blk[alt].n : blk[e].n; kcpy((u8 *)blk[e].lin, (u8 *)blk[alt].lin, a << 12); blkfrei(alt); BX(f) = (u16)(blk[e].lin >> 16); CX(f) = (u16)blk[e].lin; SI(f) = 0; DI(f) = (u16)e; return 0; }
     case 0x0600: case 0x0601: case 0x0602: case 0x0603: case 0x0702: case 0x0703: case 0x0801: return 0;
     case 0x0604: BX(f) = 0; CX(f) = 4096; return 0;
-    case 0x0800: a = abbild((u32)s << 16 | CX(f), (u32)SI(f) << 16 | DI(f)); if (!a) return 0x8021; BX(f) = (u16)(a >> 16); CX(f) = (u16)a; return 0;
+    case 0x0800: a = abbild((u32)s << 16 | CX(f), (u32)SI(f) << 16 | DI(f), 0); if (!a) return 0x8021; BX(f) = (u16)(a >> 16); CX(f) = (u16)a; return 0;
     case 0x0900: case 0x0901: case 0x0902: n = (f->fl & F_IF) != 0; if (AL(f) == 0) f->fl &= ~(u32)F_IF; if (AL(f) == 1) f->fl |= F_IF; AL(f) = (u8)n; return 0;
-    case 0x0E00: AX(f) = 0x4D; return 0;
+    case 0x0E00: AX(f) = (u16)(!k_fpu ? 0 : k_cpu() < 4 ? 0x3D : 0x4D); return 0;
     case 0x0E01: return 0;
     }
     return 0x8001;
@@ -281,15 +324,13 @@ static u16 int31(FRAME *f)                        /* 0 = ok, sonst Fehlercode */
 /* ---- Fehler aus dem Schutzmodus ---- */
 static void pmabbruch(FRAME *f, const char *g)
 {
-    kprintf("K32: %s, Ausnahme %x Fehler %x bei %x:%x, CR2 %x, DS %x ES %x SS:ESP %x:%x, Programm beendet\n", g, f->vec, f->err, f->cs, f->eip, k_cr2(), f->kds, f->kes, f->ss, f->esp);
-    if (!cl) panik(g, f);
-    ende(f, 0x4CFF);
+    if (!cl) panik(g, f); dos_sturz(f, g, cl->psp);
 }
 static void softint(FRAME *f, u8 n)               /* INT n im Programm; eip steht schon dahinter */
 {
     if (vek(&cl->pmint[n])) { u32 fl = f->fl; ppush(f, fl & 0xFFFF); ppush(f, f->cs); ppush(f, f->eip); f->fl &= ~(u32)(F_IF | F_TF); f->cs = cl->pmint[n].sel; f->eip = cl->pmint[n].off; return; }
     if (n == 0x31) { u16 e = int31(f); if (e) { AX(f) = e; f->fl |= F_CF; } else f->fl &= ~(u32)F_CF; return; }
-    if (n == 0x21 && AH(f) == 0x4C) { ende(f, AX(f)); return; }
+    if (n == 0x21 && AH(f) == 0x4C) { dpmi_ende(f, AX(f)); return; }
     if (n == 0x2F && AX(f) == 0x1686) { AX(f) = 0; return; }
     spiegeln(f, n);
 }
@@ -314,11 +355,10 @@ static void stueck(FRAME *f, u32 o)               /* HLT in PSTUBS */
 }
 void dpmi_trap(FRAME *f)                          /* Ausnahme aus Ring 3 ohne V86 */
 {
-    u32 v = f->vec; u8 *p;
+    u32 v = f->vec, a; u8 *p; static u8 leer_[2];
     if (!cl) panik("Schutzmodus ohne Programm", f);
-    if ((u16)f->ss == cl->stksel) cl->pmsp = f->esp;
     if (v == 13) {
-        p = (u8 *)(basis((u16)f->cs) + f->eip);
+        a = basis((u16)f->cs) + f->eip; if (!(p = da(a, 2)) && !(p = da(a, 1))) p = leer_;
         if ((u16)f->cs == SELS && f->eip < 0x130) { stueck(f, f->eip); goto raus; }
         if ((f->err & 7) == 2 && *p == 0xCD && p[1] == f->err >> 3) { f->eip += 2; softint(f, p[1]); goto raus; }
         if ((f->err & 7) == 2 && *p == 0xCC) { f->eip++; softint(f, 3); goto raus; }
@@ -327,30 +367,30 @@ void dpmi_trap(FRAME *f)                          /* Ausnahme aus Ring 3 ohne V8
     if (v == 3 || v == 4) { softint(f, (u8)v); goto raus; }
     if (v == 1 && vek(&cl->pmint[1])) { softint(f, 1); goto raus; }
     if (vek(&cl->ex[v & 31]) && tief < 7) { pmlauf(&cl->ex[v & 31], f, (int)f->err, (u8)v); goto raus; }
-    if (v == 7) { k_clts(); goto raus; }
-    pmabbruch(f, "Ausnahme im Programm");
+    if (v == 7 && k_fpu && !(k_cr0() & 4)) { k_clts(); goto raus; }
+    pmabbruch(f, v == 7 ? "kein Koprozessor" : "Ausnahme im Programm");
 raus:
     ;
 }
 void dpmi_pruef(FRAME *f)                         /* vor jeder Rueckkehr in den Schutzmodus: tote Selektoren wuerden den Kern treffen */
 {
     if (!cl) panik("Schutzmodus ohne Programm", f);
-    if (!segok((u16)f->kds, 0)) f->kds = 0; if (!segok((u16)f->kes, 0)) f->kes = 0; if (!segok((u16)f->kfs, 0)) f->kfs = 0; if (!segok((u16)f->kgs, 0)) f->kgs = 0;
-    if (!segok((u16)f->cs, 1) || !segok((u16)f->ss, 2)) pmabbruch(f, "falscher Selektor");
+    saeubern(f); if (!segok((u16)f->cs, 1) || !segok((u16)f->ss, 2) || f->eip > grenze((u16)f->cs)) pmabbruch(f, "falscher Selektor");
+    f->cs |= 3; f->ss |= 3;
 }
 void dpmi_roh(FRAME *f) { roh(f); }
 void dpmi_cb(FRAME *f, u32 i)                     /* V86-Modus ruft Rueckruf i: Register in die Struktur, Programm laeuft, Register zurueck */
 {
     u8 *p; FRAME g;
     if (!cl || i > 15 || !cb[i].da || cb[i].cl != ncl) { p = LIN(f->ss, f->esp); f->eip = W(p); f->cs = W(p + 2); *(u16 *)&f->esp += 4; return; }   /* Programm zu Ende oder nicht an der Reihe: RETF */
-    if (tief >= 8) panik("Behandler zu tief geschachtelt", f);
-    p = zeig(cb[i].ssel, cb[i].soff); f->eip = i; rmgeben(f, p); W(p + 42) = (u16)f->eip; W(p + 44) = (u16)f->cs; W(p + 46) = (u16)f->esp; W(p + 48) = (u16)f->ss;
+    if (tief >= 8) dos_sturz(f, "Behandler zu tief geschachtelt", cl->psp);
+    if (!(p = zeig2f(cb[i].ssel, cb[i].soff, 50)) || !segok(cb[i].psel, 1) || cb[i].poff > grenze(cb[i].psel)) dos_sturz(f, "falscher Rueckruf", cl->psp); f->eip = i; rmgeben(f, p); W(p + 42) = (u16)f->eip; W(p + 44) = (u16)f->cs; W(p + 46) = (u16)f->esp; W(p + 48) = (u16)f->ss;
     setbas(cb[i].stk, (f->ss & 0xFFFF) << 4);
     g = *f; g.fl = (f->fl & ~(u32)(F_VM | F_IF | F_TF)) | 0x3002; g.kds = cb[i].stk; g.esi = (u16)f->esp; g.kes = cb[i].ssel; g.edi = cb[i].soff; g.kfs = g.kgs = 0;
-    g.cs = cb[i].psel; g.eip = cb[i].poff; g.ss = cl->stksel; g.esp = stapel(f);
+    g.cs = cb[i].psel | 3; g.eip = cb[i].poff; g.ss = cl->stksel; g.esp = stapel(f);
     ppush(&g, g.fl); ppush(&g, SELS); ppush(&g, P_CBRET);
-    lauf_[tief].f = &g; lauf_[tief].n = 0; lauf_[tief].alt = cl->pmsp; cl->pmsp = g.esp; tief++; v86_go(&g); tief--; cl->pmsp = lauf_[tief].alt;
-    { FRAME r; p = zeig((u16)g.kes, g.edi); rmholen(&r, p); r.fl = (r.fl & 0xFD5) | F_VM | 0x3002; r.kds = r.kes = r.kfs = r.kgs = 0; r.vec = f->vec; *f = r; }
+    lauf_[tief].f = &g; lauf_[tief].n = 0; lauf_[tief].alt = cl->pmsp; cl->pmsp = g.esp; tief++; saeubern(&g); v86_go(&g); tief--; cl->pmsp = lauf_[tief].alt;
+    { FRAME r; if (!(p = zeig2f((u16)g.kes, g.edi, 50))) dos_sturz(f, "falscher Rueckruf", cl->psp); rmholen(&r, p); r.fl = (r.fl & 0xFD5) | F_VM | 0x3002; r.kds = r.kes = r.kfs = r.kgs = 0; r.vec = f->vec; *f = r; }
 }
 void dpmi_cbende(FRAME *h) { FRAME *g = lauf_[tief - 1].f; g->kes = h->kes; g->edi = cl->b32 ? h->edi : DI(h); v86_exit(); }
 void dpmi_vor(void) { int i; for (i = 0; i < NCL; i++) { kl[i] = (CLIENT *)kalloc(sizeof(CLIENT)); kl[i]->ldt = (u32 *)kalloc(NLDT * 8); } }

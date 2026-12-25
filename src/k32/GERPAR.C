@@ -28,7 +28,7 @@ static int boot(int d)                            /* Bootsektor nach sek */
     fat_flush(d); e = bios_geo(drv[d].bios, &s, &h); if (!e) e = bios_rw(drv[d].bios, drv[d].lba0, 1, sek, 0);
     return e ? e == 0x80 ? 21 : 31 : 0;
 }
-static void neu(int d) { fat_flush(d); fat_weg(d); drv[d].da = 0; drv[d].summe = 0; }
+static void neu(int d) { fat_flush(d); fat_weg(d); drv[d].da = drv[d].nurles = 0; drv[d].summe = 0; }
 
 void dpb_bau(int d, u8 *p)                        /* 61 Bytes; das Laufwerk ist bereit */
 {
@@ -50,10 +50,11 @@ static int spur(int d, u8 *p, int wr)             /* Paket: Fkt, Kopf, Zylinder,
 static int spurformat(int d, u8 *p)
 {
     DRV *v = &drv[d]; FRAME r; u32 i, s = v->spt ? v->spt : 9; u8 *t = (u8 *)BOUNCE;
+    if (WL(v->bios)) { int e = drv_bereit(d); return e == 26 ? 0 : e; }
     if (v->bios & 0x80) return 0;                 /* Platten sind ab Werk eingeteilt */
     neu(d);
     for (i = 0; i < s; i++) { t[i * 4] = p[3]; t[i * 4 + 1] = p[1]; t[i * 4 + 2] = (u8)(i + 1); t[i * 4 + 3] = 2; }
-    fclr(&r); r.eax = 0x0500 | s; r.ecx = (u32)p[3] << 8 | 1; r.edx = (u32)p[1] << 8 | v->bios; r.es = BOUNCE >> 4; d_eigen++; v86_int(0x13, &r); d_eigen--;
+    fclr(&r); r.eax = 0x0500 | s; r.ecx = (u32)p[3] << 8 | 1; r.edx = (u32)p[1] << 8 | v->bios; r.es = BOUNCE >> 4; k_int13(&r);
     return r.fl & F_CF ? AH(&r) == 3 ? 19 : AH(&r) == 0x80 ? 21 : 31 : 0;
 }
 int ioctl_blk(int d, u8 fkt, int fat32, u8 *p)    /* 440Dh, CL = fkt; 0 oder DOS-Fehler */
@@ -65,13 +66,13 @@ int ioctl_blk(int d, u8 fkt, int fat32, u8 *p)    /* 440Dh, CL = fkt; 0 oder DOS
         bpb_standard(d, b);
         if (p[0] & 1 && !(e = drv_bereit(d)) && !(e = boot(d))) { kset(b, 0, 53); kcpy(b, sek + 11, v->ft == 32 ? 53 : 25); }
         kset(p + 1, 0, 37);
-        p[1] = (u8)(v->bios & 0x80 ? 5 : art[v->pt < 1 ? 0 : v->pt > 4 ? 4 : v->pt - 1]); W(p + 2) = (u16)(v->bios & 0x80 ? 1 : v->pt > 1 ? 2 : 0);
+        p[1] = (u8)(WL(v->bios) ? 7 : v->bios & 0x80 ? 5 : art[v->pt < 1 ? 0 : v->pt > 4 ? 4 : v->pt - 1]); W(p + 2) = (u16)(WL(v->bios) ? 2 : v->bios & 0x80 ? 1 : v->pt > 1 ? 2 : 0);
         s = W(b + 8) ? W(b + 8) : D(b + 21); h = (u32)W(b + 13) * W(b + 15); W(p + 4) = (u16)(h ? (s + h - 1) / h : 0); p[6] = 0;
         kcpy(p + 7, b, fat32 ? 53 : 25); return 0;
     case 0x40:
         if (v->bios & 0x80) return 0;
         neu(d); s = W(p + 7 + 13); if (!s || s > 63) return 0; v->spt = s; v->heads = W(p + 7 + 15) ? W(p + 7 + 15) : 2; bios_geo(v->bios, &v->spt, &v->heads);
-        h = W(p + 4) ? W(p + 4) : 80; fclr(&r); r.eax = 0x1800; r.ecx = (h - 1) << 8 | s; r.edx = v->bios; d_eigen++; v86_int(0x13, &r); d_eigen--;
+        h = W(p + 4) ? W(p + 4) : 80; fclr(&r); r.eax = 0x1800; r.ecx = (h - 1) << 8 | s; r.edx = v->bios; k_int13(&r);
         if (!(r.fl & F_CF) && !AH(&r)) { W(0x78) = DI(&r); W(0x7A) = (u16)r.es; }
         return 0;
     case 0x41: return spur(d, p, 1);

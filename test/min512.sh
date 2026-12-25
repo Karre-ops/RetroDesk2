@@ -17,7 +17,8 @@ QP=$!
 for i in $(seq 600); do grep -aq "SHELL: bereit" $SER && break; sleep 0.3; done; sleep 3; kill $QP 2>/dev/null; wait $QP 2>/dev/null
 L=$(tr -d '\r' < $SER)
 FR=$(echo "$L" | grep -a "RD2: Speicher frei" | head -1 | sed 's/.*0x//'); echo "       RD2 meldet beim Start frei: $((16#${FR:-0})) Bytes"
-pruef "nur 512 KB: RD2 sieht unter 350 KB frei (DOS-Kern belegt den Rest)" "[ $((16#${FR:-0})) -lt 358400 ] && [ $((16#${FR:-0})) -gt 100000 ]"
+GR=350; [ -z "$KERN32" ] || GR=440   # der DOS-freie Kern belegt unten weniger; mit 640 KB waeren es 554
+pruef "nur 512 KB: RD2 sieht unter $GR KB frei (DOS-Kern belegt den Rest)" "[ $((16#${FR:-0})) -lt $((GR * 1024)) ] && [ $((16#${FR:-0})) -gt 100000 ]"
 pruef "PING: 5 Antworten (Multitasking mit 4 Programmen)" "echo \"\$L\" | grep -q 'PING: Antwort 0x00000005'"
 pruef "STRESS: alle Wuermer ok" "echo \"\$L\" | grep -q 'STRESS: alle Wuermer ok'"
 pruef "MIXTEST: Mischer ohne Fehler" "echo \"\$L\" | grep -q 'MIXTEST: fertig' && echo \"\$L\" | grep -q 'MIXTEST: Fehler 0x00000000'"

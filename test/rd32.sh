@@ -44,7 +44,8 @@ L=$(tr -d '\r' < $SER)
 for n in 1 2 3; do [ -f obj/r32_$n.ppm ] && eval "B$n=\"$(bild obj/r32_$n.ppm)\""; done
 echo "       Bilder: 1: $B1 | 2: $B2 | 3: $B3 (Breite Hoehe Farben)"
 voll() { set -- $1; [ "$2" = 400 ] && [ "${3:-0}" -ge 40 ]; }
-pruef "DPMI-Anmeldung und 32-Bit-Bild im XMS" "echo \"\$L\" | grep -q 'RD32: DPMI angemeldet' && echo \"\$L\" | grep -q 'RD32: Bild bei 0x00[1-9A-F]'"
+BL='0x00[1-9A-F]'; [ -z "$KERN32" ] || BL='0x1[0-9A-F]\{7\}'   # CWSDPMI nennt die Lage im Speicher (ab 1 MB), der DPMI-Host des RD2-Kerns eigene Adressen ab 10000000h (docs/KERN32.md)
+pruef "DPMI-Anmeldung und 32-Bit-Bild im XMS" "echo \"\$L\" | grep -q 'RD32: DPMI angemeldet' && echo \"\$L\" | grep -q 'RD32: Bild bei $BL'"
 pruef "32-Bit-Code laeuft, 1 MB Feld ohne Abweichung" "echo \"\$L\" | grep -q 'VOLL32: 1 MB Feld, Abweichungen 0x00000000'"
 pruef "Fenster und Vollbild 13h mit Farbverlauf (A0000h aus 32 Bit)" "echo \"\$L\" | grep -q 'VOLL32: Vollbild' && voll \"$B1\""
 pruef "Alt+Tab: M_SCREENLOST im 32-Bit-Code" "echo \"\$L\" | grep -q 'VOLL32: SCREENLOST'"
@@ -121,7 +122,7 @@ waitn "VOLL32: gezeichnet" 1 250 && sleep 1.5 && $Q "screendump obj/r32_6.ppm" s
 waitn "RD2: Speicher vollstaendig zurueck" 1 60; sleep 1; kill $QP 2>/dev/null; wait $QP 2>/dev/null
 [ -f obj/r32_6.ppm ] && B6="$(bild obj/r32_6.ppm)"
 pruef "VESA 2.0 linear 640x480 mit Farbverlauf ($B6), Esc beendet" "set -- $B6; [ \"\$1\" = 640 ] && [ \"\$2\" = 480 ] && [ \"\${3:-0}\" -ge 40 ] && tr -d '\r' < $SER | grep -q 'VOLL32: Ende'"
-start 'A:\\RD2\\RD2.EXE /VGA A:\\RD2\\VOLL32.EXE\r\n'
+KERN32=${KERN32:+NOXMS} start 'A:\\RD2\\RD2.EXE /VGA A:\\RD2\\VOLL32.EXE\r\n'   # der RD2-Kern bringt immer DPMI mit, ausser mit RDKERN=NOXMS
 waitn "RD32: kein DPMI-Host" 1 250; sleep 3; $Q "sendkey ret" >/dev/null 2>&1
 waitn "RD2: Speicher vollstaendig zurueck" 1 60; sleep 1; kill $QP 2>/dev/null; wait $QP 2>/dev/null
 L=$(tr -d '\r' < $SER)

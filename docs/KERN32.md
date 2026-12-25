@@ -19,9 +19,11 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 | Zeile | Wirkung |
 |---|---|
 | `DEVICE=PFAD\NAME.K32 PARAMETER` | 32-Bit-Treiber laden. Unter DOS meldet sich dieselbe Datei als Treiber sofort wieder ab |
-| `DEVICE=NAME.SYS` | DOS-Treiber: wird noch **nicht** geladen, steht als „nicht geladen“ im Protokoll |
+| `DEVICE=PFAD\RDUSB.SYS PARAMETER` | lädt stattdessen `USB.K32` aus demselben Ordner mit denselben Parametern. Fehlt die Datei, kommt eine Meldung und der Start geht weiter |
+| `DEVICE=NAME.SYS` | andere DOS-Treiber: wird noch **nicht** geladen, steht als „nicht geladen“ im Protokoll |
 | `INSTALL=`, `SHELL=`, `SET ` | wie bei DOS. Ohne `SHELL=` startet `\RD2\RD2.EXE /P`, sonst `COMMAND.COM` |
 | `RDKERN=NOXMS` | XMS und DPMI verstecken (zum Testen und bei Programmen, die damit nicht zurechtkommen) |
+| `RDKERN=COM1` | Kernprotokoll auch auf COM1 (9600 Baud). Ohne die Zeile rührt der Kern die Schnittstelle nicht an. Gilt an jeder Stelle der Datei |
 
 ## Dateien
 | Datei | Inhalt |
@@ -32,7 +34,7 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 | `DOS.C`, `GERPAR.C` | INT 21h, Programme, Speicherblöcke, CONFIG.SYS, Netzlaufwerke (Redirector); Geräteparameter, DPB |
 | `FAT.C`, `DISK.C` | Dateisysteme mit Zwischenspeicher; Sektoren über BIOS oder Treiber |
 | `XMS.C`, `DPMI.C` | Speicher über 1 MB, DPMI-Host |
-| `KDRV.C`, `drv/*` | Treiberlader, Dienste für Treiber, Kern-API; Treiber `ATA.K32`, `NE2000.K32` |
+| `KDRV.C`, `drv/*` | Treiberlader, Dienste für Treiber, Kern-API; Treiber `ATA.K32`, `NE2000.K32`, `USB.K32` |
 
 Bauen: `build.sh` ruft `tools/mkk32.sh`. Ergebnisse in `out`: `RDKERN.SYS`, `*.K32`, `KNETZ.DRV`.
 
@@ -46,7 +48,98 @@ Bauen: `build.sh` ruft `tools/mkk32.sh`. Ergebnisse in `out`: `RDKERN.SYS`, `*.K
 | 10000000h bis 7FFFFFFFh | Speicher der DPMI-Programme |
 | 80000000h bis AFFFFFFFh | Gerätespeicher (Bildspeicher, MMIO) |
 
-XMS und DPMI teilen sich einen Vorrat. Der Schreibpuffer der Dateisysteme wird beim Schließen einer Datei und bei INT 21h/0Dh geleert.
+XMS und DPMI teilen sich einen Vorrat. Wann der Schreibpuffer der Dateisysteme geleert wird, steht im nächsten Abschnitt.
+
+## Schreibregeln (`FAT.C`)
+Fällt der Strom mitten im Schreiben aus, bleiben Verzeichnisse und FAT brauchbar: schlimmstenfalls gehen Cluster verloren, die ein Prüfprogramm
+wieder freigibt, und auf Festplatten die Arbeit der letzten Sekunden. Nie zeigt ein Eintrag auf freie oder fremde Cluster; zwei Ausnahmen, Verschieben
+und FAT12, stehen unten.
+- Daten gehen sofort auf die Platte. FAT und Verzeichnisse sammelt der Kern über viele Dateien in einem Abschnitt und schreibt sie dann in drei
+  Schritten, dazwischen leert er den Schreibcache der Platte (`leeren`): neue Ketten und der Inhalt neuer Ordner; Verzeichnisse; freigegebene Cluster.
+- Freigegebene Cluster bleiben bis zum dritten Schritt belegt und werden erst danach neu vergeben. In der Anzeige des freien Platzes zählen sie schon
+  mit. Ist die Platte sonst voll, schreibt der Kern den Abschnitt gleich.
+- Wird ein Sektor verdrängt, schreibt der Kern vorher alles, was davor kommen muss. Ein Sektor steht nie in zwei Abschnitten.
+- Zusätzlich geordnet wird nur, wo es nötig ist: eine Datei oder ein Ordner wächst in einen anderen FAT-Sektor und steht schon auf der Platte, Kürzen
+  auf eine Länge über 0, Verschieben (der neue Eintrag steht vor dem Löschen des alten), lange Namen über zwei Sektoren, ein gerade gelöschter Name
+  wird an anderer Stelle neu angelegt.
+- Verschieben: bei Stromausfall dazwischen gibt es beide Einträge auf dieselbe Kette, bei einem Schreibfehler bleibt der alte, der neue kann auch
+  schon dastehen.
+- Über das BIOS gibt es keinen Aufruf zum Leeren: dort stimmt nur die Reihenfolge, in der die Platte die Daten bekommt.
+
+Wann ein Abschnitt auf die Platte geht:
+
+| Anlass | Laufwerke |
+|---|---|
+| Schließen, Löschen, Umbenennen, Ordner anlegen oder löschen | nur USB und Disketten: sofort |
+| 1 s ohne Änderung, spätestens 5 s nach der ersten | Festplatten |
+| AH=68h und 6Ah (das ganze Laufwerk), AH=0Dh, AX=7304h | sofort |
+| Programmstart und Programmende | sofort |
+| absolutes Lesen und Schreiben (INT 25h, 26h, 7305h), Spuren über 440Dh, INT 13h eines Programms auf diese Platte | sofort, davor; nach INT 26h und 7305h auf Festplatten auch danach |
+| Neustart über INT 19h, Port 64h (FEh) und Port 92h; APM-Ausschalten (INT 15h AX=5307h, alle Geräte) | sofort |
+| Strg und Alt sind gedrückt | sofort, beim nächsten Tastendruck oder Takt |
+| Absturz eines Programms (`K32: ABSTURZ`) | sofort, beim Aufräumen: der Kern selbst ist heil |
+| Kern hält an (`K32: HALT`), Ursache außerhalb des Kerns | sofort; steckt das Dateisystem gerade in einem Aufruf des BIOS, nur Platten mit eigenem Treiber |
+| Kern hält an, Fehler im Kern oder in einem Treiber | gar nicht: die Platte bleibt, wie sie ist (siehe „Abstürze und Schutz“) |
+
+- Die Zeit prüft der Kern bei INT 21h, beim Warten auf eine Taste, bei INT 2Fh AX=1680h und am Timer, bevor er ihn dem Programm zustellt. So kommt
+  auch ein Programm dran, das nur rechnet, auch im Schutzmodus. Nie geschieht es, während DOS, ein INT 13h, ein Treiber, ein
+  Interrupt-Behandler oder ein CD-Dienst (INT 2Fh AH=15h, auch aus dem Schutzmodus) arbeitet; über das BIOS auch nicht, wenn das BIOS selbst unterbrochen wurde, außer es
+  wartet auf eine Taste. Solange ein Abschnitt geschrieben wird, sind Interrupts gesperrt wie bei jedem Plattenzugriff von `ATA.K32`.
+- Gemessen wird mit der Uhr des BIOS. Hält ein Programm sie an, weil es den Timer selbst bedient und das BIOS nicht mehr ruft, zählen die
+  Timerinterrupts: nach 1024 ohne Bewegung der Uhr wird geschrieben. Das ist 1 s bei 1000 Hz, aber fast 1 min bei 18,2 Hz.
+- Strg+Alt+Entf: das BIOS fängt dann im V86-Modus von vorn an. Trifft es dabei auf einen gesperrten Befehl und steht 40:72 auf 1234h, startet der
+  Kern den Rechner selbst neu, statt das Programm als abgestürzt zu beenden. Ein Sprung nach FFFF:0 ohne diesen Merker beendet nur das Programm.
+- Scheitert das Leeren des Schreibcaches, gibt es keinen zweiten Versuch: die Platte verwirft den Sektor und meldet beim nächsten Mal Erfolg. Der
+  Fehler gilt deshalb für jedes Laufwerk auf dieser Platte, von dem noch etwas im Schreibcache stehen kann.
+- Solange der Kern INT 13h für sich ruft, ist InDOS gesetzt, auch beim Programmende über INT 20h und beim Aufräumen nach einem Absturz.
+- Springt ein Programm aus INT 24h heraus, statt zurückzukehren, gilt der Fehler mit dem nächsten Dateiaufruf als erledigt (wie bei DOS). Bis zu seinem
+  Ende fragt der Kern aber nicht noch einmal über INT 24h, sondern meldet nur den Fehlercode.
+- Endet ein Programm mitten in einem INT 13h, gilt der Aufruf als beendet. Springt es nur heraus und läuft weiter, bekommen bis zu seinem Ende alle
+  Aufrufe über das BIOS Fehler 80h.
+- Bemerkt der Kern einen Schreibfehler erst dabei, meldet ihn der nächste Aufruf auf dem Laufwerk, auch wenn er nur liest, einmal über INT 24h und mit
+  Fehlercode. Offene Dateien, deren Änderungen noch nicht sicher waren, melden danach Fehler 29, auch wenn sie nur zum Lesen offen sind.
+- Nicht erkannt wird ein Neustart über Port CF9h oder, aus dem Schutzmodus, über Port 64h und 92h, und Ausschalten über ACPI ohne vorheriges AH=0Dh.
+  Gab es davor keine Ruhe, fehlen dann die letzten Sekunden.
+- FAT12-Einträge über zwei Sektoren sind nicht unteilbar. Genau dazwischen kann ein Stromausfall eine wachsende Datei hinter ihrem alten Ende beschädigen,
+  im schlimmsten Fall zeigt sie dort auf einen fremden Cluster.
+
+- Nach einem endgültigen Schreibfehler ist eine Festplatte bis zum Neustart nur noch lesbar (Fehler 19). Offene Dateien mit verlorenen
+  Änderungen melden Fehler 29. Bei Wechseldatenträgern gilt das nicht für fehlenden Datenträger, Schreibschutz und Wechsel.
+- Eine unformatierte Partition (Fehler 26) lässt sich mit INT 25h, 26h und INT 21h AX=7305h trotzdem roh lesen und beschreiben, bis zu ihrem Ende. So
+  formatiert `RDFORMAT.EXE`.
+- INT 13h fremder Programme: der Kern erkennt seine eigenen Aufrufe. Schreibt ein anderes Programm, liest er das Laufwerk neu ein. Ruft ein residentes
+  Programm auf, während das BIOS schon für den Kern arbeitet, bekommt es Fehler 80h und muss es wieder versuchen.
+
+## Abstürze und Schutz
+- **Ein Programm stürzt ab** (verbotener Befehl, Zugriff außerhalb, Division durch 0, Sprung in die Einsprünge des Kerns, zerstörter Stapel): der
+  Kern beendet nur dieses Programm und alles, was es gestartet hat, mit Code 255. Er schließt die Dateien, gibt Speicher, XMS und DPMI frei und stellt
+  den Stand vor dem Start wieder her: Vektoren (außer denen noch lebender residenter Programme), Einsprünge, BIOS-Daten, PSP des Aufrufers, Bildmodus,
+  Tastatur, Zeitgeber, Interrupt-Masken und DMA. Eine zerstörte Speicherkette wird repariert. Auf dem Schirm stehen Name, Ursache und Adresse, im
+  Protokoll dazu die Register (`K32: ABSTURZ`). Die Uhrzeit kann um die Zeit nachgehen, in der das Programm den Zeitgeber verstellt hatte.
+- **RD2 stürzt ab**: der Rest von `RD2.EXE` (`/P`) wartet auf eine Taste und startet neu. Trifft es auch ihn, startet der Kern die Oberfläche neu, nach
+  dem vierten Mal nur noch `COMMAND.COM`.
+- **Der Kern oder ein Treiber stürzt ab**: `K32: HALT`, der Rechner hält an. Die Meldung erscheint im Textmodus, auch aus einem Grafikmodus.
+  Unter dem Kernstapel liegt eine Schutzseite, ein Doppelfehler hat einen eigenen Stapel.
+- **Was dann noch auf die Platte geht:** Jeder Stand zwischen zwei Abschnitten passt zusammen, die Platte ist also ohne weiteres Schreiben immer
+  heil. Deshalb gilt: Liegt der Fehler im Kern oder in einem Treiber (auch jeder Doppelfehler), sind seine Puffer nicht mehr vertrauenswürdig, und
+  er schreibt nichts mehr, auch nicht vom Timer aus; die letzten Sekunden fehlen. Liegt die Ursache außerhalb, schreibt er alles, auch Länge und
+  Anfang noch offener Dateien. Vorher nimmt er residenten Programmen die BIOS-Vektoren und stellt den Interruptcontroller zurück. Scheitert dabei
+  etwas, steht es in der Meldung.
+- Ein residentes Programm, das in einem Interrupt abstürzt, nimmt das Vordergrundprogramm mit und bleibt selbst geladen: Speicher, geerbte Dateien und
+  seine Interrupt-Masken bleiben, auch wenn es gerade seine eigene PSP eingestellt hatte. Stürzt es bei jedem Takt ab, bis auch die Oberfläche nicht
+  mehr läuft, hält der Rechner an. Trifft es dabei den Kern, während er das vorige Programm aufräumt, schreibt er dessen Dateien ohne die Haken residenter
+  Programme zu Ende und hält erst dann an. Ein Schutzmodusprogramm kann nicht resident bleiben: mit seinem Ende gibt der Kern DPMI frei.
+- Warten beim Eintritt in den Kern mehrere Interrupts zugleich, bekommt das Programm sie nacheinander, den wichtigsten zuerst: der Behandler kehrt dann über
+  einen Einsprung des Kerns (`S_REST`) zurück, der den nächsten zustellt. Vorher blieb der unwichtigere liegen, solange das Programm nur mit HLT wartete: auf
+  langsamen Rechnern fielen so Tastatur und Paketempfang (`NE2000.COM`) gelegentlich ganz aus.
+- XMS-Blöcke eines ordentlich beendeten Programms bleiben wie unter DOS belegt. Nur ein Absturz gibt sie frei.
+- **DPMI**: Zeiger von Programmen (INT 31h, Stapel, Rückruf) prüft der Kern auf Segmentgrenze, vorhandene Seite und Benutzerrecht (Fehler 8021h). 0502h und
+  0503h nehmen nur eigene Blöcke. 0800h bildet Karten ab (Bildspeicher, Voodoo), aber weder Hauptspeicher ab 1 MB noch Bereiche, die ein Treiber
+  abgebildet hat (Fehler). 0E00h meldet den Koprozessor nur, wenn einer da ist.
+- INT 15h/87h und XMS erreichen über 1 MB nur eigene XMS-Blöcke und die HMA, 0Bh prüft Versatz und Länge. INT 25h/26h und 3Fh/40h enden bei 10FFFFh.
+- Treiberspeicher und Gerätespeicher der Treiber sind für Programme nicht sichtbar. Scheitert der Start eines Treibers, nimmt der Kern Speicher,
+  Abbildungen, IRQ, DMA und Busmaster zurück, die der Treiber über die Dienste geholt hat.
+- Nicht geschützt: Ports (IOPL 3), der Speicher anderer Programme unter 1 MB, `CLI` mit Endlosschleife.
 
 ## Treiber (`sdk/RD2K32.H`)
 Ein Treiber ist flacher 32-Bit-Code im Kern. Er exportiert `TreiberStart(const KDIENST *d, const char *zeile)` und meldet über die Dienste
@@ -55,7 +148,28 @@ Gebaut wird mit `wcc386` und `tools/rdkmod.py`, Muster in `src/k32/drv`.
 
 - `ATA.K32`: IDE-Platten per PIO, LBA28 und LBA48. Das BIOS wird für eine Platte erst abgelöst, wenn drei verglichene Sektoren gleich und
   die Zuordnung eindeutig ist. INT 13h auf diese Platte beantwortet danach der Treiber.
+- Platten (`KPLATTE`): `leeren` am Ende der Struktur leert den Schreibcache (0 = bestätigt, 1 = kennt sie nicht). Treiber mit der kürzeren Struktur
+  ohne `leeren` laufen weiter. `ATA.K32` nimmt FLUSH CACHE (E7h), wenn die Platte es meldet, sonst steht im Protokoll „Schreibcache nicht leerbar“.
 - `NE2000.K32`: NE2000 für ISA und PCI per Interrupt. In RD2: `[Hardware] Netz=PAKET`, `[Netz] Adapter=KNETZ.DRV`.
+- `USB.K32`: USB-Speicher an UHCI, OHCI, EHCI und xHCI, für DOS und RD2 bedient wie `RDUSB.SYS` (INT 2Fh AH=D5h, `RDUSB.EXE`). Parameter
+  `/U:n`, `/L:x`, `/D`, `/DS`. Vor der ersten Suche rührt er die Controller nicht an. Unterschiede zu `RDUSB.SYS`: docs/USB.md.
+- Wechsellaufwerke (Fassung 1.1, `wechsel`): bis 8 Stück, intern BIOS-Nummern ab E0h, für DOS wechselbar (4408h = 0). Der Kern sucht auf
+  dem Datenträger selbst: FAT ohne Einteilung, sonst die erste FAT-Partition, sonst die erste logische. Meldet der Treiber einen Wechsel
+  (Fehler 6 oder `medium`), verwirft der Kern alles Gepufferte, und offene Dateien bleiben ungültig, auch wenn der alte Datenträger
+  zurückkommt. `bereit` wird höchstens alle zwei Takte (110 ms) gerufen,
+  auch bei pausenlosen Zugriffen. Disketten fragt der Kern spätestens nach einer Sekunde nach einem Wechsel. Beim Schließen einer Datei folgt `leeren`, wenn geschrieben wurde
+  (Rückgabe 1 = das Gerät kennt den Befehl nicht, gilt nicht als Fehler).
+- `luft` wartet und stellt dabei Interrupts zu. Solange ist InDOS gesetzt, und der Kern weist Aufrufe von innen ab: INT 2Fh an Treiber (CF, AX=21)
+  und Zugriffe auf Wechsellaufwerke. Endet das Programm in dieser Zeit (4Ch in einem Interrupt-Behandler, auch DPMI), rechnet der Treiber
+  erst zu Ende, danach endet das Programm. `luft` und `warteauf` kehren also immer zurück.
+- `dienst2f` beantwortet INT 2Fh mit eigenem AH, aus V86-Programmen, über DPMI 0300h und direkt aus dem Schutzmodus (Zeiger dann über Selektoren).
+  Für AH=D5h und D7h prüft der Kern dort den ganzen Puffer (Segmentgrenze, vorhandene Seiten): ungültig heißt CF und AX=9. Bei anderen AH kennt er
+  die Länge nicht und prüft nur das erste Byte.
+- Zwischen den Laufwerksbuchstaben können Lücken sein (`/L:x`).
+- A20 bleibt immer an. Port 92h ist für V86-Programme gesperrt und wird vorgespielt: das Programm liest zurück, was es geschrieben hat.
+  Port 64h ist ebenfalls gesperrt: D1h mit dem folgenden Byte an 60h, DDh, DFh und F0h bis FFh können A20 nicht mehr abschalten, alles andere
+  geht durch, auch FEh (Neustart). Port 60h ist nur zwischen D1h und seinem Datenbyte gesperrt. Lesen über D0h zeigt den echten Wert.
+  Programme im Schutzmodus (DPMI) erreichen beide Ports ungeprüft, weil sie mit IOPL 3 laufen; dort ist A20 nicht geschützt.
 - Ein Treiber läuft ohne Schutz im Kern: ein Fehler darin hält den Rechner an.
 
 ## Kern-API für RD2 und Module: INT 2Fh, AH=D7h
@@ -64,26 +178,63 @@ CF und Fehler in AX wie bei DOS. Unter DOS kommt AX unverändert zurück.
 | AL | Funktion |
 |---|---|
 | 00h | Kennung: AX=5244h, BX=Fassung (0100h), CX=Merkmale, DX=Zahl der Treiber |
-| 01h, 02h | Angaben zum Kern (32 Bytes); Treiberliste |
-| 03h | Treiber laden (DS:DX = Zeile wie hinter `DEVICE=`) |
+| 01h, 02h | Angaben zum Kern (32 Bytes, bei +30 die Wechsellaufwerke, Bit 0 = C:); Treiberliste |
+| 03h | Treiber laden (DS:SI = Zeile wie hinter `DEVICE=`) |
 | 04h, 05h | Text ins Kernprotokoll; Protokoll lesen (die letzten 16 KB) |
 | 10h, 11h, 12h | Netz: Adresse, Rahmen senden, Rahmen holen |
 
 ## Tests
-- `test/k32.sh`: Dateien schreiben auf FAT16 und FAT32 mit `ATA.K32` und über das BIOS, Vergleich am Host und `fsck.fat`, DPMI, zu wenig Speicher.
+- `test/k32.sh`: Dateien schreiben auf FAT16 und FAT32 mit `ATA.K32` und über das BIOS, Vergleich am Host und `fsck.fat`, DPMI, zu wenig Speicher,
+  A20 über den Tastaturcontroller.
+- `test/boese.sh`: absichtlich fehlerhafte Programme und Einzeltests des Schutzes (`test/k32/BOESE.C`, `TESTB.C`). Nach jedem Fall müssen ein weiteres
+  Programm laufen, eine Datei richtig geschrieben und Speicher, XMS, Vektoren, Bildmodus, PIC und Takt wie vorher sein. Reine Emulation prüft die
+  Segmentgrenzen im V86-Modus nicht: `ffff` und `stapel` melden dann `OFFEN`. `KOUT=ORDNER` nimmt einen anderen Kern, etwa einen älteren.
 - `test/verlust.sh`: Fälle, in denen Daten verloren gehen könnten: Diskettenwechsel bei offener Datei, Schreibschutz, offene Laufwerksklappe,
   dieselbe Datei zweimal offen, Verschieben einer offenen Datei, Schreiben kurz vor 4 GB, absolute Zugriffe hinter der Partition.
+- `test/strom.sh`: Stromausfall. QEMU schreibt alle Schreibzugriffe und Leerbefehle mit; geprüft wird das Abbild nach jedem Zugriff, auch umgeordnet
+  zwischen zwei Leerbefehlen, mit eigener Prüfung und `fsck.fat`. Dazu Schreibfehler an Eintrag, FAT, Daten und Leerbefehl (`blkdebug`).
+  `sammel`: über 500 Befehle auf FAT12, FAT16 und FAT32, bis zu 120 davon in einem Abschnitt. `hoechst`, `ende`: wann geschrieben wird, auch bei
+  Neustart, Ausschalten und rechnenden Programmen. `ende:panik`: das Programm stürzt ab. `ende:halt`: ein residentes Programm stürzt bei jedem Takt ab,
+  bis der Kern anhält; eine offene Datei muss danach da sein. `ende:kern`, `ende:tief`: Fehler im Kern und Überlauf seines Stapels, danach darf kein
+  Schreibzugriff mehr kommen. `spaet`: später Schreibfehler. `cd`: CD-Dienste am selben Kabel, auch aus
+  dem Schutzmodus.
+- `test/zusammen.sh`: gesammeltes Schreiben gegen residente Programme, Aufgabenwechsel am Timer, DPMI-Rückrufe, abgebrochene Aufrufe (INT 13h, INT 24h),
+  zu tiefe Schachtelung und Fehler auf einem von zwei Laufwerken. `roh`: unformatierte Partition mit AX=7305h.
+  `warte`: zwei Interruptquellen auf langsamer CPU, das Programm wartet mit HLT.
+- `test/platten.sh`: vier Platten mit verschiedener Geometrie, mit `ATA.K32`, über das BIOS und mit einem Treiber alter Struktur.
+- `test/tsr13.sh`: residentes Programm, das am Timer hängt und INT 13h schreibt, während der Kern arbeitet; Uhrzeit und Länge der Einträge.
+- `test/k32wechsel.sh`: Schnittstelle 1.1 mit einem Testtreiber (`test/k32`): FAT12, FAT16, FAT32 mit und ohne Partition, Wechsel mit offenen Dateien
+  und mitten im Zugriff, Schreibschutz, leeres Laufwerk, `luft`, INT 2Fh, `DEVICE=RDUSB.SYS`, gescheiterter Treiberstart; Prüfung am Host.
+- `test/usbk32.sh`: `USB.K32` an allen vier Controllertypen: FAT12, FAT16, FAT32 mit und ohne Partition, Anstecken, Abziehen und Tauschen im
+  Betrieb, auch mit offenen Dateien und mitten im Schreiben, Schreibschutz, Auswerfen, Hubs, Fehler, langsame und hängende Speicher,
+  `DEVICE=RDUSB.SYS`, Bedienung in RD2; Prüfung am Host mit mtools und `fsck.fat`. Teil `fall`: Einzelfehler wie gleiche Kennung,
+  Programmende mitten im Treiber, Zeitüberschreitung, Abziehen mitten in einer Übertragung.
 - `test/netz.sh`: Fall `k32` prüft `NE2000.K32` mit DHCP, TCP, UDP und Lauschen.
-- Alle anderen Tests laufen mit `KERN32=1` auf dem neuen Kern. `KERN32=NOXMS` stellt einen Rechner ohne XMS nach. QEMU braucht dafür mindestens
-  `-m 4`. Erwartete Abweichung: „RAM gesamt“ im Infodialog.
-- Nicht übertragbar ist `fpu_em` (Koprozessor künstlich abgeschaltet): CR0 ist für V86-Programme nur vorgespielt.
+- Alle anderen Tests laufen mit `KERN32=1` auf dem neuen Kern; `tools/mkdisk.sh` trägt dafür `RDKERN=COM1` ein (`OHNECOM1=1` lässt es weg). `KERN32=NOXMS` stellt einen Rechner ohne XMS nach. QEMU braucht dafür mindestens
+  `-m 4`. `rdshell`, `rundos_disk`, `shell`, `shell3` und `sysinfo` prüfen einen Rechner ohne XMS und stellen selbst auf `NOXMS` um. `min512` und `rddatei`
+  prüfen mit 512 KB; der Kern lässt davon mehr frei als FreeDOS, die Grenze ist dort 440 statt 350 KB. `fat32` und `frei` nehmen den Kern erst seit
+  dem 25.12.2026, davor liefen sie auch mit `KERN32=1` auf FreeDOS.
+- Erwartete Abweichungen mit `KERN32=1`: Speicherangaben im Infodialog (`desk`, `farbe`); Bilder mit Dateigrößen von `KERNEL.SYS` und `CONFIG.SYS` oder
+  Angaben zum freien Platz (`rdshell`, `rddatei`, `ziehen`); `floppy`, weil der Kern nicht mehr mit auf die 360-KB-Diskette passt; `rd2v`, weil RD2V im
+  V86-Modus ablehnt.
+- `test/rd32.sh`: der Kern vergibt DPMI-Speicher ab 10000000h (CWSDPMI nahe der physischen Adresse, unter 16 MB). Weil er DPMI immer mitbringt, stellt
+  der Fall „ohne DPMI-Host“ den Rechner mit `RDKERN=NOXMS` nach.
+- `test/s3.sh`, `s3d.sh` und `voodoo.sh` laufen im DOS von DOSBox und prüfen diesen Kern nicht, auch nicht mit `KERN32=1`. Von Hand geprüft (24.12.2026): eine
+  Diskette mit `RDKERN.SYS`, in DOSBox-X mit `boot` gestartet, `S3TEST.EXE` (Trio64, ViRGE) und `TAFEL3D.EXE` (ViRGE, Voodoo) mit den Chips.
+- Nicht übertragbar ist `fpu_em` (Koprozessor künstlich abgeschaltet): CR0 ist für V86-Programme nur vorgespielt. Der Fall `ohnefpu` in `test/boese.sh` setzt EM
+  deshalb schon beim Start des Kerns. Ein Rechner ganz ohne Koprozessor ist damit nicht nachgestellt.
 
 ## Offen
+- Springt ein Programm aus einem INT 13h heraus und läuft weiter, bleiben die Laufwerke über das BIOS bis zu seinem Ende gesperrt (Fehler 80h).
+- Solange ein USB-Zugriff wartet (am xHCI hinter einem Hub bis 25 s), schreibt der Kern auch für andere Platten nichts Gesammeltes.
 - DOS-Treiber (`.SYS`); UMB; INT 2Fh/12xxh.
-- USB: neuer Kerntreiber `USB.K32` (geplant). Unter DOS bleibt `RDUSB.SYS`; dazu kommt ein 16-Bit-Treiber ab 8088 für 8-Bit-ISA-Karten mit
+- Platten ohne FLUSH CACHE: der Schreibcache wird nicht abgeschaltet. Kein Vermerk „unsauber“ und keine Prüfung beim Start; nach einem Stromausfall
+  hilft ein Prüfprogramm wie `chkdsk`. Schreibregeln auf echter Hardware noch nicht geprüft.
+- USB: `USB.K32` ist auf echter Hardware noch nicht geprüft. Unter DOS bleibt `RDUSB.SYS`; dazu kommt ein 16-Bit-Treiber ab 8088 für 8-Bit-ISA-Karten mit
   CH375 (geplant). Der Teil für den Chip soll in beiden Treibern derselbe sein.
 - Laufwerke hinter `RDCD.COM` laufen über die Redirector-Schnittstelle, einen eigenen CD-Treiber gibt es noch nicht.
-- Installation: `INSTALL.EXE` richtet noch das FreeDOS-System ein, der neue Kern wird von Hand hingelegt.
+- Installation: `INSTALL.EXE` richtet noch das FreeDOS-System ein, der neue Kern und seine Treiber (`*.K32`) sind auf keiner
+  Verteildiskette und werden von Hand hingelegt.
 - Mehrere V86-Aufgaben (DOS im Fenster), lange Dateinamen, Grafik- und Klangtreiber im Kern.
 - Volle Verträglichkeit mit jedem DOS-Programm lässt sich nicht zusagen. Programme, die selbst in den Schutzmodus schalten (VCPI, eigene
   Extender ohne DPMI), laufen nicht.

@@ -13,7 +13,7 @@ grep -v W1014 $O/link.txt || true
 nasm -f bin -o out/RDKERN.SYS src/k32/K16.ASM
 # Kerntreiber *.K32 (sdk/RD2K32.H)
 nasm -f obj -o $O/RDK0.obj src/k32/drv/RDK0.ASM
-for c in ATA NE2000; do
+for c in ATA NE2000 USB; do
     wcc386 -q -3r -mf -s -zl -zls -zq -ox -wx -we -isdk -fo=$O/drv_$c.obj src/k32/drv/$c.C
     python3 tools/rdkmod.py out/$c.K32 $O/RDK0.obj,$O/drv_$c.obj
 done

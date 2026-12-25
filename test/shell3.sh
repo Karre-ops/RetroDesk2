@@ -4,6 +4,7 @@
 # Diskette wechseln (QEMU change) und zurueck, Strg+A, Ende. Prueft Protokoll, PROGRAMM.LST und RD2.STA auf der Diskette.
 # Bilder obj/sh3_{desk,zurueck,wechsel,alle}.ppm.
 cd "$(dirname "$0")/.."
+[ -z "$KERN32" ] || export KERN32=NOXMS   # DOS-freier Kern: geprueft wird ein Rechner ohne XMS (docs/KERN32.md)
 IMG=obj/sh3.img; IMG2=obj/sh3b.img; SER=obj/sh3_com1.txt; SOCK=/tmp/qmon_sh3.sock
 printf '@echo off\nREM FREIMEM.EXE\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_sh3.txt
 FMT=720 bash tools/mkdisk.sh $IMG obj/ae_sh3.txt >/dev/null || exit 1   # 720 KB: Platz fuer die Sitzungsdatei (360 KB voll)

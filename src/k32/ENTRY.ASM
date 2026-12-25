@@ -5,7 +5,7 @@ segment _DATA use32 public align=16 class=DATA
 segment _BSS use32 public align=16 class=BSS
 group DGROUP _DATA _BSS
 extern kmain_, trap_, _edata, _end
-global kstart, _tss, k_pgon_, v86_go_, v86_exit_, _go_esp, _isrtab, k_idle_, k_ret_, _gdt
+global _kstapel, kstart, _tss, k_pgon_, v86_go_, v86_exit_, _go_esp, _isrtab, k_idle_, k_ret_, _gdt
 
 segment _TEXT
 ..start:
@@ -169,7 +169,7 @@ g_tss:  dw 104 + 8192, 0                ; 18 TSS mit Port-Tabelle
         dq 0                            ; 20 LDT des DPMI-Programms
         dq 0040FA00080003FFh            ; 28 Ring 3: HLT-Stuecke ab 800h (PSTUBS)
         dq 00CF92000000FFFFh            ; 30 Kernstapel, verschoben (isr_raus)
-        dq 0
+        dq 0                            ; 38 TSS fuer den Doppelfehler (KMAIN.C)
         dq 0000F2000400FFFFh            ; 40 BIOS-Daten, von vielen Programmen fest erwartet
 gdt_e:
 espz:   dd 0
@@ -199,5 +199,6 @@ _go_esp: resd 1
 alignb 16
 _tss:   resb 104 + 8192 + 8
 alignb 16
+_kstapel: resb 8192                     ; darin liegt die Schutzseite (KMAIN.C)
         resb 32768
 stapel_ende:

@@ -11,6 +11,7 @@
 # 2c. /L:G: Laufwerke wandern nach dem CONFIG.SYS auf G:, D: wird frei (fuer MSCDEX).
 # Aufruf: test/usb.sh [nur1|nur3]   (ca. 4 min)
 cd "$(dirname "$0")/.."
+KERN=src/disk/fdkern/KERNEL.SYS; UT=RDUSB.SYS; [ -z "$KERN32" ] || { KERN=out/RDKERN.SYS; UT=USB.K32; }   # KERN32=1: DOS-freier Kern mit USB.K32 (docs/KERN32.md)
 F=0; T=obj/usb; mkdir -p $T
 ok() { echo "ok     $1"; }; fehler() { echo "FEHLER $1"; F=1; }
 # ---- Sticks: 1 = 64 MB mit MBR (FAT16 ab Sektor 2048), 2 = 32 MB ohne Partitionen ----
@@ -26,16 +27,16 @@ rm -f $T/stick2.img; truncate -s 32M $T/stick2.img
 mformat -i $T/stick2.img -T 65536 -h 16 -s 32 -v ZWEI :: >/dev/null
 printf 'ZWEITER STICK\r\n' > $T/zwei.txt; mcopy -o -i $T/stick2.img $T/zwei.txt ::/ZWEI.TXT
 
-SOCK=/tmp/qmon_usb.sock; export QMON=$SOCK
+SOCK=${SOCK:-/tmp/qmon_usb.sock}; export QMON=$SOCK
 Q() { timeout 30 python3 test/qemu/qmon.py "$@" 2>/dev/null; }
 schirm() { Q text | grep -v '^ *$'; }
 warte() { for i in $(seq 90); do schirm | grep -q "$1" && return 0; sleep 1; done; return 1; }
 qende() { for i in $(seq 40); do kill -0 $QP 2>/dev/null || break; sleep 0.5; done; kill $QP 2>/dev/null; wait $QP 2>/dev/null; }
 dosdisk() {   # $1 Bild, $2 AUTOEXEC
   NUR="RD2.EXE" bash tools/mkdisk.sh $1 $2 >/dev/null 2>&1
-  printf 'DEVICE=A:\\RDUSB.SYS\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS
-  mcopy -o -i $1 src/disk/fdkern/KERNEL.SYS src/disk/freecom/COMMAND.COM ::/   # fester Stand aus dem Repo: boot.img kann einen FAT32-Kern und englische Texte haben
-  mcopy -o -i $1 $T/CONFIG.SYS out/RDUSB.SYS obj/USBSCAN.COM obj/WARTE.COM obj/A20AUS.COM ::/
+  printf 'DEVICE=A:\\'$UT'\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS
+  mcopy -o -i $1 $KERN ::/KERNEL.SYS; mcopy -o -i $1 src/disk/freecom/COMMAND.COM ::/   # fester Stand aus dem Repo: boot.img kann einen FAT32-Kern und englische Texte haben
+  mcopy -o -i $1 $T/CONFIG.SYS out/$UT obj/USBSCAN.COM obj/WARTE.COM obj/A20AUS.COM ::/
 }
 
 # ---- 1. Hot-Plug, Lesen, Schreiben je Controller ----
@@ -60,7 +61,7 @@ for c in uhci ohci ehci xhci; do
     && ok "$c: ohne Stick 0, anstecken + suchen: Stick 1 gelesen, tauschen + suchen: Stick 2 (ohne Partitionen) gelesen" \
     || { fehler "$c: Hot-Plug"; echo "$S" | tail -12; }
   mcopy -o -i $T/s1_$c.img@@1M ::/CMD.COM $T/cmd.com 2>/dev/null; mcopy -o -i $T/s1_$c.img@@1M ::/ORDNER/K.SYS $T/k.sys 2>/dev/null
-  cmp -s $T/cmd.com src/disk/freecom/COMMAND.COM && cmp -s $T/k.sys src/disk/fdkern/KERNEL.SYS && ok "$c: geschriebene Dateien (Wurzel, Unterordner) stimmen" || fehler "$c: Schreiben"
+  cmp -s $T/cmd.com src/disk/freecom/COMMAND.COM && cmp -s $T/k.sys $KERN && ok "$c: geschriebene Dateien (Wurzel, Unterordner) stimmen" || fehler "$c: Schreiben"
   rm -f $T/cmd.com $T/k.sys
 done
 
@@ -84,7 +85,9 @@ done
 # ---- 2a. A20 aus (unter RD2 auf Michas Rechner: OHCI las nur FFFFFFFF): der Treiber schaltet A20 selbst ein ----
 printf '@echo off\nA:\\A20AUS.COM\nA:\\USBSCAN.COM\ntype D:\\HALLO.TXT\necho ENDE\n' > $T/ae3.txt
 dosdisk $T/dos3.img $T/ae3.txt
-for c in ohci ehci xhci; do
+A20="ohci ehci xhci"; FK="32 16"; F32K=src/disk/fdkern/F32/KERNEL.SYS
+[ -z "$KERN32" ] || { FK=32; F32K=$KERN; }   # der neue Kern haelt A20 selbst offen (Port 92h nur vorgespielt) und kann FAT32 immer
+for c in $A20; do
   case $c in ohci) H=pci-ohci;; ehci) H=usb-ehci;; xhci) H=qemu-xhci;; esac
   rm -f $SOCK
   timeout 120 qemu-system-i386 -m 32 -display none -drive file=$T/dos3.img,format=raw,if=floppy,snapshot=on -boot a \
@@ -96,7 +99,7 @@ done
 # ---- 2c. /L:G: Laufwerksbuchstaben verschieben (D: frei fuer das CD-Laufwerk, Micha 09.12.2026) ----
 printf '@echo off\ndir D:\\\nA:\\USBSCAN.COM\ntype G:\\HALLO.TXT\necho ENDE\n' > $T/ae5.txt
 dosdisk $T/dos5.img $T/ae5.txt
-printf 'LASTDRIVE=Z\r\nDEVICE=A:\\RDUSB.SYS /L:G\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS; mcopy -o -i $T/dos5.img $T/CONFIG.SYS ::/
+printf 'LASTDRIVE=Z\r\nDEVICE=A:\\'$UT' /L:G\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS; mcopy -o -i $T/dos5.img $T/CONFIG.SYS ::/
 rm -f $SOCK
 timeout 120 qemu-system-i386 -m 32 -display none -drive file=$T/dos5.img,format=raw,if=floppy,snapshot=on -boot a \
   -drive if=none,id=s,file=$T/stick1.img,format=raw,snapshot=on -device pci-ohci,id=u -device usb-storage,bus=u.0,drive=s -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 &
@@ -108,8 +111,8 @@ rm -f $T/f32.img; truncate -s 100M $T/f32.img; mformat -i $T/f32.img -F -T 20480
 printf 'FAT32 GELESEN\r\n' > $T/f32.txt; mcopy -o -i $T/f32.img $T/f32.txt ::/F.TXT
 printf '@echo off\nA:\\USBSCAN.COM\ntype C:\\F.TXT\necho ENDE\n' > $T/ae4.txt
 dosdisk $T/dos4.img $T/ae4.txt
-sed 's/C:/D:/' $T/ae4.txt > $T/ae4k.txt; dosdisk $T/dos4k.img $T/ae4k.txt; mcopy -o -i $T/dos4k.img src/disk/fdkern/F32/KERNEL.SYS ::/   # FAT32-Kern: das BIOS bindet den Stick selbst als C: ein
-for k in 32 16; do
+sed 's/C:/D:/' $T/ae4.txt > $T/ae4k.txt; dosdisk $T/dos4k.img $T/ae4k.txt; mcopy -o -i $T/dos4k.img $F32K ::/KERNEL.SYS   # FAT32-Kern: das BIOS bindet den Stick selbst als C: ein
+for k in $FK; do
   [ $k = 32 ] && D=$T/dos4k.img || D=$T/dos4.img; rm -f $SOCK
   timeout 120 qemu-system-i386 -m 32 -display none -drive file=$D,format=raw,if=floppy,snapshot=on -boot a \
     -drive if=none,id=s,file=$T/f32.img,format=raw,snapshot=on -device pci-ohci,id=u -device usb-storage,bus=u.0,drive=s -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 &
@@ -128,8 +131,9 @@ if [ "$1" != nur1 ]; then
 IMG=$T/rd2.img; SER=$T/rd2_com1.txt
 printf '@echo off\nA:\\RDMAUS.COM\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > $T/ae3.txt
 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') RDUSB.EXE" FMT=720 bash tools/mkdisk.sh $IMG $T/ae3.txt >/dev/null 2>&1
-printf 'DEVICE=A:\\RD2\\RDUSB.SYS\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS
-mcopy -o -i $IMG $T/CONFIG.SYS out/RDMAUS.COM ::/; mcopy -o -i $IMG out/RDUSB.SYS ::/RD2/
+printf 'DEVICE=A:\\RD2\\'$UT'\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS
+[ -z "$KERN32" ] || printf 'RDKERN=COM1\r\n' >> $T/CONFIG.SYS   # Kernprotokoll in $SER
+mcopy -o -i $IMG $T/CONFIG.SYS out/RDMAUS.COM ::/; mcopy -o -i $IMG out/$UT ::/RD2/
 rm -f $SER $SOCK; touch $SER
 timeout 150 qemu-system-i386 -m 4 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy -boot a \
   -drive if=none,id=s1,file=$T/stick1.img,format=raw,snapshot=on -device piix3-usb-uhci,id=u \

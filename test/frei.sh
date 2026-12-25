@@ -9,7 +9,8 @@ wlink option quiet format dos name obj/FREI.EXE file obj/rd2start.obj,obj/FREI.o
 python3 tools/rd2link.py obj/FREI.EXE "Frei" >/dev/null
 printf '@echo off\r\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\FREI.EXE\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_frei.txt
 FMT=720 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ')" bash tools/mkdisk.sh $IMG obj/ae_frei.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
-mcopy -o -i $IMG src/disk/fdkern/F32/KERNEL.SYS ::/KERNEL.SYS; mcopy -o -i $IMG obj/FREI.EXE ::/RD2/FREI.EXE
+K=src/disk/fdkern/F32/KERNEL.SYS; [ -z "$KERN32" ] || K=out/RDKERN.SYS   # KERN32=1: DOS-freier Kern (docs/KERN32.md)
+mcopy -o -i $IMG $K ::/KERNEL.SYS; mcopy -o -i $IMG obj/FREI.EXE ::/RD2/FREI.EXE
 for gb in 3 6; do
   n=$((gb*1024*2048 - 2048)); rm -f $H; truncate -s ${gb}G $H
   python3 -c "

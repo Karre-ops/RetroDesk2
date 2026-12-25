@@ -20,6 +20,7 @@ mcopy -i $SRC ::/KERNEL.SYS $T/; mcopy -i $SRC ::/FREEDOS/BIN/COMMAND.COM $T/; m
 [ -z "$KERN32" ] || cp out/RDKERN.SYS $T/KERNEL.SYS   # KERN32=1: DOS-freier Kern statt FreeDOS (docs/KERN32.md)
 mcopy -i $IMG $T/KERNEL.SYS $T/COMMAND.COM ::/
 if [ -n "$SHELLZEILE" ]; then printf '%s\r\n' "$SHELLZEILE" > $T/CONFIG.SYS; else printf 'SHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS; fi
+[ -z "$KERN32" ] || [ -n "$OHNECOM1" ] || printf 'RDKERN=COM1\r\n' >> $T/CONFIG.SYS   # Kernprotokoll auf COM1: die Tests werten es aus
 [ "$KERN32" != NOXMS ] || printf 'RDKERN=NOXMS\r\n' >> $T/CONFIG.SYS   # Rechner ohne XMS und DPMI nachstellen
 sed 's/$/\r/' $AE > $T/AUTOEXEC.BAT
 mcopy -i $IMG $T/CONFIG.SYS $T/AUTOEXEC.BAT $T/FDAPM.COM ::/

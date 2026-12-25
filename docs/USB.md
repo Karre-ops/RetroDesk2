@@ -39,8 +39,11 @@ Stand 16.12.2026. Alles 16 Bit (Real Mode), Treiber ab 386.
   DOS-Puffer, setzt alle USB-Controller zurück und zählt alle Geräte neu auf. Gefundene Speicher erscheinen in der
   Liste und als Laufwerk auf dem Schreibtisch. Leere USB-Laufwerke zeigt die Shell nicht.
 - Ist schon ein USB-Speicher verbunden, zeigt `RDUSB.EXE` nur die Liste und sucht erst auf „Suchen“. Auch dann
-  behält ein Speicher, der wieder gefunden wird (gleicher Name, gleiche Größe, gleicher Bootsektor), sein Laufwerk,
-  und DOS sieht keinen Wechsel.
+  behält ein Speicher, der wieder gefunden wird (gleicher Name, gleiche Größe, gleicher Bootsektor), sein Laufwerk.
+  DOS bekommt trotzdem einen Wechsel gemeldet und liest ihn neu ein: Es könnte ein anderer Speicher mit gleicher Kennung sein.
+- **Vor dem Tauschen und Suchen alle Dateien auf dem USB-Laufwerk schließen.** Schreibt ein Programm nach dem Tausch in eine noch offene
+  Datei, landen die Daten unter DOS auf dem neuen Speicher und beschädigen dessen Dateisystem. Der Treiber kann das nicht verhindern
+  (mit dem DOS-freien Kern passiert es nicht, siehe unten).
 - **RD2 beenden** schreibt die DOS-Puffer und trennt alle USB-Speicher (nicht beim Neustart für ein DOS-Programm).
 - RD2 fragt die USB-Anschlüsse **nie von selbst** ab. Nach dem Einstecken, Abziehen oder Tauschen einfach
   erneut „Suchen“ drücken.
@@ -114,6 +117,39 @@ trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (
 - **BIOS-Unterstützung für USB-Tastaturen** („USB Legacy Support“, „USB Keyboard Support“): Manche BIOS holen sich den Controller im System-Management-Modus zurück, etwa bei Zugriffen auf den Tastaturcontroller, die unter RD2 (Tastatur, PS/2-Maus) viel häufiger sind als unter DOS. Der Controller antwortet dann nur noch mit FFFFFFFF. RDUSB.SYS schreibt in diesem Fall die PCI-Einstellungen zurück und protokolliert sie („PCI weg?“). Hilft das nicht: die Option im BIOS-Setup abschalten (mit PS/2-Tastatur).
 - Der Treiber wird mit `-zfp -zgp` übersetzt: der Compiler darf FS nicht benutzen, weil FS im Unreal-Modus die 4-GB-Grenze trägt.
 
+## Mit dem DOS-freien Kern: USB.K32
+
+`RDKERN.SYS` (docs/KERN32.md) lädt statt des 16-Bit-Treibers den 32-Bit-Treiber `USB.K32`. Die Zeile
+`DEVICE=C:\RD2\TREIBER\RDUSB.SYS` kann stehen bleiben, `USB.K32` muss dann im selben Ordner liegen. Auch
+`DEVICE=C:\RD2\TREIBER\USB.K32` geht. `USB.K32` ist noch auf keiner Verteildiskette. Bedienung und
+Programmierschnittstelle sind dieselben. Nur in QEMU geprüft. Unterschiede:
+
+- `/U:n`, `/L:x`, `/D`, `/DS` wie oben, `/K` gibt es nicht. `/L:x` gilt sofort, nicht erst nach dem `CONFIG.SYS`.
+- Der Kern kann FAT32 immer: D502h meldet nie 2, D505h hat keine Wirkung.
+- Auch die erste logische Partition wird gefunden, wenn es keine primäre FAT-Partition gibt.
+- Kein HIMEM, kein EMM386, kein Speicher unter 640 KB für den Treiber.
+- **Karte im Kartenleser getauscht:** Der Kern verwirft alles Gepufferte und liest den neuen Datenträger ein, eine neue Suche ist nicht
+  nötig. Offene Dateien des alten Datenträgers sind ungültig (Fehler 34).
+- **Speicher abgezogen:** Zugriffe scheitern mit „nicht bereit“. Nach „Suchen“ geht es weiter, aber vorher offene Dateien bleiben
+  ungültig, auch wenn derselbe Speicher zurückkommt. Blieb er bei einer neuen Suche durchgehend am selben Anschluss, gelten sie weiter.
+- **Suchen setzt nicht mehr alles zurück:** Ein Controller, an dem ein bekannter Speicher noch antwortet, läuft weiter; nur Anschlüsse, an
+  denen sich etwas geändert hat, zählt der Treiber neu auf. Ein EHCI läuft auch dann weiter, wenn der Speicher an einem UHCI oder OHCI
+  steckt. Ganz zurückgesetzt wird ein Controller, sobald keiner seiner Speicher mehr antwortet oder alle ausgeworfen sind.
+- **Tausch gegen einen Speicher mit gleicher Kennung:** Als derselbe gilt ein Speicher nur, wenn er noch unter seiner USB-Adresse antwortet.
+  Ein neu angesteckter hat keine, bis die Suche sie vergibt. So fällt auch der Tausch gegen eine bitgleiche Kopie auf, zu jedem Zeitpunkt
+  und auch hinter einem Hub. Bis zum 24.12.2026 verglich der Treiber Kennung und Zeit; die damalige Angabe, nur ein Tausch in den etwa
+  0,3 s des Zurücksetzens bleibe unbemerkt, war zu günstig: In QEMU schrieb er am xHCI bei Tausch bis 0,4 s nach Beginn der Suche
+  auf den falschen Speicher, an UHCI und OHCI bis 0,08 s, am EHCI auch noch nach 0,8 s, hinter einem Hub bis 0,6 s.
+- **Was bleibt:** Ein Kartenleser behält beim Kartentausch seine Adresse. Meldet er den Wechsel nicht, sieht der Treiber ihn nur bei der
+  Suche und nur, wenn sich Größe oder Bootsektor unterscheiden; bei bitgleichen Karten gar nicht. Wird genau in den Millisekunden getauscht,
+  in denen der Treiber den Speicher prüft, kann die Suche einige Sekunden dauern.
+- **Speicher antwortet nicht, steckt aber noch:** Der Zugriff scheitert mit „nicht bereit“, Ungeschriebenes bleibt vorgemerkt. Erst nach drei
+  Zeitüberschreitungen in Folge meldet der Treiber das Laufwerk bis zur nächsten Suche ab.
+- **Abziehen mitten in einer Übertragung** bemerkt der Treiber nach wenigen Millisekunden, weil er beim Warten den Anschluss am Controller prüft.
+  Bis zum 24.12.2026 wartete er an OHCI, EHCI und xHCI bis zur Zeitgrenze (2 oder 5 s): der Controller lässt den Auftrag einfach stehen.
+  Hinter einem Hub sieht er es so nicht; am xHCI dauerte es in QEMU dort weiterhin rund 25 s. `RDUSB.SYS` unter DOS wartet unverändert die Zeitgrenze ab.
+- Auswerfen schreibt auch den Stand noch offener Dateien.
+
 ## Programmierschnittstelle (INT 2Fh, AH = D5h)
 
 | AX | Aufgabe | Rückgabe |
@@ -121,7 +157,7 @@ trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (
 | D500h | Installationsprüfung | AL = FFh, BX = 5552h ('UR'), CH = Version 1, CL Bit 0 = schon gesucht, DL = erstes Laufwerk (0 = A:), DH = Zahl der Laufwerke |
 | D501h | Suchen (alle Controller zurücksetzen, neu aufzählen) | AL = Zahl der gefundenen Sticks |
 | D502h | Info zu Laufwerk BL (0 = erstes) nach ES:DI, 32 Byte | AL = 0 ok; Byte 0: 1 lesbar, 0 nicht lesbar, 2 FAT32 und das DOS kann es nicht; 1 Laufwerk, 2 Controllertyp (0 = kein Stick, 1 UHCI, 2 OHCI, 3 EHCI, 4 xHCI), 3 Port, 4–7 Sektoren, 8–31 Hersteller und Produkt |
-| D503h | Laufwerk BL auswerfen, vorher den Schreibcache des Speichers leeren (SYNCHRONIZE CACHE) | AL = 0 ok, 1 Speicher hat das Leeren nicht bestätigt |
+| D503h | Laufwerk BL auswerfen, vorher den Schreibcache des Speichers leeren (SYNCHRONIZE CACHE) | AL = 0 ok, 1 Speicher hat das Leeren nicht bestätigt, auch wenn das schon vorher scheiterte |
 | D505h | BL = 1: DOS kann FAT32, BL = 0: FAT32-Sticks ablehnen (gilt ab der nächsten Suche) | – |
 | D504h | Controllerliste nach ES:DI, je 4 Byte (Typ, Bus, Gerät/Funktion, Ports) | CX = Zahl |
 
@@ -133,5 +169,6 @@ Suche die Nachricht `RD2_USB` (MsgRegister) an alle Tasks; die Shell liest dann 
 `test/usb.sh`: Hot-Plug, Lesen und Schreiben an UHCI, OHCI, EHCI und xHCI, Stick ohne Partitionen, Hubs
 (auch EHCI mit UHCI-Begleitern) und die Bedienung in RD2 (Menü, Dialog, Auswerfen).
 `test/usbfehler.sh`: abgelehnte Schreibbefehle, defekte Sektoren, Schreibschutz, Schreibcache, V86-Monitor nach dem
-Treiber, Datenträgerwechsel ohne neue Suche, vier Hubs an xHCI ohne und mit HIMEM.
-`test/usblangsam.sh`: langsame und hängende Sticks, auch im Betrieb angesteckt, an allen vier Controllern. Getestet in QEMU, auf echter Hardware noch nicht abschließend.
+Treiber, Datenträgerwechsel ohne neue Suche, gescheitertes Leeren vor einer Suche, vier Hubs an xHCI ohne und mit HIMEM.
+`test/usblangsam.sh`: langsame und hängende Sticks, auch im Betrieb angesteckt, an allen vier Controllern.
+`test/usbk32.sh`: `USB.K32` am DOS-freien Kern; benutzt die drei anderen mit `KERN32=1` mit. Getestet in QEMU, auf echter Hardware noch nicht abschließend.

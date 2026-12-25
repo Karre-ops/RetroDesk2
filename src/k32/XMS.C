@@ -3,8 +3,8 @@
 #include "K.H"
 #define NH 64                                     /* fuer XMS; dahinter NK Stuecke fuer DPMI-Bloecke */
 #define NK 128
-static struct { u8 da, lock, id; u32 p, n; } h[NH + NK + 1];   /* p, n in KB */
-int ohnexms; static u32 b0, bn; static u8 hma, a20n = 1;
+static struct { u8 da, lock, id; u16 eig; u32 p, n; } h[NH + NK + 1];   /* p, n in KB; eig: PSP, fuer das Aufraeumen nach einem Absturz */
+int ohnexms; static u32 b0, bn; static u8 hma, a20n = 1; static u16 hmaeig;
 
 void xms_init(void) { b0 = (xms0 + 4095) >> 12 << 2; bn = (xms0 + xmsn) >> 12 << 2; bn = bn > b0 ? bn - b0 : 0; }
 
@@ -33,10 +33,11 @@ u32 kb_alloc(u32 *k, int id)                      /* bis zu *k Seiten am Stueck;
     h[i].da = 1; h[i].id = (u8)id; h[i].p = a - 1; h[i].n = n; *k = n >> 2; return (a - 1) << 10;
 }
 void kb_free1(u32 p) { u32 i; for (i = NH + 1; i <= NH + NK; i++) if (h[i].da && h[i].p << 10 == p) h[i].da = 0; }
+void kb_id(int a, int n) { u32 i; for (i = NH + 1; i <= NH + NK; i++) if (h[i].da && h[i].id == a) h[i].id = (u8)n; }
 void kb_free(int id) { u32 i; for (i = NH + 1; i <= NH + NK; i++) if (h[i].da && h[i].id == id) h[i].da = 0; }
 static u8 *adr(u16 hd, u32 off, u32 len, int *err, u8 ehd, u8 eof)
 {
-    if (!hd) { u32 l = ((off >> 16) << 4) + (off & 0xFFFF); if (l + len > 0x110000UL) *err = eof; return (u8 *)l; }
+    if (!hd) { u32 l = ((off >> 16) << 4) + (off & 0xFFFF); if (len > 0x110000UL - l) *err = eof; return (u8 *)l; }
     if (hd > NH || !h[hd].da) { *err = ehd; return 0; }
     if (off > h[hd].n << 10 || len > (h[hd].n << 10) - off) { *err = eof; return 0; }
     return P2V((h[hd].p << 10) + off);
@@ -56,7 +57,7 @@ void xms_ruf(FRAME *f)
 #define FEHL(x) do { AX(f) = 0; BL(f) = (u8)(x); return; } while (0)
     switch (AH(f)) {
     case 0x00: AX(f) = 0x0300; BX(f) = 0x0100; DX(f) = 1; return;
-    case 0x01: if (hma) FEHL(0x91); hma = 1; AX(f) = 1; return;
+    case 0x01: if (hma) FEHL(0x91); hma = 1; hmaeig = dos_psp(); AX(f) = 1; return;
     case 0x02: if (!hma) FEHL(0x93); hma = 0; AX(f) = 1; return;
     case 0x03: case 0x05: a20n++; AX(f) = 1; BL(f) = 0; return;   /* A20 bleibt immer an */
     case 0x04: case 0x06: if (a20n > 1) a20n--; AX(f) = 1; BL(f) = 0; return;
@@ -68,7 +69,7 @@ void xms_ruf(FRAME *f)
         for (i = 1; i <= NH && h[i].da; i++) ;
         if (i > NH) FEHL(0xA1);
         if (!(a = luecke(n, 0))) FEHL(0xA0);
-        h[i].da = 1; h[i].lock = 0; h[i].p = a - 1; h[i].n = n; DX(f) = (u16)i; AX(f) = 1; BL(f) = 0; return;
+        h[i].da = 1; h[i].lock = 0; h[i].eig = dos_psp(); h[i].p = a - 1; h[i].n = n; DX(f) = (u16)i; AX(f) = 1; BL(f) = 0; return;
     case 0x0B: if ((e = verschieben(LIN(f->ds, f->esi))) != 0) FEHL(e); AX(f) = 1; BL(f) = 0; return;
     }
     if (AH(f) < 0x0A || (AH(f) > 0x0F && AH(f) != 0x8E && AH(f) != 0x8F)) FEHL(0x80);
@@ -95,7 +96,16 @@ void xms_ruf(FRAME *f)
     }
     AX(f) = 1; BL(f) = 0;
 }
-static int drin(u32 a, u32 n) { return a < 0x110000UL ? n <= 0x110000UL - a : a >= xms0 && a - xms0 <= xmsn && n <= xmsn - (a - xms0); }   /* ganz unten oder ganz im XMS */
+void xms_weg(u16 p, int da)                       /* da 0: abgestuerztes Programm, alles zurueck; 1: ordentliches Ende, der Rest bleibt wie bei HIMEM belegt und gehoert niemandem mehr */
+{
+    u32 i; for (i = 1; i <= NH; i++) if (h[i].da && h[i].eig == p) { h[i].da = (u8)da; h[i].eig = 0; } if (hma && hmaeig == p) { hma = (u8)da; hmaeig = 0; }
+}
+static int drin(u32 a, u32 n)                     /* ganz unten oder ganz in einem Stueck, das ein Programm ueber XMS bekommen hat: der Rest gehoert Kern, Treibern und DPMI-Programmen */
+{
+    u32 i, p; if (a < 0x110000UL) return n <= 0x110000UL - a;
+    for (i = 1; i <= NH; i++) { p = h[i].p << 10; if (h[i].da && a >= p && a - p <= h[i].n << 10 && n <= (h[i].n << 10) - (a - p)) return 1; }
+    return 0;
+}
 int int15(FRAME *f)
 {
     if (AH(f) == 0x88) { AX(f) = 0; setcf(f, 0); return 1; }          /* alles liegt bei XMS */

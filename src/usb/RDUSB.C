@@ -45,7 +45,7 @@ typedef struct DEV {
     DWORD ctxp;
 } DEV;
 typedef struct EINHEIT {                          /* Laufwerk */
-    DEV *d; BYTE da, neu, lun, schr;              /* da: Stick bereit; neu: Wechsel melden; schr: seit dem letzten Leeren beschrieben */
+    DEV *d; BYTE da, neu, lun, schr;              /* da: Stick bereit; neu: Wechsel melden; schr: beschrieben, Leeren noch nicht bestaetigt */
     DWORD sek, off;                               /* Sektoren gesamt, Partitionsanfang */
     BYTE bpb[80];                                 /* BPB ab Offset 0Bh des Bootsektors */
     char name[25];                                /* Hersteller Produkt (INQUIRY) */
@@ -970,12 +970,11 @@ static BYTE leeren(EINHEIT *u)
 {
     static const BYTE sy[10] = { 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; int r; BYTE k;
     if (!u->d || !u->schr) return 0;
-    u->schr = 0;
     if (!u->d->eltern && !pconn(u->d->hc, (BYTE)(u->d->port - 1))) return 1;   /* schon abgezogen: nicht auf Antworten warten */
     for (k = 0; k < 3; k++) {
         r = scsi(u->d, u->lun, sy, 10, 0, 0);
-        if (r == 0) return 0;
-        if (r == 1) { ursache(u->d, u->lun); if (sns == 5) return 0; if (getauscht()) return 1; }   /* 5 = Befehl unbekannt: kein Cache */
+        if (r == 0) { u->schr = 0; return 0; }
+        if (r == 1) { ursache(u->d, u->lun); if (sns == 5) { u->schr = 0; return 0; } if (getauscht()) return 1; }   /* 5 = Befehl unbekannt: kein Cache */
     }
     dbg("Cache leeren gescheitert", (WORD)r);
     return 1;
@@ -1047,9 +1046,9 @@ static WORD kennung(EINHEIT *u)                   /* Stick wiedererkennen: Name,
 }
 static void suche(void)
 {
-    WORD i, k, alt[MAXU]; HC *h;
+    WORD i, k, alt[MAXU]; BYTE nass[MAXU]; HC *h;
     for (i = 0; i < nein; i++) alt[i] = ein[i].d && ein[i].da ? kennung(&ein[i]) : 0;   /* vorher bereite Sticks behalten ihr Laufwerk (Micha 09.12.2026) */
-    for (i = 0; i < nein; i++) { leeren(&ein[i]); ein[i].d = 0; ein[i].da = 0; ein[i].neu = 1; ein[i].name[0] = 0; }
+    for (i = 0; i < nein; i++) { nass[i] = leeren(&ein[i]); ein[i].d = 0; ein[i].da = 0; ein[i].neu = 1; ein[i].name[0] = 0; }
     for (i = 0; i < MAXDEV; i++) dev[i].frei = 1;
     suchlauf = 0; gesucht = 1; cu = 0; dbg("Suche, Controller/V86", ((DWORD)nhc << 8) | v86);
     if (dbgan) { WORD t = takt(); dbg("Zeitfaktor Port 61h (soll 1)", zf); mdelay(500); dbg("500 ms Wartezeit = Takte (soll 9)", (WORD)(takt() - t)); }   /* Port 61h richtig? */
@@ -1074,12 +1073,12 @@ static void suche(void)
             geraet(h, (BYTE)sp, (BYTE)k, 0, 0);
         }
     }
-    for (i = 0; i < nein; i++) {                  /* derselbe Stick wieder da: gleiches Laufwerk, DOS sieht keinen Wechsel */
+    for (i = 0; i < nein; i++) {                  /* gleicher Stick wieder da: gleiches Laufwerk. DOS liest trotzdem neu ein (neu = 1): es kann ein anderer mit gleicher Kennung sein */
         if (!alt[i]) continue;
         for (k = 0; k < nein; k++) if (ein[k].d && ein[k].da && kennung(&ein[k]) == alt[i]) break;
         if (k == nein) continue;
         if (k != i) { EINHEIT t = ein[i]; ein[i] = ein[k]; ein[k] = t; }
-        ein[i].neu = 0; dbg("wiedererkannt, Einheit", i);
+        ein[i].schr = nass[i]; dbg("wiedererkannt, Einheit", i);   /* Leeren vorhin gescheitert: beim Auswerfen noch einmal versuchen und melden */
     }
     for (i = 0; i < nein; i++) if (ein[i].d) suchlauf++;
     dbg("Suche fertig, Sticks", suchlauf);

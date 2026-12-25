@@ -4,6 +4,7 @@
 # Laufwerk Q:), unbekannter Befehl ohne COMMAND.COM, DOS-Programm ueber [DOS] Pfad= (ohne XMS/Festplatte: Hinweis
 # statt Absturz), VOL, MEM, DATE, ECHO. Danach CGA: VER, DIR /W, Bild. Prueft COM1, Dateien danach und Bilder.
 cd "$(dirname "$0")/.."; export LC_ALL=C
+[ -z "$KERN32" ] || export KERN32=NOXMS   # DOS-freier Kern: geprueft wird ein Rechner ohne XMS (docs/KERN32.md)
 IMG=obj/rdshell.img; SER=obj/rdshell_com1.txt; SOCK=/tmp/qmon_rdsh.sock; F=0
 cat > obj/ae_rdshell.txt <<'AE'
 @echo off

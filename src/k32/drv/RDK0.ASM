@@ -38,6 +38,6 @@ bits 32
         dd _edata                       ; +72 Ende der Daten im Bild
         dd _end                         ; +76 Speicher mit BSS
         dd 0                            ; +80 Bildgroesse (tools/rdkmod.py); dahinter Anzahl und Lagen der Verschiebungen
-        dd 0100h                        ; +84 Fassung der Schnittstelle
+        dd 0101h                        ; +84 Fassung der Schnittstelle
 segment _DATA
         dd 0                            ; Daten nie leer
