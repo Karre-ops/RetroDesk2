@@ -4,19 +4,19 @@
 # Speicher = MZ-Bild + Mindestzuteilung nach dem Laden (0 = nicht pruefen, z. B. Testprogramme)
 # Regel (Karsten, 18.12.2026): Grenzen je Datei duerfen steigen, wenn der Gewinn an Tempo es wert ist; Messung (Zaehltreiber, fenbench, mit Rechner/Karte/BIOS) hier vermerken.
 #   Hart bleiben: Platz auf den 360-KB-Disketten (@SYSTEM_DISK, @DISK) und @RESIDENT_SCHNELL. Bis zur naechsten 1-KB-Clustergrenze kostet eine Datei keinen Diskettenplatz.
-@RESIDENT_SCHNELL  122880   # Profil Schnell: Kern + RDGDI + RDUSER + RDSND + Lautsprecher + groesster 1-Bit-Treiber
-RD2.EXE          33792 47.90  S  (24.12.2026: +0,1 KB, alter Merker von RDFORMAT und /SETUP nach Neustart) (24.12.2026: +0,3 KB, RD2.INI im Speicher statt auf den Installationsdisketten) (24.12.2026: RD2-Ordner gegliedert, HomePath und Suche in den Unterordnern, +1 KB) (23.12.2026: Speicher +128 Bytes, Module mit Leseprüfung laden: FreeDOS meldet bei 4B03h keinen Lesefehler) (22.12.2026: KernHome, bei der Installation keine Frage nach der Treiberdiskette) (21.12.2026: Treiber aus \TREIBER bzw. von der Treiberdiskette, docs/HARDWARE.md; +1 KB Systemdiskette) (17.12.2026: 16 statt 12 Module zugleich, dazu FileType und FileIcon) Kern: Speicher, Tasks, Nachrichten, Dateien, Profile, Module (20.10.: 16 -> 24 KB, 21.10.: 26 KB fuer XMS); Speicher 40 -> 44 KB (21.10., API-Tabelle 4 KB, Tasks 4 KB); 23.10.: Datei 28 KB (Nachrichten, ExitRD, InstRes; Befehlszeile aus der Tasktabelle in Taskblock); 26.10.: 44,25 KB fuer den Klang-Takt im INT 8 und RunDos-Pause (RDSND); 19.11.2026: Datei 30 KB (Platzplan K4, RDSYS weg von Diskette 1); 24.11.2026: Datei 30,5 KB, Speicher 44,94 KB (Audit: INT-15h-Tastentabelle, Taskende-Haken, sicheres Schreiben); 29.11.2026 +256: DOS-Platz fuer Seitentabellen des DPMI-Hosts nach XMS-Groesse; 09.12.2026 +128: USB-Speicher beim Beenden trennen
+@RESIDENT_SCHNELL  124928   # (26.12.2026: +2 KB, Klang endet mit seinem Programm und passt die Abtastrate dem Rechner an) Profil Schnell: Kern + RDGDI + RDUSER + RDSND + Lautsprecher + groesster 1-Bit-Treiber
+RD2.EXE          34816 48.25  S  (25.12.2026: FileBeside, FileReplace) (25.12.2026: +1 KB, Ruecksprungstapel 20 statt 12, sicheres FileSaveSafe, Meldungen bei Modul- und INI-Fehlern) (24.12.2026: +0,1 KB, alter Merker von RDFORMAT und /SETUP nach Neustart) (24.12.2026: +0,3 KB, RD2.INI im Speicher statt auf den Installationsdisketten) (24.12.2026: RD2-Ordner gegliedert, HomePath und Suche in den Unterordnern, +1 KB) (23.12.2026: Speicher +128 Bytes, Module mit Leseprüfung laden: FreeDOS meldet bei 4B03h keinen Lesefehler) (22.12.2026: KernHome, bei der Installation keine Frage nach der Treiberdiskette) (21.12.2026: Treiber aus \TREIBER bzw. von der Treiberdiskette, docs/HARDWARE.md; +1 KB Systemdiskette) (17.12.2026: 16 statt 12 Module zugleich, dazu FileType und FileIcon) Kern: Speicher, Tasks, Nachrichten, Dateien, Profile, Module (20.10.: 16 -> 24 KB, 21.10.: 26 KB fuer XMS); Speicher 40 -> 44 KB (21.10., API-Tabelle 4 KB, Tasks 4 KB); 23.10.: Datei 28 KB (Nachrichten, ExitRD, InstRes; Befehlszeile aus der Tasktabelle in Taskblock); 26.10.: 44,25 KB fuer den Klang-Takt im INT 8 und RunDos-Pause (RDSND); 19.11.2026: Datei 30 KB (Platzplan K4, RDSYS weg von Diskette 1); 24.11.2026: Datei 30,5 KB, Speicher 44,94 KB (Audit: INT-15h-Tastentabelle, Taskende-Haken, sicheres Schreiben); 29.11.2026 +256: DOS-Platz fuer Seitentabellen des DPMI-Hosts nach XMS-Groesse; 09.12.2026 +128: USB-Speicher beim Beenden trennen
 RD2SETUP.EXE    38912    0   S  (24.12.2026: Unterordner, +1 KB) Einrichtung und Installation (eigenes DOS-Programm, Erkennung nur hier; +1 KB Sound Blaster 26.10.); +1 KB Mehrdisketten-Installation 27.10.; +1 KB Mausauswahl (12 Arten), Klang keine, Texte 29.10.; +1 KB I startet die grafische Installation, T Text-Notweg 29.10.; 19.11.2026: 36 KB fuer die 3D-Kartenerkennung per PCI (PLAN_32BIT); 25.11.2026: +1 KB Kernwahl FAT16/FAT32 (PLAN_FS 5)
-INSTALL.EXE     18432    0   S  (24.12.2026: Unterordner, +1 KB) (21.12.2026: nur gebrauchte Treiber von der Treiberdiskette, +1 KB) Grafische Installation auf Festplatte (Variante B, 29.10.): Disketten 1-3 mit Fortschrittsbalken, CONFIG.SYS, RDSYS per RunDos; +1 KB Formatieren, Schlussmeldung nach RDSYS ohne XMS 31.10.; +1 KB FAT16/FAT32-Wahl, Fortsetzen nach Typwechsel, Kernwahl K16 25.11.2026 (PLAN_FS 5)
+INSTALL.EXE     19968    0   S  (25.12.2026: +1,5 KB, daneben schreiben, bei Fehlern nachfragen, CONFIG.SYS nur bei vollstaendiger Installation, RD2.INI ergaenzen) (24.12.2026: Unterordner, +1 KB) (21.12.2026: nur gebrauchte Treiber von der Treiberdiskette, +1 KB) Grafische Installation auf Festplatte (Variante B, 29.10.): Disketten 1-3 mit Fortschrittsbalken, CONFIG.SYS, RDSYS per RunDos; +1 KB Formatieren, Schlussmeldung nach RDSYS ohne XMS 31.10.; +1 KB FAT16/FAT32-Wahl, Fortsetzen nach Typwechsel, Kernwahl K16 25.11.2026 (PLAN_FS 5)
 RDSYS.EXE       24576    0   N  FreeDOS SYS 3.6 (GPL v2), unveraendert; RD2SETUP: Festplatte startfaehig (24.10.); 19.11.2026: auf Diskette 3 (Platzplan D1), INSTALL/RD2SETUP starten es aus dem Zielordner
 RDSWAP.BIN       2048    0   S  RunDos: Auslager-Rest (nicht im Kern); waehrend des Programms im UMB oder hinter dem PSP (10.11.: ohne leeren Datenbereich)
 RDKEYB.COM       2048    0   S  Tastaturtreiber DE/US + Belegungsdateien *.KBD (31.10.; Assembler, resident ca. 0,8 KB), INSTALL= in CONFIG.SYS (27.10.)
 DE.KBD            256    0   S  Belegung DE = eingebaute Tabelle (31.10.)
 US.KBD            256    0   S  Belegung US (31.10.)
 PC10.KBD          256    0   S  Belegung Commodore PC10-III wie aufgedruckt (31.10.)
-RDMAUS.COM       5120    0   S  Maustreiber PS/2, seriell MS/Logitech/Mouse Systems (Assembler, resident ca. 3,4 KB mit Grafikzeiger und Funktion 10h), Bus/InPort/PS2/seriell, ersetzt CTMOUSE, INSTALL= in CONFIG.SYS (28.10.)
-RDGDI.MOD       18432 22.25  S  (18.12.: 22,25 KB Speicher Spielraum fuer schnelleres Zeichnen, Datei bleibt an der Clustergrenze) (17.12.: 18 KB Datei, 21,25 KB Speicher fuer Clipliste mit 40 statt 16 Rechtecken und Kopieren im Bildspeicher und Text in geteilten Fenstern)  (24.11.: 20,75 KB Speicher fuer die Pruefung von Schriftdateien, Audit) (30.10.: 20,5 KB fuer Symbole mit Maske im Treiber) (30.10.: 17 KB Datei fuer Hintergrund roh) (30.10.: 20 KB Speicher fuer den schnellen Weg der schmalen Schrift) (30.10.: 16,5 KB Datei fuer 8 weitere Grafikarten in der Kandidatenliste) Grafik: Geraetekontext, Clipping, Bitmaps, Text (20.10.: 14 -> 16 KB, Schriften + Grafikwahl); 21.10.: Ellipse/Polygon/Fuellen nach RDGDIX, Speicher 18 KB (Code 12,6 + Daten 5); 23.10.: 18,5 KB fuer schnelle Textausgabe (statt Auslagern, Text wird staendig gebraucht); 27.10.: 19,5 KB fuer 16 Farben (Farbindex, Muster zweifarbig, 4-Bit-Hintergrund)
-RDKX.MOD         8192 8.25   S  (17.12.2026: Dateitypen, farbige Symbole aus Programmen) Kern-Zusatz: Uhrzeit, Sprache, Ressourcen, Texte, Bilder/Symbole, Debugger (verwerfbar, bei Bedarf; 23.10.); 12.11.2026: eigenes Symbol; 19.11.2026: 8 KB fuer SysInfo (API 2.3, PLAN_32BIT Schritt 1)
+RDMAUS.COM       6144    0   S  (27.12.2026: +1 KB, Radmaus nach dem Umstecken neu aufsetzen, Zeichnen nach dem EOI, schonende Suche an COM und Busmaus) Maustreiber PS/2, seriell MS/Logitech/Mouse Systems (Assembler, resident 4,0 KB mit Grafikzeiger und Funktion 10h), Bus/InPort/PS2/seriell, ersetzt CTMOUSE, INSTALL= in CONFIG.SYS (28.10.)
+RDGDI.MOD       19456 22.25  S  (25.12.2026: +1 KB, weite Linien, Schriften beendeter Programme, Grenzen beim Kopieren bunter Bitmaps) (18.12.: 22,25 KB Speicher Spielraum fuer schnelleres Zeichnen, Datei bleibt an der Clustergrenze) (17.12.: 18 KB Datei, 21,25 KB Speicher fuer Clipliste mit 40 statt 16 Rechtecken und Kopieren im Bildspeicher und Text in geteilten Fenstern)  (24.11.: 20,75 KB Speicher fuer die Pruefung von Schriftdateien, Audit) (30.10.: 20,5 KB fuer Symbole mit Maske im Treiber) (30.10.: 17 KB Datei fuer Hintergrund roh) (30.10.: 20 KB Speicher fuer den schnellen Weg der schmalen Schrift) (30.10.: 16,5 KB Datei fuer 8 weitere Grafikarten in der Kandidatenliste) Grafik: Geraetekontext, Clipping, Bitmaps, Text (20.10.: 14 -> 16 KB, Schriften + Grafikwahl); 21.10.: Ellipse/Polygon/Fuellen nach RDGDIX, Speicher 18 KB (Code 12,6 + Daten 5); 23.10.: 18,5 KB fuer schnelle Textausgabe (statt Auslagern, Text wird staendig gebraucht); 27.10.: 19,5 KB fuer 16 Farben (Farbindex, Muster zweifarbig, 4-Bit-Hintergrund)
+RDKX.MOD         9216 8.75   S  (25.12.2026: +1 KB, Texte und Symbole je Programm im Dauerblock, nach Programmende ungueltig) (17.12.2026: Dateitypen, farbige Symbole aus Programmen) Kern-Zusatz: Uhrzeit, Sprache, Ressourcen, Texte, Bilder/Symbole, Debugger (verwerfbar, bei Bedarf; 23.10.); 12.11.2026: eigenes Symbol; 19.11.2026: 8 KB fuer SysInfo (API 2.3, PLAN_32BIT Schritt 1)
 RDINFO.MOD       2048    2   S  SysInfo und BedarfCheck (API 2.3), verwerfbar: nur im Speicher, solange gebraucht (20.11.2026)
 RDAUSL.MOD       3072    3.5 S  Auslagern bei Speichermangel nach XMS oder RD2.SWP (nur Festplatte), bleibt geladen, nur wenn es ein Ziel gibt (25.10.)
 RDGDIX.MOD       4608    4.5 S  Grafik-Zusatz: Ellipse, runde Rechtecke, Polygone, Fuellen (verwerfbar, bei Bedarf); 28.10.: 4,5 KB fuer Grafikwahl (Liste/Auswahl aus RDGDI)
@@ -24,12 +24,12 @@ RDCTL.MOD       18432   17.75 S (18.12.: Datei bis Clustergrenze 18 KB, 17,75 KB
 RDCTLX.MOD      12288   11.75   S  (17.12.: 11,75 KB Speicher fuer REGISTER und COMBO nach oben)  Dateidialog, TEXT, COMBO, SCROLL (verwerfbar)
 RDLISTE.MOD     17408   16.5 N  (17.12.2026: +1 KB fuer das Ziehen mit der Maus: TA_ZIEHT, BA_ZIEHT, N_ZIEHEN)  Listen-Steuerelemente TABELLE, BAUM, LEISTE (verwerfbar, nur wenn ein Programm sie anlegt; API 2.6, 17.12.2026)
 RDSYMB.MOD       6144    7   N  kleine Symbole der Listen: Dateitypen, RD2-Programme verkleinert (verwerfbar, nur beim Anlegen einer Liste und je neuem Symbol; API 2.6, 17.12.2026)
-RDKOPIE.MOD     11264   14   S  FileJob: kopieren, verschieben, loeschen, Muell mit Ordnern, umbenennen (verwerfbar, nur waehrend des Vorgangs; API 2.6, 17.12.2026)
+RDKOPIE.MOD     12288   14.5   S  (25.12.2026: +1 KB, gleiche Datei unter zwei Buchstaben erkannt, Muell bei voller Platte) FileJob: kopieren, verschieben, loeschen, Muell mit Ordnern, umbenennen (verwerfbar, nur waehrend des Vorgangs; API 2.6, 17.12.2026)
 RDZIEH.MOD       10240   10.5 N  DragFiles: Dateien mit der Maus ziehen, mit Umriss oder Symbol (verwerfbar, nur waehrend des Ziehens; API 2.6, 17.12.2026)
 RDEIGEN.MOD     13312   14   N  FileJob: Eigenschaften (mit Ordnerinhalt, Startart, Laufwerk) und Dateisuche fuer alle Programme (verwerfbar, nur waehrend des Dialogs; API 2.6, 17.12.2026); ersetzt die Teile in SHELLX.MOD. Auf Diskette 3 neben RDLISTE.MOD, die Systemdiskette ist voll
-RDPACK.MOD      24576   36.5 N  FileJob: ZIP packen, entpacken, pruefen fuer alle Programme (verwerfbar, nur waehrend des Vorgangs; API 2.6, 17.12.2026); der ZIP-Kern steckt damit nicht mehr in RDZIP.EXE
-RDUSER.MOD       30720 38.50   S  (20.12.: Menue im Fenster, Datei 1 KB mehr auf der Systemdiskette; 21.12.: Startmenues in der Leiste, 38,5 KB Speicher) (18.12.: Datei bis Clustergrenze 29 KB, 36,75 KB Speicher Spielraum fuer schnelleres Zeichnen) (18.12.: 28800 Bytes fuer weniger Zeichnen: Schreibtisch nicht doppelt, Rollbalken ohne Pfeile neu, Fenster nach vorn nur Verdecktes) (17.12.: 35,75 KB Speicher fuer Cliplisten mit 40 statt 16 Rechtecken (Gruppenrahmen mit vielen Elementen) und schnelleres Aufdecken und Verschieben)  (09.12.2026: 28 KB Datei, 34 KB Speicher fuer Mausrad M_WHEEL und Lautsprecher/Uhr in der Leiste M_TRAY) (20.11.2026: 33,5 KB fuer Vollbild, PLAN_32BIT Schritt 2) Fenster, Menues, Schreibtisch-Anbindung der Shell (29.10.: 31,5 KB fuer 64 statt 40 Fenster, Optionen + Netzwerk + Dateiauswahl; 24.10.: 26 -> 27 KB fuer WS_DESKTOP, M_SYSMENU; 25.10.: 28 KB fuer Groesse, Minimieren, Alt+Tab, Variante B; 26.10.: 29 KB fuer Maximieren, Parkreihe, drei Titelfelder, Variante B; -oa -ol)
-RDSND.MOD        5120 5.25 S  (09.12.2026: 5,25 KB Speicher fuer [System] Lautstaerke) Sound-API, Treiber, Systemklaenge (Musik in RDMUS.MOD, Mischer in RDMIX.MOD); 24.11.2026: 5 KB fuer SndMix*
+RDPACK.MOD      24576   37.5 N  (25.12.2026: +1 KB Speicher, Lesefehler, Geraetenamen, gleiche Kurznamen) FileJob: ZIP packen, entpacken, pruefen fuer alle Programme (verwerfbar, nur waehrend des Vorgangs; API 2.6, 17.12.2026); der ZIP-Kern steckt damit nicht mehr in RDZIP.EXE
+RDUSER.MOD       31744 38.50   S  (25.12.2026: +1 KB, Aufraeumen bei Programmende, Texte fuer Modul- und INI-Fehler) (20.12.: Menue im Fenster, Datei 1 KB mehr auf der Systemdiskette; 21.12.: Startmenues in der Leiste, 38,5 KB Speicher) (18.12.: Datei bis Clustergrenze 29 KB, 36,75 KB Speicher Spielraum fuer schnelleres Zeichnen) (18.12.: 28800 Bytes fuer weniger Zeichnen: Schreibtisch nicht doppelt, Rollbalken ohne Pfeile neu, Fenster nach vorn nur Verdecktes) (17.12.: 35,75 KB Speicher fuer Cliplisten mit 40 statt 16 Rechtecken (Gruppenrahmen mit vielen Elementen) und schnelleres Aufdecken und Verschieben)  (09.12.2026: 28 KB Datei, 34 KB Speicher fuer Mausrad M_WHEEL und Lautsprecher/Uhr in der Leiste M_TRAY) (20.11.2026: 33,5 KB fuer Vollbild, PLAN_32BIT Schritt 2) Fenster, Menues, Schreibtisch-Anbindung der Shell (29.10.: 31,5 KB fuer 64 statt 40 Fenster, Optionen + Netzwerk + Dateiauswahl; 24.10.: 26 -> 27 KB fuer WS_DESKTOP, M_SYSMENU; 25.10.: 28 KB fuer Groesse, Minimieren, Alt+Tab, Variante B; 26.10.: 29 KB fuer Maximieren, Parkreihe, drei Titelfelder, Variante B; -oa -ol)
+RDSND.MOD        5632 5.75 S  (26.12.2026: +0,5 KB, Klang endet mit seinem Programm, Meldung nach RunDos) (09.12.2026: 5,25 KB Speicher fuer [System] Lautstaerke) Sound-API, Treiber, Systemklaenge (Musik in RDMUS.MOD, Mischer in RDMIX.MOD); 24.11.2026: 5 KB fuer SndMix*
 RDMUS.MOD        3072    3   P  Musik-Spieler IMF/DRO, nur waehrend des Abspielens geladen (26.10.)
 RDMIX.MOD        5120    8   P  Mischer SndMix*: 8 Kanaele, 8/16 Bit, Stereo, ab dem ersten Aufruf geladen (PLAN_API 4, 24.11.2026)
 CGA.DRV          5120    5   S
@@ -54,7 +54,7 @@ ADLIB.DRV        2048    2   H
 COVOX.DRV        2048    2   H  Covox Speech Thing und Kompatible am Druckerport, Samples ueber den Zeitgeber (26.10.)
 SB.DRV           6144    6   H  Sound Blaster 1.x bis AWE und Kompatible: FM (OPL2/OPL3, 18 Kanaele), 8-Bit-PCM per DMA (26.10.); Ring fuer den Mischer, Stereo (Pro), 16 Bit (SB16), Mischerregister (24.11.2026); Hardwarebeschreibung mit BLASTER= (H3, 21.12.2026, Treiberdiskette)
 SYS8.FNT         2560    0   S  wird bei Bedarf geladen, nur die aktive Schrift belegt Speicher
-SYSK.FNT         3072    0   P  schmale Systemschrift (verschieden breit, Hoehe 9) fuer 320x200 (30.10.)
+SYSK.FNT         3072    0   S  (26.12.2026: auf Diskette 1, Diskette 2 ist voll) schmale Systemschrift (verschieden breit, Hoehe 9) fuer 320x200 (30.10.)
 SYS14.FNT        4096    0   S
 SYS16.FNT        4608    0   S
 DE.LNG           4096    2   S
@@ -66,13 +66,13 @@ UHR.EXE          9216 12   P  Zubehoer (4 KB Stapel: Nachladen laeuft darauf), N
 NOTIZ.EXE       10240   10   P  Zubehoer
 RECHNER.EXE      8192   10   P  Zubehoer, kleiner Rechner (4 KB Stapel wie UHR, Rechenkern Dezimalziffern)
 SCHONER.EXE      3072    8   P  Bildschirmschoner (Sterne, Uhr, Schwarz; RD2.INI [Schoner] Zeit= Sekunden, Art=; Einstellungen seit 29.10. in OPTIONEN)
-DPRUEF.EXE       8192 10   P  Datentraeger pruefen (wie CHKDSK, FAT12/16, INT 25h/26h ueber RDDISK.MOD); 12.11.2026: eigenes Symbol
-DKOPIE.EXE       5120    8   P  Diskette kopieren (wie DISKCOPY, RDDISK.MOD/INT 13h), Zylinderpuffer beim Lauf
+DPRUEF.EXE      12288 16   P  Datentraeger pruefen (wie CHKDSK, FAT12/16/32, INT 25h/26h ueber RDDISK.MOD); 12.11.2026: eigenes Symbol; 26.12.2026: FAT32, Merkliste fuer Kreise und bis 64 Ordnerebenen, offene Dateien
+DKOPIE.EXE       6144    8   P  Diskette kopieren (wie DISKCOPY, RDDISK.MOD/INT 13h), Zylinderpuffer beim Lauf; 26.12.2026: prueft jede eingelegte Diskette, Startsektor zuletzt
 JOYSTICK.EXE    14336   16   N  Joystick anzeigen, kalibrieren, Protokoll (Optionen > Maus, 16.12.2026)
 RDUSB.EXE        5120    8   Z  USB-Sticks suchen/auswerfen (RD-Menue, Laufwerksmenue), INT 2Fh AH=D5h zu RDUSB.SYS (09.12.2026)
 RDUSB.SYS       27648    0   Z  (16.12.2026: 26,5 KB fuer 2 KB Treiberstapel und Kartenwechsel, 27 KB fuer Zeiteichung und Anhalten am xHCI) USB-Treiber ab 386 (CONFIG.SYS DEVICE=): UHCI, OHCI, EHCI, xHCI, USB-2-Hubs, Mass Storage; resident 23 KB (OHCI) bis 40 KB (xHCI ohne XMS), mit Controller-Strukturen und 4-KB-Puffer (09.12.2026; 22 KB: A20, PCI-Pruefung, Wiedererkennung, /L:; 10.12.2026: 25 KB Datei, weil BSS jetzt vor dem Code der Controller-Typen liegt, resident deutlich weniger)
-RDSETUP.EXE      8192   12   N  Pakete mit SETUP.INF installieren/entfernen, 32-Bit-Teile nur ab 386 (PLAN_32BIT Schritt 1, 20.11.2026; Diskette 3, Diskette 2 ist voll)
-RD2AVERW.EXE    25600   32   N  Softwareverwaltung: RDP-Pakete (ZIP mit INSTALL.INI) installieren, deinstallieren, verschieben; RD2AVERW.INI, APPS2SYM.DAT (08.12.2026; Puffer 32+2+13 KB nur beim Installieren); 09.12.2026: 25 KB fuer Platzbedarf und Voraussetzungen
+RDSETUP.EXE      8192   12   P  (25.12.2026: auf Diskette 2, dort ist Platz) Pakete mit SETUP.INF installieren/entfernen, 32-Bit-Teile nur ab 386 (PLAN_32BIT Schritt 1, 20.11.2026; Diskette 3, Diskette 2 ist voll)
+RD2AVERW.EXE    26624   32   N  (25.12.2026: +1 KB, Geraetenamen im Paket, Lesefehler beim Kopieren) Softwareverwaltung: RDP-Pakete (ZIP mit INSTALL.INI) installieren, deinstallieren, verschieben; RD2AVERW.INI, APPS2SYM.DAT (08.12.2026; Puffer 32+2+13 KB nur beim Installieren); 09.12.2026: 25 KB fuer Platzbedarf und Voraussetzungen
 GRUSS.RDP        8192    0   L  Beispielpaket fuer die Softwareverwaltung (HALLO als GRUSS, apps/averw/beispiel, 08.12.2026)
 TASKMAN.EXE      4096    8   P  Zubehoer Taskmanager: Ladeblock, RAM und Swap aktuell/Puffer/frei (1s), Beenden; weiter 3 Cluster
 PAPIERK.EXE      6144    8   P  Zubehoer Papierkorb (RD-Menue): X:\PAPIERK\PAPIERK.LST, wiederherstellen/loeschen/leeren, 8 KB Tabelle beim Lauf
@@ -80,6 +80,7 @@ OPTIONEN.EXE    28672   20   P  Optionen: ein Fenster, sieben Bereiche mit allen
 HALLO.EXE        4096    0   T  SDK-Beispiel in C (Quelle auf Diskette 4, test/pascal.sh)
 LEER.EXE         2048    0   T  Testprogramm Phase 1 (faellt spaeter weg)
 SYSTEST.EXE      2048    0   T  Testprogramm SysInfo (API 2.3, 19.11.2026), test/sysinfo.sh
+ROPTEST.EXE      4096    0   T  Test: Umkehren mit und ohne Muster auf allen Grafiktreibern (test/rop.sh, 27.12.2026)
 HWTEST.EXE       4096    0   T  Test Hardwarebeschreibung der Treiber (H3, 21.12.2026), test/hwbeschr.sh
 S3TEST.EXE       8192    0   T  Test S3.DRV: Chip gegen Software (T6, 22.12.2026), test/s3.sh
 TAKTTEST.EXE     2048    0   T  Testprogramm Systemtakt 145,6 Hz (PLAN_API Schritt 2, 24.11.2026), test/takt.sh
@@ -97,18 +98,19 @@ STRESS.EXE       2048    0   T
 WURM.EXE         2048    0   T
 GDITEST.EXE      8192    0   T  Testbild Phase 3
 GFXWAHL.EXE      4096    0   T  Test Grafikwahl
+FEHLTEST.EXE     8192    0   T  Test: Lesefehler, Reste beendeter Programme, grosse Flaechen (test/datenfehler.sh, 25.12.2026)
 TEXTTEST.EXE     8192    0   T  Testbild Schriften
 INPTEST.EXE      4096    0   T  Testprogramm Tastatur und Maus
 TESTMOD.MOD      2048    0   T
 TESTMOD2.MOD     2048    0   T
-RDTCP.MOD       20480   25   N  (17.12.2026: 25 KB, Empfangsring 9 KB statt 6 KB, fasst ein volles 8-KB-Fenster) TCP/IP, DHCP, DNS (Punkt 8; RDKX laedt es beim ersten NetStart; 18 -> 22 KB: Empfangsring 4 x 1518 Bytes fuer den Paketreiber)
+RDTCP.MOD       20480   28   N  (26.12.2026: +3 KB, Fenstertest, Mietzeit, Pruefung der DNS-Antworten) (17.12.2026: 25 KB, Empfangsring 9 KB statt 6 KB, fasst ein volles 8-KB-Fenster) TCP/IP, DHCP, DNS (Punkt 8; RDKX laedt es beim ersten NetStart; 18 -> 22 KB: Empfangsring 4 x 1518 Bytes fuer den Paketreiber)
 RDNET.EXE       24576   20   N  Netzwerk-Einstellungen: Karte, Adresse, Zeit, Dienste, Netztest (Punkt 8)
 COMMAND.COM     99328    0   N  FreeCOM 0.85a deutsch (GPL v2), unveraendert; INSTALL kopiert es nach C:\RD2, RD2.EXE startet es beim Beenden (31.10.: fehlte auf frisch eingerichteten Platten)
 CWSDPMI.EXE     21504    0   Z  (17.12.2026: auf Diskette 5 zu RD2/32, es laeuft erst ab 386; Platz fuer RDZIEH.MOD)  CWSDPMI r7 (GPL, unveraendert), DPMI-Host fuer DJGPP-Programme; INSTALL/RD2SETUP nur ab 386 (20.11.2026)
 RDDATEI.EXE     32768   34   N  Dateimanager mit Ordnerbaum und Liste, Laufwerke und FTP (Branch Dateimanager, Stufe 1, 16.12.2026); ersetzt seit 17.12.2026 (Stufe 4) RDFTP.EXE (19 KB)
 DATFTP.MOD      13312   15   N  FTP-Teil des Dateimanagers, nur waehrend einer Verbindung geladen (16.12.2026); 17.12.2026: +5 KB Laden, Senden, Loeschen mit Ordnern.
 RDIRC.EXE       12288   20   N  IRC: Verlauf 120 Zeilen, UTF-8/CP437, ZNC-Kennwort (Punkt 8)
-RDSHELL.EXE     14336   20   P  DOS-Fenster: DIR CD COPY DEL TYPE ... eingebaut, sonst RunDos (Punkt 8)
+RDSHELL.EXE     15360   20   P  (25.12.2026: +1 KB, COPY fragt und schreibt daneben, Lesefehler, 8.3-Namen) DOS-Fenster: DIR CD COPY DEL TYPE ... eingebaut, sonst RunDos (Punkt 8)
 RDCALC.EXE      90112   80   L
 RDEDIT.EXE      65536   60   P
 RDZIP.EXE       10240   12   N  (24.11.: auf Diskette 3, Diskette 2 voll) ZIP: zeigt die Liste; Entpacken, Pruefen, Packen macht seit 17.12.2026 RDPACK.MOD ueber FileJob (vorher 24 KB Datei, 36 KB Speicher)
@@ -121,13 +123,13 @@ PCL.DRV          3072    3   H  HP PCL 3/5 (LaserJet ab IIP, DeskJet ab 500), 30
 TREIBER.LST      4096    0   H  Liste der Treiber (tools/mktlst.py): Bedingungen fuer Setup und Hardwareverwaltung (21.12.2026)
 RDDISK.MOD       4096    4   P  Laufwerkszugriff fuer RDFORMAT/RD2SETUP: INT 13h, INT 21h IOCTL 44xxh, 60h, INT 25h/26h (24.10.)
 CDSPIEL.EXE      8192   12   P  CD-Spieler (Musik-CDs) und Auswerfen, sdk/CD.C (22.12.2026)
-RDCD.COM        11264    0   P  CD-ROM-Treiber (ATAPI, ISO 9660, Musik, ersetzt MSCDEX), resident ca. 19 KB, nur mit CD-Laufwerk geladen (22.12.2026)
+RDCD.COM        11264    0   P  CD-ROM-Treiber (ATAPI, ISO 9660, Musik, ersetzt MSCDEX), resident ca. 17 KB, nur mit CD-Laufwerk geladen (22.12.2026)
 RDVOLL.MOD       7168   12   P  Vollbild 2D (ScreenOpen, ScreenSprite, ScreenFlip ...) ueber den Kartentreiber oder in Software; nur waehrend des Vollbilds geladen (22.12.2026)
 RDHW.MOD         7168   10   P  Hardwareverwaltung: TREIBER.LST lesen, Bedingungen, pruefe(), Installieren/Entfernen (H4, 21.12.2026)
 RDTREIB.MOD      6144    8   P  Dienste fuer Treiber: DMA-Puffer, Interrupts, ISA-DMA, Wartezeit, PCI; nur geladen, wenn ein neuer Treiber laeuft (24.12.2026)
 NE2000.DRV       4096    5   H  Netzkarten NE2000 (ISA) und PCI-Nachbauten, erster Treiber der neuen Schnittstelle (24.12.2026)
 KNETZ.DRV        2048    5   L  Netz fuer RDTCP ueber einen Treiber des DOS-freien Kerns (docs/KERN32.md)
-RDKERN.SYS      98304    0   L  (24.12.2026: Obergrenze 96 KB, Freigabe Karsten; laeuft nur ab 386 ueber 1 MB, nie auf den XT-Disketten; Startdiskette pruefen, bevor er in einen Satz kommt) DOS-freier 32-Bit-Kern (ab 386, 3 MB), startet als KERNEL.SYS (docs/KERN32.md)
+RDKERN.SYS     114688    0   L  (25.12.2026: 112 KB, auf Tempo gebaut; laeuft nur ab 386 ueber 1 MB, nie auf den XT-Disketten; der Startsektor laedt hoechstens 128 KB; Startdiskette pruefen, bevor er in einen Satz kommt) DOS-freier 32-Bit-Kern (ab 386, 3 MB), startet als KERNEL.SYS (docs/KERN32.md)
 ATA.K32          8192    0   L  Kerntreiber: Festplatten an IDE (docs/KERN32.md)
 NE2000.K32       8192    0   L  Kerntreiber: Netzkarten NE2000 (docs/KERN32.md)
 USB.K32         28672    0   L  Kerntreiber: USB-Speicher an UHCI, OHCI, EHCI, xHCI (docs/KERN32.md)
@@ -164,21 +166,23 @@ ZEIGTEST.EXE     8192    0   T  Test: Mauszeiger-Formen
 DLGTEST.EXE      8192    0   T  Test: Steuerelemente und Dialoge
 SNDTEST.EXE      8192    0   T  Test: Klang (RDSND, SPEAKER.DRV, ADLIB.DRV, SB.DRV, COVOX.DRV)
 MIXTEST.EXE      8192    0   T  Test: Mischer SndMix* (RDMIX.MOD, SB.DRV-Ring), test/mischer.sh
+ENDTEST.EXE      12288    0   T  Test: Klang und Druck beim Programmende, Joystick neben Klang (test/progende.sh)
 VESATEST.EXE     8192    0   T  Test: VESA fuer 16 Bit (ScreenModeVesa, ScreenPut), test/vesa16.sh
 GESAMT.EXE       8192    0   T  Test: Vollbild, Maus, Tasten, Takt, Klang zugleich, Alt+Tab (test/gesamt.sh)
 NETTEST.EXE      8192    0   T  Test: Netz (RDTCP: DHCP, TCP-Echo, UDP, Lauschen, DNS)
+NETFEHL.EXE      8192    0   T  Test: Netz gegen eine Gegenstelle, die Pakete verliert und faelscht (test/netzfehler.sh)
 DISKFRAG.EXE     4096    0   T  Test: Diskettenabfrage im Grafikbetrieb (Audit K2)
 DOPPFMT.EXE      4096    0   T  Test: RDFORMAT doppelt starten (Audit M4)
 
 SWAPTEST.EXE     4096    0   T  SDK-Beispiel: kontrollierter Speicherfehler, Statistik, Inhaltspruefung; V zeigt Last im Taskmanager
-RD32.MOD        14336   14   Z  (22.12.2026: CD-Musik aus RD2.LIB; 16.12.2026: Joystick aus RD2.LIB fuer 32-Bit-Programme) RD2/32-Programme (PLAN_32BIT 4a, ab 386; 21.11.: 5 KB fuer Abmelden beim Host): DPMI-Anmeldung, 32-Bit-Bild laden, Bruecke API/Rueckrufe (20.11.2026); 30.11.2026 +1280: Fehlerprotokoll RD2FEHL.LOG
+RD32.MOD        15360   15   Z  (26.12.2026: +1 KB, Joystick haengt nicht mehr, wenn ein Klang den Zeitgeber hat) (22.12.2026: CD-Musik aus RD2.LIB; 16.12.2026: Joystick aus RD2.LIB fuer 32-Bit-Programme) RD2/32-Programme (PLAN_32BIT 4a, ab 386; 21.11.: 5 KB fuer Abmelden beim Host): DPMI-Anmeldung, 32-Bit-Bild laden, Bruecke API/Rueckrufe (20.11.2026); 30.11.2026 +1280: Fehlerprotokoll RD2FEHL.LOG
 VOLL32.EXE      10240    0   Z  Beispiel RD2/32: Fenster, 1 MB Feld, Vollbild 13h (test/rd32.sh)
 RD32C0.OBJ       2048    0   Z  SDK RD2/32: Startcode (Kopf, Umschaltung)
 RD32C0V.OBJ      2048    0   Z  SDK RD2/32: Startcode mit Vollzugriff (4 GB, ohne Speicherschutz)
 RD32LIB.OBJ     12288    0   Z  SDK RD2/32: Bibliothek (Bruecke, Rueckrufe, Puffer-Bitmap), Programm und Modul
 RD32PRG.OBJ     11264    0   Z  SDK RD2/32: nur Programm (DPMI-Speicher, Einsprung, Vollbild 13h/LFB, Module laden)
 RD32M0.OBJ       2048    0   Z  SDK RD2/32: Startcode fuer 32-Bit-Module (.M32)
-RD32API.OBJ     47104    0   Z  SDK RD2/32: alle einfachen API-Funktionen (tools/mk32api.py, Stufe 4b)
+RD32API.OBJ     48128    0   Z  SDK RD2/32: alle einfachen API-Funktionen (tools/mk32api.py, Stufe 4b)
 FEN32.EXE       16384    0   Z  Beispiel RD2/32 Stufe 4b: Fenster, Zeichnen, Puffer-Bitmap, Dialog, Datei, zwei Tasks (test/rd32.sh)
 RD32STUB.OBJ     2048    0   Z  SDK RD2/32: 16-Bit-Vorspann (laedt RD32.MOD), unter DOS: RDRC ... /32:BILD.B32
 RD3D.LIB         8192    0   Z  SDK RD2/32: Verbindung zu RD3D.M32 und Matrizen (docs/RD3D.md)

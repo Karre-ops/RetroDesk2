@@ -3,11 +3,12 @@
 # (mehr als frei ist), prueft alle Inhalte, gibt frei. Laeufe: 386 mit XMS auf C:, 8086 ohne XMS auf C:
 # (RD2.SWP), 8086 von Diskette A: (kein Auslagern, sauberes RD_ERR_NOMEM), C: mit Auslagern=0 in RD2.INI.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; braucht dosbox
 R=obj/dbxa; F=0
 for lauf in "386 true c ja" "8086 false c ja" "8086 false a nein" "8086 false c aus"; do
   set -- $lauf
   python3 -c "import shutil; shutil.rmtree('$R', True)"; mkdir -p $R/RD2
-  cp out/RD2.EXE out/*.MOD out/*.DRV out/*.FNT out/*.LNG out/RDSWAP.BIN out/AUSLTEST.EXE $R/RD2/
+  cp out/RD2.EXE out/*.MOD out/*.DRV $(schriften) out/*.LNG out/RDSWAP.BIN out/AUSLTEST.EXE $R/RD2/
   [ $4 = aus ] && printf '[System]\r\nAuslagern=0\r\n' > $R/RD2/RD2.INI || printf '[System]\r\nGrafik=VGAM\r\n' > $R/RD2/RD2.INI
   printf '[sdl]\nfullscreen=false\n[dosbox]\nmachine=vgaonly\nmemsize=4\n[cpu]\ncore=normal\ncputype=%s\ncycles=fixed 20000\n[mixer]\nnosound=true\n[speaker]\npcspeaker=false\n[dos]\nxms=%s\numb=false\n' $1 $2 > $R/dbx.conf
   if [ $3 = a ]; then M=(-c "mount a $R -t floppy" -c "a:"); else M=(-c "mount c $R" -c "c:"); fi

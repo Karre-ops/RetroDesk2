@@ -42,6 +42,8 @@ static VEK __far *vektor(WORD irq) { return (VEK __far *)MK_FP(0, (irq < 8 ? 8 +
 static WORD maske(WORD irq) { return irq < 8 ? 0x21 : 0xA1; }
 static void eoi(WORD irq) { if (irq >= 8) outp(0xA0, 0x20); outp(0x20, 0x20); }
 static BYTE bedient(WORD irq) { WORD p = irq < 8 ? 0x20 : 0xA0; BYTE r; outp(p, 0x0B); r = (BYTE)inp(p); outp(p, 0x0A); return (BYTE)(r >> (irq & 7) & 1); }
+static void __interrupt __far isr0(void); static void __interrupt __far isr1(void); static void __interrupt __far isr2(void); static void __interrupt __far isr3(void);
+static const VEK isr[4] = { isr0, isr1, isr2, isr3 };
 static void gemein(WORD l)
 {
     WORD i, irq = lt[l].irq; BYTE da = 0;
@@ -49,19 +51,32 @@ static void gemein(WORD l)
     for (i = 0; i < 8; i++) if (ha[i].f && ha[i].l == l && ha[i].f(ha[i].g)) da = 1;       /* alle fragen: mehrere koennen zugleich melden */
     if (da) { lt[l].leer = 0; eoi(irq); return; }
     if (lt[l].frei) { lt[l].alt(); return; }      /* gehoert dem frueheren Besitzer der Leitung, der sendet auch das EOI */
-    if (++lt[l].leer >= 1000) { WORD m = maske(irq); outp(m, inp(m) | 1 << (irq & 7)); }   /* niemand quittiert: Leitung zu, sonst steht der Rechner */
+    if (*vektor(irq) != isr[l]) lt[l].leer = 0;   /* ein spaeter eingehaengtes Programm reicht weiter: seine Leitung bleibt offen */
+    else if (++lt[l].leer >= 1000) { WORD m = maske(irq); outp(m, inp(m) | 1 << (irq & 7)); }   /* niemand quittiert: Leitung zu, sonst steht der Rechner */
     eoi(irq);
 }
 static void __interrupt __far isr0(void) { gemein(0); }
 static void __interrupt __far isr1(void) { gemein(1); }
 static void __interrupt __far isr2(void) { gemein(2); }
 static void __interrupt __far isr3(void) { gemein(3); }
+/* Leitung l wie vorgefunden zurueckgeben, wenn kein Treiber sie mehr hat (Interrupts gesperrt). Hat sich nach uns noch jemand eingehaengt,
+ * bleibt sein Vektor stehen und die Leitung belegt: er reicht an isr[l] weiter, und das leitet weiter an den frueheren Besitzer.
+ * hart: RDTREIB verschwindet aus dem Speicher, dann muss der Vektor in jedem Fall weg von hier. */
+static void loesen(WORD l, BYTE hart)
+{
+    WORD i, m, irq = lt[l].irq;
+    if (!lt[l].an) return;
+    for (i = 0; i < 8; i++) if (ha[i].f && ha[i].l == l) return;
+    if (!hart && *vektor(irq) != isr[l]) return;
+    m = maske(irq); if (!lt[l].frei) outp(m, inp(m) | 1 << (irq & 7));
+    *vektor(irq) = lt[l].alt; lt[l].an = 0;
+}
 static WORD RDEXPORT t_irqan(WORD irq, RDIRQ f, void FAR *g, WORD flags)
 {
-    static const VEK isr[4] = { isr0, isr1, isr2, isr3 };
     WORD l, i, k, m, fl; BYTE belegt = 0;
     if (irq == 2 && (tab.bus & RDB_AT)) irq = 9;  /* am AT kommt IRQ 2 als 9 an */
     if (!f || irq < 2 || irq > 15 || (irq > 7 && !(tab.bus & RDB_AT))) { SetLastError(RD_ERR_NOTSUP); return 0; }
+    fl = flagsaus(); for (l = 0; l < 4; l++) loesen(l, 0); flagszu(fl);   /* spaeterer Behandler inzwischen weg: Leitung frei */
     for (i = 0; i < 8 && ha[i].f; i++) ;
     for (l = 0; l < 4 && !(lt[l].an && lt[l].irq == irq); l++) ;
     if (l < 4) belegt = 1; else for (l = 0; l < 4 && lt[l].an; l++) ;
@@ -74,21 +89,16 @@ static WORD RDEXPORT t_irqan(WORD irq, RDIRQ f, void FAR *g, WORD flags)
         lt[l].irq = irq; lt[l].leer = 0; lt[l].frei = (BYTE)!(inp(m) & k); lt[l].alt = *vektor(irq); lt[l].an = 1;
         *vektor(irq) = isr[l]; outp(m, inp(m) & ~k);
         if (irq > 7) outp(0x21, inp(0x21) & ~4);
-    }
+    } else if (lt[l].leer) { lt[l].leer = 0; if (*vektor(irq) == isr[l]) outp(m, inp(m) & ~k); }   /* war vielleicht gesperrt: neuer Versuch */
     flagszu(fl);
     return i + 1;
 }
 static void RDEXPORT t_irqaus(WORD nr)
 {
-    WORD l, i, m, fl;
+    WORD fl;
     if (!nr || nr > 8 || !ha[nr - 1].f) return;
-    l = ha[nr - 1].l; fl = flagsaus();
-    ha[nr - 1].f = 0;
-    for (i = 0; i < 8 && !(ha[i].f && ha[i].l == l); i++) ;
-    if (i == 8) {                                 /* der letzte: Leitung wie vorgefunden */
-        m = maske(lt[l].irq); if (!lt[l].frei) outp(m, inp(m) | 1 << (lt[l].irq & 7));
-        *vektor(lt[l].irq) = lt[l].alt; lt[l].an = 0;
-    }
+    fl = flagsaus();
+    ha[nr - 1].f = 0; loesen(ha[nr - 1].l, 0);    /* der letzte: Leitung wie vorgefunden */
     flagszu(fl);
 }
 
@@ -192,7 +202,8 @@ static void RDEXPORT t_Frei(DRVHEAD FAR *t)
 }
 static void RDEXPORT t_Ende(void)                 /* RD2 endet: vergessene Leitungen zurueck, sonst zeigt der Vektor auf freien Speicher */
 {
-    WORD i; for (i = 1; i <= 8; i++) t_irqaus(i);
+    WORD i, fl; for (i = 1; i <= 8; i++) t_irqaus(i);
+    fl = flagsaus(); for (i = 0; i < 4; i++) loesen(i, 1); flagszu(fl);
 }
 static RDDIENST tab = { { 'R', 'D', 'D', 'I' }, 0x0100, sizeof(RDDIENST), 0, 0,
     t_puffer, t_pufrei, t_irqan, t_irqaus, t_dmaan, t_dmaaus, t_warte, t_pcisuche, t_pcilies, t_pcischr };

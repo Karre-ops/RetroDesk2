@@ -52,6 +52,7 @@ TEXTE
  52 "Nicht alles bearbeitet: zu viele Dateien oder zu lange Namen. "
  53 "Abgebrochen."
  54 "Zu wenig Speicher."
+ 55 "Lesefehler: Liste unvollst„ndig."
 ENDE
 MENU 1
   POPUP "&Datei"
@@ -205,6 +206,7 @@ TEXTE
  52 "Not everything done: too many files or names too long. "
  53 "Cancelled."
  54 "Not enough memory."
+ 55 "Read error: the list is incomplete."
 ENDE
 MENU 1
   POPUP "&File"

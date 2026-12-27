@@ -91,6 +91,8 @@ Regeln für Kartentreiber:
 - Jede Warteschleife hat eine Zeitgrenze (BIOS-Takt, wie im USB-Treiber).
 - `zlage` läuft auch im Maus-Interrupt: Indexregister sichern und zurückstellen, nicht warten.
 - Der Treiber erkennt seine Karte in `h.init`. Erkennt er sie nicht, liefert er einen Fehler, und RDGDI nimmt den nächsten Kandidaten.
+- Seit 27.12.2026: Auch ein Fehler aus `setmode` führt zum nächsten Kandidaten. `KARTE` und die drei VESA-Treiber mit 256 Farben lädt RDGDI nur ab 386.
+- Erkennung ohne Schaden für fremde Karten: erst fragen, was nichts verändert (PCI-BIOS, VESA-BIOS), dann Register beschreiben, dabei Interrupts sperren, danach alles zurückstellen.
 
 ## RDFB: Tabelle für RDGDI (`GFXDRV2`)
 

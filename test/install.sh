@@ -2,7 +2,7 @@
 # Grafische Installation (Variante B): von RD2_1.IMG booten, in RD2SETUP "I" -> RD2 startet INSTALL.EXE.
 # Enter = Installieren nach C:\RD2, Disketten 2, 3, 4 (nur wenn ein Treiber gebraucht wird) und 5 (ab 386) der Reihe nach, nie
 # zurueck zu Diskette 1: RD2 zieht nach ihr auf C: um (KernHome, 22.12.2026). Festplatte startfaehig (RDSYS per RunDos), danach ohne Diskette von C: bis zur Oberflaeche.
-# FALL=2: bestehendes DOS (CONFIG.SYS mit SHELL=COMMAND.COM, AUTOEXEC.BAT mit LH MOUSE.COM): Fragen als Dialog
+# FALL=2 (test/install_dos.sh): bestehendes DOS (CONFIG.SYS mit SHELL=COMMAND.COM, AUTOEXEC.BAT mit LH MOUSE.COM): Fragen als Dialog
 #         (Shell eintragen: Ja, Maustreiber uebernehmen: Ja), Hinweis SET/PATH, kein RDMAUS, CONFIG.RDA, kein SYS.
 # Bilder: obj/inst_dialog.png (Dialog), obj/inst_balken.png (waehrend Diskette 2), obj/inst_c.png (Start von C:).
 cd "$(dirname "$0")/.."
@@ -13,13 +13,14 @@ waitscr() { for i in $(seq ${2:-30}); do T | grep -q "$1" && return 0; sleep 1; 
 waitser() { for i in $(seq ${3:-60}); do [ "$(tr -d '\r' < $SER | grep -c "$1")" -ge "${2:-1}" ] && return 0; sleep 1; done; return 1; }
 png() { python3 -c "from PIL import Image; Image.open('$1.ppm').save('$1.png')" 2>/dev/null; }
 for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*) grep -qa "${S:-$SOCK}" $p/cmdline 2>/dev/null && kill ${p#/proc/} 2>/dev/null;; esac; done
-bash tools/mkset.sh >/dev/null 2>&1 || { echo "FEHLER mkset"; exit 1; }
+. test/gemein.inc; frisch satz
 for i in 1 2 3 4; do cp out/set/RD2_$i.IMG obj/inst$i.img; done
 . test/xbedarf.sh; xbedarf obj/inst2.img   # Diskette 2: 1 und 3 sind voll (24.12.2026)
 md5sum obj/inst?.img > obj/inst_md5.txt   # die Installation schreibt nichts auf die Disketten (24.12.2026)
-HD=obj/inst_hd.img; bash tools/mkhd.sh $HD >/dev/null
+FALL=${FALL:-1}; HD=obj/inst_hd.img; [ $FALL = 2 ] && HD=obj/inst2_hd.img   # bootlw.sh braucht die Platte aus Fall 1
+bash tools/mkhd.sh $HD >/dev/null
 dd if=test/daten/mbr_rdfdisk.bin of=$HD conv=notrunc 2>/dev/null
-FALL=${FALL:-1}; C="-i $HD@@32256"
+C="-i $HD@@32256"
 if [ $FALL = 2 ]; then
   printf 'FILES=20\r\nSHELL=C:\\COMMAND.COM C:\\ /P\r\n' > obj/cs_alt.tmp; mcopy $C obj/cs_alt.tmp ::/CONFIG.SYS
   printf '@ECHO OFF\r\nPATH A:\\\r\nLH C:\\TREIBER\\MOUSE.COM /S50\r\nREM Ende\r\n' > obj/ae_alt.tmp; mcopy $C obj/ae_alt.tmp ::/AUTOEXEC.BAT
@@ -35,6 +36,10 @@ waitscr "Erster Start" 90 && echo "ok     Diskette 1 startet, Einrichtung ersche
 sleep 1; Q "sendkey i"
 if waitser "INSTALL: Start" 1 90; then echo "ok     I: RD2 startet und oeffnet die Installation"
   sleep 3; Q "screendump obj/inst_dialog.ppm"; png obj/inst_dialog; Q "sendkey ret"
+  python3 -c "
+from PIL import Image
+s = lambda f: Image.open(f).convert('L').crop((24, 32, 48, 58)).point(lambda v: 255 if v > 100 else 0).tobytes()
+exit(s('obj/inst_dialog.ppm') != s('test/ref/desk1_vga.png'))" && echo "ok     A: als Diskette erkannt (der FreeDOS-Kern der Verteildisketten nennt das Startlaufwerk fest)" || { echo "FEHLER A: ohne Diskettensymbol"; F=1; }
 else echo "FEHLER INSTALL.EXE startet nicht"; F=1; fi
 for d in 2 3; do
   if waitser "Diskette $d (RD2" 1 120; then
@@ -97,7 +102,7 @@ rm -f $S
 timeout 100 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$HD,format=raw,if=ide,index=0 -boot c \
   -monitor unix:$S,server,nowait >/dev/null 2>&1 &
 QP=$!; ok=0
-for i in $(seq 60); do sleep 1; Q "screendump obj/inst_c.ppm"; python3 -c "from PIL import Image; import sys; sys.exit(0 if Image.open('obj/inst_c.ppm').size==(640,480) else 1)" 2>/dev/null && { ok=1; break; }; done
+for i in $(seq 60); do sleep 1; Q "screendump obj/inst_c.ppm"; oberflaeche obj/inst_c.ppm && { ok=1; break; }; done
 [ $ok = 1 ] && { echo "ok     startet ohne Diskette von C: bis zur Oberflaeche"; sleep 3; Q "screendump obj/inst_c.ppm"; png obj/inst_c; } || { echo "FEHLER Start von C:"; F=1; }
 Q quit; wait $QP 2>/dev/null
 [ $F = 0 ] && echo "Grafische Installation: alles ok" || echo "Grafische Installation: FEHLER"

@@ -18,7 +18,7 @@ static void bpb_standard(int d, u8 *q)            /* q: BPB ab Bootsektor+11, 53
     } else {
         W(q + 3) = 1; W(q + 6) = 512; if (n > 0xFFFF) D(q + 21) = n; else W(q + 8) = (u16)n;
         if (n < 32680) { sp = 8; W(q + 11) = (u16)((n / sp + 2) * 3 / 1024 + 1); }   /* FAT12 */
-        else { for (sp = 4; sp < 64 && n / sp > 65000UL; sp <<= 1) ; t = 256 * sp + 2; W(q + 11) = (u16)((n - 33 + t - 1) / t); }
+        else { if (n > 4194144UL) D(q + 21) = n = 4194144UL; for (sp = 4; sp < 64 && n / sp > 65000UL; sp <<= 1) ; t = 256 * sp + 2; W(q + 11) = (u16)((n - 33 + t - 1) / t); }
     }
     q[2] = (u8)sp;
 }
@@ -47,6 +47,14 @@ static int spur(int d, u8 *p, int wr)             /* Paket: Fkt, Kopf, Zylinder,
     if (wr) neu(d);
     return e ? e == 3 ? 19 : e == 0x80 ? 21 : 31 : 0;
 }
+static int spurpruef(int d, u8 *p)                /* Paket: Fkt (Bit 0: mehrere Spuren), Kopf, Zylinder, Zahl der Spuren */
+{
+    u8 *b = pruefpuf; DRV *v = &drv[d]; u32 s = v->spt ? v->spt : 9, h = v->heads ? v->heads : 2, a, n, k; int e;
+    if (bios_geo(v->bios, &s, &h)) return 21; fat_flush(d);
+    a = ((u32)W(p + 3) * h + W(p + 1)) * s; n = s * (p[0] & 1 && W(p + 5) ? W(p + 5) : 1);
+    for (; n; n -= k, a += k) { k = n > 8 ? 8 : n; if ((e = bios_rw(v->bios, a, k, b, 0)) != 0) return e == 0x80 ? 21 : e == 6 ? 34 : e == 4 ? 27 : 23; }
+    return 0;
+}
 static int spurformat(int d, u8 *p)
 {
     DRV *v = &drv[d]; FRAME r; u32 i, s = v->spt ? v->spt : 9; u8 *t = (u8 *)BOUNCE;
@@ -61,6 +69,7 @@ int ioctl_blk(int d, u8 fkt, int fat32, u8 *p)    /* 440Dh, CL = fkt; 0 oder DOS
 {
     DRV *v = &drv[d]; FRAME r; u32 s, h; int e; u8 b[53];
     static const u8 art[5] = { 0, 1, 2, 7, 9 };
+    if ((fkt == 0x40 || fkt == 0x41 || fkt == 0x42 || fkt == 0x61 || fkt == 0x62) && (e = fat_waehl(d)) != 0) return e;
     switch (fkt) {
     case 0x60:
         bpb_standard(d, b);
@@ -78,15 +87,18 @@ int ioctl_blk(int d, u8 fkt, int fat32, u8 *p)    /* 440Dh, CL = fkt; 0 oder DOS
     case 0x41: return spur(d, p, 1);
     case 0x61: return spur(d, p, 0);
     case 0x42: return spurformat(d, p);
-    case 0x62: return 0;
+    case 0x62: return spurpruef(d, p);
     case 0x66: case 0x46:
         if ((e = drv_bereit(d)) != 0 || (e = boot(d)) != 0) return e;
         s = v->ft == 32 ? 66 : 38; if (sek[s] != 0x29 && sek[s] != 0x28) return 1;
         if (fkt == 0x66) { W(p) = 0; kcpy(p + 2, sek + s + 1, 23); return 0; }
-        kcpy(sek + s + 1, p + 2, 15); e = bios_rw(v->bios, v->lba0, 1, sek, 1); neu(d); return e ? e == 3 ? 19 : 31 : 0;
+        kcpy(sek + s + 1, p + 2, 15); e = bios_rw(v->bios, v->lba0, 1, sek, 1); s = W(sek + 50);
+        if (!e && v->ft == 32 && s && s < W(sek + 14)) e = bios_rw(v->bios, v->lba0 + s, 1, sek, 1);   /* Sicherung des Startsektors */
+        neu(d); return e ? e == 3 ? 19 : 31 : 0;
     case 0x67: p[1] = 1; return 0;
     case 0x68: if (v->bios & 0x80) return 1; p[0] = 1; p[1] = art[v->pt < 1 ? 0 : v->pt > 4 ? 4 : v->pt - 1]; return 0;
-    case 0x47: case 0x48: case 0x4A: case 0x4B: return 0;   /* Sperren: hier greift immer nur einer zu */
+    case 0x4A: case 0x4B: return fat_hat(d) ? 5 : 0;   /* Sperren zum Formatieren und Reparieren: nicht, solange dort Dateien offen sind */
+    case 0x47: case 0x48: return 0;
     case 0x6A: case 0x6B: neu(d); return 0;
     }
     return 1;

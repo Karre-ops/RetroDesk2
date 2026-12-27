@@ -3,6 +3,7 @@
 # Je Karte: Liste, unmoegliche Wahl (muss abgelehnt werden), moegliche Wahl, GDITEST mit
 # der Wahl (Hoehe pruefen), zurueck auf automatisch.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; braucht dosbox
 R=obj/dbxw; F=0
 for k in cga hgc vga; do
   case $k in vga) MACH=vgaonly; NEIN=h; JA=c; HJA=200;; hgc) MACH=hercules; NEIN=c; JA=h; HJA=348;; *) MACH=cga; NEIN=v; JA=c; HJA=200;; esac
@@ -16,10 +17,10 @@ for k in cga hgc vga; do
       -c "C:\\RD2\\RD2.EXE /D GFXWAHL.EXE a > \\L5.TXT" -c exit >/dev/null 2>&1
     echo "=== $k, cputype=$cpu"
     for n in 1 2 3 4 5; do tr -d '\r' < $R/L$n.TXT 2>/dev/null | sed -n '/^-$/,$p' | grep -E "GFXWAHL|Hoehe|RDGDI"; done
-    tr -d '\r' < $R/L2.TXT | grep -q "Fehler 0x00000008" || { echo "FEHLER: unmoegliche Wahl nicht abgelehnt"; F=1; }
-    tr -d '\r' < $R/L3.TXT | grep -q "Fehler 0x00000000" || { echo "FEHLER: moegliche Wahl abgelehnt"; F=1; }
-    printf -v HX "%08X" $HJA; tr -d '\r' < $R/L4.TXT | grep -q "Hoehe 0x$HX" || { echo "FEHLER: Wahl nicht wirksam (Hoehe $HJA erwartet)"; F=1; }
-    tr -d '\r' < $R/L5.TXT | grep -q "Grafik=AUTO" || { echo "FEHLER: zurueck auf AUTO"; F=1; }
+    tr -d '\r' < $R/L2.TXT | grep -q "Fehler 0x00000008" && echo "ok     $k $cpu: unmoegliche Wahl abgelehnt" || { echo "FEHLER $k $cpu: unmoegliche Wahl nicht abgelehnt"; F=1; }
+    tr -d '\r' < $R/L3.TXT | grep -q "Fehler 0x00000000" && echo "ok     $k $cpu: moegliche Wahl angenommen" || { echo "FEHLER $k $cpu: moegliche Wahl abgelehnt"; F=1; }
+    printf -v HX "%08X" $HJA; tr -d '\r' < $R/L4.TXT | grep -q "Hoehe 0x$HX" && echo "ok     $k $cpu: Wahl wirkt (Hoehe $HJA)" || { echo "FEHLER $k $cpu: Wahl nicht wirksam (Hoehe $HJA erwartet)"; F=1; }
+    tr -d '\r' < $R/L5.TXT | grep -q "Grafik=AUTO" && echo "ok     $k $cpu: zurueck auf AUTO" || { echo "FEHLER $k $cpu: zurueck auf AUTO"; F=1; }
   done
 done
 [ $F = 0 ] && echo "Grafikwahl: alles ok"

@@ -14,13 +14,13 @@ lauf() {   # $1 Lauf  $2 Befehle  $3 Zahl der RD2-Starte, dann QEMU-Geraete
   for i in $(seq 85); do kill -0 $q 2>/dev/null || break; [ "$(grep -ac 'Speicher vollstaendig zurueck' obj/td_$L.txt 2>/dev/null)" = $n ] && { sleep 2; kill $q 2>/dev/null; break; }; sleep 1; done
   wait $q 2>/dev/null; tr -d '\r' < obj/td_$L.txt | grep -a "^TREIB" > obj/td_${L}_aus.txt
 }
-lauf A "$R 1234567$N$R 23" 2 -vga std -device ne2k_pci,addr=8 -device ne2k_pci,addr=9 -audiodev none,id=a0 -device sb16,audiodev=a0 &
-lauf B "$R 12345" 1 -machine isapc -vga std & wait
+lauf A "$R 1234567$N$R 23" 2 -vga std -device ne2k_pci,addr=8 -device ne2k_pci,addr=9 -audiodev none,id=a0 -device sb16,audiodev=a0
+lauf B "$R 12345" 1 -machine isapc -vga std
 t() { [ "$(grep -c "Test $2  0x00000000" obj/td_$1_aus.txt)" = $3 ]; }
 pr "falsche Art und fehlende Datei abgelehnt" "! grep -q 'angenommen\|fehlender' obj/td_A_aus.txt"
 pr "DMA-Puffer: unter 640 KB, keine 64-KB-Grenze darin" "t A 1 1 && t B 1 1"
 pr "Interrupt: zwei Treiber auf IRQ 8, belegte abgelehnt, Vektor und Maske zurueck" "t A 2 2 && t B 2 1"
-pr "Interrupt ohne Besitzer: nach 1000 Mal gesperrt" "t A 3 2 && t B 3 1"
+pr "Interrupt ohne Besitzer: nach 1000 Mal gesperrt, neue Anmeldung und spaeterer Behandler gehen, auch wenn der Treiber vor ihm geht" "t A 3 2 && t B 3 1"
 pr "Wartezeit: 100 x 1 ms nicht zu kurz" "t A 4 1 && t B 4 1"
 pr "PCI: suchen, zweite gleiche Karte, lesen, schreiben; ohne PCI sauber abgelehnt" "t A 5 1 && t B 5 1"
 pr "DMA mit Sound Blaster: Block ganz uebertragen, Rest 0" "t A 6 1"

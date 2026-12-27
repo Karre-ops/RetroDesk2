@@ -18,7 +18,7 @@
 #define RD2_H
 
 #define RD2_API_MAJOR 2
-#define RD2_API_MINOR 6
+#define RD2_API_MINOR 7
 #define RD2_API_VERSION ((RD2_API_MAJOR << 8) | RD2_API_MINOR)
 #define RD_DIRMAX 67                              /* DirGet: "X:\" + 64 Zeichen DOS-Pfad + 0 (Audit 24.11.) */
 
@@ -381,6 +381,7 @@ typedef struct {
 #define MEM_ZEROINIT    0x0040
 #define MEM_DISCARDABLE 0x0100
 #define MEM_SHARE       0x2000                    /* gehoert keinem Task (Ablage, Nachrichten) */
+#define MEM_SYSTEM      0x0200                    /* nur RD2 selbst, MemRealloc: Block gehoert RD2 und bleibt nach dem Programmende */
 #define MEM_NOEMS       0x4000                    /* nie nach EMS auslagern (DMA-Puffer) */
 #define MEMA_KONV  0                              /* frei konventionell */
 #define MEMA_GROESSTER 1

@@ -2,6 +2,7 @@
 # PLAN_V86 Teil 1a/1b (Selektoren, XMS-Speicher, Aufraeumen beim Ende und nach Absturz; HimemX in CONFIG.SYS): RD2V als residenter DPMI-Host in QEMU (386+). RD2V.COM laden, DPMITEST zweimal
 # (Wiedereinstieg nach dem Ende), dazwischen DPMITEST A (HLT in Ring 3: nur der Client endet), dann zweites RD2V (muss "schon ein DPMI-Host" melden). Ausgabe ueber COM1.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; [ -z "$KERN32" ] || ausgelassen "RDKERN hat selbst einen DPMI-Host (test/k32.sh, dpmistart.sh), RD2V laedt sich darunter nicht"
 SER=obj/rd2v_com1.txt; IMG=obj/rd2v_a.img; F=0
 nasm -f bin -o obj/RD2V.COM src/rd2v/RD2V.ASM || exit 1
 nasm -f bin -o obj/DPMITEST.COM test/dos/DPMITEST.ASM || exit 1

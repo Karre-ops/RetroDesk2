@@ -282,11 +282,11 @@ static void ausfuehren(void)
     }
     sagz(9, "");
 }
-static void taste(WORD k)
+static BYTE taste(WORD k)                         /* 0 = nicht verbraucht: F10, Alt+... an RD2 */
 {
     WORD i;
     switch (k) {
-    case K_ENTER: ausfuehren(); return;
+    case K_ENTER: ausfuehren(); return 1;
     case K_BACK: if (ex) { for (i = ex - 1; i < el - 1; i++) eb[i] = eb[i + 1]; el--; ex--; } break;
     case K_DEL: if (ex < el) { for (i = ex; i < el - 1; i++) eb[i] = eb[i + 1]; el--; } break;
     case K_LEFT: if (ex) ex--; break;
@@ -294,12 +294,12 @@ static void taste(WORD k)
     case K_HOME: ex = 0; break;
     case K_END: ex = el; break;
     case K_UP: scpy(eb, letzt, sizeof eb); el = ex = slen(eb); eo = 0; break;
-    case K_PGUP: zur += rows > 1 ? rows - 1 : 1; balken(); InvalidateRect(fe, 0, TRUE); return;
-    case K_PGDN: zur = zur > rows - 1 ? zur - (rows > 1 ? rows - 1 : 1) : 0; balken(); InvalidateRect(fe, 0, TRUE); return;
-    case K_ESC: if (el) { el = ex = eo = 0; break; } PostMessage(fe, M_CLOSE, 0, 0); return;
-    default: return;
+    case K_PGUP: zur += rows > 1 ? rows - 1 : 1; balken(); InvalidateRect(fe, 0, TRUE); return 1;
+    case K_PGDN: zur = zur > rows - 1 ? zur - (rows > 1 ? rows - 1 : 1) : 0; balken(); InvalidateRect(fe, 0, TRUE); return 1;
+    case K_ESC: if (el) { el = ex = eo = 0; break; } PostMessage(fe, M_CLOSE, 0, 0); return 1;
+    default: return 0;
     }
-    eingabe_neu();
+    eingabe_neu(); return 1;
 }
 static void zeichen(char c)
 {
@@ -316,7 +316,7 @@ static DWORD RDAPI proc(HWND w, WORD msg, WORD p1, DWORD p2)
     case M_PAINT: malen(); return 0;
     case M_SIZE: if (zh) groesse(); return 0;
     case M_SETFOCUS: case M_KILLFOCUS: eingabe_neu(); return 0;
-    case M_KEY: taste(p1); return 0;
+    case M_KEY: if (taste(p1)) return 0; break;
     case M_CHAR: if ((BYTE)p1 >= ' ' && !(HIWORD(p2) & (KS_CTRL | KS_ALT))) zeichen((char)p1); return 0;
     case M_BUTTONDOWN: SetFocus(w); return 0;
     case M_SCROLL:

@@ -26,13 +26,15 @@ zieh() {   # $1 $2 von, $3 $4 nach, $5 erwartete Meldung, danach wahlweise: Bild
   nz=$((nz + 1)); Q ${9:+"sendkey $9" sleep0.6} "mouse_button 0"; waitn "ZIEHEN: \(Ziel\|nichts\)" $nz
   local m=$(tr -d '\r' < $SER | grep "ZIEHEN: \(Ziel\|nichts\)" | sed -n "${nz}p"); ok "Ziehen $nz: $5" "[ '${m% }' = 'ZIEHEN: $5' ]"; [ "${m% }" = "ZIEHEN: $5" ] || echo "       kam: $m"; [ -n "$7" ] && sleep 8; sleep 1.5; }
 fertig() { waitn "KOPIE: fertig" $1; sleep 1.5; }
-export BV_MASKE="zieh_a:500,445,620,460;auf:436,142,572,154;strg:500,445,620,460;umriss:500,445,620,460;gleich:500,445,620,460;baum:500,445,620,460;rollen:500,445,620,460;ftp:440,290,572,340"   # freier Platz, Uhrzeit des neuen Ordners
+export BV_MASKE="zieh_dm:368,384,425,447;zieh_a:500,445,620,460;auf:436,142,572,154;strg:500,445,620,460;umriss:500,445,620,460;gleich:500,445,620,460;baum:500,445,620,460;rollen:500,445,620,460;ftp:440,290,572,340"   # Dateigroessen, freier Platz, Uhrzeit des neuen Ordners
 bild() { python3 test/bildvergleich.py obj/zieh_$1.ppm test/ref/zieh_$1.png || F=1; }
 farbbild() { python3 - obj/zieh_$1.ppm test/ref/zieh_$1.png <<'PY' || F=1
 import sys, os; from PIL import Image, ImageChops
 a = Image.open(sys.argv[1]).convert('RGB'); n = sys.argv[1][:-3] + 'png'; a.save(n)
 a = a.crop((0, 40, a.width, a.height * 8 // 10))     # ohne Uhr und freien Platz
-if not os.path.exists(sys.argv[2]): print('NEU    %s, keine Referenz' % n); sys.exit()
+if not os.path.exists(sys.argv[2]):
+    if os.environ.get('NEUREF') == '1': Image.open(sys.argv[1]).convert('RGB').save(sys.argv[2]); print('NEU    Referenz %s angelegt, bitte ansehen' % sys.argv[2]); sys.exit()
+    print('FEHLER keine Referenz %s (Foto: %s)' % (sys.argv[2], n)); sys.exit(1)
 b = Image.open(sys.argv[2]).convert('RGB'); b = b.crop((0, 40, b.width, b.height * 8 // 10))
 g = a.size == b.size and not ImageChops.difference(a, b).getbbox(); print('ok     %s wie Referenz' % n if g else 'FEHLER %s weicht ab' % n); sys.exit(not g)
 PY

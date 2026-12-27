@@ -9,13 +9,18 @@ TEXTE
   6 "Kette unterbrochen: "
   7 "Ordner nicht lesbar: "
   8 "Grî·e passt nicht zur Kette: "
-  9 "DatentrÑger nicht lesbar oder kein FAT12/FAT16."
+  9 "DatentrÑger nicht lesbar oder ohne FAT."
   10 "Zu wenig Speicher."
   11 "PrÅfe ..."
   12 "Verlorene Cluster: "
   13 "Fehler gefunden. Reparieren behebt verlorene Cluster und FAT-Kopien."
   14 "Keine Fehler gefunden."
   15 "Reparieren schreibt auf den DatentrÑger. Vorher sichern ist ratsam. Jetzt reparieren?"
+  16 "FAT nicht lesbar."
+  17 "Ordner beschÑdigt: "
+  18 "Ordner nicht vollstÑndig lesbar. Verlorene Cluster werden deshalb weder gezÑhlt noch freigegeben."
+  19 "Auf diesem Laufwerk sind Dateien offen. Bitte zuerst die Programme schlie·en."
+  20 "Schreiben fehlgeschlagen."
 ENDE
 DIALOG 10 "DatentrÑger prÅfen" 0 0 280 150
   LIST                  40   8   8 264 84 WS_VSCROLL
@@ -35,13 +40,18 @@ TEXTE
   6 "Broken chain: "
   7 "Folder not readable: "
   8 "Size does not match chain: "
-  9 "Disk not readable or not FAT12/FAT16."
+  9 "Disk not readable or not FAT."
   10 "Not enough memory."
   11 "Checking ..."
   12 "Lost clusters: "
   13 "Errors found. Repair fixes lost clusters and FAT copies."
   14 "No errors found."
   15 "Repair writes to the disk. A backup first is advisable. Repair now?"
+  16 "FAT not readable."
+  17 "Folder damaged: "
+  18 "Not all folders are readable. Lost clusters are therefore neither counted nor freed."
+  19 "Files are open on this drive. Please close the programs first."
+  20 "Writing failed."
 ENDE
 DIALOG 10 "Check disk" 0 0 280 150
   LIST                  40   8   8 264 84 WS_VSCROLL

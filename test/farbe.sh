@@ -53,12 +53,13 @@ from PIL import Image; im=Image.open('$f').convert('RGB'); print('       $f', im
 from PIL import Image, ImageChops, ImageDraw; import sys
 a, b = Image.open('$f').convert('RGB'), Image.open('test/ref/farbe${i}_$K.png').convert('RGB')
 for x in (a, b): ImageDraw.Draw(x).rectangle((x.size[0] - 64, 0, x.size[0], x.size[1] // 20), fill=0)   # Uhr
-if $i == 5:                                       # Info: CPU mit Takt und freier Speicher (zwei Zeilen) wechseln
+if $i == 5:                                       # Info: CPU mit Takt und Speicher (drei Zeilen) wechseln
     for x in (a, b):
-        for y in ((126, 141), (174, 205)) if x.size[1] == 480 else ((74, 88), (116, 144)): ImageDraw.Draw(x).rectangle((304, y[0], 548, y[1]), fill=0)
+        for y in ((126, 141), (158, 205)) if x.size[1] == 480 else ((74, 88), (102, 144)): ImageDraw.Draw(x).rectangle((304, y[0], 548, y[1]), fill=0)
 d = ImageChops.difference(a, b).convert('L').point(lambda v: 255 if v else 0).histogram()[255] if a.size == b.size else -1
 print(('ok     $f wie Referenz (Farben)') if d == 0 else 'FEHLER $f: %d Pixel abweichend (Farben)' % d); sys.exit(d != 0)" || F=1
-    else python3 -c "from PIL import Image; Image.open('$f').save('test/ref/farbe${i}_$K.png')"; echo "NEU    test/ref/farbe${i}_$K.png"; fi
+    elif [ "$NEUREF" = 1 ]; then python3 -c "from PIL import Image; Image.open('$f').save('test/ref/farbe${i}_$K.png')"; echo "NEU    Referenz test/ref/farbe${i}_$K.png angelegt, bitte ansehen"
+    else echo "FEHLER keine Referenz test/ref/farbe${i}_$K.png"; F=1; fi
   done
 done
 exit $F

@@ -77,11 +77,28 @@ static KARTE tab = {
     0, 0, 0, 0, 0
 };
 FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
+/* Suche: 1CEh/1CFh gehoeren auf manchem alten Rechner einer anderen Karte (Erweiterungsregister von ATI), deshalb wird dort nur
+ * geschrieben, wenn das PCI-BIOS eine Karte nennt, die diese Register hat. Ohne PCI: Karte=BOCHS.DRV von Hand eintragen. */
+WORD pcida(void);                                 /* 1 = PCI-BIOS vorhanden */
+#pragma aux pcida = "push bp" "mov ax,0B101h" "xor dx,dx" "xor di,di" "int 1Ah" "pop bp" "mov ax,0" "jc l1" "or ah,ah" "jnz l1" \
+    "cmp dx,4350h" "jne l1" "inc ax" "l1:" value [ax] modify [bx cx dx si di es]
+WORD pcifind(WORD ger, WORD hst);                 /* 1 = Geraet gefunden */
+#pragma aux pcifind = "push bp" "mov ax,0B102h" "xor si,si" "int 1Ah" "pop bp" "mov al,0" "jc l2" "or ah,ah" "jnz l2" "inc ax" "l2:" "mov ah,0" \
+    parm [cx] [dx] value [ax] modify [bx cx dx si di es]
+static BYTE bekannt(void)                         /* QEMU/Bochs, VirtualBox, QEMU mit QXL, virtio, VMware-Grafik */
+{
+    static const WORD k[5][2] = { { 0x1234, 0x1111 }, { 0x80EE, 0xBEEF }, { 0x1B36, 0x0100 }, { 0x1AF4, 0x1050 }, { 0x15AD, 0x0405 } }; WORD i;
+    if (pcida()) for (i = 0; i < 5; i++) if (pcifind(k[i][1], k[i][0])) return 1;
+    return 0;
+}
 static WORD RDEXPORT k_pruefe(char FAR *t, WORD n)
 {
-    WORD i = rd(B_ID);
+    WORD i;
+    if (n) *t = 0;
+    if (!bekannt()) return RD_ERR_NOTFOUND;
+    i = rd(B_ID);
     if (i < 0xB0C0 || i > 0xB0C5) return RD_ERR_NOTFOUND;
-    if (n > 10) _fmemcpy(t, "Bochs VBE", 10); else if (n) *t = 0;
+    if (n > 10) _fmemcpy(t, "Bochs VBE", 10);
     return 0;
 }
 HWK_ANF(2)

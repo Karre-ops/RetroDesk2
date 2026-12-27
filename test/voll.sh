@@ -1,23 +1,52 @@
 #!/bin/bash
-# Voller Testsatz: alle test/*.sh nacheinander (ohne Messungen und schnell.sh), je hoechstens 6 Minuten (ziehen 10, voll2d 15, boese 12, strom und usbk32 15).
-# Ergebnis: obj/voll/<name>.txt je Test, Zusammenfassung obj/voll/ERGEBNIS.txt
+# Voller Testsatz: alle test/*.sh nacheinander (ohne Messungen und schnell.sh), Zeitgrenzen siehe grenze().
+#   voll.sh                    alles
+#   voll.sh usb                ab diesem Test weitermachen, haengt an ERGEBNIS.txt an
+#   LISTE="a b c" voll.sh      nur diese, in dieser Reihenfolge; was sie voraussetzen, laeuft davor
+#   TEIL=1/2 voll.sh           eine von zwei etwa gleich langen Haelften: zwei Arbeitskopien koennen sich den Satz teilen (je Kopie nur ein voll.sh)
+# KERN32=1 prueft den DOS-freien Kern; welches DOS wirklich lief, steht in jeder Ergebniszeile (test/huelle).
+# Ergebnis: obj/voll/<name>.txt je Test, Zusammenfassung obj/voll/ERGEBNIS.txt. Zustaende: ok, FEHLER (auch ohne eine einzige ok-Zeile),
+# -- ausgelassen (Rueckgabe 77: Emulator oder Werkzeug fehlt). Rueckgabe 1, wenn etwas FEHLER ist oder nichts lief.
 # pascal (braucht Turbo Pascal und Free Pascal) laeuft nur mit PASCAL=1: nach Aenderungen an tools/mkpas.py, sdk/RD2PAS.ASM, RDRC /PAS
 cd "$(dirname "$0")/.."
-mkdir -p obj/voll; [ -n "$1" ] || : > obj/voll/ERGEBNIS.txt   # $1: ab diesem Test weitermachen
-# bootlw braucht obj/inst_hd.img aus install.sh, dosshell obj/ifmt_hd.img aus install_fmt.sh: laufen direkt danach; notaus und papierk obj/satz_hd.img aus satz.sh: laeuft vor notaus
-LISTE=$(ls test/*.sh | grep -v '/bootlw.sh$\|/dosshell.sh$\|/satz.sh$' | sed 's|test/notaus.sh|test/satz.sh test/notaus.sh|; s|test/install.sh|test/install.sh test/bootlw.sh|; s|test/install_fmt.sh|test/install_fmt.sh test/dosshell.sh|')
-for t in $LISTE; do
-    n=$(basename $t .sh)
-    [ -n "$1" ] && [[ "$n" < "$1" ]] && [ "$n" != bootlw ] && continue
-    [ -n "$1" ] && [ "$n" = bootlw ] && [[ "install" < "$1" ]] && continue
-    case $n in voll|schnell|bench|bench_modi|kurz) continue;; esac
-    [ $n = pascal ] && [ "$PASCAL" != 1 ] && { echo "--      pascal           ausgelassen (PASCAL=1 schaltet ihn ein)" >> obj/voll/ERGEBNIS.txt; continue; }
-    for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*|dosbox) [ "$(readlink $p/cwd)" = "$PWD" ] && kill ${p#/proc/} 2>/dev/null;; esac; done   # nur eigene (andere Chats teilen die Sandbox)
-    a=$(date +%s)
-    g=360; [ $n = ziehen ] && g=600; [ $n = voll2d ] && g=900; [ $n = boese ] && g=720; [ $n = usbk32 -o $n = strom ] && g=900   # gemessen 25.12.2026 mit KERN32: boese 210 s, strom 464, usbk32 509, usbfehler 194, usb 209, tsr13, platten und verlust unter 40; ziehen 380 bis 471 s, voll2d 547 s; usbk32: hoechstens zwei QEMU gleichzeitig
-    timeout $g bash $t > obj/voll/$n.txt 2>&1 < /dev/null; rc=$?
-    f=$(grep -c "^FEHLER" obj/voll/$n.txt); o=$(grep -c "^ok" obj/voll/$n.txt)
-    if [ $rc -eq 0 ] && [ $f -eq 0 ]; then e=ok; else e=FEHLER; fi
-    printf "%-7s %-16s %3d ok %3d Fehler  rc=%d  %ds\n" $e $n $o $f $rc $(( $(date +%s) - a )) >> obj/voll/ERGEBNIS.txt
+mkdir -p obj/voll; E=obj/voll/ERGEBNIS.txt
+exec 9> obj/voll/sperre; flock -n 9 || { echo "voll.sh laeuft in dieser Kopie schon"; exit 1; }
+# Voraussetzung (deren Platte wird benutzt): bootlw braucht install, dosshell install_fmt, notaus und papierk satz
+vor() { case $1 in bootlw) echo install;; dosshell) echo install_fmt;; notaus|papierk) echo satz;; esac; }
+# Zeitgrenze in Sekunden. Gemessen 25.12.2026 mit KERN32: boese 210, strom 464, usbk32 509, usbfehler 194, usb 209, ziehen 380 bis 471, voll2d 547, netzfehler etwa 360
+grenze() { case $1 in datenfehler) echo 1800;; strom|usbk32|voll2d|netzfehler) echo 900;; boese) echo 720;; ziehen|install_lf|dpruef|fdisk|format|cdfehler) echo 600;; *) echo 360;; esac; }
+dauer() { case $1 in datenfehler) echo 900;; strom|usbk32|voll2d|ziehen|netzfehler|install_lf) echo 450;; boese|cdfehler|usb*|dpruef|fdisk|format|install*|satz) echo 210;; *) echo 70;; esac; }   # grob, nur fuer TEIL
+# feste Ports am Host: solche Tests duerfen auch in einer zweiten Kopie nicht gleichzeitig laufen
+ports() { case $1 in netz|netzzeit|netzzeit_live|netzfehler|rdirc|rdnet|rddatei|datkopie|ftpbench|ziehen|busmaus|schutz32|floppy|karten) return 0;; esac; return 1; }
+
+if [ -n "$LISTE" ]; then ALLE=$LISTE
+else ALLE=; for t in test/*.sh; do n=$(basename $t .sh); case $n in voll|schnell|bench|bench_modi|kurz|xbedarf) ;; *) ALLE="$ALLE $n";; esac; done; fi   # xbedarf.sh ist nur eine Hilfe
+SATZ=; nimm() { local v; case " $SATZ " in *" $1 "*) return;; esac; v=$(vor $1); [ -z "$v" ] || nimm $v; SATZ="$SATZ $1"; }
+for n in $ALLE; do [ -f test/$n.sh ] || { echo "voll.sh: test/$n.sh gibt es nicht"; exit 1; }; nimm $n; done
+# direkt hinter die Voraussetzung: spaetere Tests bauen deren Platte sonst vielleicht um
+O=; for n in $SATZ; do [ -n "$(vor $n)" ] && continue; O="$O $n"; for m in $SATZ; do [ "$(vor $m)" = $n ] && O="$O $m"; done; done; SATZ=$O
+if [ -n "$TEIL" ]; then   # laengste Gruppe zuerst in den kuerzesten Teil; die Reihenfolge bleibt
+  k=${TEIL%/*}; g=${TEIL#*/}; [ "$k" -ge 1 ] && [ "$k" -le "$g" ] || { echo "voll.sh: TEIL=1/2"; exit 1; }
+  MEINE=$(for n in $SATZ; do [ -n "$(vor $n)" ] && continue; d=$(dauer $n); G=$n; for m in $SATZ; do [ "$(vor $m)" = $n ] && { d=$((d + $(dauer $m))); G="$G $m"; }; done; echo "$d $G"; done | sort -k1,1nr -k2 \
+    | awk -v k=$k -v g=$g '{b = 1; for (i = 2; i <= g; i++) if (s[i] < s[b]) b = i; s[b] += $1; if (b == k) {$1 = ""; print}}')
+  O=; for n in $SATZ; do case " $(echo $MEINE) " in *" $n "*) O="$O $n";; esac; done; SATZ=$O
+fi
+if [ -n "$1" ]; then case " $SATZ " in *" $1 "*) SATZ="$SATZ "; SATZ="$1 ${SATZ#* $1 }";; *) echo "voll.sh: $1 ist nicht dabei"; exit 1;; esac; fi
+[ -z "$NUR_ZEIGEN" ] || { echo $SATZ; exit 0; }
+[ -n "$1" ] || : > $E
+
+export DOSLISTE=$PWD/obj/voll/dos.tmp PATH=$PWD/test/huelle:$PATH; unset NEUREF TEIL LISTE   # neue Referenzen nie im vollen Lauf; TEIL heisst in usbfehler.sh etwas anderes
+A=0; B=0; C=0
+for n in $SATZ; do
+  [ $n = pascal ] && [ "$PASCAL" != 1 ] && { echo "--      pascal           ausgelassen (PASCAL=1 schaltet ihn ein)" >> $E; C=$((C + 1)); continue; }
+  for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*|dosbox*|bochs*) [ "$(readlink $p/cwd)" = "$PWD" ] && kill ${p#/proc/} 2>/dev/null;; esac; done   # nur eigene (andere Chats teilen die Sandbox)
+  : > $DOSLISTE; exec 8>&-; ports $n && { exec 8> /tmp/rd2_hostports.sperre; flock -w 3600 8; }
+  a=$(date +%s); timeout $(grenze $n) bash test/$n.sh > obj/voll/$n.txt 2>&1 < /dev/null 8>&- 9>&-; rc=$?; exec 8>&-
+  f=$(grep -c "^FEHLER" obj/voll/$n.txt); o=$(grep -c "^ok" obj/voll/$n.txt); z=
+  if [ $rc -eq 77 ] && [ $f -eq 0 ]; then e=--; C=$((C + 1)); z="  $(grep -m1 '^AUSGELASSEN' obj/voll/$n.txt | sed 's/^AUSGELASSEN [^:]*: /ausgelassen: /')"
+  elif [ $rc -eq 0 ] && [ $f -eq 0 ] && [ $o -gt 0 ]; then e=ok; A=$((A + 1)); else e=FEHLER; B=$((B + 1)); [ $o -eq 0 ] && z="  keine Pruefung gelaufen"; [ $rc -eq 124 ] && z="  Zeitgrenze"; fi
+  D=$(sort -u $DOSLISTE | tr '\n' ' ')
+  printf "%-7s %-16s %3d ok %3d Fehler  rc=%d  %ds  DOS: %s%s\n" $e $n $o $f $rc $(( $(date +%s) - a )) "${D:-keines}" "$z" >> $E
 done
-echo fertig >> obj/voll/ERGEBNIS.txt
+rm -f $DOSLISTE; echo "fertig: $A ok, $B FEHLER, $C ausgelassen" >> $E; tail -1 $E
+[ $B = 0 ] && [ $A -gt 0 ]

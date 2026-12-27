@@ -3,6 +3,7 @@
 # mit beiden uebersetzt und an eine Kopie von LEER.EXE gehaengt, die EXE muessen byte-gleich sein. RDRC laeuft in
 # DOSBox. Dazu: zweimal linken (Anhang ersetzt), "-" ohne Ressourcen, /32 (RD2/32), Fehlermeldung mit Zeilennummer. Ca. 20 s.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; braucht dosbox
 F=0; W=obj/rdrct
 python3 -c "import shutil; shutil.rmtree('$W', True)"; mkdir -p $W
 [ -f out/RDRC.EXE ] || { echo "rdrc: out/RDRC.EXE fehlt (build.sh)"; exit 1; }
@@ -33,7 +34,7 @@ done
 cp out/FEN32.EXE $W/X/F32.EXE; cp obj/FEN32.EXE.b32 $W/X/FEN32.B32; cp apps/test32/FEN32.RC $W/X/
 printf 'C:\\RDRC.EXE FEN32.RC F32.EXE "Fen32" /32:FEN32.B32 > F.TXT\r\n' >> $W/T.BAT
 printf 'cd \\\r\necho ENDE > ENDE.TXT\r\nexit\r\n' >> $W/T.BAT
-for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in dosbox*) kill ${p#/proc/} 2>/dev/null;; esac; done
+for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in dosbox*) [ "$(readlink $p/cwd)" = "$PWD" ] && kill ${p#/proc/} 2>/dev/null;; esac; done   # nur eigene
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 100 dosbox -noconsole -c "mount c $W" -c "c:" -c "T.BAT" -exit >/dev/null 2>&1
 [ -f $W/ENDE.TXT ] || { echo "FEHLER DOSBox-Lauf nicht fertig"; F=1; }
 ok=0

@@ -2,12 +2,13 @@
 # Phase 3: Testbild GDITEST in DOSBox auf CGA, Hercules und VGA (8086, 2000 Zyklen ~ XT).
 # GDITEST schreibt den Bildspeicher nach SHOT.BIN; Vergleich mit test/ref/${B}_<karte>.png.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; braucht dosbox
 P=${PROG:-GDITEST}; B=${BILD:-gdi}      # PROG=TEXTTEST BILD=text: Schrift-Testbild
 R=obj/dbx; F=0
 for k in ${KARTEN:-cga hgc vga}; do
   case $k in vga) MACH=vgaonly; OPT=/VGA;; hgc) MACH=hercules; OPT=/HGC;; *) MACH=cga; OPT=/CGA;; esac
   python3 -c "import shutil; shutil.rmtree('$R', True)"; mkdir -p $R/RD2
-  cp out/RD2.EXE out/*.MOD out/*.DRV out/*.FNT out/$P.EXE $R/RD2/
+  cp out/RD2.EXE out/*.MOD out/*.DRV $(schriften) out/$P.EXE $R/RD2/
   printf '[sdl]\nfullscreen=false\n[dosbox]\nmachine=%s\nmemsize=1\n[cpu]\ncore=normal\ncputype=8086\ncycles=fixed 2000\n[mixer]\nnosound=true\n[speaker]\npcspeaker=false\n[serial]\nserial1=file file:%s/com1.txt\n' $MACH $PWD/$R > $R/dbx.conf
   SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 240 dosbox -conf $R/dbx.conf -c "mount c $R" -c "c:" -c "cd \\RD2" \
     -c "C:\\RD2\\RD2.EXE /D /NOMAUS $OPT $P.EXE $STUFE > \\LOG.TXT" -c exit >/dev/null 2>&1

@@ -158,6 +158,8 @@ int Format_Floppy_Cylinder(int cylinder,int head)
   int index;
   int secPerTrack;
   int badSecCount;
+  int first; /* RD2 */
+  int count; /* RD2 */
 
   unsigned int result;
   /* unsigned int result2; */
@@ -202,6 +204,7 @@ int Format_Floppy_Cylinder(int cylinder,int head)
     printf("[DEBUG]  Formatting: Cylinder: %2d  Head: %2d  Sectors: %2d\n",
       cylinder, head, secPerTrack);
 
+  retry_count = 0;
   track0again:
   /* Format the Track */
   result = 0;
@@ -218,7 +221,7 @@ int Format_Floppy_Cylinder(int cylinder,int head)
   result = (regs.x.cflag) ? (regs.h.ah) : 0;	/* cflag check added 0.91s */
 
   if (result!=0) {
-    if ((result == 6) && (cylinder == 0)) {	/* expected disk change 0.91v */
+    if ((result == 6) && (cylinder == 0) && (++retry_count < 5)) {	/* RD2: not forever if the change line is stuck */	/* expected disk change 0.91v */
       if (debug_prog==TRUE) printf("[DEBUG]  New disk found...\n");
       goto track0again;
     }
@@ -238,17 +241,15 @@ int Format_Floppy_Cylinder(int cylinder,int head)
     /* -> SHOULD we use READ to huge_sector_buffer instead???  */
     /* Warning: huge_sector_buffer is only 18 sectors for now. */
     result=0;
+    for (first = 1; (first <= secPerTrack) && (result == 0); first += count)
+    {	/* RD2: in parts, 2.88MB disks have more sectors per track than the buffer */
+    count = secPerTrack + 1 - first;
+    if ( count > (int)(sizeof(huge_sector_buffer_0)>>9) )
+      count = sizeof(huge_sector_buffer_0) >> 9;
     regs.h.ah = 0x02; /* changed from VERIFY to READ */
-    regs.h.al = secPerTrack;
-    if ( regs.h.al > (sizeof(huge_sector_buffer_0)>>9) )
-      {
-        regs.h.al = sizeof(huge_sector_buffer_0) >> 9;
-        printf(catgets(catalog, 22, 1, "Only checking first %d sectors per track\n"), regs.h.al);
-        /* could read 2 half-tracks or use pinpointing below here     */
-        /* instead... however, only 2.88MB disks have > 18 sect/track */
-      }
+    regs.h.al = count;
     regs.h.ch = cylinder;
-    regs.h.cl = 1;                     /* Start with the first sector. */
+    regs.h.cl = first;
     regs.h.dh = head;
     regs.h.dl = drive_number;
     regs.x.bx = FP_OFF(huge_sector_buffer); /* if using READ */
@@ -257,6 +258,7 @@ int Format_Floppy_Cylinder(int cylinder,int head)
     RestoreDDPT();
     int86x(0x13, &regs, &regs, &sregs);
     result = (regs.x.cflag) ? (regs.h.ah) : 0;	/* cflag check added 0.91s */
+    }
 
     if ( (debug_prog==TRUE) && ((result!=0) /* || (result2!=0) */ ) )
       {
@@ -310,6 +312,11 @@ retry:
 fakebad:
 #endif
 	    /* Record this sector as bad. */
+	    if (bad_sector_map_pointer >= MAX_BAD_SECTORS) /* RD2: table full, the rest could not be marked */
+	      {
+	      printf("Too many bad sectors, giving up.\n");
+	      Exit(4,36);
+	      }
 	    bad_sector_map[bad_sector_map_pointer] =
 	      ( (cylinder * (parameter_block.bpb.number_of_heads) )
 	      * parameter_block.bpb.sectors_per_cylinder)

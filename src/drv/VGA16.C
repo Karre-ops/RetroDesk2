@@ -198,6 +198,7 @@ static void zeile(WORD y, WORD x0, WORD x1, BYTE v)   /* Schreibmodus 3 ist gese
 static void RDEXPORT d_box(short x0, short y0, short x1, short y1, WORD farbe, const BYTE FAR *mu, WORD rop)
 {
     short y;
+    if (rop == ROP_NOT) mu = 0;                   /* kehrt alles um, wie GFX1, CGA4 und VESA */
     if (!mu) { m3((BYTE)farbe, rop); for (y = y0; y <= y1; y++) zeile(y, x0, x1, 0xFF); m0(); return; }
     if (rop == ROP_COPY || rop == ROP_MASK) {     /* erst alles in Hintergrundfarbe (volle Bytes, schnell) */
         m3((BYTE)(farbe >> 8), rop);
@@ -585,6 +586,7 @@ static void vrinit(void)
     c_vo = 0;                                     /* die letzten 48 Bytes: Hintergrund des Mauszeigers */
     if (vrende > vrstart() && vrende - vrstart() >= 48) { c_vo = vrende - 47; vrende -= 48; }
 #endif
+    if (vrende == 0xFFFF) vrende--;               /* Ende eines Blocks + 1 muss in ein WORD passen, sonst gilt er als frei */
 }
 static WORD RDEXPORT d_vrneu(short w, short h)
 {

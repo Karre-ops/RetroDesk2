@@ -7,8 +7,8 @@
 # FALL=2: AUTOEXEC.BAT ruft RDMAUS ohne Pfad auf, CONFIG.SYS ist zu gross -> Startdateien bleiben, in der neuen Fassung.
 cd "$(dirname "$0")/.."; set -- ; T0=test/ordner.sh
 if [ -z "$FALL" ]; then                           # alle Faelle zugleich (je eigener Ordner)
-  bash tools/mkftp.sh >/dev/null || { echo "FEHLER mkftp"; exit 1; }
-  mkdir -p obj/ord; for f in 1 2 3; do FALL=$f bash $T0 > obj/ord/f$f.txt 2>&1 & done; wait
+  . test/gemein.inc; frisch hdd
+  mkdir -p obj/ord; for f in 1 2 3; do FRISCH=1 FALL=$f bash $T0 > obj/ord/f$f.txt 2>&1 & done; wait
   cat obj/ord/f?.txt; [ $(cat obj/ord/f?.txt | grep -c "^Fall .: alles ok") = 3 ] && { echo "Unterordner: alles ok"; exit 0; }; exit 1
 fi
 F=0; W=obj/ord/$FALL; S=/tmp/qmon_ord$FALL.sock; export QMON=$S; fall=$FALL
@@ -18,7 +18,7 @@ waitser() { for i in $(seq ${3:-60}); do tr -d '\r' < $SER | grep -qa "$1" && re
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 da() { mdir -b -i $HD@@32256 "::/$1" >/dev/null 2>&1; }
 gleich() { mtype -i $HD@@32256 "::/$1" 2>/dev/null | cmp -s - "$2"; }
-[ -f out/hdd/RD2_HDD.ZIP ] || bash tools/mkftp.sh >/dev/null || { echo "FEHLER mkftp"; exit 1; }
+. test/gemein.inc; [ "$FRISCH" = 1 ] || frisch hdd
 N=$W/neu; A=$W/alt; python3 -c "import shutil,zipfile; shutil.rmtree('$W', True); zipfile.ZipFile('out/hdd/RD2_HDD.ZIP').extractall('$N')"
 mkdir -p $A; for f in $N/RD2/*; do [ -f "$f" ] && cp "$f" $A/; done; rm -f $A/RDORDNER.MOD
 for f in $A/*.MOD $A/*.DRV $A/*.3DT $A/*.M32 $A/*.FNT $A/*.KBD; do printf 'ALTE FASSUNG' > "$f"; done   # wird so eine noch benutzt, startet RD2 nicht
@@ -77,7 +77,7 @@ p[0:3] = v[0:3]; p[0x3E:0x200] = v[0x3E:0x200]; p[0x24] = 0x80; f.seek(32256); f
 PY
     rm -f $S; SER=$W/com1c.txt; rm -f $SER; touch $SER
     timeout 120 qemu-system-i386 -cpu pentium -m 4 -display none -no-reboot -drive file=$HD,format=raw,if=ide,index=0 -boot c -serial file:$SER -monitor unix:$S,server,nowait >/dev/null 2>&1 & QP=$!
-    B=0; for i in $(seq 60); do sleep 1; Q "screendump $W/c.ppm"; python3 -c "from PIL import Image; import sys; sys.exit(0 if Image.open('$W/c.ppm').size==(640,480) else 1)" 2>/dev/null && { B=1; break; }; done
+    B=0; for i in $(seq 60); do sleep 1; Q "screendump $W/c.ppm"; oberflaeche $W/c.ppm && { B=1; break; }; done
     sleep 4; Q "screendump $W/c.ppm"; python3 -c "from PIL import Image; Image.open('$W/c.ppm').save('$W/c.png')"; Q quit; wait $QP 2>/dev/null
     ok "startet ohne Diskette von C: bis zur Oberflaeche" "[ $B = 1 ]"
   else

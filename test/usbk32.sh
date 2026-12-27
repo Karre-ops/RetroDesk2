@@ -83,7 +83,7 @@ teil() {
 FAELLE="cache:ehci cache:uhci klon:uhci:200 klon:ohci:200 klon:ehci:200 klon:xhci:200 tausch:uhci:300 tausch:ohci:400 tausch:ehci:300 tausch:ehci:700 tausch:xhci:400 tauscho:xhci:500
   tausch:uhci:0 tausch:uhci:50 tausch:ohci:0 tausch:ohci:50 tausch:ehci:0 tausch:xhci:0 tausch:xhci:100 tausch:xhci:250 tausch:uhcihub:0 tausch:uhcihub:300 tausch:xhcihub:300 tausch:ich9hub:300
   tauscho:uhcihub:20 tauscho:xhcihub:20 tauscho:ich9hub:40 nachbar:uhci:20 nachbar:ohci:20 nachbar:ehci:20 nachbar:xhci:20 kopie:uhci:30 kopie:ohci:60 kopie:ehci:200 kopie:xhci:100 kopie:uhcihub:100 kopie:ich9hub:30
-  offen:uhci offen:ohci offen:ehci offen:xhci offen:uhcihub offen:xhcihub offen:ich9hub frage:ehci frage:uhci mitten:uhci mitten:ohci mitten:ehci mitten:xhci bfrage ende:ehci ende:xhci ende:uhci zeit:uhci puffer seite"
+  offen:uhci offen:ohci offen:ehci offen:xhci offen:uhcihub offen:xhcihub offen:ich9hub frage:ehci frage:uhci mitten:uhci mitten:ohci mitten:ehci mitten:xhci mitten:uhcihub mitten:xhcihub mitten:ich9hub bfrage ende:ehci ende:xhci ende:uhci zeit:uhci puffer seite"
 LISTE=${*:-langsam usb fehler fall uhci ohci ehci xhci}   # langsam dauert am laengsten, deshalb zuerst
 case " $LISTE " in *hci*) bilder || { echo "FEHLER Vorbereitung"; exit 1; };; esac
 for t in $LISTE; do while [ "$(jobs -rp | wc -l)" -ge 2 ]; do wait -n; done; teil $t & done; wait

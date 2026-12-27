@@ -101,9 +101,21 @@ extern void k_ltr(u16 s); extern void k_flags(u32 f); extern u32 k_fpuda(void);
 #pragma aux k_ltr = "ltr ax" parm [ax];
 #pragma aux k_flags = "push eax" "popfd" parm [eax];
 #pragma aux k_fpuda = "push 5A5Ah" "db 0dbh,0e3h" "db 0ddh,3ch,24h" "pop eax" "test al,al" "jnz nein" "push 0" "db 0d9h,3ch,24h" "pop eax" "and eax,103Fh" "cmp eax,3Fh" "jnz nein" "mov eax,1" "jmp ende" "nein: xor eax,eax" "ende:" value [eax];
-static void doppelt(void)                         /* immer ein Fehler des Kerns, auch wenn ihn ein Interrupt mitten in einem Programm ausgeloest hat */
+extern void dfein(void);
+/* Vektor 8. Mit Fehlercode auf dem Stapel: Fehler des Kerns, auch wenn ihn ein Interrupt mitten in einem Programm ausgeloest hat. Ohne: IRQ 0,
+ * weil ein Programm den Interruptcontroller auf 08h gestellt hat, wo er bei DOS liegt. Dann geht es weiter wie nach einem gewoehnlichen Takt */
+void doppelt(u32 sp)
 {
-    FRAME f; u32 c = k_cr2(); k_flags(2); k_clts(); gdt[7] &= ~0x200UL; k_ltr(0x18);   /* NT weg, zurueck auf die gewoehnliche TSS: das BIOS wird noch gebraucht */
+    FRAME f, *z; u32 c = k_cr2(), p; k_flags(2);
+    if (sp == (u32)(dfstapel + 1024) && v86_fremdirq(8) == 0) {
+        p = tss[9] & F_VM || tss[19] & 3; z = (FRAME *)(p ? tss[1] - 76 : tss[14] - 68);
+        k_clts(); gdt[7] &= ~0x200UL; k_ltr(0x18); gdt[15] &= ~0x200UL; dpmi_ldt();
+        z->kgs = z->kfs = z->kes = z->kds = 0; if (!p) z->kes = z->kds = 0x10; else if (!(tss[9] & F_VM)) { z->kgs = tss[23]; z->kfs = tss[22]; z->kes = tss[18]; z->kds = tss[21]; }
+        z->edi = tss[17]; z->esi = tss[16]; z->ebp = tss[15]; z->ebx = tss[13]; z->edx = tss[12]; z->ecx = tss[11]; z->eax = tss[10]; z->vec = 0x50; z->err = 0; z->eip = tss[8]; z->cs = tss[19]; z->fl = tss[9];
+        if (p) { z->esp = tss[14]; z->ss = tss[20]; } if (tss[9] & F_VM) { z->es = tss[18]; z->ds = tss[21]; z->fs = tss[22]; z->gs = tss[23]; }
+        k_trap(z);
+    }
+    k_clts(); gdt[7] &= ~0x200UL; k_ltr(0x18);   /* NT weg, zurueck auf die gewoehnliche TSS: das BIOS wird noch gebraucht */
     kset(&f, 0, sizeof f); f.vec = 8; f.eip = tss[8]; f.cs = tss[19]; f.fl = tss[9]; f.eax = tss[10]; f.ecx = tss[11]; f.edx = tss[12]; f.ebx = tss[13]; f.kesp = tss[14]; f.ebp = tss[15]; f.esi = tss[16]; f.edi = tss[17];
     k_zu = 1; panik(c - schutz < 4096 ? "Kernstapel uebergelaufen" : "Doppelfehler", &f);
 }
@@ -145,7 +157,7 @@ void kmain(KINFO *info)                           /* info: physisch, noch ohne P
         u32 v = i < 32 ? i : i < 40 ? 0x50 + i - 32 : 0x70 + i - 40;
         idt[v * 2] = 0x80000UL | (isrtab[i] & 0xFFFF); idt[v * 2 + 1] = (isrtab[i] & 0xFFFF0000UL) | 0x8E00;
     }
-    dftss[7] = pd; dftss[8] = (u32)doppelt; dftss[9] = 2; dftss[14] = (u32)(dfstapel + 1024); dftss[18] = dftss[20] = dftss[21] = 0x10; dftss[19] = 8; dftss[25] = 104UL << 16;
+    dftss[7] = pd; dftss[8] = (u32)dfein; dftss[9] = 2; dftss[14] = (u32)(dfstapel + 1024); dftss[18] = dftss[20] = dftss[21] = 0x10; dftss[19] = 8; dftss[25] = 104UL << 16;
     i = (u32)dftss; gdt[14] = i << 16 | 103; gdt[15] = (i & 0xFF000000UL) | 0x8900 | (i >> 16 & 0xFF); idt[16] = 0x380000UL; idt[17] = 0x8500;
     idtr.lim = sizeof idt - 1; idtr.base = (u32)idt;
     tss[2] = 0x10; tss[25] = 104UL << 16;         /* SS0; Port-Tabelle ab 104: alles erlaubt ausser 64h und 92h (A20, V86.C) */
@@ -157,7 +169,7 @@ void kmain(KINFO *info)                           /* info: physisch, noch ohne P
     k_fpu = !(k_cr0() & 4) && (k_clts(), k_fpuda());
     k_flush();
     /* Aufteilung: Zwischenspeicher der Platten und feste Tabellen, dann Kernseiten, Rest XMS */
-    fat_init(); dpmi_vor();
+    fat_init(); i = 128 + (ram >> (ram >> 20 < 8 ? 16 : 14)); if (i > 4096) i = 4096; xms_vor(i); dpmi_vor(i);
     n = ram >> 20 < 8 ? 96 : 320;                 /* Seiten fuer Seitentabellen, DPMI-Verwaltung */
     heap = (heap + 4095) & ~4095UL;
     for (i = 0; i < n; i++, heap += 4096) pg_free(heap);

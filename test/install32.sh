@@ -12,7 +12,7 @@ waitscr() { for i in $(seq ${2:-30}); do T | grep -q "$1" && return 0; sleep 1; 
 waitser() { for i in $(seq ${3:-60}); do [ "$(tr -d '\r' < $SER | grep -ac "$1")" -ge "${2:-1}" ] && return 0; sleep 1; done; return 1; }
 schritt() { if waitser "$1" ${3:-1} ${4:-90}; then echo "ok     $2"; return 0; else echo "FEHLER $2"; tr -d '\r' < $SER | grep -av "^I[0-9A-F][0-9A-F] " | tail -4; F=1; return 1; fi; }
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
-[ -f $V/2_386_144MB/RD2_386A.IMG ] || bash tools/mkverteil.sh >/dev/null || exit 1
+. test/gemein.inc; frisch verteilung
 cp $V/2_386_144MB/RD2_386A.IMG obj/i32_a.img; cp $V/2_386_144MB/RD2_386B.IMG obj/i32_b.img
 md5sum obj/i32_[ab].img > obj/i32_md5.txt
 HD=obj/i32_hd.img; ZYL=609; NSEK=$((ZYL*16*63-63)); P=$HD@@32256
@@ -67,7 +67,7 @@ ok "alte Dateien weg" "! mdir -i $P ::/SPIELE >/dev/null 2>&1"
 echo "=== Lauf 3: Start von C:"
 rm -f $S; timeout 100 qemu-system-i386 -cpu pentium -m 16 -display none -no-reboot -drive file=$HD,format=raw,if=ide,index=0 -boot c -monitor unix:$S,server,nowait >/dev/null 2>&1 &
 QP=$!; g=0
-for i in $(seq 70); do sleep 1; Q "screendump obj/i32_c.ppm"; python3 -c "from PIL import Image; import sys; sys.exit(0 if Image.open('obj/i32_c.ppm').size==(640,480) else 1)" 2>/dev/null && { g=1; break; }; done
+for i in $(seq 70); do sleep 1; Q "screendump obj/i32_c.ppm"; oberflaeche obj/i32_c.ppm && { g=1; break; }; done
 ok "startet von C: (FAT32, FreeDOS-Kern) bis zur Oberflaeche" "[ $g = 1 ]"
 Q quit; wait $QP 2>/dev/null
 [ $F = 0 ] && echo "install32.sh: alles ok" || echo "install32.sh: FEHLER"

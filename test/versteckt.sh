@@ -6,7 +6,7 @@ printf '@echo off\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\SHELL.EXE\nA:\\FDAPM.C
 FMT=720 bash tools/mkdisk.sh $IMG obj/ae_verst.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }   # 360 KB voll (25.11.2026)
 echo geheim > obj/GEHEIM.TXT; mcopy -o -i $IMG obj/GEHEIM.TXT ::/; mattrib -i $IMG +h ::/GEHEIM.TXT
 alle=$(mdir -i $IMG -a -b :: | wc -l); sicht=$(mdir -i $IMG -b :: | wc -l)
-rm -f $SER $S; touch $SER
+rm -f $SER $S obj/verst1.ppm; touch $SER
 timeout 130 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \
   -serial file:$SER -monitor unix:$S,server,nowait >/dev/null 2>&1 &
 QP=$!
@@ -17,5 +17,5 @@ waitn "SHELL: Ordner A:\\\\ $sicht" && echo "ok     ohne Schalter: $sicht Eintra
 sleep 2; Q "sendkey f10"; sleep 0.6; Q "sendkey kp_6"; sleep 0.8; Q "sendkey v"
 waitn "SHELL: versteckte 0x00000001" && waitn "SHELL: Ordner A:\\\\ $alle" && echo "ok     mit Schalter: $alle Eintraege (versteckte grau)" || { echo "FEHLER mit Schalter (soll $alle)"; tr -d '\r' < $SER | grep "Ordner A\|versteckte"; F=1; }
 sleep 2; Q "screendump obj/verst1.ppm"; Q "quit"; wait $QP 2>/dev/null
-[ -f obj/verst1.ppm ] && python3 -c "from PIL import Image; Image.open('obj/verst1.ppm').save('obj/verst1.png')"
+python3 test/bildvergleich.py obj/verst1.ppm test/ref/verst1.png || F=1
 [ $F = 0 ] && echo "Versteckte: alles ok"; exit $F

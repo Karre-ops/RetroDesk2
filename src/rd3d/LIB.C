@@ -34,7 +34,7 @@ int R3Open(HWND f, WORD w, WORD h, WORD bpp, WORD art)
     return t->open(f, w, h, bpp, art);
 }
 void R3Close(void) { if (t) t->close(); }
-void R3Info(R3INFO *i) { t->info(i); }
+void R3Info(R3INFO *i) { if (t) t->info(i); else { BYTE *p = (BYTE *)i; WORD n = sizeof *i; while (n--) *p++ = 0; } }   /* vor R3Open: alles 0 */
 WORD R3Kann(DWORD m) { return t ? t->kann(m) : R3_FEHLT; }
 void R3Clear(WORD w, DWORD f, float z, BYTE s) { t->clear(w, f, z <= 0 ? 0 : z >= 1 ? 0xFFFFFFFFUL : (DWORD)(z * 65535) * 65537UL, s); }
 void R3Flip(WORD w) { t->flip(w); }

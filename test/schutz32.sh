@@ -4,10 +4,10 @@
 # Die Meldung nach der Ausnahme bestaetigt test/qemu/rfbmaus.py (Eingabetaste ueber VNC).
 # SCHUTZ32 B liest BIOS ueber BiosPtr und beschreibt 4 MB aus rd32_alloc (Grenze waechst mit). Braucht bochs, ca. 2 Minuten.
 cd "$(dirname "$0")/.."
-command -v bochs >/dev/null || { echo "schutz32: bochs fehlt (apt-get install bochs bochsbios vgabios)"; exit 1; }
+. test/gemein.inc; vorhanden bochs || ausgelassen "bochs fehlt (apt-get install bochs bochsbios vgabios)"
 F=0; SER=obj/bs_com1.txt
 pruef() { local t="$1"; if eval "$2"; then echo "ok     $t"; else echo "FEHLER $t"; F=1; fi; }
-stopp() { for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in bochs*) kill ${p#/proc/} 2>/dev/null;; esac; done; sleep 0.5; }
+stopp() { for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in bochs*) [ "$(readlink $p/cwd)" = "$PWD" ] && kill ${p#/proc/} 2>/dev/null;; esac; done; sleep 0.5; }   # nur eigene
 printf '@echo off\r\nA:\\RD2\\CWSDPMI.EXE -p\r\nA:\\RD2\\RD2.EXE /VGA /D A:\\RD2\\SCHUTZ32.EXE B >A:\\S1.TXT\r\nA:\\RD2\\RD2.EXE /VGA /D A:\\RD2\\SCHUTZ32.EXE L >A:\\S2.TXT\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_bs.txt
 FMT=1440 bash tools/mkdisk.sh obj/bs.img obj/ae_bs.txt >/dev/null 2>&1 || exit 1
 mcopy -o -i obj/bs.img out/SCHUTZ32.EXE out/RD32.MOD out/CWSDPMI.EXE ::/RD2/

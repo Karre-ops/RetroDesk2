@@ -603,6 +603,13 @@ st_prog:
         call st_env
         mov  dx, S_PATH
         call st_exec
+        pushf                            ; Speicherstrategie wie vor dem Programm (st_blk hat sie gemerkt)
+        push ax
+        mov  bx, st_str
+        mov  ax, 5801h
+        int  21h
+        pop  ax
+        popf
         jnc  sp_ok
         or   ah, 1                       ; 100h + Fehlercode
         mov  ds:[S_ERR], ax

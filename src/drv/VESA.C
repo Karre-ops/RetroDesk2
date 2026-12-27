@@ -157,7 +157,7 @@ static WORD RDEXPORT d_init(WORD param)
     if (vbe(0x4F00, 0, vb) != 0x004F || memcmp(vb, "VESA", 4)) return RD_ERR_NOTSUP;
     if (vbe(0x4F01, MODUS, vb) != 0x004F || !(vb[0] & 1)) return RD_ERR_NOTSUP;   /* Modus unterstuetzt */
     {   WORD g = *(WORD *)(vb + 4);               /* Fensterschritt in KB */
-        if (!g || g > 64) return RD_ERR_NOTSUP;
+        if (!g || g > 64 || *(WORD *)(vb + 6) < 64) return RD_ERR_NOTSUP;   /* Fenster kleiner als 64 KB: va() rechnet mit ganzen Banken */
         schritt = (BYTE)(64 / g);
         if (*(WORD *)(vb + 8)) seg = *(WORD *)(vb + 8);   /* Segment Fenster A */
         if (*(WORD *)(vb + 16)) bpl = *(WORD *)(vb + 16); /* Bytes je Zeile */
@@ -488,6 +488,7 @@ void FAR * RDAPI RdModInit(void) { return &ex; }
 #if defined(MCGA)
 #  define HWW "MCGA"
 #  define HWV HV_VGA
+#  define HWF 0
 #elif defined(V800)
 #  define HWW "VESA800"
 #  define HWV HV_VBE
@@ -498,6 +499,9 @@ void FAR * RDAPI RdModInit(void) { return &ex; }
 #  define HWW "VESA"
 #  define HWV HV_VBE
 #endif
+#if !defined(HWF)
+#  define HWF HF_386                              /* mit 386-Befehlen uebersetzt (build.sh) */
+#endif
 HWB_GRAFIK_PRUEFE
-HWB(HB_GRAFIK, HE_SICHER, 0, NAME, "System", "Grafik", HWW, d_pruefe, HWV, 0, 0)
+HWB(HB_GRAFIK, HE_SICHER, HWF, NAME, "System", "Grafik", HWW, d_pruefe, HWV, 0, 0)
 #endif

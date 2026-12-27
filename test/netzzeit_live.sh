@@ -5,6 +5,7 @@
 # 3. UHR.EXE N noch einmal: heute schon gestellt, kein Netz.
 # 4. SHELL.EXE mit [Netz] Zeit=1 startet UHR.EXE N (heute schon gestellt), dann QEMU aus.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/nzlive.img; SER=obj/nzlive_com1.txt; SOCK=/tmp/qmon_nzl.sock; HOSTLOG=obj/nzlive_host.txt
 cat > obj/ae_nzl.txt <<'AE'
 @echo off
@@ -30,7 +31,7 @@ s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SO
 t = int(datetime.datetime(2026, 10, 26, 10, 30, 0, tzinfo=datetime.timezone.utc).timestamp()) + 2208988800
 try:
     while True:
-        d, a = s.recvfrom(100); r = bytearray(48); r[0] = 0x1C; r[1] = 2; r[40:44] = struct.pack('>I', t); s.sendto(bytes(r), a); print('host: NTP', len(d), flush=True)
+        d, a = s.recvfrom(100); r = bytearray(48); r[0] = 0x1C; r[1] = 2; r[24:32] = d[40:48]; r[40:44] = struct.pack('>I', t); s.sendto(bytes(r), a); print('host: NTP', len(d), flush=True)
 except socket.timeout: pass
 PY
 HP=$!
@@ -46,4 +47,3 @@ waitn "UHR: Netzzeit" 1; sleep 1; kill $QP 2>/dev/null; wait $QP 2>/dev/null; ki
 S=$(tr -d '\r' < $SER); grep -E "^UHR|RDNET|RDTCP" <<< "$S" | head -12
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; fi; }
 ok "Start ohne Paketreiber: RDNET LS laedt ihn still, UHR stellt die Zeit" "grep -q 'RDTCP: Netz bereit' <<< \"\$S\" && grep -A1 '^UHR: Netzzeit$' <<< \"\$S\" | sed -n 2p | grep -qE '^26.10.2026 11:30'"
-exit 0

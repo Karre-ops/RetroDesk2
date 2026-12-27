@@ -4,6 +4,7 @@
 # Phase 2: PING startet PONG, RECHNE, MEMTEST: Nachrichten, Zeitgeber, Zeitscheiben, Speicher.
 #          Einmal mit Zeitscheiben, einmal mit /KOOP (dann muss RECHNE alles aufhalten).
 cd "$(dirname "$0")/.."
+. test/gemein.inc; [ -z "$KERN32" ] || ausgelassen "RDKERN.SYS passt mit den Testprogrammen nicht auf 360 KB"
 IMG=obj/sys360.img; SER=obj/com1.txt
 cat > obj/autoexec.txt <<'AE'
 @echo off
@@ -21,7 +22,7 @@ A:\RD2\RD2.EXE A:\RD2\HAENGT.EXE
 A:\RD2\RD2.EXE A:\RD2\STRESS.EXE
 A:\FDAPM.COM POWEROFF
 AE
-SYS=$(awk '$4=="S" && $1!="RDSYS.EXE" && $1!="SHELL.EXE" && $1!="SHELLX.MOD" && $1!="RDCTLX.MOD" && $1!="RDKOPIE.MOD"{print $1}' tools/budget.txt | tr '\n' ' ')   # ohne SHELL, SHELLX, RDCTLX und RDKOPIE (hier nicht gebraucht): FILETEST braucht 17 KB frei fuer GROSS.INI
+SYS=$(awk '$4=="S" && $1!="RDSYS.EXE" && $1!="SHELL.EXE" && $1!="SHELLX.MOD" && $1!="RDCTLX.MOD" && $1!="RDKOPIE.MOD" && $1!="RDMAUS.COM" && $1!="RDKEYB.COM" && $1!~/KBD$/{print $1}' tools/budget.txt | tr '\n' ' ')   # ohne SHELL, SHELLX, RDCTLX, RDKOPIE, Maus- und Tastaturtreiber (hier nicht gebraucht): FILETEST braucht 17 KB frei fuer GROSS.INI
 NUR="$SYS LEER.EXE PING.EXE PONG.EXE RECHNE.EXE MEMTEST.EXE FILETEST.EXE RESTEST.EXE RESTEST.RDB MODTEST.EXE TESTMOD.MOD TESTMOD2.MOD HAENGT.EXE STRESS.EXE WURM.EXE" \
   FMT=360 bash tools/mkdisk.sh $IMG obj/autoexec.txt || exit 1   # prueft das Verteilformat (DriveInfo 360 KB)
 rm -f obj/andere.img; # andere Diskette absichtlich mit DERSELBEN Seriennummer (passiert real, wenn zwei Disketten
@@ -53,7 +54,7 @@ REST=${S#*Zeitscheiben an}; P2=${REST%%RD2: kooperativ*}; P3=${S#*RD2: kooperati
 echo "--- Phase 1"
 chk "LEER.EXE unter DOS meldet 'benoetigt RetroDesk 2'" '[[ "$D" == *"tigt RetroDesk 2."* ]]'
 chk "LEER.EXE unter DOS endet mit Fehlercode 1"       '[[ "$D" == *FEHLERCODE1* ]]'
-chk "LEER sieht API 2.6"                 '[[ "$S" == *"LEER: Kern-API 0x00000206"* ]]'
+chk "LEER sieht API 2.7"                 '[[ "$S" == *"LEER: Kern-API 0x00000207"* ]]'
 chk "Befehlszeile kommt an"              '[[ "$S" == *"hallo welt"* ]]'
 chk "fehlende Funktion: 0 und RD_ERR_NOTSUP" '[[ "$S" == *"NetCaps fehlt noch (erwartet)"* ]]'
 chk "LEER endet mit 42"                  '[[ "$S" == *"Task beendet: 0x0001002A"* ]]'

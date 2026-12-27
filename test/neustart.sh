@@ -3,7 +3,7 @@
 # (Treibersuche, vier Parameter) als Abschluss auf. HWVERW per Tastatur: Treiber installieren (Alt+I), Rueckfrage, RD2 muss von selbst neu starten.
 # test/hwverw.sh findet das nicht: im Testbetrieb kehrt neustart() vorher zurueck.
 cd "$(dirname "$0")/.."; F=0; T=obj/neust; mkdir -p $T; export MTOOLS_SKIP_CHECK=1 QMON=/tmp/qmon_neust.sock; V=out/verteilung/2_386_144MB
-[ -f $V/RD2_386A.IMG ] || bash tools/mkverteil.sh >/dev/null || exit 1
+. test/gemein.inc; frisch verteilung
 pr() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 I=$T/a.img; J=$T/b.img; S=$T/com.txt; rm -f $QMON; : > $S; cp $V/RD2_386A.IMG $I; cp $V/RD2_386B.IMG $J
 printf '[System]\r\nGrafik=VGA16\r\nProfil=KOMFORT\r\nSound=SPEAKER\r\n[Hardware]\r\nQuelle=B:\\TREIBER\r\n' > $T/i.ini; mcopy -o -i $I $T/i.ini ::/RD2/RD2.INI

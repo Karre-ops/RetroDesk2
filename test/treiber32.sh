@@ -1,0 +1,11 @@
+#!/bin/bash
+# DOS-freier Kern (docs/KERN32.md): Treiberschicht. Vertrag 1.2 (ende, takt), Lader, ISA-DMA, Leitung ohne Besitzer, Pruefen von Sektoren, haengende Platte,
+# berichtigte Lesefehler, NE2000.K32, Anhalten der USB-Controller vor dem Neustart. Nur QEMU, eines nach dem anderen.
+# treiber32.sh [api|pruef|haengt|elf|netz|ende]; KOUT=ORDNER prueft einen anderen RDKERN.SYS samt *.K32
+cd "$(dirname "$0")/.." || exit 1
+export WATCOM=${WATCOM:-/opt/ow}; export PATH=$WATCOM/binl64:$WATCOM/binl:$PATH INCLUDE=$WATCOM/h
+T=obj/treiber32; mkdir -p $T obj/k32
+nasm -f obj -o $T/RDK0.obj src/k32/drv/RDK0.ASM && wcc386 -q -3r -mf -s -zl -zls -zq -ox -wx -we -isdk -fo=$T/TESTE.obj test/k32/TESTE.C && python3 tools/rdkmod.py $T/TESTE.K32 $T/RDK0.obj,$T/TESTE.obj >/dev/null || exit 1
+nasm -f bin -o $T/K11.COM test/k32/K11.ASM && wcl -q -bt=dos -ms -os -3 -w3 -fo=$T/TREIB32.OBJ -fe=$T/TREIB32.EXE test/k32/TREIB32.C || exit 1
+python3 test/treiber32.py "$@"; R=$?
+[ $R = 0 ] && echo "treiber32: alles ok" || echo "treiber32: Fehler"; exit $R

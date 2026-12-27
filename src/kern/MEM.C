@@ -339,9 +339,13 @@ BOOL RDK MemUnlock(HMEM h)
 HMEM RDK MemRealloc(HMEM h, DWORD size, WORD flags)
 {
     HND *x = hp(h); WORD p = paras_of(size), old, oldp, seg, i, lk;
-    (void)flags;
     memcause[k_cur] = MEMERR_NONE;
     if (!x) return FAIL(RD_ERR_HANDLE);
+    if (flags & MEM_SYSTEM) {                     /* gehoert ab jetzt RD2 (Vorrat von RDKX), auf Wunsch verwerfbar */
+        x->owner = B_SYSTEM; x->flags |= flags & MEM_DISCARDABLE;
+        if ((i = find_seg(x->seg)) != 0xFFFF) { blk[i].owner = B_SYSTEM; blk[i].flags |= flags & MEM_DISCARDABLE; }
+        return h;
+    }
     if (!p) return memfail(MEMERR_RAM);
     if (!x->seg && (x->flags & HA) && !ein(h)) return memfail(getcause);
     old = x->seg;
@@ -352,7 +356,8 @@ HMEM RDK MemRealloc(HMEM h, DWORD size, WORD flags)
     if ((i = find_seg(old)) == 0xFFFF) return FAIL(RD_ERR_HANDLE);   /* Block nicht eingetragen: nie blk[0xFFFF] (Audit 24.11.) */
     oldp = blk[i].paras;
     if (p <= oldp) {                              /* verkleinern: Rest freigeben */
-        if (p < oldp && nblk < MAXB - 1) {
+        if (p < oldp && nblk >= MAXB - 1) return h;   /* Tabelle voll: Block und gemerkte Groesse bleiben (Auslagern rechnet mit der Groesse) */
+        if (p < oldp) {
             ins(i + 1);
             blk[i].paras = p;
             blk[i + 1].seg = old + p; blk[i + 1].paras = oldp - p; blk[i + 1].flags = B_FREE; blk[i + 1].h = 0; blk[i + 1].owner = 0;

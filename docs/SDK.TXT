@@ -259,6 +259,11 @@ aus der Nachrichtenschleife, nicht aus dem Interrupt. Jede Haelfte sollte
 mindestens 1/10 s lang sein (bei 11025 Hz rund 2 KB), damit Zeit zum
 Nachfuellen bleibt. Auf dem Sound Blaster entsteht an der Blockmitte eine
 winzige Luecke, weil der Treiber jedes Stueck neu startet.
+Endet ein Programm, enden auch sein Klang, seine Musik und seine Mischer-
+kanaele. Startet jemand ein DOS-Programm (RunDos), endet jeder Klang; die
+Meldung M_SOUNDDONE kommt danach. Lautsprecher und Covox spielen auf langsamen
+Rechnern nur jeden 2., 4. oder 8. Wert; ist selbst das zu schnell, liefert
+SndSamplePlay RD_ERR_NOTSUP.
 
 
 5a. Systemtakt (145,6 Hz)
@@ -336,6 +341,7 @@ zeichnet dann einfach dieselbe Seite erneut, RD2 setzt den Ausschnitt.
 PJ_ENTWURF: niedrige Aufloesung (schneller), PJ_QUER quer. Koordinaten in
 Druckerpunkten: Groessen aus dpi rechnen (1 cm = dpi_x * 10 / 254), nicht
 fest. Schriften werden mit der Aufloesung skaliert. Beispiel: apps/test/PRNTEST.C.
+Endet ein Programm ohne PrnClose, bricht RD2 seinen Auftrag ab.
 
 5e. Joystick
 ---------------------------------------------------------------
@@ -356,6 +362,10 @@ Tasten. Der erste Aufruf sucht und dauert bis zu 0,2 s, danach hoechstens 1 ms
 (gesperrte Interrupts), neue Werte kommen alle 14 ms. JoyCalibrate(0) sucht neu.
 Kalibrierung und vier Achsen: JOYSTICK.EXE (Optionen > Eingabe), RD2.INI
 [Joystick] A0=..A3=, Vier=1. RD2/32: dieselben Funktionen (RD32.MOD).
+Spielt ein Klang ueber Lautsprecher oder Covox, laeuft der Zeitgeber zu
+schnell zum Messen: JoyRead und JoyReadEx liefern dann die letzte Lage mit
+frischen Tasten, RD_ERR_BUSY (14) nur, wenn es noch keine gibt. JoyCalibrate
+liefert RD_ERR_BUSY; spaeter noch einmal versuchen.
 
 5f. FM-Klang (AdLib, OPL2/OPL3)
 ---------------------------------------------------------------
@@ -414,6 +424,10 @@ Programme pruefen Neuerungen mit KernVersion() >= ..., bevor sie sie nutzen.
   2.5  JoyReadEx (0x131, Abschnitt 5e); JoyRead auch in RD2/32.
   2.6  FileType, FileIcon (0x0A2-0x0A3), FileJob, DragFiles (0x107-0x108),
        TABELLE, BAUM, LEISTE, REGISTER, NO_SENDEN, siehe docs/SPEC.md.
+  2.7  TaskAllein (0x153): bis TaskAllein(FALSE) oder Programmende laeuft
+       kein anderes Programm (Reparatur eines Datentraegers). ProfileSave
+       (0x154): ProfileSetStr merkt sich Aenderungen nur, ProfileSave
+       schreibt sie; 0 = nichts verloren seit dem letzten Aufruf.
 Ein Programm, das mit einer neueren API gebaut ist, startet auf einem
 aelteren Kern nicht (RD_ERR_VERSION).
 

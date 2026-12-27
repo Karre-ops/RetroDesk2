@@ -51,7 +51,7 @@ static BOOL frage(LPCSTR s)                  /* Ja/Nein; Testmodus: Ja */
     if (test) return TRUE;
     return MsgBox(dl, s, StrGet(hi, 1), MB_YESNO | MB_INFO) == ID_YES;
 }
-static void malen(void) { MSG m; while (PeekMessage(&m, 1)) DispatchMessage(&m); }   /* z. B. Rest der Meldung weg */
+static BOOL malen(void) { MSG m; while (PeekMessage(&m, 1)) { if (m.msg == M_QUIT) return TRUE; DispatchMessage(&m); } return FALSE; }   /* z. B. Rest der Meldung weg; TRUE = RD2 soll enden (M_QUIT bleibt in der Warteschlange) */
 static void neustart(void)                        /* INI und DOS-Puffer schreiben, dann Warmstart (wie RDFDISK) */
 {
     void (__far *reset)(void) = (void (__far *)(void))0xFFFF0000UL;
@@ -72,24 +72,39 @@ static void meldung(WORD n, WORD art) { DbgPrint(StrGet(hi, n)); if (test) retur
 static char *zpfad(char *d, const char *n) { cpy(d, ziel); cat(d, od_n[od_nr(n)]); return cat(d, n); }
 static BOOL quelle_g(void) { cpy(pfad, quelle); cat(pfad, "SYSTEM"); return FileAttr(pfad, 0, 0) != 0xFFFF; }   /* Quelle ist selbst eine gegliederte Installation */
 /* ---- Dateien -------------------------------------------------------------------- */
-static BOOL kopieren(const char *von, const char *nach, DWORD gr)
+static BOOL kopieren(const char *von, const char *nach)   /* erst daneben: die alte Fassung verschwindet nur, wenn die neue ganz da ist */
 {
-    short a, b; WORD n; BOOL ok = TRUE;
-    if ((a = FileOpen(von, FO_READ)) < 0) return FALSE;
-    FileAttr(nach, 0, 1);                         /* schreibgeschuetzte alte Fassung: ein alter Kern faende die Module in den Ordnern nicht */
-    if ((b = FileCreate(nach, 0)) < 0) { FileClose(a); return FALSE; }
-    for (;;) {                                    /* FileRead liefert auch bei Lesefehler 0: Fehler direkt nach jedem Lesen pruefen (Audit 24.11.) */
-        SetLastError(0); n = FileRead(a, pu, puf);
-        if (LastError()) { ok = FALSE; break; }
-        if (!n) break;
+    static char t[80]; short a, b; WORD n; DWORD gr, s = 0; BOOL ok = TRUE;
+    if (FileBeside(nach, t) || (a = FileOpen(von, FO_READ)) < 0) return FALSE;
+    gr = (DWORD)FileSeek(a, 0, FS_END); FileSeek(a, 0, FS_SET);
+    if ((b = FileCreate(t, 0)) < 0) { FileClose(a); return FALSE; }
+    while ((n = FileRead(a, pu, puf)) != 0) {
         if (FileWrite(b, pu, n) != n) { ok = FALSE; break; }
-        fertig += n; if (fertig > gesamt) fertig = gesamt; balken();
+        s += n; fertig += n; if (fertig > gesamt) fertig = gesamt; balken();
     }
+    if (LastError() || s != gr) ok = FALSE;       /* FileRead liefert auch bei Lesefehler 0 */
     FileClose(a); if (FileClose(b)) ok = FALSE;
-    if (!ok) FileDelete(nach);                    /* keine halbe Datei stehen lassen */
-    (void)gr;
+    if (ok) { FileAttr(nach, 0, 1); ok = !FileReplace(t, nach); }   /* schreibgeschuetzte alte Fassung: ein alter Kern faende die Module in den Ordnern nicht */
+    if (!ok) FileDelete(t);
     return ok;
 }
+static char *mit(WORD id, const char *name)       /* Text id, %s = name */
+{
+    static char t[120]; LPCSTR q = StrGet(hi, id); WORD n = 0;
+    while (*q && n < sizeof t - 1) if (q[0] == '%') { const char *a = name; while (*a && n < sizeof t - 1) t[n++] = *a++; q += 2; } else t[n++] = *q++;
+    t[n] = 0; return t;
+}
+static BOOL kop(const char *von, const char *nach, const char *name)   /* kopieren, bei Fehler auf Wunsch noch einmal; zaehlt */
+{
+    DWORD f = fertig;
+    while (!kopieren(von, nach)) {
+        DbgPrint("INSTALL: Fehler"); DbgPrint(name); fertig = f;
+        if (test || MsgBox(dl, mit(27, name), StrGet(hi, 1), MB_YESNO | MB_WARN) != ID_YES) { nfehl++; malen(); return FALSE; }
+        malen();
+    }
+    ndat++; return TRUE;
+}
+static void suchfehler(WORD e) { if (e != RD_ERR_NOTFOUND) { nfehl++; DbgHex("INSTALL: Lesefehler im Ordner", e); } }   /* nicht fuer leer halten */
 static void altweg(const char *n)                 /* alte flache Fassung geht sonst der neuen vor; Startdateien macht RDORDNER.MOD am Schluss */
 {
     char p[80];
@@ -101,12 +116,12 @@ static BYTE ohne;                                 /* ohne CPU-Pruefung (BedarfCh
 static BYTE alt;                                  /* Rechner unter 386: fremde 32-Bit-Teile (CWSDPMI) auch weglassen */
 static void diskette(void)                        /* alle RD2-Dateien aus quelle nach ziel, Balken dnr */
 {
-    FINDDATA fd; WORD i, pass, o, no = quelle_g() ? 5 : 1;
+    FINDDATA fd; WORD i, pass, o, e, no = quelle_g() ? 5 : 1;
     gesamt = fertig = 0;
     for (pass = 0; pass < 2; pass++)              /* 1. Groesse zaehlen, 2. kopieren */
         for (o = no; o-- > 0; ) for (i = 0; i < 15 - 3 * alt; i++) {
             cpy(pfad, quelle); cat(pfad, od_n[o]); cat(pfad, muster[i]);
-            if (FileFindFirst(pfad, 0, &fd)) continue;
+            if ((e = FileFindFirst(pfad, 0, &fd)) != 0) { if (pass) suchfehler(e); continue; }
             do {
                 cpy(pfad, quelle); cat(pfad, od_n[o]); cat(pfad, fd.name);
                 if (i < 3 && !ohne && ((BedarfCheck(pfad) & BD_CPU) || (alt && fd.name[0] == 'C' && fd.name[1] == 'W' && fd.name[2] == 'S'))) {   /* EXE/MOD/DRV fuer neuere CPU (32-Bit-Teile unter 386) nicht mitkopieren */
@@ -116,8 +131,9 @@ static void diskette(void)                        /* alle RD2-Dateien aus quelle
                 if (!pass) { gesamt += fd.groesse; continue; }
                 zpfad(z2, fd.name);
                 { char t[48]; cpy(t, StrGet(hi, 3)); cat(t, fd.name); text(t); }
-                if (kopieren(pfad, z2, fd.groesse)) { ndat++; altweg(fd.name); } else { nfehl++; DbgPrint("INSTALL: Fehler"); DbgPrint(fd.name); }
-            } while (!FileFindNext(&fd));
+                if (kop(pfad, z2, fd.name)) altweg(fd.name);
+            } while (!(e = FileFindNext(&fd)));
+            if (pass) suchfehler(e);
         }
     fertig = gesamt; balken();
 }
@@ -125,17 +141,18 @@ static void diskette(void)                        /* alle RD2-Dateien aus quelle
    q und z (pfad, z2) enden mit '\', werden erweitert und am Ende wieder hergestellt */
 static void baum(char *q, char *z)
 {
-    FINDDATA fd; WORD lq = strlen(q), lz = strlen(z);
+    FINDDATA fd; WORD e, lq = strlen(q), lz = strlen(z);
     z[lz - 1] = 0; DirMake(z); z[lz - 1] = '\\';
     cat(q, "*.*");
-    if (!FileFindFirst(q, FA_DIR, &fd)) do {
+    if (!(e = FileFindFirst(q, FA_DIR, &fd))) do {
         q[lq] = 0;
         if (fd.name[0] == '.') continue;
         cat(q, fd.name); cat(z, fd.name);
         if (fd.attr & FA_DIR) { cat(q, "\\"); cat(z, "\\"); baum(q, z); }
-        else if (kopieren(q, z, fd.groesse)) ndat++; else { nfehl++; DbgPrint("INSTALL: Fehler"); DbgPrint(fd.name); }
+        else kop(q, z, fd.name);
         q[lq] = 0; z[lz] = 0;
-    } while (!FileFindNext(&fd));
+    } while (!(e = FileFindNext(&fd)));
+    suchfehler(e);
     q[lq] = 0;
 }
 static void sdk(void)                             /* SDK und (ab 386) SDK32 mitnehmen: Festplattenordner quelle\SDK, Diskette X:\SDK */
@@ -155,18 +172,17 @@ static BOOL gr;                                   /* Satz mit Programmen auf der
 static const char *const dn[2][4] = { { "2 (RD2 PROG)", "3 (RD2 NETZ)", "5 (RD2 32)", "4 (RD2 TREIBER)" }, { "A (RD2SYSTEM)", "B (RD2 TREIBER)", "C (RD2 32)", "B (RD2 TREIBER)" } };
 static BOOL bitte(const char *name)               /* "Bitte Diskette %s einlegen"; FALSE = Abbrechen */
 {
-    static char t[90]; LPCSTR q = StrGet(hi, 4); WORD n = 0;
-    while (*q && n < 88) if (q[0] == '%') { const char *a = name; while (*a && n < 88) t[n++] = *a++; q += 2; } else t[n++] = *q++;
-    t[n] = 0; DbgPrint(t);
+    const char *t = mit(4, name); BOOL n; DbgPrint(t);
     n = MsgBox(dl, t, StrGet(hi, 1), MB_OKCANCEL | MB_INFO) == ID_OK;
     malen();                                      /* Meldung weg, Balken wieder sichtbar */
     return n;
 }
 static BOOL einlegen(const char *marke, const char *name)   /* Diskette mit der Datei marke in quelle; FALSE = auslassen */
-{
+{   /* RD2 soll enden: MsgBox kommt sofort mit Abbruch zurueck, nicht endlos fragen */
     cpy(pfad, quelle); cat(pfad, marke);
     while (!gibts(pfad))
-        if (!bitte(name) && MsgBox(dl, StrGet(hi, 17), StrGet(hi, 1), MB_YESNO | MB_WARN) == ID_YES) { malen(); return FALSE; }
+        if (malen()) { nfehl++; return FALSE; }
+        else if (!bitte(name) && MsgBox(dl, StrGet(hi, 17), StrGet(hi, 1), MB_YESNO | MB_WARN) == ID_YES) { malen(); return FALSE; }
     return TRUE;
 }
 /* Nur gebrauchte Treiber (docs/HARDWARE.md, 21.12.2026): RD2.INI der Quelle sagt, welche. Sie liegen in quelle\TREIBER\
@@ -197,7 +213,7 @@ static void treiber(void)
         while (!gibts(q) && (quelle[0] & 0xDF) <= 'B' && frag) frag = bitte(dn[gr][3]);
         { char a[80]; cpy(a, ziel); cat(a, tn[i]); if (!gibts(q) && gibts(a)) continue; }   /* Diskette ausgelassen: der alte Treiber wandert mit (RDORDNER.MOD) */
         DbgPrint("INSTALL: Treiber"); DbgPrint(tn[i]);
-        if (kopieren(q, z2, 0)) { ndat++; altweg(tn[i]); } else { nfehl++; DbgPrint("INSTALL: Fehler"); }
+        if (kop(q, z2, tn[i])) altweg(tn[i]);
     }
 }
 static BOOL ordner(void)                          /* Ebene fuer Ebene; ziel endet mit '\' */
@@ -212,21 +228,45 @@ static WORD lesen(const char *name)               /* Datei nach buf, 0-terminier
 {
     short f; WORD n;
     buf[0] = 0;
-    if ((f = FileOpen(name, FO_READ)) < 0) return 0;
-    SetLastError(0); n = FileRead(f, (char FAR *)buf, sizeof buf - 1);
+    if ((f = FileOpen(name, FO_READ)) < 0) return LastError() == RD_ERR_NOTFOUND ? 0 : 0xFFFE;
+    n = FileRead(f, (char FAR *)buf, sizeof buf - 1);
     if (LastError()) { FileClose(f); buf[0] = 0; return 0xFFFE; }   /* Lesefehler: nicht als leer behandeln */
     FileClose(f); buf[n] = 0;
     return n == sizeof buf - 1 ? 0xFFFF : n;
 }
 
 /* ---- RD2.INI ---------------------------------------------------------------------- */
+static BOOL mische1(const char *b, const char FAR *q, WORD n)   /* Installation ueber eine vorhandene: neue Werte hinein, alle uebrigen Einstellungen bleiben */
+{
+    static char sec[40], key[40], val[200]; WORD i = 0, k;
+    #define HOLE(d, ende) do { for (k = 0; i < n && q[i] != (ende) && q[i] != '\r' && q[i] != '\n'; i++) if (k < sizeof d - 1) d[k++] = q[i]; d[k] = 0; } while (0)
+    sec[0] = 0;
+    while (i < n) {
+        if (q[i] == '\r' || q[i] == '\n' || q[i] == ' ') { i++; continue; }
+        if (q[i] == '[') { i++; HOLE(sec, ']'); }
+        else if (q[i] != ';' && sec[0]) { HOLE(key, '='); if (i < n && q[i] == '=') { i++; HOLE(val, 0); if (ProfileSetStr(b, sec, key, val)) return FALSE; } }
+        while (i < n && q[i] != '\n') i++;
+    }
+    return TRUE;
+}
+static BOOL mische(const char *b, const char FAR *q, WORD n) { BOOL r; ProfileSave(); r = mische1(b, q, n); return (BOOL)(ProfileSave() == 0 && r); }   /* auch geschrieben */
 static void ini(void)
 {
-    char a[80], b[80];
+    char a[80], b[80]; short f; WORD n; BOOL da;
     cpy(a, quelle); cat(a, "RD2.INI"); cpy(b, ziel); cat(b, "RD2.INI");
+    da = gibts(b);
+    if (da) {
+        DbgPrint("INSTALL: RD2.INI ergaenzt");
+        if (INIRAM[0] == INIRAM_DA) { if (!mische(b, MK_FP(INIRAM[1], 0), INIRAM[2])) nfehl++; return; }
+        if (!gibts(a)) return;
+        if ((f = FileOpen(a, FO_READ)) < 0) { nfehl++; return; }
+        n = FileRead(f, pu, puf); if (LastError() || n == puf) n = 0;
+        FileClose(f); if (!n || !mische(b, pu, n)) nfehl++;
+        return;
+    }
     if (INIRAM[0] == INIRAM_DA) { if (FileSaveSafe(b, MK_FP(INIRAM[1], 0), INIRAM[2])) nfehl++; return; }
     if (!gibts(a)) { DbgPrint("INSTALL: ohne RD2.INI (Einrichtung beim ersten Start)"); return; }
-    if (!kopieren(a, b, 0)) nfehl++;
+    if (!kopieren(a, b)) nfehl++;
 }
 
 #include "../../src/cd/CDDA.H"
@@ -235,12 +275,12 @@ static BOOL finden(const char *w, char *aus)      /* Programm: direkt, Wurzel, P
 {
     static const char *const ext[] = { "", ".COM", ".EXE" };
     const char *pa = pathz; char d[64]; WORD i, l; BOOL pf = strchr(w, '\\') || strchr(w, ':');
-    d[0] = ziel[0]; d[1] = ':'; d[2] = 0;
+    d[0] = 'C'; d[1] = ':'; d[2] = 0;
     for (;;) {
         for (i = 0; i < 3 && !(i && strchr(w, '.')); i++) {
             if (strlen(d) + strlen(w) + 6 > 79) break;   /* passt nicht in aus[80] */
             if (!pf) { cpy(aus, d); cat(aus, "\\"); cat(aus, w); }
-            else if (w[1] == ':') cpy(aus, w); else { aus[0] = ziel[0]; aus[1] = ':'; aus[2] = 0; cat(aus, w); }
+            else if (w[1] == ':') cpy(aus, w); else { aus[0] = 'C'; aus[1] = ':'; aus[2] = 0; cat(aus, w); }
             cat(aus, ext[i]);
             if (gibts(aus)) { strupr(aus); return TRUE; }
         }
@@ -250,16 +290,27 @@ static BOOL finden(const char *w, char *aus)      /* Programm: direkt, Wurzel, P
         pa += l; if (*pa) pa++;
     }
 }
+static BOOL drin(const char *s)                   /* steht s in neu (Grossbuchstaben), nicht nur hinter REM? */
+{
+    const char *p, *z;
+    for (p = neu; (p = strstr(p, s)) != 0; p++) {
+        for (z = p; z > neu && z[-1] != '\n'; z--) ;
+        while (*z == ' ' || *z == '\t') z++;
+        if (strncmp(z, "REM", 3) && *z != ';') return TRUE;
+    }
+    return FALSE;
+}
 static short config(void)                         /* 1 eingetragen (alt gesichert), 3 neu, 2 schon da, -2 nein, -1 zu gross, 0 Fehler */
 {
-    char cs[16], ab[16], z[160], w[64], pf[80], mw[24]; WORD n, o = 0, m, i; char *a, *e, *q; BOOL alt, mausda = 0, kbda;
-    cpy(cs, "C:\\CONFIG.SYS"); cs[0] = ziel[0]; cpy(ab, "C:\\AUTOEXEC.BAT"); ab[0] = ziel[0];
-    alt = gibts(cs) || gibts(ab); verloren = 0;
+    char cs[16], ab[16], z[160], w[64], pf[80], mw[24]; WORD n, o = 0, m, i; char *a, *e, *q; BOOL vor, mausda = 0, kbda;   /* vor: CONFIG.SYS oder AUTOEXEC.BAT war schon da */
+    cpy(cs, "C:\\CONFIG.SYS"); cpy(ab, "C:\\AUTOEXEC.BAT");   /* gestartet wird immer von C:, auch wenn RD2 auf D: liegt */
+    vor = gibts(cs) || gibts(ab); verloren = 0;
     if ((n = lesen(cs)) >= 0xFFFE) return n == 0xFFFF ? -1 : 0;   /* zu gross / Lesefehler: CONFIG.SYS nicht anfassen */
     strcpy(neu, buf); strupr(neu); kbda = strstr(neu, "KEYB") != 0;
-    cpy(z, ziel); cat(z, "RD2.EXE"); if (strstr(neu, z)) return 2;
-    if (alt && !frage(StrGet(hi, 9))) return -2;
-    if (gibts(cs)) { cpy(z, cs); z[strlen(z) - 3] = 0; cat(z, "RDA"); if (!kopieren(cs, z, 0) || lesen(cs) >= 0xFFFE) return 0; }   /* Sicherung immer, wenn es sie gibt */
+    cpy(z, ziel); cat(z, "RD2.EXE"); if (drin(z)) return 2;
+    if (vor && !frage(StrGet(hi, 9))) return -2;
+    if (gibts(cs)) { cpy(z, cs); z[strlen(z) - 3] = 0; cat(z, "RDA");
+        if (!(gibts(z) && strstr(neu, "RD2.EXE")) && (!kopieren(cs, z) || lesen(cs) >= 0xFFFE)) return 0; }   /* Sicherung, aber nie die urspruengliche durch eine schon von RD2 geaenderte ersetzen */
     #define NEU(t) do { m = (WORD)strlen(t); if (o + m >= sizeof neu) return -1; memcpy(neu + o, t, m); o += m; } while (0)
     for (a = buf; *a; a = e) {                    /* alte SHELL=-Zeile bleibt als REM stehen */
         char c;
@@ -271,8 +322,9 @@ static short config(void)                         /* 1 eingetragen (alt gesicher
     }
     if (o && neu[o - 1] != '\n') NEU("\r\n");
     cpy(z, "SHELL="); cat(z, ziel); cat(z, "RD2.EXE /P "); cat(z, ziel); cat(z, "SHELL.EXE\r\n"); NEU(z);
-    if (alt) {                                    /* Programme aus AUTOEXEC.BAT uebernehmen? */
-        lesen(ab); pathz[0] = 0;
+    if (vor) {                                    /* Programme aus AUTOEXEC.BAT uebernehmen? */
+        if (lesen(ab) == 0xFFFE) return 0;
+        pathz[0] = 0;
         for (a = buf; *a; a = e) {
             for (e = a; *e && *e != '\n'; e++) ;
             q = a; if (*e) *e++ = 0;
@@ -315,14 +367,14 @@ static short config(void)                         /* 1 eingetragen (alt gesicher
         else if (!strnicmp(mw, "BUS", 3)) cpy(w, " /B");
         else if (!stricmp(mw, "INPORT:238")) cpy(w, " /I2");
         else if (!strnicmp(mw, "INPORT", 6)) cpy(w, " /I1");
-        if ((w[0] || !alt) && gibts(pf)) { cpy(z, "INSTALL="); cat(z, pf); cat(z, w); cat(z, "\r\n"); NEU(z); }
+        if ((w[0] || !vor) && gibts(pf)) { cpy(z, "INSTALL="); cat(z, pf); cat(z, w); cat(z, "\r\n"); NEU(z); }
     }
     zpfad(pf, "RDCD.COM");           /* CD-Laufwerk da und kein anderer CD-Treiber uebernommen (22.12.2026) */
     neu[o] = 0;                                   /* MSCDEX, SHSUCDX: Name steht in Grossbuchstaben (finden) */
     if (!strstr(neu, "CDEX") && !strstr(neu, "UCDX") && gibts(pf) && cd_da()) { cpy(z, "INSTALL="); cat(z, pf); cat(z, "\r\n"); NEU(z); }
     zpfad(pf, "CWSDPMI.EXE");         /* ab 386: DPMI-Host resident (RD2/32, DJGPP ohne PATH), ohne Auslagerdatei */
     if (!alt && gibts(pf)) { cpy(z, "INSTALL="); cat(z, pf); cat(z, " -p -s-\r\n"); NEU(z); }
-    return FileSaveSafe(cs, (char FAR *)neu, o) ? 0 : (alt ? 1 : 3);   /* erst CONFIG.$$$, dann umbenennen: volle Platte laesst die alte stehen */
+    return FileSaveSafe(cs, (char FAR *)neu, o) ? 0 : (vor ? 1 : 3);   /* erst CONFIG.$$$, dann umbenennen: volle Platte laesst die alte stehen */
 }
 
 /* ---- Festplatte startfaehig: nur wenn C: kein System hat und KERNEL.SYS auf der Diskette liegt ---- */
@@ -353,7 +405,7 @@ static BOOL formatieren(void)                     /* C: mit RDFORMAT (Diskette 2
     ShowWindow(dl, SW_HIDE);                       /* Tasten gehen an RDFORMAT, nicht an diesen Dialog */
     while (lebt(t)) {                              /* RDFORMAT fragt selbst noch einmal und zeigt den Fortschritt */
         MSG m;
-        while (PeekMessage(&m, 1)) if ((m.msg & 0xFF00) != M_KEY && m.msg != M_COMMAND && (m.msg < M_MOUSEMOVE || m.msg > M_DBLCLK)) DispatchMessage(&m);
+        while (PeekMessage(&m, 1)) if (m.msg == M_QUIT) break; else if ((m.msg & 0xFF00) != M_KEY && m.msg != M_COMMAND && (m.msg < M_MOUSEMOVE || m.msg > M_DBLCLK)) DispatchMessage(&m);
         TaskYield();
     }
     ShowWindow(dl, SW_SHOW); SetActive(dl); malen();
@@ -382,7 +434,7 @@ static void kern(void)                            /* passenden DOS-Kern von Disk
     if (gibts(pfad) && !ziel_fat32()) DbgPrint("INSTALL: Kern FAT16");
     else { if (gibts(pfad)) DbgPrint("INSTALL: Kern FAT32"); cpy(pfad, "A:\\KERNEL.SYS"); pfad[0] = quelle[0]; }
     cpy(z2, ziel); cat(z2, "KERNEL.SYS");
-    if (!kopieren(pfad, z2, 0)) { nfehl++; DbgPrint("INSTALL: Fehler Kern"); }
+    if (!kop(pfad, z2, "KERNEL.SYS")) DbgPrint("INSTALL: Fehler Kern");
 }
 static void install2(void)
 {
@@ -429,19 +481,24 @@ static void install2(void)
     }
     else treiber();                               /* Festplattenordner: quelle\TREIBER\ */
     dnr = 3; gesamt = fertig = 0; balken();
-    c = DlgChecked(dl, ID_CFG) ? config() : -2;
+    c = nfehl ? -3 : DlgChecked(dl, ID_CFG) ? config() : -2;   /* unvollstaendig: der Rechner muss mit der alten CONFIG.SYS starten koennen */
     CursorBusy(FALSE);
     SendMessage(DlgItem(dl, ID_BALKEN), C_SETPOS, 0, 4L * TEIL);   /* fertig: Balken ganz voll */
-    zpfad(pfad, "PAPIERK.EXE");    /* Papierkorb auf den Schreibtisch (nur neue PROGRAMM.LST) */
+    ProfileSave(); zpfad(pfad, "PAPIERK.EXE");    /* Papierkorb auf den Schreibtisch (nur neue PROGRAMM.LST) */
     cpy(z2, ziel); cat(z2, "PROGRAMM.LST");
     n = !gibts(z2); if (n && gibts(pfad)) { ProfileSetStr(z2, "Papierk", "Datei", pfad); ProfileSetStr(z2, "Papierk", "Schreibtisch", "1"); }
     zpfad(pfad, "OPTIONEN.EXE");
     if (gibts(pfad)) { ProfileSetStr(z2, "Optionen", "Datei", pfad); if (n) ProfileSetStr(z2, "Optionen", "Schreibtisch", "1"); }   /* vorhandene Liste: nur der neue Name */
+    if (ProfileSave()) nfehl++;
     cpy(t, StrGet(hi, 11)); zahl(t, ndat); cat(t, StrGet(hi, nfehl ? 12 : 20));
     if (c == 1) cat(t, StrGet(hi, 19)); else if (c == 3) cat(t, StrGet(hi, 21)); else if (c == 0 || c == -1) cat(t, StrGet(hi, 22));
     text(t);
     DbgHex("INSTALL: Dateien", ndat); DbgHex("INSTALL: Fehler", nfehl); DbgHex("INSTALL: CONFIG", (WORD)c);
     if (verloren) meldung(15, MB_INFO);
+    if (nfehl) {
+        EnableWindow(DlgItem(dl, ID_OK), TRUE); EnableWindow(DlgItem(dl, ID_CANCEL), TRUE);   /* gleich noch einmal moeglich */
+        meldung(28, MB_ERROR); return;
+    }
     zpfad(pfad, "RDORDNER.MOD");                 /* alte flache Installation: Startzeilen und Programmliste anpassen, Rest verschieben */
     { HMOD m = ModLoad(pfad); if (m) { ((WORD (RDAPI *)(LPCSTR))ModProc(m, 1))(ziel); ModFree(m); } else nfehl++; }
     zpfad(pfad, "RDSYS.EXE");      /* von Diskette 3 bzw. B kopiert; KERNEL.SYS liegt schon in ziel (kern) */

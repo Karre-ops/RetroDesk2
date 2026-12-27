@@ -31,11 +31,33 @@ static void auf(void) { cw(0x38, 0x48); cw(0x39, 0xA5); }          /* S3-Registe
 static BYTE chipart(BYTE c30, BYTE c2d, BYTE c2e);  /* 1 = gehoert zu diesem Treiber: setzt name, unge, spk */
 static void bankreg(BYTE n);
 
+WORD pciw(WORD bx, WORD reg);                     /* Konfigurationswort: BX Bus/Geraet, DI Register; 0xFFFF = nichts */
+#pragma aux pciw = "mov ax,0B109h" "int 1Ah" "jnc g" "mov cx,0FFFFh" "g:" parm [bx] [di] value [cx] modify [ax bx dx si di]
+WORD pcida(void);                                 /* 1 = PCI-BIOS vorhanden */
+#pragma aux pcida = "mov ax,0B101h" "int 1Ah" "jc n" "or ah,ah" "jnz n" "cmp dx,4350h" "jnz n" "mov ax,1" "jmp short e" "n: xor ax,ax" "e:" value [ax] modify [bx cx dx si di]
+static BYTE fremd(void)                           /* 1 = PCI-Rechner, dessen Grafikkarten alle von anderen Herstellern sind */
+{
+    WORD x, k; BYTE da = 0;
+    if (!pcida()) return 0;
+    for (x = 0; x < 0x300; x += 8) {              /* Bus 0 bis 2 */
+        if ((k = pciw(x, 0)) == 0xFFFF) continue;
+        if (k == 0x5333) return 0;
+        k = pciw(x, 10); if (k == 0x0300 || k == 0x0001) da = 1;
+    }
+    return da;                                    /* keine Grafikkarte am PCI: VLB oder ISA, dann entscheidet CR38 */
+}
+WORD aus_(void);
+#pragma aux aus_ = "pushf" "pop ax" "cli" value [ax]
+void an_(WORD f);
+#pragma aux an_ = "push ax" "popf" parm [ax]
+
 /* ---- Erkennung ------------------------------------------------------------------------------------------------- */
 static WORD erkenne(void)
 {
-    BYTE i, a35, a38, a39, z, ok = 0;
+    BYTE i, a35, a38, a39, z, ok = 0; WORD f;
     if (vga() != 0x1A || !(inp(0x3CC) & 1)) return 0;            /* VGA, Farbregister bei 3D4h */
+    if (vbe(0x4F00, 0, vb) != 0x004F || fremd()) return 0;       /* die Modi kommen aus dem VESA-BIOS; an fremden Karten nichts schreiben */
+    f = aus_();                                                  /* CR35 schaltet die Bank: kein Zeiger dazwischen */
     i = (BYTE)inp(CRT);
     a38 = cr(0x38); a39 = cr(0x39);
     cw(0x38, 0); a35 = cr(0x35);                                 /* gesperrt: CR35 (untere 4 Bit: Bank) nicht aenderbar, entsperrt schon */
@@ -49,8 +71,8 @@ static WORD erkenne(void)
         ok = (BYTE)(chipart(z, cr(0x2D), cr(0x2E)) && name && spk);
     }
     cw(0x39, a39); cw(0x38, a38);
-    outp(CRT, i);
-    if (ok && vbe(0x4F00, 0, vb) == 0x004F && *(WORD *)(vb + 4) >= 0x0102) {
+    outp(CRT, i); an_(f);
+    if (ok && *(WORD *)(vb + 4) >= 0x0102) {
         WORD v = *(WORD *)(vb + 18);                             /* Bildspeicher laut BIOS (64 KB): der kleinere Wert gilt */
         if (v && v < 1024 && v * 64 < spk) spk = v * 64;
     }
@@ -60,10 +82,6 @@ static WORD speicher(void) { static const WORD mb[8] = { 4096, 0, 3072, 8192, 20
 static WORD RDEXPORT k_init(WORD param) { (void)param; return erkenne() ? 0 : RD_ERR_NOTSUP; }
 static void RDEXPORT k_done(void) { }
 /* PCI: Adresse des Bildspeichers aus dem Konfigurationsraum (INT 1Ah B1h), 0 = kein PCI (VLB, ISA) */
-WORD pciw(WORD bx, WORD reg);                     /* Konfigurationswort: BX Bus/Geraet, DI Register; 0xFFFF = nichts */
-#pragma aux pciw = "mov ax,0B109h" "int 1Ah" "jnc g" "mov cx,0FFFFh" "g:" parm [bx] [di] value [cx] modify [ax bx dx si di]
-WORD pcida(void);                                 /* 1 = PCI-BIOS vorhanden */
-#pragma aux pcida = "mov ax,0B101h" "int 1Ah" "jc n" "or ah,ah" "jnz n" "cmp dx,4350h" "jnz n" "mov ax,1" "jmp short e" "n: xor ax,ax" "e:" value [ax] modify [bx cx dx si di]
 static DWORD bilda(void)
 {
     WORD b, d;

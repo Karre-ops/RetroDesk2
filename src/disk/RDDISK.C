@@ -5,7 +5,8 @@
  * Module laufen nicht im Programmcode: der Kern schaltet waehrend eines Aufrufs nicht um.
  * Export 1: Ende. Export 2: WORD RddInt(WORD nr, union REGS FAR *ein, union REGS FAR *aus, struct SREGS FAR *s)
  *   wie int86x; liefert aus->x.ax, aus->x.cflag = Carry.
- * Export 3: WORD RddMerker(void): 1 = RDFORMAT soll nach einem Typwechsel weiterformatieren (PLAN_FS 4). */
+ * Export 3: WORD RddMerker(void): 1 = RDFORMAT soll nach einem Typwechsel weiterformatieren (PLAN_FS 4).
+ * Export 4: WORD RddOffen(WORD lw): Zahl der offenen Dateien auf dem Laufwerk (0 = A:), vor dem Formatieren und Reparieren. */
 #include <i86.h>
 #include "RD2.H"
 
@@ -89,5 +90,23 @@ static WORD RDEXPORT d_Merker(void)               /* Export 3 (PLAN_FS 4): 1 = a
     }
     return 0;
 }
-static struct { WORD n; FARPROC f[3]; } ext = { 3, { (FARPROC)d_schluss, (FARPROC)d_Int, (FARPROC)d_Merker } };
+extern WORD kernda(void);                         /* 5244h: 32-Bit-Kern; DOS laesst AX stehen */
+#pragma aux kernda = "push bp" "push ds" "mov ax, 0D700h" "int 2Fh" "pop ds" "pop bp" value [ax] modify [bx cx dx si di es]
+static WORD RDEXPORT d_Offen(WORD lw)
+{
+    BYTE FAR *p; WORD n = 0, i, k, gr;
+    rr.ds = rr.es = FP_SEG((void FAR *)msek); rr.si = rr.di = 0;
+    if (kernda() == 0x5244) {                     /* der Kern verweigert die Sperre, solange etwas offen ist */
+        rr.ax = 0x440D; rr.bx = lw + 1; rr.cx = 0x084A; rr.dx = 0; i21(&rr); if (rr.fl & 1) return rr.ax == 5;
+        rr.ax = 0x440D; rr.bx = lw + 1; rr.cx = 0x086A; rr.dx = 0; i21(&rr); return 0;
+    }
+    rr.ax = 0x3000; i21(&rr); if ((BYTE)rr.ax < 3) return 0; gr = (BYTE)rr.ax == 3 ? 0x35 : 0x3B;
+    rr.ax = 0x5200; i21(&rr); p = *(BYTE FAR * FAR *)MK_FP(rr.es, rr.bx + 4);
+    for (k = 0; k < 32 && FP_OFF(p) != 0xFFFF; k++, p = *(BYTE FAR * FAR *)p) for (i = 0; i < *(WORD FAR *)(p + 4); i++) {   /* Tabelle der offenen Dateien */
+        BYTE FAR *q = p + 6 + i * gr; WORD art = *(WORD FAR *)(q + 5);
+        if (*(WORD FAR *)q && !(art & 0x8080) && (art & 0x3F) == lw) n++;
+    }
+    return n;
+}
+static struct { WORD n; FARPROC f[4]; } ext = { 4, { (FARPROC)d_schluss, (FARPROC)d_Int, (FARPROC)d_Merker, (FARPROC)d_Offen } };
 void FAR * RDAPI RdModInit(void) { return &ext; }

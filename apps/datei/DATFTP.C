@@ -270,8 +270,8 @@ static void geladen(void)                         /* 226 und Datenkanal zu: RD2F
     WORD a; BYTE f = wflush(); if (FileClose(fh)) f = 1;
     fh = -1; op = O_ZEIG;
     if (!f && soll != VOLL && ist != soll) { FileDelete(tmp); jnr = T_UNVOLL; scpy(jtext, fl, sizeof jtext); naechster(); return; }
-    if (!f && (a = FileAttr(fl, 0, 0)) != 0xFFFF) { FileAttr(fl, 0, 1); f = (BYTE)(FileDelete(fl) != 0); if (f) FileAttr(fl, a & 7, 1); }
-    if (!f && FileRename(tmp, fl)) f = 1;
+    if (!f && (a = FileAttr(fl, 0, 0)) != 0xFFFF) FileAttr(fl, 0, 1);
+    if (!f && FileReplace(tmp, fl)) { f = 1; if (a != 0xFFFF) FileAttr(fl, a & 7, 1); }   /* die alte Fassung verschwindet zuletzt */
     if (f) { FileDelete(tmp); jnr = T_LOKAL; scpy(jtext, fl, sizeof jtext); naechster(); return; }
     jzahl++; pr("geladen ", fl);
     if (jweg) { phase = F_BEF; senden("DELE", fr); } else naechster();

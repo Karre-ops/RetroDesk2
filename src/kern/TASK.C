@@ -30,13 +30,16 @@ WORD RDK TaskKill(HTASK n, WORD code);
 /* ---- Umschalten ----------------------------------------------------------- */
 /* Beendete Tasks aufraeumen. Laeuft nie im Kontext des beendeten Tasks selbst
    (dessen Stack liegt evtl. in seinem Programmbild), sondern im naechsten. */
-void (__far __pascal *k_taskende)(WORD t);      /* RD32.MOD ueber rd_api[RDO_TASKENDE]: 32-Bit-Teil eines beendeten Tasks freigeben */
+static BYTE tot;                                  /* es gibt beendete Tasks, die reap() noch nicht geholt hat */
+RDENDE k_ende;                                    /* RD2ORD.H: wer beim Ende eines Programms aufraeumt */
 static void reap(void)
 {
-    WORD i; TASK *t;
+    WORD i, k; TASK *t;
+    tot = 0;
     for (i = 1, t = &k_task[1]; i < MAXTASK; i++, t++)
         if (t->state == T_ZOMBIE && i != k_cur) {
-            if (k_taskende) k_taskende(i);        /* zuerst: RD32 gibt Taskblock und DPMI-Speicher selbst frei */
+            k_ende.zahl[i]++;
+            for (k = 0; k < 4; k++) if (k_ende.f[k]) k_ende.f[k](i);   /* zuerst: RD32 gibt Taskblock und DPMI-Speicher selbst frei */
             if (k_wnd) k_wnd(3, i, 0, 0, 0);       /* RDUSER: Fenster des Tasks weg */
             profile_flush();                      /* INI-Zwischenspeicher gehoert evtl. diesem Task */
             mod_unwind(t);
@@ -64,7 +67,7 @@ static WORD k_nsw;                                /* Zahl der Umschaltungen (Pee
 static void switch_to(WORD n)
 {
     WORD o = k_cur;
-    if (n == o) return;
+    if (n == o) { if (tot) reap(); return; }      /* allein uebrig: das Programm davor trotzdem aufraeumen */
     if (k_fpu) rd_fsave(FPU(o));
     k_cur = n;
     k_task[n].slice = SLICE;
@@ -154,11 +157,13 @@ void input_poll(void)
     inpoll = 0;
 }
 
-static int kann(TASK *t) { return t->halt != 1 && (t->state == T_READY || (t->state == T_WAIT && has_work(t))); }   /* kann laufen */
+static WORD allein;                               /* TaskAllein: nur dieser Task laeuft */
+static int kann(TASK *t) { return (!allein || t == &k_task[allein]) && t->halt != 1 && (t->state == T_READY || (t->state == T_WAIT && has_work(t))); }   /* kann laufen */
 static void schedule(int wait)
 {
     WORD i, n; TASK *t;
     profile_flush();                              /* geaenderte INI einmal schreiben (FILE.C) */
+    if (allein && !k_lebt(allein)) allein = 0;    /* beendet, ohne freizugeben */
     if (k_cur && k_task[k_cur].halt == 2 && !k_task[k_cur].qn) k_task[k_cur].halt = 1;   /* M_SCREENLOST abgeholt: jetzt anhalten */
     if (wait && k_cur && k_task[k_cur].state == T_READY) k_task[k_cur].state = T_WAIT;
     for (;;) {
@@ -185,7 +190,7 @@ static void notbeenden(WORD cs)
     WORD i, best = 0; DWORD now = ms_now(), alt = 5000; TASK *t = &k_task[k_cur];
     if (indos[0] || indos[-1]) return;            /* DOS aktiv: beim naechsten Takt noch einmal */
     for (i = 1; i < MAXTASK; i++)
-        if (k_task[i].state == T_READY && now - k_task[i].lastget > alt) { alt = now - k_task[i].lastget; best = i; }
+        if ((!allein || i == allein) && k_task[i].state == T_READY && now - k_task[i].lastget > alt) { alt = now - k_task[i].lastget; best = i; }
     if (!k_cur || cs < t->base || cs >= t->base + t->paras)
         return;                                   /* Kern/Modul/BIOS unterbrochen: nie mitten darin aufraeumen, naechster Takt (Audit 24.11.) */
     rd_killreq = 0;
@@ -202,7 +207,7 @@ void __cdecl task_tick(WORD cs)
     if (k_task[k_focus].state != T_READY) wartn = 0;   /* Sanduhr (24.12.2026): vorderes Programm holt 0,5 s keine Nachricht ab */
     else if (wartn < WARTN) wartn++;
     i = wartn == WARTN;
-    if (i != wart && k_wnd) { k_wnd(6, 0, i, 0, 0); if (k_mausget(0)) wart = (BYTE)i; }   /* auch mitten in DOS: nur der Zeiger; 0 = RDGDI zeichnet gerade, naechster Takt */
+    if (i != wart && k_wnd) { k_wnd(6, 0, i, 0, 0); wart = (BYTE)(k_mausget(0) ? i : 2); }   /* auch mitten in DOS: nur der Zeiger; 0 = RDGDI zeichnet gerade: 2 = naechster Takt noch einmal, auch wenn das Programm inzwischen wieder abholt */
     if (!k_cur || t->state != T_READY) return;
     if (t->slice) t->slice--;
     if (cs < t->base || cs >= t->base + t->paras) return;   /* nicht im eigenen Code */
@@ -228,6 +233,9 @@ void RDK TaskHalt(HTASK h, BOOL an)
     k_task[h].halt = a;
     if (k_sndpause) k_sndpause(a ? 0 : 1);
 }
+
+/* TaskAllein (API 2.7): bis TaskAllein(FALSE) laeuft kein anderes Programm (Reparatur eines Datentraegers); endet mit dem Programm */
+void RDK TaskAllein(BOOL an) { if (!allein || allein == k_cur) allein = an ? k_cur : 0; }
 
 /* ---- Laden und Start ----------------------------------------------------- */
 int rdat(int f, DWORD pos, void __far *buf, WORD n)
@@ -323,7 +331,7 @@ static void task_start(void)                      /* laeuft auf dem Startstack d
     t = &k_task[k_cur];
     t->quitcode = res;
     k_hex("Task beendet:", ((DWORD)k_cur << 16) | (WORD)res, 2);
-    t->state = T_ZOMBIE;
+    t->state = T_ZOMBIE; tot = 1;
     schedule(1);                                  /* kehrt nie zurueck */
 }
 
@@ -485,7 +493,7 @@ WORD RDK TaskKill(HTASK n, WORD code)
     if (!k_lebt(n)) return FAIL(RD_ERR_HANDLE);
     t = &k_task[n];
     t->quitcode = code;
-    t->state = T_ZOMBIE;
+    t->state = T_ZOMBIE; tot = 1;
     k_hex("Task beendet (Kill):", ((DWORD)n << 16) | code, 2);
     if (n == k_cur) schedule(1);                  /* kehrt nie zurueck; reap() raeumt im naechsten Task auf */
     reap();
@@ -548,5 +556,5 @@ void task_api(void)
     KAPI(DispatchMessage, DispatchMessage); KAPI(TimerSet, TimerSet); KAPI(TimerKill, TimerKill);
     KAPI(TaktSet, TaktSet); KAPI(TaktKill, TaktKill); KAPI(TaktCount, TaktCount);
     KAPI(TickCount, TickCount); KAPI(InputIdle, InputIdle); KAPI(TaskSelf, TaskSelf); KAPI(TaskExec, TaskExec); KAPI(TaskKill, TaskKill);
-    KAPI(TaskFirst, TaskFirst); KAPI(TaskNext, TaskNext); KAPI(TaskHalt, TaskHalt);
+    KAPI(TaskFirst, TaskFirst); KAPI(TaskNext, TaskNext); KAPI(TaskHalt, TaskHalt); KAPI(TaskAllein, TaskAllein);
 }

@@ -59,9 +59,16 @@ chk "RDSHELL: | fertig" "ECHO"
 [ "$(echo "$L" | grep -c "RDSHELL: Ende")" -ge 2 ] && echo "ok     beide Skripte zu Ende (VGA, CGA)" || { echo "FEHLER Skriptende"; F=1; }
 [ "$(echo "$L" | grep -c "Speicher vollstaendig zurueck")" -ge 2 ] && echo "ok     Speicher zurueck (2 Laeufe)" || { echo "FEHLER Speicher"; F=1; }
 mdir -i $IMG ::/RD2/TEST >/dev/null 2>&1 && { echo "FEHLER TEST liegt noch da"; F=1; } || echo "ok     TEST wieder geloescht"
-export BV_MASKE="rdsh2_vga:96,356,184,370"   # Datum von DATE (wechselt taeglich)
+# freier Platz und Speicher wechseln mit jedem Bau: im Bild ausgeblendet, dafuer die Zahlen geprueft (im Ordner TEST belegen zwei Dateien und er selbst je 1 KB)
+E=$(mdir -i $IMG ::/ | sed -n 's/ bytes free.*//p' | tr -d ' '); g=$(echo "$L" | sed -n 's/^RDSHELL: |   \([0-9.]*\) Bytes frei.*/\1/p' | tr -d '.' | tr '\n' ' ')
+[ -n "$E" ] && [ "$g" = "$E $((E - 3072)) $E " ] && echo "ok     DIR: freier Platz stimmt ($g)" || { echo "FEHLER freier Platz '$g', am Host $E"; F=1; }
+E=$(mdir -i $IMG ::/ | sed -n 's/.* files *\([0-9 ]*\) bytes$/\1/p' | tr -d ' '); g=$(echo "$L" | sed -n 's/^RDSHELL: |   7 Datei(en) \([0-9.]*\) Bytes.*/\1/p' | tr -d '.' | tr '\n' ' ')   # mit dem anderen Kern andere Groesse
+[ -n "$E" ] && [ "$g" = "$E $E " ] && echo "ok     DIR: Summe stimmt ($E)" || { echo "FEHLER Summe '$g', am Host $E"; F=1; }
+m=($(echo "$L" | LC_ALL=C sed -n 's/^RDSHELL: | \(Speicher gesamt\|Frei f.*RD2-Programme\|Gr.*ter freier Block\) \([0-9]*\) KB.*/\2/p'))
+[ ${#m[@]} = 3 ] && [ ${m[2]} -gt 0 ] && [ ${m[2]} -le ${m[1]} ] && [ ${m[1]} -le ${m[0]} ] && echo "ok     MEM: gesamt ${m[0]}, frei ${m[1]}, groesster Block ${m[2]} KB" || { echo "FEHLER MEM: ${m[*]}"; F=1; }
+export BV_MASKE="rdsh1:56,249,116,264;rdsh2:200,312,275,343;rdsh2:96,356,184,370;rdsh3:56,279,116,295;rdsh3:152,263,212,279"   # dazu das Datum von DATE
 for b in rdsh1_vga rdsh2_vga rdsh3_cga; do
-  if [ -f test/ref/$b.png ]; then python3 test/bildvergleich.py obj/$b.ppm test/ref/$b.png || F=1; else [ -f obj/$b.ppm ] && echo "neu    obj/$b.ppm (keine Referenz)" || { echo "FEHLER $b fehlt"; F=1; }; fi
+  python3 test/bildvergleich.py obj/$b.ppm test/ref/$b.png || F=1
 done
 [ $F = 0 ] && echo "RDSHELL: ok" || { echo "RDSHELL: FEHLER"; echo "$L" | grep "RDSHELL\|RD2: Fehler" | tail -50; }
 exit $F

@@ -56,5 +56,5 @@ chk "Doppelklick auf den Titel: alte Groesse ($Z)" "[ \"$Z\" = \"$G\" ]"
 chk "minimiert (M_SIZE SIZE_MIN), dreimal"  "[ \$(echo \"\$L\" | grep -c 'SHELL: Groesse 0x00000000') -ge 3 ]"
 chk "Alt+Tab, Klick auf den Parkplatz, Alt+F6 holen es zurueck" "[ \$(echo \"\$L\" | grep -c 'SHELL: aktiv') -ge 3 ]"
 chk "Speicher vollstaendig zurueck"         "echo \"\$L\" | grep -q 'Speicher vollstaendig zurueck'"
-[ -f test/ref/fen_gross.png ] && for b in gross max min tab; do python3 test/bildvergleich.py obj/fen_$b.ppm test/ref/fen_$b.png || ok=0; done
+for b in gross max min tab; do python3 test/bildvergleich.py obj/fen_$b.ppm test/ref/fen_$b.png || ok=0; done
 [ $ok = 1 ] && echo "Fenster: alles ok" || { echo "Fenster: FEHLER"; exit 1; }

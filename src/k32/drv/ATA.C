@@ -1,35 +1,50 @@
 /* ATA.C - Festplatten an den IDE-Anschluessen, Kerntreiber ATA.K32 (sdk/RD2K32.H, docs/KERN32.md)
  * PIO mit READ/WRITE MULTIPLE, CHS, LBA28 und LBA48. Abfragen statt Interrupt: die Platte liefert schneller, als ein Wechsel kostet.
+ * Antwortet eine Platte nicht gleich (Anlaufen, Defekt), wartet der Treiber ueber luft(): Uhr, Tastatur und Netz laufen weiter. Der Kern haelt solange
+ * jeden anderen Zugriff auf seine Platten fern. Nach einer Zeitueberschreitung wird zurueckgesetzt, bis zum naechsten Erfolg gelten kurze Fristen.
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2K32.H"
 static const KDIENST *d;
-typedef struct { u32 io, st; u8 sl, lba, l48, multi, b32, cache; u32 sekt, zyl, koe, spt; } GER;
-static GER g[4]; static u16 id[256];
+typedef struct { u32 io, st; u8 sl, lba, l48, multi, b32, cache, krank; u32 sekt, zyl, koe, spt; } GER;
+static GER g[4]; static u16 id[256]; static GER *drin;   /* drin: mitten in einem Befehl; steht das beim Eintritt noch, haelt der Kern gerade an und will retten */
+#define ANLAUF 30000                              /* ms: laengste Zeit bis zu den ersten Daten (Platte laeuft aus der Ruhe an) */
+#define KRANK  2000                               /* dasselbe nach einer Zeitueberschreitung */
 static void kurz(GER *x) { kd_in8(x->st); kd_in8(x->st); kd_in8(x->st); kd_in8(x->st); }   /* 400 ns */
 static int warte(GER *x, u8 m, u8 soll, u32 ms)   /* 0 = ok, 1 = Fehlerbit, 2 = Zeit um */
 {
-    u32 i; u8 s;
+    u32 i, t; u8 s; if (x->krank && ms > KRANK) ms = KRANK;
     for (i = 0; i < 2000; i++) { s = kd_in8(x->st); if (!(s & 0x80)) { if (s & 0x21) return 1; if ((s & m) == soll) return 0; } }
-    for (i = 0; i < ms * 20; i++) { d->warte(50); s = kd_in8(x->st); if (!(s & 0x80)) { if (s & 0x21) return 1; if ((s & m) == soll) return 0; } }
+    for (t = 0; t < ms * 1000; ) {                /* us; bis 50 ms ohne IRQs, das genuegt einer gesunden Platte. Beim Suchen (drin 0) immer: der Kern haelt dann niemanden vom Anschluss fern */
+        if (t < 50000UL || !drin) { d->warte(50); t += 50; } else { d->luft(1000); t += 1000; }
+        s = kd_in8(x->st); if (!(s & 0x80)) { if (s & 0x21) return 1; if ((s & m) == soll) return 0; }
+    }
     return 2;
 }
 static void waehle(GER *x, u8 v) { kd_out8(x->io + 6, (u8)(v | x->sl)); kurz(x); }
-static void einstellen(GER *x)                    /* nach dem Ruecksetzen: Einteilung (91h) und Blockgroesse (C6h) */
+static int einstellen(GER *x)                     /* nach dem Ruecksetzen: Einteilung (91h) und Blockgroesse (C6h); 1 = antwortet nicht */
 {
-    waehle(x, 0xA0); if (warte(x, 0, 0, 5000) == 2) return;
+    waehle(x, 0xA0); if (warte(x, 0, 0, 5000) == 2) return 1;
     if (!x->lba) { kd_out8(x->io + 2, (u8)x->spt); waehle(x, (u8)(0xA0 | (x->koe - 1))); kd_out8(x->io + 7, 0x91); kurz(x); warte(x, 0, 0, 1000); }
     if (x->multi > 1) { kd_out8(x->io + 2, x->multi); kd_out8(x->io + 7, 0xC6); kurz(x); if (warte(x, 0, 0, 1000)) x->multi = 1; }
+    return 0;
 }
 static void ruecksetzen(GER *x)                   /* trifft beide Geraete am Anschluss */
 {
-    int i; kd_out8(x->st, 6); d->warte(20); kd_out8(x->st, 2); d->warte(3000);
-    for (i = 0; i < 4; i++) if (g[i].sekt && g[i].io == x->io) einstellen(&g[i]);
+    int i; x->krank = 1; kd_out8(x->st, 6); d->warte(20); kd_out8(x->st, 2); d->warte(3000);
+    for (i = 0; i < 4; i++) if (g[i].sekt && g[i].io == x->io && einstellen(&g[i])) break;   /* belegt meldet der ganze Anschluss */
 }
+static int frei_(GER *x)                          /* Geraet waehlen; haengt der Anschluss noch von frueher, hilft vielleicht das Ruecksetzen */
+{
+    waehle(x, (u8)(x->lba ? 0xE0 : 0xA0)); if (warte(x, 0, 0, 5000) != 2) return 0;
+    ruecksetzen(x); waehle(x, (u8)(x->lba ? 0xE0 : 0xA0)); return warte(x, 0, 0, 1000) == 2;
+}
+static void anfang(GER *x) { if (drin && drin->io == x->io) ruecksetzen(x); drin = x; }
+static int ende(GER *x, int e) { if (!e) x->krank = 0; drin = 0; kd_in8(x->io + 7); kd_out8(x->st, 0); return e; }   /* Interrupt quittieren, Anschluss wie vom BIOS erwartet */
 static int befehl(GER *x, u32 lba, u32 n, int wr) /* n bis 128 */
 {
     u32 hoch = x->l48 && lba + n > 0x0FFFFFFFUL; u8 k;
     kd_out8(x->st, 2);                            /* kein Interrupt */
-    waehle(x, (u8)(x->lba ? 0xE0 : 0xA0)); if (warte(x, 0, 0, 5000) == 2) return 0x80;
+    if (frei_(x)) return 0x80;
     if (hoch) {
         kd_out8(x->io + 2, 0); kd_out8(x->io + 3, (u8)(lba >> 24)); kd_out8(x->io + 4, 0); kd_out8(x->io + 5, 0);
         kd_out8(x->io + 2, (u8)n); kd_out8(x->io + 3, (u8)lba); kd_out8(x->io + 4, (u8)(lba >> 8)); kd_out8(x->io + 5, (u8)(lba >> 16)); waehle(x, 0xE0);
@@ -50,27 +65,27 @@ static int fehler(GER *x, int w)                  /* Status in einen INT-13h-Feh
 }
 static int lauf(GER *x, u32 lba, u32 n, u8 *p, int wr)
 {
-    u32 k, m; int w, e = 0;
+    u32 k, m; int w, e = 0; anfang(x);
     while (n && !e) {
         k = n > 128 ? 128 : n; n -= k; if ((e = befehl(x, lba, k, wr)) != 0) break; lba += k;
         while (k) {
-            if ((w = warte(x, 8, 8, 10000)) != 0) { e = fehler(x, w); break; }
+            if ((w = warte(x, 8, 8, ANLAUF)) != 0) { e = fehler(x, w); break; }
             m = x->multi > 1 ? x->multi : 1; if (m > k) m = k;
             if (wr) { if (x->b32) kd_outs32(x->io, p, m << 7); else kd_outs16(x->io, p, m << 8); } else if (x->b32) kd_ins32(x->io, p, m << 7); else kd_ins16(x->io, p, m << 8);
             p += m << 9; k -= m; kurz(x);
         }
-        if (!e && (w = warte(x, 8, 0, 10000)) != 0) e = fehler(x, w);
+        if (!e && (w = warte(x, 8, 0, ANLAUF)) != 0) e = fehler(x, w);
     }
-    kd_in8(x->io + 7); kd_out8(x->st, 0); return e;   /* Interrupt quittieren, Anschluss wie vom BIOS erwartet */
+    return ende(x, e);
 }
 static int __cdecl lesen(void *x, u32 lba, u32 n, void *z) { return lauf((GER *)x, lba, n, (u8 *)z, 0); }
 static int __cdecl schreiben(void *x, u32 lba, u32 n, const void *q) { return lauf((GER *)x, lba, n, (u8 *)q, 1); }
 static int __cdecl leeren(void *g_)               /* FLUSH CACHE; darf nach der Norm 30 s dauern */
 {
-    GER *x = (GER *)g_; int w, e = 0; if (!x->cache) return 1;
-    kd_out8(x->st, 2); waehle(x, (u8)(x->lba ? 0xE0 : 0xA0)); if (warte(x, 0, 0, 5000) == 2) return 0x80;
-    kd_out8(x->io + 7, 0xE7); kurz(x); if ((w = warte(x, 0, 0, 30000)) != 0) e = fehler(x, w);
-    kd_in8(x->io + 7); kd_out8(x->st, 0); return e;
+    GER *x = (GER *)g_; int w, e = 0; if (!x->cache) return 1; anfang(x);
+    kd_out8(x->st, 2); if (frei_(x)) return ende(x, 0x80);
+    kd_out8(x->io + 7, 0xE7); kurz(x); if ((w = warte(x, 0, 0, ANLAUF)) != 0) e = fehler(x, w);
+    return ende(x, e);
 }
 static int pruefe_(GER *x)                        /* IDENTIFY; 1 = Festplatte */
 {
@@ -101,7 +116,7 @@ static void bloecke(GER *x, u32 m)                /* erst wenn der Kern die Plat
 int __cdecl TreiberStart(const KDIENST *k, const char *z)
 {
     static const u32 io[2] = { 0x1F0, 0x170 }; int i, j, n = 0; KPLATTE p; KPCI pci; const char *s = "ATA-Platte";
-    d = k; if (k->fassung >> 8 != KD_FASSUNG >> 8 || k->groesse < sizeof(KDIENST)) return 1;
+    d = k; if (k->fassung >> 8 != KD_FASSUNG >> 8 || !KD_HAT(k, luft)) return 1;
     for (i = 0; i < 4; i++) {
         GER *x = &g[i]; x->io = io[i >> 1]; x->st = x->io + 0x206; x->sl = (u8)((i & 1) << 4);
         x->b32 = (u8)(!k->pcisuche(0xFFFF, 0x0101, 0, &pci));       /* 32-Bit-Zugriffe nur am PCI-Controller */

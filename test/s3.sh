@@ -9,12 +9,13 @@
 # DBX=Pfad nimmt ein anderes DOSBox-X (3D der ViRGE braucht 2026.12.01 oder neuer).
 # BES=2 schaltet den Chipweg auch fuer ungepruefte Chips an (KI_UNGEPRUEFT).
 cd "$(dirname "$0")/.."; F=0; EMU=${EMU:-dosbox}; MACH=${MACH:-svga_s3}; BES=${BES:-1}
+. test/gemein.inc; braucht "${DBX:-$EMU}"
 DRV=S3.DRV; KF=239; case $MACH in *virge*) DRV=S3V.DRV; KF=111;; *928|*964|*968) KF=207;; esac   # 928, 964, 968: Zeiger in Software
 pr() { if (eval "$2"); then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 X=; [ $EMU = dosbox-x ] && X='-fastlaunch -nomenu -nogui'
 lauf() {   # $1 Modus, $2 Beschleunigung, $3 Maus-Schalter
   R=obj/s3/$EMU-$MACH/$1_$2${3:-/MAUS}; python3 -c "import shutil; shutil.rmtree('$R', True)"; mkdir -p $R/RD2
-  cp out/RD2.EXE out/*.MOD out/$DRV out/VGA16.DRV out/VGAM.DRV out/SPEAKER.DRV out/*.FNT out/S3TEST.EXE $R/RD2/
+  cp out/RD2.EXE out/*.MOD out/$DRV out/VGA16.DRV out/VGAM.DRV out/SPEAKER.DRV $(schriften) out/S3TEST.EXE $R/RD2/
   printf '[System]\r\nGrafik=KARTE\r\nProfil=KOMFORT\r\nKarte=%s\r\nModus=%s\r\nBeschleunigung=%s\r\n' $DRV $1 $2 > $R/RD2/RD2.INI
   printf '[sdl]\nfullscreen=false\n[dosbox]\nmachine=%s\nvmemsize=4\nmemsize=4\n[cpu]\ncore=normal\ncputype=386\ncycles=fixed 60000\n[mixer]\nnosound=true\n[speaker]\npcspeaker=false\n' $MACH > $R/dbx.conf
   SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 300 ${DBX:-$EMU} $X -conf $R/dbx.conf -c "mount c $R" -c "c:" -c "cd \\RD2" \

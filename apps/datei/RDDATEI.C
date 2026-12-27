@@ -69,7 +69,7 @@ static BYTE test, mess, klein, baum_an = 1, zieht, inliste = 1; static short zx;
 static char pf[PFL], titel[PFL + 20], st[100], buf[200];
 
 static HMEM hl, hn; static ENT FAR *L; static char FAR *N; static BYTE gesp;
-static WORD n, lcap, nu, ncap; static BYTE voll;
+static WORD n, lcap, nu, ncap; static BYTE voll, luecke;   /* luecke: Lesefehler mitten im Ordner */
 static BYTE sortart, ab, verst; static DWORD frei, summe; static WORD nmark; static BYTE freida;
 static char sname[FN];                            /* Cursor nach dem Lesen auf diesen Namen */
 
@@ -187,7 +187,7 @@ static void summen(void)                          /* Zahl und Groesse der markie
 }
 
 /* ---- Lesen und Sortieren ---- */
-static void leeren(void) { n = 0; nu = 0; voll = 0; nmark = 0; summe = 0; }
+static void leeren(void) { n = 0; nu = 0; voll = luecke = 0; nmark = 0; summe = 0; }
 static void rein(LPCSTR s, BYTE attr, WORD dat, WORD zeit, DWORD g)   /* Eintrag anhaengen */
 {
     WORD l = slen(s) + 1; char t[FN];
@@ -233,7 +233,7 @@ static void liste_da(void)                        /* frisch gelesen: ordnen, Cur
     sortieren(0); t1 = TickCount(); sperr();
     if (sname[0]) for (i = 0; i < n; i++) if (!vgl(N + L[i].nm, sname)) { cur = i; break; }
     sname[0] = 0; los(); li(TA_ANZAHL, n, n ? cur : 0xFFFF); summen(); stat_neu();
-    if (voll) statz(8, "");
+    if (voll || luecke) statz((WORD)(luecke ? 55 : 8), "");
     if (mess) { prz("ms Ordnen ", (WORD)(t1 - t0)); t1 = TickCount(); UpdateWindow(wl); prz("ms Zeichnen ", (WORD)(TickCount() - t1)); }
     prz("Eintraege ", n);
 }
@@ -249,7 +249,8 @@ static WORD lesen(LPCSTR p)                       /* Ordner auf einem Laufwerk; 
     if (!r) do {
         if ((f.attr & FA_LABEL) || f.name[0] == '.') continue;
         rein(f.name, f.attr, f.datum, f.zeit, f.groesse);
-    } while (!voll && !FileFindNext(&f));
+    } while (!voll && !(r = FileFindNext(&f)));
+    luecke = (BYTE)(r && r != RD_ERR_NOTFOUND);
     CursorBusy(FALSE); if (mess) prz("ms Lesen ", (WORD)(TickCount() - t0));
     return 0;
 }
@@ -277,10 +278,10 @@ static void kauf(WORD i)                          /* aufklappen: Unterordner aus
     if (!vgl(p, pf)) { sperr(); for (j = 0; j < n; j++) if (L[j].attr & FA_DIR) kkind(i, N + L[j].nm, fl); los(); }
     else if (!(fl & K_FTP)) {
         scat(p, "*.*", sizeof p); CursorBusy(TRUE);
-        if (!FileFindFirst(p, (WORD)(FA_DIR | (verst ? FA_HIDDEN | FA_SYSTEM : 0)), &f)) do {
+        if (!(j = FileFindFirst(p, (WORD)(FA_DIR | (verst ? FA_HIDDEN | FA_SYSTEM : 0)), &f))) do {
             if ((f.attr & FA_DIR) && f.name[0] != '.') kkind(i, f.name, fl);
-        } while (!FileFindNext(&f));
-        CursorBusy(FALSE);
+        } while (!(j = FileFindNext(&f)));
+        CursorBusy(FALSE); if (j != RD_ERR_NOTFOUND) statz(55, "");
     }
     if ((WORD)ba(BA_COUNT, 0, 0) == a) kleer(i, 1);
     ba(C_ZEICHNEN, 1, 0);

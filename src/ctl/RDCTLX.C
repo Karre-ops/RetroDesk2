@@ -37,7 +37,7 @@ static void fuellen(HWND d, FDS FAR *st)
             SendMessage(lo, L_ADD, 0, (DWORD)(LPCSTR)b);
         }
     } while (!FileFindNext(&f));
-    for (dr = 1; dr <= 8; dr++) {                 /* Laufwerke; Phantom-B: und fehlende weglassen */
+    for (dr = 1; dr <= 26; dr++) {                 /* Laufwerke; Phantom-B: und fehlende weglassen */
         if (dr > 1 && (DriveInfo(dr | DI_NURTYP, &di) || di.typ == DT_NONE || (di.flags & DI_PHANTOM))) continue;
         b[0] = '['; b[1] = '-'; b[2] = (char)('A' + dr - 1); b[3] = '-'; b[4] = ']'; b[5] = 0;
         SendMessage(lo, L_ADD, 0, (DWORD)(LPCSTR)b);
@@ -172,11 +172,10 @@ static BOOL RDEXPORT x_FileDialog(HWND owner, FILEDLG FAR *fd)
 #define T_SCROLL 12
 static WORD istdlg(HWND p) { return p && GetWindowData(p, 3) == (MAGIC | T_DLG); }
 static void melde(HWND h, WORD n) { HWND p = GetParent(h); if (p) SendMessage(p, M_COMMAND, (WORD)GetWindowData(h, WD_ID), MAKELONG(h, n)); }
-static int weiter(HWND h, WORD k, DWORD p2)       /* Tab, Esc, Alt+.. an den Dialog; Strg+Buchstabe, Esc und F1 an jede Eltern */
+static int weiter(HWND h, WORD k, DWORD p2)       /* Tab, Esc an den Dialog; Alt+.., F10, Strg+Buchstabe, Esc und F1 an jede Eltern */
 {
     HWND p = GetParent(h);
-    if ((k == K_TAB || k == K_ESC || (HIWORD(p2) & KS_ALT)) && istdlg(p)) { SendMessage(p, M_KEY, k, p2); return 1; }
-    if ((((HIWORD(p2) & KS_CTRL) && k < 0x20) || k == K_ESC || k == K_F1) && p) {   /* F1: Hilfe des Programms */ SendMessage(p, M_KEY, k, p2); return 1; }
+    if ((k == K_TAB && istdlg(p)) || ((((HIWORD(p2) & KS_CTRL) && k < 0x20) || (HIWORD(p2) & KS_ALT) || k == K_ESC || k == K_F1 || k == K_F10) && p)) {   /* F1: Hilfe des Programms */ SendMessage(p, M_KEY, k, p2); return 1; }
     return 0;
 }
 static void neu(HWND h) { InvalidateRect(h, 0, FALSE); }

@@ -3,6 +3,7 @@
 # F5 nach A:\RD2, kurz danach Esc. Erwartet: "KOPIE: Abbruch (Esc)", keine halbe Kopie A:\RD2\GROSS.DAT,
 # Original unveraendert, danach Umschalt+F10 an FDAPM.COM (Bild obj/kopabbr_menu.ppm: Menue Datei an der Auswahl), danach normales Kopieren von FDAPM.COM geht noch (Shell nicht verklemmt), Speicher zurueck.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/kopabbr.img; SER=obj/kopabbr_com1.txt; SOCK=/tmp/qmon_kopabbr.sock
 printf '@echo off\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_kopabbr.txt
 FMT=2880 bash tools/mkdisk.sh $IMG obj/ae_kopabbr.txt || exit 1
@@ -30,4 +31,3 @@ chk "Original GROSS.DAT unveraendert"    "mtype -i $IMG ::/GROSS.DAT | cmp -s - 
 chk "danach FDAPM.COM kopiert"           "mtype -i $IMG ::/FDAPM.COM | cmp -s - <(mtype -i $IMG ::/RD2/FDAPM.COM)"
 chk "Speicher zurueck"                   "tr -d '\r' < $SER | grep -q 'Speicher vollstaendig zurueck'"
 python3 test/bildvergleich.py obj/kopabbr_menu.ppm test/ref/kopabbr_menu.png || ok=0
-exit 0

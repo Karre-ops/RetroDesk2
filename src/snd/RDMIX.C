@@ -81,7 +81,7 @@ static WORD ringan(void)                          /* Ring anlegen (DMA-tauglich)
     WORD r, f, b = ((ofmt & SF_16BIT) ? 2 : 1) * ((ofmt & SF_STEREO) ? 2 : 1); DWORD a, g = (ofmt & SF_16BIT) ? 0x20000UL : 0x10000UL;
     nf = (orate / 64 + 7) & ~7; if (nf < 32) nf = 32; if (nf > MAXF) nf = MAXF;
     hb = nf * b;
-    if (!(rh = MemAlloc(4UL * hb + 16, MEM_FIXED | MEM_NOEMS))) return RD_ERR_NOMEM;
+    if (!(rh = MemAlloc(4UL * hb + 16, MEM_FIXED | MEM_SHARE | MEM_NOEMS))) return RD_ERR_NOMEM;   /* MEM_SHARE: gehoert dem Mischer, nicht dem Programm, das ihn startet */
     ring = (BYTE FAR *)MemLock(rh);
     a = ((DWORD)FP_SEG(ring) << 4) + FP_OFF(ring); a = (a + 1) & ~1UL;
     if ((a & (g - 1)) + 2UL * hb > g) a = (a | (g - 1)) + 1;   /* naechste DMA-Seite: Block ist doppelt so gross */
@@ -97,6 +97,20 @@ static void RDEXPORT m_stop(WORD n)               /* 0 = alle (und Ring aus) */
     WORD i, f;
     for (i = 0; i < NK; i++) if (!n || n == i + 1) { f = aus(); k[i].an = 0; ein(f); frei(&k[i]); }
     if (!n) ringaus();
+}
+static void RDEXPORT m_ende(WORD t)               /* Kanaele des beendeten Programms t weg (sein Speicher wird gleich frei) */
+{
+    WORD i, f;
+    for (i = 0; i < NK; i++) if (k[i].h && k[i].t == t) { f = aus(); k[i].an = 0; ein(f); frei(&k[i]); }
+}
+static void RDEXPORT m_ruhe(void)                 /* RunDos: alles anhalten; m_poll meldet die Enden danach */
+{
+    WORD i, f;
+    for (i = 0; i < NK; i++) if (k[i].an) {
+        f = aus(); k[i].an = 0; k[i].fertig = 1; ein(f);
+        MemUnlock(k[i].h); k[i].h = 0;
+    }
+    ringaus();
 }
 static WORD RDEXPORT m_out(WORD rate, WORD fmt)   /* Ausgabe waehlen; laufender Ring startet neu */
 {
@@ -131,7 +145,7 @@ static WORD RDEXPORT m_set(WORD n, WORD l, WORD p) { if (!n || n > NK) return RD
 static WORD RDEXPORT m_play(HWND w, HMEM d, WORD rate, WORD fl)   /* Kanal 1..8, 0 = Fehler (SetLastError) */
 {
     WORD i, f, r; KANAL *c; BYTE FAR *p; DWORD n, st;
-    for (i = 0; i < NK && (k[i].an || k[i].h); i++) ;
+    for (i = 0; i < NK && (k[i].an || k[i].h || k[i].fertig); i++) ;
     if (i == NK) { SetLastError(RD_ERR_BUSY); return 0; }
     if (rate < 1000 || rate > 48000U) { SetLastError(RD_ERR_HANDLE); return 0; }
     c = &k[i];
@@ -162,7 +176,7 @@ static void RDEXPORT m_poll(void)                 /* input_poll (Task): Kanalend
     }
     if (!b && laeuft) ringaus();
 }
-static struct { FARPROC i, p, s, x, o, z, l; } tab = { (FARPROC)m_init, (FARPROC)m_play, (FARPROC)m_set, (FARPROC)m_stop, (FARPROC)m_out, (FARPROC)m_state, (FARPROC)m_poll };
+static struct { FARPROC i, p, s, x, o, z, l, e, r; } tab = { (FARPROC)m_init, (FARPROC)m_play, (FARPROC)m_set, (FARPROC)m_stop, (FARPROC)m_out, (FARPROC)m_state, (FARPROC)m_poll, (FARPROC)m_ende, (FARPROC)m_ruhe };
 FARPROC RDEXPORT MixTab(void) { return (FARPROC)(void FAR *)&tab; }
 static struct { WORD n; FARPROC f[1]; } ex = { 1, { (FARPROC)MixTab } };
 void FAR * RDAPI RdModInit(void) { return &ex; }

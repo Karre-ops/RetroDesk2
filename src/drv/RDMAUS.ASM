@@ -11,6 +11,10 @@
 ; serielle Microsoft-Radmaus (viertes Byte). Schnittstelle wie CuteMouse (WheelAPI): AX=0011h liefert
 ; AX=574Dh, CX Bit 0 = Rad da; Funktion 3 liefert in BH die Raststufen seit der letzten Abfrage (+ = zum
 ; Benutzer hin); Handler (Funktion 0Ch) mit Maskenbit 80h bekommt Radereignisse, BH = Raststufen.
+; Umstecken: meldet sich die PS/2-Radmaus nach einer Pause mit AAh 00h, werden Rad und Datenmeldung neu eingerichtet.
+; Interrupts werden quittiert, bevor der Zeiger gezeichnet wird (das BIOS braucht dafuer auf einem 8088 lange). Ausnahme: PS/2 ueber
+; das BIOS (ohne Rad oder /N), dort quittiert das BIOS selbst, manches erst danach; Uhr und Tastatur laufen auch dann weiter. Die Suche
+; laesst benutzte COM-Anschluesse in Ruhe, stellt die uebrigen zurueck und schreibt ab dem AT nicht an leere Ports 23Ch-23Fh.
 ; Auch als INSTALL= in CONFIG.SYS. Ist schon ein Maustreiber geladen, bleibt RDMAUS draussen.
 ; INT 33h 00-10 (10h: Zeiger in einem Bereich aus, bis Funktion 1), 13-17, 1A-1E, 21, 24. Zeiger im Textmodus und in den Grafikmodi 4, 5, 6 (CGA direkt), 13h
 ; (direkt) und 0Dh-12h (EGA/VGA ueber das BIOS; INT 10h wird mitgezaehlt, damit der Zeiger nie mitten in
@@ -76,6 +80,11 @@ radneu  db 0                    ; fuer ereignis: Raststufen dieses Pakets
 radda   db 0                    ; 1 = Maus hat ein Rad
 p4      db 4 dup (0)            ; PS/2-Radmaus: Paket
 p4n     db 0
+p4len   db 4                    ; Bytes je Paket: 4 mit Rad, 3 ohne (nach dem Umstecken)
+p4zeit  dw 0                    ; Takt des letzten Bytes
+p4ruhe  db 0                    ; Paket begann nach einer Pause
+p4i     db 0                    ; 0 = Pakete, sonst Nummer des naechsten Befehls beim Einrichten nach dem Umstecken
+p4bef   db 0F3h, 200, 0F3h, 100, 0F3h, 80, 0F2h, 0F3h, 100, 0F4h     ; Rad einschalten, Kennung lesen, 100 Hz, senden
 alt74   dd 0
 pkt     db 5 dup (0)            ; serielles Paket
 pn      db 0
@@ -83,6 +92,10 @@ mitte   db 0                    ; Logitech: mittlere Taste
 alt10   dd 0
 in10    db 0                    ; INT 10h laeuft gerade
 nachher db 0                    ; Zeichnen verschoben (BIOS war belegt)
+malt    db 0                    ; es wird gerade gezeichnet, andere Interrupts koennen erlaubt sein: 1 Maus-Interrupt, 2 INT 33h oder INT 10h
+noch    db 0                    ; dabei hat sich etwas geaendert: danach noch einmal
+hoffen  dw 0                    ; dabei gesammelte Ereignisse und Raststufen fuer den Handler
+hrad    db 0
 bport   dw 23Ch                 ; Busmaus
 slave   db 0                    ; IRQ am zweiten PIC
 ; Grafikzeiger
@@ -97,7 +110,48 @@ gbit    dw 0
 gsave   db 256 dup (0)
 
 ; ---------------------------------------------------------------------- Zeiger (Textmodus)
-weg proc near                   ; Zeiger vom Schirm nehmen
+; Zeiger neu (weg und, wenn sichtbar, wieder hin) fuer INT 33h und INT 10h: wie ereignis mit gesetztem malt, denn graster laesst
+; Interrupts zu. Zeichnet der unterbrochene Aufruf schon, macht er es danach selbst. Interrupts gesperrt aufrufen; erhaelt alles
+neumal proc near
+    cmp  malt, 0
+    je   nm1
+    mov  noch, 1
+    ret
+nm1: mov  malt, 2              ; graster laesst Interrupts dann nur beim BIOS zu
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push bp
+    push es
+    mov  noch, 1
+    call zeichne
+    call hmelde                 ; inzwischen gesammelte Ereignisse
+    pop  es
+    pop  bp
+    pop  di
+    pop  si
+    pop  dx
+    pop  cx
+    pop  bx
+    pop  ax
+    ret
+neumal endp
+
+zeichne proc near               ; solange noch gesetzt ist; malt setzt der Aufrufer
+zn1: cmp noch, 0
+    je   zn2
+    mov  noch, 0
+    call weg0
+    call malen0
+    jmp  zn1
+zn2: mov malt, 0
+    ret
+zeichne endp
+
+weg0 proc near                  ; Zeiger vom Schirm nehmen (nur aus zeichne)
     cmp  gemalt, 1
     jb   w9
     ja   w5
@@ -111,10 +165,12 @@ weg proc near                   ; Zeiger vom Schirm nehmen
     pop  di
     pop  es
 w9: ret
-w5: cmp  gart, 3                ; Grafik ueber das BIOS: nicht mitten in INT 10h
+w5: cmp  gart, 3                ; Grafik ueber das BIOS: nicht mitten in INT 10h, sondern danach
     jne  w6
     cmp  in10, 0
-    jne  w9
+    je   w6
+    mov  nachher, 1
+    ret
 w6: push bx
     push cx
     push dx
@@ -130,9 +186,9 @@ w6: push bx
     pop  cx
     pop  bx
     ret
-weg endp
+weg0 endp
 
-malen proc near                 ; Zeiger zeichnen, wenn sichtbar
+malen0 proc near                ; Zeiger zeichnen, wenn sichtbar (nur aus zeichne)
     cmp  zeig, 0
     jne  ma9
     cmp  gemalt, 0
@@ -193,7 +249,7 @@ ma2: push bx
     pop  bx
     ret
 ma1: jmp  tmalen
-malen endp
+malen0 endp
 
 gsetup proc near                ; AL = Videomodus. CF = kein Grafikzeiger
     push bx
@@ -241,9 +297,17 @@ gmw   dw 320, 320, 640, 320, 640, 640, 640, 640, 640, 320
 gmh   dw 200, 200, 200, 200, 200, 350, 350, 480, 480, 200
 
 ; 16x16 Raster ab ghx/ghy. BP = 0: Punkte retten, (alt AND Schirmmaske) XOR Zeigermaske setzen; BP = 1: zurueck
+; Aus dem Maus-Interrupt (malt = 1) und beim BIOS mit erlaubten Interrupts: ueber das BIOS dauert das auf langsamen Rechnern lange.
+; Punkte, die der Zeiger nicht aendert, bleiben ausser in Modus 13h ganz aus dem Spiel (gsave = 0FFh)
 graster proc near
     push di
     push es
+    cmp  malt, 2                ; INT 33h und INT 10h: selbst gezeichnet geht es schnell und bleibt unteilbar
+    jne  gr0
+    cmp  gart, 3
+    jne  gr0a
+gr0: sti
+gr0a:
     xor  si, si                 ; Index in gsave / Bit
     xor  di, di                 ; Zeile * 2
 gr1: mov  gbit, 8000h
@@ -263,9 +327,22 @@ gr2: push cx
     jge  gr8
     or   bp, bp
     jnz  gr6
-    call gget
-    mov  gsave[si], al
     mov  bx, gbit
+    cmp  gart, 4
+    je   gr5
+    test form[di], bx
+    jz   gr5
+    mov  al, 0FFh
+    test form[di+32], bx
+    jz   gr7
+gr5: call gget
+    mov  bx, gbit
+gr7: mov gsave[si], al
+    cmp  gart, 4
+    je   gr7a
+    cmp  al, 0FFh
+    je   gr8
+gr7a:
     test form[di], bx
     jnz  gr3
     xor  al, al
@@ -275,7 +352,11 @@ gr3: test form[di+32], bx
 gr4: call gput
     jmp  short gr8
 gr6: mov  al, gsave[si]
-    call gput
+    cmp  gart, 4
+    je   gr6a
+    cmp  al, 0FFh
+    je   gr8
+gr6a: call gput
 gr8: pop  cx
     inc  si
     shr  gbit, 1
@@ -285,6 +366,7 @@ gr8: pop  cx
     add  di, 2
     cmp  di, 32
     jb   gr1
+    cli
     pop  es
     pop  di
     ret
@@ -544,32 +626,52 @@ e8: shr  ch, 1
     jz   e8r
     add  rad, al
     or   dl, 80h
+    add  hrad, al
+    mov  radneu, 0
 e8r: test dl, 1
     jz   e9
-    call weg
-    call malen
+    mov  noch, 1
 e9: and  dx, hmaske
-    jz   e10
-    cmp  imev, 0
+    or   hoffen, dx
+    test byte ptr hoffen, 80h
+    jnz  e9a
+    mov  hrad, 0
+e9a: cmp malt, 0                ; der unterbrochene Aufruf zeichnet und meldet es mit
     jne  e10
+    mov  malt, 1
+    call zeichne
+    call hmelde
+e10: ret
+ereignis endp
+
+hmelde proc near                ; gesammelte Ereignisse an den Handler (Funktion 0Ch); zerstoert die Register
+e9h: cmp imev, 0                ; im Handler: er bekommt es, wenn er fertig ist
+    jne  hm9
+    xor  dx, dx
+    xchg dx, hoffen
+    or   dx, dx
+    jz   hm9
     mov  ax, word ptr handler
     or   ax, word ptr handler+2
-    jz   e10
+    jz   hm9
     mov  imev, 1
     mov  ax, dx
-    mov  bh, radneu
+    xor  bh, bh
+    xchg bh, hrad
     mov  bl, knopf
     mov  cx, posx
     mov  dx, posy
     mov  si, mickx
     mov  di, micky
     call dword ptr handler
+    cli
+    cld
     push cs
     pop  ds
     mov  imev, 0
-e10: mov  radneu, 0
-    ret
-ereignis endp
+    jmp  e9h
+hm9: ret
+hmelde endp
 
 eintritt macro
     push ax
@@ -627,27 +729,63 @@ ps2cb endp
 ps2isr proc far
     eintritt
     in   al, 64h
-    test al, 1
-    jz   q8
     mov  ah, al
+    test al, 1
+    jz   q1
     in   al, 60h
-    test ah, 20h                ; Tastaturbyte (sollte hier nicht ankommen): liegen lassen geht nicht, verwerfen
-    jz   q8
+q1: mov  bx, ax
+    mov  al, 20h                ; gleich quittieren: das Zeichnen dauert
+    out  0A0h, al
+    out  20h, al
+    mov  ax, bx
+    and  bh, 21h
+    cmp  bh, 21h                ; Tastaturbyte (sollte hier nicht ankommen): liegen lassen geht nicht, verwerfen
+    jne  q8
+    call ps2byte
+q8: austritt
+    iret
+ps2isr endp
+
+ps2byte proc near               ; AL = Byte der Maus
+    xor  bx, bx
+    mov  es, bx
+    mov  cx, es:[46Ch]
+    mov  bx, cx
+    xchg bx, p4zeit
+    sub  cx, bx
+    cmp  cx, 3                  ; ab 110 ms Pause: neues Paket (Byte verloren, Maus umgesteckt)
+    jb   b1
+    mov  p4n, 0
+    mov  p4i, 0
+    mov  p4ruhe, 1
+b1: mov  bl, p4i
+    or   bl, bl
+    jnz  b5
     mov  bl, p4n
     xor  bh, bh
     or   bl, bl
-    jnz  q1
+    jnz  b2
     test al, 8                  ; Kopfbyte hat Bit 3: sonst neu aufsetzen
-    jz   q8
-q1: mov  p4[bx], al
-    inc  bl
+    jz   b9
+    jmp  short b3
+b2: cmp  bl, 1                  ; AAh 00h nach einer Pause: Maus eben angesteckt, sie sendet erst nach dem Einrichten
+    jne  b3
+    cmp  p4ruhe, bl
+    jne  b3
+    cmp  p4, 0AAh
+    jne  b3
+    or   al, al
+    jz   b6
+b3: mov  p4[bx], al
+    inc  bx
     mov  p4n, bl
-    cmp  bl, 4
-    jb   q8
+    cmp  bl, p4len
+    jb   b9
     mov  p4n, 0
+    mov  p4ruhe, 0
     mov  dl, p4
     test dl, 0C0h
-    jnz  q8
+    jnz  b9
     mov  al, p4+3
     mov  radneu, al
     mov  al, p4+1
@@ -663,29 +801,72 @@ q2: mov  bl, p4+2
 q3: neg  bx
     mov  cl, dl
     and  cl, 7
-    call ereignis
-q8: mov  al, 20h
-    out  0A0h, al
-    out  20h, al
-    austritt
-    iret
-ps2isr endp
+    jmp  ereignis
+b5: cmp  bl, 7                  ; nach F2h kommt hinter der Bestaetigung noch die Kennung
+    jne  b7
+    cmp  al, 0FAh
+    je   b9
+    mov  ah, 3
+    cmp  al, ah
+    mov  al, 0
+    jne  b5a
+    inc  ah
+    inc  ax
+b5a: mov p4len, ah
+    mov  radda, al
+    mov  p4+3, 0
+    jmp  short b8
+b6: xor  bx, bx                 ; Einrichten beginnt
+    jmp  short b8
+b7: cmp  al, 0FAh
+    jne  b9
+    cmp  bl, 10
+    jb   b8
+    mov  p4i, 0
+    mov  p4n, 0
+    mov  p4ruhe, 0
+    ret
+b8: xor  bh, bh
+    mov  ah, p4bef[bx]
+    inc  bx
+    mov  p4i, bl
+    call kbwr
+    mov  al, 0D4h
+    out  64h, al
+    call kbwr
+    mov  al, ah
+    out  60h, al
+b9: ret
+ps2byte endp
+kbwr proc near                  ; warten bis der Eingabepuffer leer ist. CF = Zeitueberschreitung
+    push cx
+    xor  cx, cx
+kw1: in   al, 64h
+    test al, 2
+    jz   kw2
+    loop kw1
+    stc
+kw2: pop cx
+    ret
+kbwr endp
 
 ; ---------------------------------------------------------------------- seriell
 serisr proc far
     eintritt
+    mov  al, 20h                ; gleich quittieren: das Zeichnen dauert
+    out  20h, al
 s0: mov  dx, port
     add  dx, 5
     in   al, dx
+    cmp  al, 0FFh               ; Schnittstelle weg
+    je   s9
     test al, 1
     jz   s9
     sub  dx, 5
     in   al, dx
     call serbyte
     jmp  s0
-s9: mov  al, 20h
-    out  20h, al
-    austritt
+s9: austritt
     iret
 serisr endp
 
@@ -816,7 +997,17 @@ int10 proc far
     dec  cs:in10
     cmp  cs:nachher, 0
     jne  v2
-    retf 2
+v3: push ax                     ; zurueck mit den Flags des BIOS, aber IF und TF des Rufers: der Aufruf oben lief mit
+    pushf                       ; gesperrten Interrupts, sie blieben sonst nach jedem INT 10h gesperrt
+    pop  ax
+    push bp
+    mov  bp, sp                 ; [bp+2] AX, [bp+4] IP, [bp+6] CS, [bp+8] Flags
+    and  ax, 0FCFFh
+    and  word ptr [bp+8], 0300h
+    or   word ptr [bp+8], ax
+    pop  bp
+    pop  ax
+    iret
 v1: pushf                       ; Modus setzen: Schirm ist neu, Zeiger gilt als weg
     call dword ptr cs:alt10
     mov  cs:gemalt, 0
@@ -828,11 +1019,11 @@ v2: push ax
     pushf
     cli
     mov  nachher, 0
-    call malen
+    call neumal
     popf
     pop  ds
     pop  ax
-    retf 2
+    jmp  v3
 int10 endp
 
 ; ---------------------------------------------------------------------- Busmaus
@@ -881,6 +1072,7 @@ busisr proc far                 ; Logitech/Microsoft-Busmaus (8255): X, Y in Hal
     add  dx, 2
     xor  al, al                 ; Halten aus, Interrupt an
     out  dx, al
+    call eoi                    ; vor dem Zeichnen
     not  ch
     xor  cl, cl
     test ch, 80h
@@ -899,7 +1091,6 @@ bu3: mov  al, bl
     cbw
     xchg ax, bx                 ; AX = X, BX = Y (unten positiv)
     call ereignis
-    call eoi
     austritt
     iret
 busisr endp
@@ -936,6 +1127,7 @@ inpisr proc far                 ; InPort: Register 0 Tasten, 1 X, 2 Y, 7 Modus
     inc  dx
     mov  al, 19h                ; weiter mit 30 Hz und Interrupt
     out  dx, al
+    call eoi
     xor  cl, cl
     test ch, 4
     jz   ip1
@@ -953,15 +1145,14 @@ ip3: mov  al, bl
     cbw
     xchg ax, bx
     call ereignis
-    call eoi
     austritt
     iret
 inpisr endp
 
 ; ---------------------------------------------------------------------- INT 33h
 grund proc near                 ; Funktion 0/21h: Zustand zuruecksetzen
-    call weg
     mov  zeig, 0FFh
+    call neumal
     mov  ausb, 0
     xor  ax, ax
     mov  minx, ax
@@ -1091,8 +1282,10 @@ f01: cli
     cmp  zeig, 0
     je   f01e
     inc  zeig
-f01e: call malen
-    sti
+f01e: cmp gemalt, 0             ; steht schon da: nicht flackern
+    jne  f01x
+    call neumal
+f01x: sti
     ret
 f10: cli                        ; CX, DX links oben, SI, DI rechts unten
     mov  ax, r_cx
@@ -1104,13 +1297,12 @@ f10: cli                        ; CX, DX links oben, SI, DI rechts unten
     mov  ax, [bp+6]
     mov  ausr+6, ax
     mov  ausb, 1
-    call weg
-    call malen
+    call neumal
     sti
     ret
 f02: cli
-    call weg
     dec  zeig
+    call neumal
     sti
     ret
 f03: cli
@@ -1133,8 +1325,7 @@ f04: cli
     mov  si, offset miny
     call klemm
     mov  posy, ax
-    call weg
-    call malen
+    call neumal
     sti
     ret
 f05: mov  si, offset gedr
@@ -1179,12 +1370,10 @@ f07a: cli
 f07b: mov  ax, posx
     call klemm
     mov  posx, ax
-f07c: call weg
-    call malen
+f07c: call neumal
     sti
     ret
 f09: cli                        ; Grafikzeiger: BX, CX Brennpunkt, ES:DX 16 Worte Schirm- und 16 Zeigermaske
-    call weg
     mov  ax, r_bx
     mov  hotx, ax
     mov  ax, r_cx
@@ -1198,18 +1387,17 @@ f09: cli                        ; Grafikzeiger: BX, CX Brennpunkt, ES:DX 16 Wort
     rep  movsw
     push cs
     pop  ds
-    call malen
+    call neumal
     sti
     ret
 f0a: cmp  r_bx, 0
     jne  f0ae
     cli
-    call weg
     mov  ax, r_cx
     mov  smaske, ax
     mov  ax, r_dx
     mov  cmaske, ax
-    call malen
+    call neumal
     sti
 f0ae: ret
 f0b: cli
@@ -1269,8 +1457,7 @@ f17: push ds                    ; Zustand <- ES:DX
     rep  movsb
     push cs
     pop  ds
-    call weg
-    call malen
+    call neumal
     sti
     ret
 f1a: mov  ax, r_bx
@@ -1351,11 +1538,108 @@ si1: mov  port, dx
     ret
 serinit endp
 
+; Ist an COM (BX = 0..3) ein UART, den niemand benutzt? Liest nur. CF = nein. Sonst Einstellungen nach smerk
+serfrei proc near
+    push es
+    mov  ax, 40h
+    mov  es, ax
+    shl  bx, 1
+    mov  dx, es:[bx]
+    shr  bx, 1
+    pop  es
+    or   dx, dx
+    jz   sf8
+    mov  port, dx
+    inc  dx
+    in   al, dx                 ; IER: obere Haelfte immer 0
+    mov  smerk, al
+    test al, 0F0h
+    jnz  sf8
+    inc  dx
+    in   al, dx                 ; IIR: Bits 4 und 5 immer 0
+    test al, 30h
+    jnz  sf8
+    inc  dx
+    in   al, dx                 ; LCR
+    mov  smerk+1, al
+    inc  dx
+    in   al, dx                 ; MCR
+    mov  smerk+2, al
+    mov  ah, al
+    inc  dx
+    in   al, dx                 ; LSR: im Ruhezustand sind Bits 5 und 6 an
+    inc  al
+    jz   sf8
+    dec  al
+    test al, 60h
+    jz   sf8
+    test ah, 8                  ; OUT2 und ein Interrupt an: ein Treiber arbeitet damit
+    jz   sf1
+    test byte ptr smerk, 0Fh
+    jnz  sf8
+sf1: inc  dx
+    in   al, dx                 ; MSR: DTR an und Traeger da: Modem in Verbindung
+    test al, 80h
+    jz   sf2
+    test ah, 1
+    jnz  sf8
+sf2: mov  dx, port
+    add  dx, 3
+    mov  al, smerk+1
+    or   al, 80h
+    call sfteil
+    mov  al, smerk+1
+    out  dx, al
+    clc
+    ret
+sf8: stc
+    ret
+serfrei endp
+sfteil proc near                ; DX = LCR, AL mit Bit 7: Teiler nach steil holen
+    out  dx, al
+    sub  dx, 3
+    in   al, dx
+    mov  byte ptr steil, al
+    inc  dx
+    in   al, dx
+    mov  byte ptr steil+1, al
+    inc  dx
+    inc  dx
+    ret
+sfteil endp
+serweg proc near                ; keine Maus: Einstellungen zurueck
+    mov  dx, port
+    add  dx, 3
+    mov  al, 80h
+    out  dx, al
+    sub  dx, 3
+    mov  al, byte ptr steil
+    out  dx, al
+    inc  dx
+    mov  al, byte ptr steil+1
+    out  dx, al
+    inc  dx
+    inc  dx
+    mov  al, smerk+1
+    out  dx, al
+    inc  dx
+    mov  al, smerk+2
+    out  dx, al
+    sub  dx, 3
+    mov  al, smerk
+    out  dx, al
+    stc
+    ret
+serweg endp
+smerk   db 3 dup (0)            ; IER, LCR, MCR
+steil   dw 0
+
 ; seriell pruefen: Maus meldet sich nach dem Einschalten von DTR/RTS mit 'M' (Logitech 'M3'). CF = nichts
 serprobe proc near
+    call serfrei
+    jc   sp8
     mov  ah, 2
     call serinit
-    jc   sp9
     mov  cx, 2
     call warte
     mov  dx, port
@@ -1364,7 +1648,6 @@ serprobe proc near
     add  dx, 4
     mov  al, 0Bh                ; DTR, RTS, OUT2
     out  dx, al
-    mov  cx, 6                  ; ca. 300 ms
     push es
     mov  ax, 40h
     mov  es, ax
@@ -1377,14 +1660,9 @@ sp1: mov  dx, port
     jz   sp2
     sub  dx, 5
     in   al, dx
-    cmp  al, '3'
-    jne  sp3
-    mov  tasten, 3
-sp3: cmp  al, 'M'
-    jne  sp1
-    mov  ah, 1
+    cmp  al, 'M'
+    jne  sp2
     mov  cx, 2                  ; Rest der Kennung abwarten ('3')
-    push ax
     call warte
     mov  dx, port
     add  dx, 5
@@ -1396,19 +1674,17 @@ sp3: cmp  al, 'M'
     cmp  al, '3'
     jne  sp4
     mov  tasten, 3
-sp4: pop  ax
-    clc
-    ret
+sp4: clc
+sp8: ret
 sp2: push es
     mov  ax, 40h
     mov  es, ax
     mov  ax, es:[6Ch]
     pop  es
     sub  ax, bx
-    cmp  ax, 6
+    cmp  ax, 6                  ; ca. 300 ms
     jb   sp1
-sp9: stc
-    ret
+    jmp  serweg
 serprobe endp
 
 ; serielle Maus an COM (BX = 0..3) einschalten: IRQ einhaengen
@@ -1496,20 +1772,6 @@ ps2an endp
 qirq    db 0                    ; vorgegebener IRQ (0 = suchen)
 norad   db 0                    ; /N: kein Rad
 ; ---- PS/2-Rad suchen: Abtastrate 200, 100, 80 setzen, dann meldet eine IntelliMouse Kennung 3 (direkt am 8042)
-kbwr proc near                  ; warten bis der Eingabepuffer leer ist. CF = Zeitueberschreitung
-    push cx
-    xor  cx, cx
-kw1: in   al, 64h
-    test al, 2
-    jz   kw2
-    loop kw1
-    pop  cx
-    stc
-    ret
-kw2: pop  cx
-    clc
-    ret
-kbwr endp
 kbrd proc near                  ; AL = naechstes Byte der Maus. CF = keins
     push cx
     push dx
@@ -1611,9 +1873,44 @@ id8: stc
     ret
 inp_da endp
 
-logi_da proc near               ; 8255-Busmaus: Signatur in Port B schreiben und lesen. CF = nein
+; Suche: Rechner mit zweitem PIC, an 23Ch bis 23Fh 2 Takte lang nur FFh: da ist nichts, also auch nichts hinschreiben (CF = 1).
+; XT-Klasse nicht: ob die eingebaute Busmaus des PC10-III vor dem Einschalten etwas liefert, ist nicht bekannt. /B prueft immer
+bus_leer proc near
+    push es
+    mov  ax, 0F000h
+    mov  es, ax
+    cmp  byte ptr es:[0FFFEh], 0FCh
+    ja   bl8
+    cmp  byte ptr es:[0FFFEh], 0FBh    ; spaeter XT
+    je   bl8
+    mov  ax, 40h
+    mov  es, ax
+    mov  bx, es:[6Ch]
+bl1: mov  dx, bport
+    mov  cx, 4
+bl2: in   al, dx
+    inc  dx
+    inc  al
+    jnz  bl8
+    loop bl2
+    mov  ax, es:[6Ch]
+    sub  ax, bx
+    cmp  ax, 2
+    jbe  bl1
+    stc
+    pop  es
+    ret
+bl8: clc
+    pop  es
+    ret
+bus_leer endp
+logi_da proc near               ; 8255-Busmaus: Signatur in Port B schreiben und lesen. CF = nein, dann Port B wie vorher
     mov  dx, bport
-    add  dx, 3
+    inc  dx
+    in   al, dx
+    mov  ah, al
+    inc  dx
+    inc  dx
     mov  al, 91h
     out  dx, al
     sub  dx, 2
@@ -1632,7 +1929,9 @@ logi_da proc near               ; 8255-Busmaus: Signatur in Port B schreiben und
     out  dx, al
     clc
     ret
-ld8: stc
+ld8: mov  al, ah
+    out  dx, al
+    stc
     ret
 logi_da endp
 
@@ -1818,11 +2117,15 @@ n5c: cmp  bl, 'P'
     call inp_da
     jnc  ninp
     mov  bport, 23Ch
+    call bus_leer
+    jc   n5p
     call logi_da
-    jnc  nbus
-    call ps2an
-    jnc  n9
-    xor  bx, bx
+    jc   n5p
+    jmp  nbus
+n5p: call ps2an
+    jc   n5s
+    jmp  n9
+n5s: xor  bx, bx
 n5a: push bx
     call serprobe
     pop  bx

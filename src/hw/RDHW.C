@@ -239,18 +239,18 @@ static WORD kopieren(const char *von, const char *nach)
         if (!n) break;
         if (FileWrite(b, puf, n) != n) { e = LastError() ? LastError() : RD_ERR_FULL; break; }
     }
-    FileClose(a); FileClose(b);
+    FileClose(a); if (FileClose(b) && !e) e = LastError() ? LastError() : RD_ERR_DISK;
     if (e) FileDelete(nach);
     return e;
 }
 static WORD hol(LPCSTR q, const char FAR *datei)
 {
-    static char von[80], nach[96], neu[96]; char *p; HMOD m; WORD e;
-    inquelle(von, q, datei); imhome(nach, datei); kopie(neu, nach);
-    for (p = neu; *p; p++) ; while (p > neu && *p != '.') p--; if (*p) kopie(p, ".$$$");
+    static char von[80], nach[96], neu[96]; HMOD m; WORD e;
+    inquelle(von, q, datei); imhome(nach, datei);
+    if ((e = FileBeside(nach, neu)) != 0) return e;
     if ((e = kopieren(von, neu)) != 0) return e;
     if ((m = ModLoad("?RDGERAT.MOD")) != 0) { e = ((GERPRUEFEN)ModProc(m, 3))(q, datei, neu); ModFree(m); if (e == RD_ERR_NOTSUP) e = 0; }   /* nicht in der Liste: ungeprueft */
-    if (!e) { FileDelete(nach); if (FileRename(neu, nach)) e = LastError() ? LastError() : RD_ERR_DISK; }
+    if (!e) e = FileReplace(neu, nach);
     if (e) FileDelete(neu);
     return e;
 }

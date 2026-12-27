@@ -1,4 +1,4 @@
-# RD2 API 2.6: Funktionsliste (Stand 24.12.2026)
+# RD2 API 2.7: Funktionsliste (Stand 27.12.2026)
 
 Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Hand ändern.
 
@@ -57,6 +57,8 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x030 | Kern | `WORD BedarfCheck(LPCSTR datei)` |
 | 0x144 | Netz | `WORD KernHome(LPCSTR ordner)` |
 | 0x152 | Kern | `WORD HomePath(WORD n, LPCSTR name, LPSTR ziel, WORD len)` |
+| 0x153 | Kern | `void TaskAllein(BOOL an)` |
+| 0x154 | Kern | `WORD ProfileSave(void)` |
 | 0x037 | Speicher | `HMEM MemAlloc(DWORD size, WORD flags)` |
 | 0x038 | Speicher | `HMEM MemFree(HMEM h)` |
 | 0x039 | Speicher | `LPLOW MemLock(HMEM h)` |
@@ -88,6 +90,8 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x059 | Datei | `WORD DriveInfo(WORD drive, DRIVEINFO FAR *di)` |
 | 0x05A | Datei | `WORD DiskRequest(WORD drive, DWORD serial, LPCSTR label)` |
 | 0x05B | Datei | `WORD FileSaveSafe(LPCSTR name, const void FAR *buf, DWORD n)` |
+| 0x05C | Datei | `WORD FileBeside(LPCSTR name, LPSTR neu)` |
+| 0x05D | Datei | `WORD FileReplace(LPCSTR neu, LPCSTR name)` |
 | 0x064 | Grafik | `short GetCaps(HDC dc, WORD index)` |
 | 0x065 | Grafik | `COLOR SetPen(HDC dc, COLOR c)` |
 | 0x066 | Grafik | `COLOR SetBrush(HDC dc, COLOR c, WORD muster)` |
@@ -250,4 +254,4 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x14D | Drucker | `WORD PrnPage(HDC dc)` |
 | 0x14E | Drucker | `WORD PrnClose(HDC dc)` |
 | 0x14F | Drucker | `void PrnAbort(HDC dc)` |
-248 Funktionen, 0 Fehler
+252 Funktionen, 0 Fehler

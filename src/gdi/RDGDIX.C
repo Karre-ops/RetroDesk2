@@ -1,6 +1,7 @@
 /* RDGDIX.C - selten gebrauchte Zeichenfunktionen von RDGDI: Ellipse, runde Rechtecke,
  * Polygone, Fuellen. Verwerfbares Modul, laedt RDGDI beim ersten Aufruf nach. Kein
  * eigener Zustand ueber einen Aufruf hinaus; gezeichnet wird ueber die Tabelle GI. */
+#include <i86.h>
 #include "GDII.H"
 #include "RD2DRV.H"
 
@@ -82,16 +83,21 @@ void RDEXPORT x_RoundRect(GI FAR *g, HDC h, const RECT FAR *rp, WORD rad, WORD f
 #define MAXPX 32
 void RDEXPORT x_Polygon(GI FAR *g, HDC h, const POINT FAR *p, WORD n, WORD fl)
 {
-    WORD i, j, k; short y, ymin, ymax, xs[MAXPX];
+    WORD i, j, k; short y, ymin, ymax, xs[MAXPX]; long dx, dy;
     if (!p || n < 2 || !g->begin(h, &s)) return;
     ymin = ymax = p[0].y;
     for (i = 1; i < n; i++) { if (p[i].y < ymin) ymin = p[i].y; if (p[i].y > ymax) ymax = p[i].y; }
+    y = (short)(s.bb.t - s.oy); if (ymin < y) ymin = y;   /* nur sichtbare Zeilen, kein Ueberlauf bei 32767 */
+    y = (short)(s.bb.b - s.oy - 1); if (ymax > y) ymax = y;
     if (fl && !s.brnone && n > 2)
         for (y = ymin; y <= ymax; y++) {
             for (i = 0, k = 0; i < n && k < MAXPX; i++) {
                 const POINT FAR *a = &p[i], FAR *c = &p[(i + 1) % n];
                 if ((a->y <= y && c->y > y) || (c->y <= y && a->y > y)) {
-                    short x = (short)(a->x + (long)(y - a->y) * (c->x - a->x) / (c->y - a->y));
+                    short x;
+                    dx = (long)c->x - a->x; dy = (long)c->y - a->y;
+                    if ((dy > 32767 || dy < -32767) && (dx > 32767 || dx < -32767)) {   /* sonst passt das Produkt in 32 Bit */ dx /= 2; dy /= 2; }
+                    x = dy ? (short)(a->x + ((long)y - a->y) * dx / dy) : a->x;
                     for (j = k++; j > 0 && xs[j - 1] > x; j--) xs[j] = xs[j - 1];   /* einsortieren */
                     xs[j] = x;
                 }
@@ -107,36 +113,44 @@ void RDEXPORT x_Polygon(GI FAR *g, HDC h, const POINT FAR *p, WORD n, WORD fl)
     g->end();
 }
 
+static BYTE FAR *reihe(BYTE FAR *v, WORD n, WORD bpr)   /* Zeile n der Bitkarte, Segment nachgefuehrt */
+{
+    DWORD o = (DWORD)n * bpr + FP_OFF(v);
+    return (BYTE FAR *)MK_FP(FP_SEG(v) + (WORD)(o >> 4), (WORD)o & 15);
+}
 /* Fuellen ab x,y: Bereich gleicher Farbe; besuchte Punkte merkt eine Bitkarte */
 void RDEXPORT x_FloodFill(GI FAR *g, HDC h, short x, short y)
 {
-    RECT bb; WORD bw, bh, tgt, sp = 0; HMEM hm; BYTE FAR *vis; short FAR *st;
+    RECT bb; WORD bw, bh, bpr, tgt, sp = 0; HMEM hm; BYTE FAR *vis; short FAR *st;
     #define STK 1024
     if (!g->begin(h, &s)) return;                  /* Huelle bestimmen, dann Speicher holen */
     bb = s.bb; g->end();
     x = (short)(x + s.ox); y = (short)(y + s.oy);
     if (!s.nclip || x < bb.l || x >= bb.r || y < bb.t || y >= bb.b || s.brnone) return;
     bw = (WORD)(bb.r - bb.l); bh = (WORD)(bb.b - bb.t);
-    hm = MemAlloc((DWORD)((bw + 7) >> 3) * bh + STK * 4, MEM_ZEROINIT);
+    bpr = (bw + 7) >> 3;
+    hm = MemAlloc((DWORD)bpr * bh + STK * 4, MEM_ZEROINIT);
     if (!hm) return;
-    vis = (BYTE FAR *)MemLock(hm); st = (short FAR *)(vis + (WORD)(((bw + 7) >> 3) * bh));
+    vis = (BYTE FAR *)MemLock(hm); st = (short FAR *)vis; vis += STK * 4;   /* die Bitkarte kann ueber 64 KB gross sein */
     if (!g->begin(h, &s)) { MemUnlock(hm); MemFree(hm); return; }
     tgt = g->get(x, y);
-    #define VB(xx, yy) (vis + (WORD)((yy) - bb.t) * ((bw + 7) >> 3) + ((WORD)((xx) - bb.l) >> 3))
+    #define ZEILE(yy) reihe(vis, (WORD)((yy) - bb.t), bpr)
+    #define VB(xx) (z + ((WORD)((xx) - bb.l) >> 3))
     #define VM(xx) ((BYTE)(0x80 >> (((xx) - bb.l) & 7)))
-    #define IN(xx, yy) (!(*VB(xx, yy) & VM(xx)) && g->get(xx, yy) == tgt)
+    #define IN(xx, yy) (!(*VB(xx) & VM(xx)) && g->get(xx, yy) == tgt)
     st[sp++] = x; st[sp++] = y;
     while (sp) {
-        short a, b, yy, k;
-        y = st[--sp]; x = st[--sp];
+        short a, b, yy, k; BYTE FAR *z;
+        y = st[--sp]; x = st[--sp]; z = ZEILE(y);
         if (!IN(x, y)) continue;
         for (a = x; a > bb.l && IN(a - 1, y); a--) ;
         for (b = x; b < bb.r - 1 && IN(b + 1, y); b++) ;
-        for (k = a; k <= b; k++) *VB(k, y) |= VM(k);
+        for (k = a; k <= b; k++) *VB(k) |= VM(k);
         g->span(y, a, b, 1);
         for (yy = (short)(y - 1); yy <= y + 1; yy += 2) {
             int run = 0;
             if (yy < bb.t || yy >= bb.b) continue;
+            z = ZEILE(yy);
             for (k = a; k <= b; k++) {
                 if (IN(k, yy)) { if (!run && sp < STK * 2 - 2) { st[sp++] = k; st[sp++] = yy; } run = 1; }
                 else run = 0;

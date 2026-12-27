@@ -459,10 +459,13 @@ def fehlerfall(ort, spaet=False):                              # erst ohne Fehle
     gut = [int(x) for x in re.findall(r'^GUT (\d+)', s, re.M)]; fehl = [int(x) for x in re.findall(r'^FEHL (\d+)', s, re.M)]; dat = {k: v for k, v in da.items() if v}
     print(f'info   {was}gelungen {gut}, gemeldet {fehl}, {dat} ' + '; '.join(re.findall('^K32: .*(?:Schreibfehler|HALT).*', s, re.M)))
     ok(was + 'Programm laeuft zu Ende', 'STROM ENDE' in s and 'HALT' not in s); heil(was, s); ok(was + 'Dateisystem in Ordnung', not fe, '; '.join(fe[:3]))
+    if ort == 'daten' and not spaet:              # ein defekter Datensektor trifft nur den Aufruf, der ihn schreibt: Loeschen danach geht, das Kuerzen findet die Datei dann nicht mehr
+        ok(was + 'nur Befehl 2 meldet ihn, das Laufwerk bleibt beschreibbar', gut == [1, 3] and fehl == [2, 4] and 'nur noch lesbar' not in s, f'{gut} {fehl}')
+        ok(was + 'A.DAT verschoben und heil, B.DAT geloescht', dat.get('ZWEI\\A.DAT') == ('A', 1, 5000) and dat.get('EINS\\A.DAT') is None and dat.get('EINS\\B.DAT') is None, str(dat)); return
     ok(was + 'keine Datei verloren', any(dat.get(o + '\\A.DAT') == ('A', 1, 5000) for o in ('EINS', 'ZWEI')) and dat.get('EINS\\B.DAT') == ('B', 2, 9000))
     if spaet:
         ok(was + 'der naechste Aufruf meldet ihn, einmal; dann Lesen ja, Schreiben nein', gut == [1, 2, 4, 5] and fehl == [3, 6, 7] and 'nur noch lesbar' in s, f'{gut} {fehl}'); return
-    erst = {'eintrag': 1, 'fat': 2, 'daten': 2, 'leeren': 1}[ort]; ok(was + f'Befehl {erst} meldet ihn, danach nur noch lesbar', fehl == list(range(erst, 5)) and 'nur noch lesbar' in s)
+    erst = {'eintrag': 1, 'fat': 2, 'leeren': 1}[ort]; ok(was + f'Befehl {erst} meldet ihn, danach nur noch lesbar', fehl == list(range(erst, 5)) and 'nur noch lesbar' in s)
     if ort != 'leeren': ok(was + 'Verschieben ganz oder gar nicht', (dat.get('EINS\\A.DAT') is None) == (erst > 1) and (dat.get('ZWEI\\A.DAT') is None) == (erst == 1))
 
 

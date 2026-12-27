@@ -10,7 +10,9 @@
  *   [Dateien] 1=BURGEN.EXE  2=BURG32.EXE 386  3=MUSIK.IMF KLANG  4=GROSS.DAT FARBE  5=GLIDE.DXE 3D  6=X.DAT 8087
  * Bedingungen: 386 (ab 386, sonst nicht mitkopiert: 32-Bit-Teile), 8087, FARBE (16 Farben und mehr), KLANG
  * (mehr als der Lautsprecher), 3D (3D-Karte laut RD2SETUP). Das Programm wird mit BedarfCheck geprueft.
- * Ergebnis: Dateien im Ziel, ziel\RDSETUP.LST (fuer das Entfernen), Eintrag in PROGRAMM.LST; die Shell liest
+ * Kopiert wird mit FileJob: Eine vorhandene Datei verschwindet erst, wenn die neue ganz da ist. Dateien, die nicht aus
+ * einer frueheren Installation des Pakets stammen, ersetzt es nur nach Rueckfrage; was der Benutzer behaelt, steht nicht in der Liste.
+ * Ergebnis: Dateien im Ziel, ziel\RDSETUP.LST (fuer das Entfernen, auch nach einem Abbruch), Eintrag in PROGRAMM.LST; die Shell liest
  * die Liste neu (Nachricht "RD2_PROGRAMME" an alle Tasks).
  */
 /* SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
@@ -18,8 +20,7 @@
 
 static HINST hi;
 static char inf[80], quelle[80], ziel[80], prog[16], name[32], sec[9], t[200], z[100], lst[80], wert[40];
-static BYTE puf[2048];
-static RDSYSDATA sd;
+static RDSYSDATA sd; static WORD frei;
 static const char pk[] = "Paket", da[] = "Dateien";
 
 static WORD slen(const char *s) { WORD n = 0; while (s[n]) n++; return n; }
@@ -61,15 +62,30 @@ static int ordner(const char *p)                  /* Ordner samt Zwischenordnern
     }
     return !FileFindFirst(p, FA_DIR, &fd) && (fd.attr & FA_DIR);
 }
-static int kopieren(const char *von, const char *nach)
+static WORD gelistet(const char *datei)           /* Nummer in RDSETUP.LST; 0 = fehlt, frei = naechste freie Nummer */
 {
-    short a, b; WORD n; int ok = 1;
-    if ((a = FileOpen(von, FO_READ)) < 0) return 0;
-    if ((b = FileCreate(nach, 0)) < 0) { FileClose(a); return 0; }
-    while ((n = FileRead(a, puf, sizeof puf)) != 0) if (FileWrite(b, puf, n) != n) { ok = 0; break; }
-    FileClose(a); if (FileClose(b)) ok = 0;
-    if (!ok) FileDelete(nach);
-    return ok;
+    char key[6]; static char w[16]; WORD k;
+    for (k = 1; ; k++) {
+        zahl(key, k);
+        if (!ProfileGetStr(lst, da, key, "", w, sizeof w) || !w[0]) { frei = k; return 0; }
+        if (gleich(w, datei)) return k;
+    }
+}
+static int kopieren(const char *datei, WORD alt)  /* quelle\datei ins Ziel; alt: von diesem Paket, ohne Frage ersetzen. 1 = da, 2 = vorhandene behalten, 0 = Fehler (gemeldet) oder Abbruch */
+{
+    static FILEJOB j; static char n[16]; WORD i;
+    for (i = 0; i < sizeof n; i++) n[i] = 0;
+    scpy(n, datei, 13); j.groesse = sizeof j; j.art = FJ_COPY; j.flags = alt ? FJF_ALLE : 0;
+    j.ordner = quelle; j.namen = n; scpy(j.ziel, ziel, sizeof j.ziel); j.attr = 0; j.fertig = 0;
+    if (!FileJob(0, &j)) return 0;
+    return j.flags & FJF_REST ? 2 : 1;
+}
+static void voll(char *p)                         /* ohne Laufwerk: aus dem aktuellen Ordner ergaenzen (FileJob will volle Pfade) */
+{
+    char a[RD_DIRMAX + 1], b[80];
+    if (p[0] && p[1] == ':') return;
+    DirGet(0, a); scpy(b, p, sizeof b); if (b[0] == '\\') a[2] = 0; else if (a[slen(a) - 1] != '\\') scat(a, "\\", sizeof a);
+    scpy(p, a, 80); scat(p, b, 80);
 }
 static int passt(const char *bed)                 /* Bedingung hinter dem Dateinamen */
 {
@@ -88,7 +104,7 @@ static void bedarfstext(WORD m, char *d, WORD n)
 }
 static short installieren(void)
 {
-    WORD k, nd = 0, i, l; char key[4], nr[6], datei[16], bed[8]; static char p[80], liste[80];
+    WORD k, nd = 0, i, l, alt; int e; char key[6], nr[6], datei[16], bed[8]; static char p[80], liste[80];
     if (ProfileGetStr(inf, pk, "Name", "", name, sizeof name) == 0 && ProfileGetStr(inf, da, "1", "", wert, sizeof wert) == 0) {
         frage(3, inf, 0, MB_OK | MB_ERROR); return 1; }
     if (!name[0]) scpy(name, "Paket", sizeof name);
@@ -108,24 +124,27 @@ static short installieren(void)
     ProfileGetStr(inf, pk, "Ziel", ziel, ziel, sizeof ziel);
     fmt(t, StrGet(hi, 4), name, 0, sizeof t);
     if (!InputBox(0, t, StrGet(hi, 1), ziel, sizeof ziel)) return 1;
-    l = slen(ziel); if (l > 3 && ziel[l - 1] == '\\') ziel[--l] = 0;
+    voll(ziel); l = slen(ziel); if (l > 3 && ziel[l - 1] == '\\') ziel[--l] = 0;
     if (!ordner(ziel)) { frage(18, ziel, 0, MB_OK | MB_ERROR); return 1; }
     scat(ziel, "\\", sizeof ziel);
     scpy(lst, ziel, sizeof lst); scat(lst, "RDSETUP.LST", sizeof lst);
-    FileDelete(lst);
-    for (k = 1; k < 100; k++) {
+    if (ProfileSetStr(lst, pk, "Name", name)) { frage(7, lst, 0, MB_OK | MB_ERROR); return 1; }   /* zuerst: auch ein Abbruch laesst sich dann entfernen */
+    for (k = 1; ; k++) {
         zahl(key, k);
         if (!ProfileGetStr(inf, da, key, "", wert, sizeof wert) || !wert[0]) break;
         for (i = 0; wert[i] && wert[i] != ' ' && i < 12; i++) datei[i] = wert[i];
         datei[i] = 0; while (wert[i] == ' ') i++;
         scpy(bed, wert + i, sizeof bed);
         if (!passt(bed)) { DbgPrint("RDSETUP: weggelassen"); DbgPrint(datei); continue; }
-        scpy(p, quelle, sizeof p); scat(p, datei, sizeof p);
-        scpy(liste, ziel, sizeof liste); scat(liste, datei, sizeof liste);
-        if (!kopieren(p, liste)) { frage(7, datei, 0, MB_OK | MB_ERROR); return 1; }
-        zahl(nr, ++nd); ProfileSetStr(lst, da, nr, datei);
+        alt = gelistet(datei);
+        while ((e = kopieren(datei, alt)) == 0) {
+            DbgPrint("RDSETUP: nicht kopiert"); DbgPrint(datei);
+            if (frage(7, datei, 0, MB_YESNO | MB_ERROR) != ID_YES) return 1;
+        }
+        if (e == 2) { DbgPrint("RDSETUP: behalten"); DbgPrint(datei); continue; }
+        nd++;
+        if (!alt) { zahl(nr, frei); if (ProfileSetStr(lst, da, nr, datei)) { frage(7, lst, 0, MB_OK | MB_ERROR); return 1; } }
     }
-    ProfileSetStr(lst, pk, "Name", name);
     if (prog[0]) {
         for (i = 0; i < 8 && prog[i] && prog[i] != '.'; i++) sec[i] = prog[i];
         sec[i] = 0;
@@ -141,12 +160,12 @@ static short installieren(void)
 }
 static short entfernen(void)
 {
-    WORD k, l; char key[4]; static char p[80];
+    WORD k, l; char key[6]; static char p[80];
     if (!ProfileGetStr(lst, pk, "Name", "", name, sizeof name)) { frage(3, lst, 0, MB_OK | MB_ERROR); return 1; }
     DbgPrint("RDSETUP: entfernen"); DbgPrint(name);
     if (frage(8, name, 0, MB_YESNO | MB_WARN) != ID_YES) return 1;
     scpy(ziel, lst, sizeof ziel); l = slen(ziel); while (l && ziel[l - 1] != '\\') l--; ziel[l] = 0;
-    for (k = 1; k < 100; k++) {
+    for (k = 1; ; k++) {
         zahl(key, k);
         if (!ProfileGetStr(lst, da, key, "", wert, sizeof wert) || !wert[0]) break;
         scpy(p, ziel, sizeof p); scat(p, wert, sizeof p); FileDelete(p);
@@ -176,6 +195,6 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     if (l && inf[l - 1] == '\\') scat(inf, "SETUP.INF", sizeof inf);
     scpy(quelle, inf, sizeof quelle);
     for (i = l = 0; quelle[i]; i++) if (quelle[i] == '\\' || quelle[i] == ':') l = i + 1;
-    quelle[l] = 0;
+    quelle[l] = 0; voll(quelle);
     return installieren();
 }

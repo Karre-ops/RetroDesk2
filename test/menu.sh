@@ -2,6 +2,7 @@
 # Phase 4: Menuetest MENUTEST auf CGA und VGA mono (QEMU), Bildschirmfotos nach obj/menu_*.ppm,
 # Vergleich mit test/ref/menu_*.png (python3 test/bildvergleich.py). Hercules: test/menu_hgc.sh (DOSBox).
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/menu.img; SER=obj/menu_com1.txt; SOCK=/tmp/qmon_menu.sock
 cat > obj/ae_menu.txt <<'AE'
 @echo off
@@ -25,4 +26,4 @@ for n in 1 2; do
 done
 wait $QP
 tr -d '\r' < $SER | grep -E "MENUTEST|-> |RD2: (Speicher|SPEICHER|alle|Fehler)"
-[ -f test/ref/menu_cga.png ] && python3 test/bildvergleich.py obj/menu_cga.ppm test/ref/menu_cga.png obj/menu_vga.ppm test/ref/menu_vga.png
+python3 test/bildvergleich.py obj/menu_cga.ppm test/ref/menu_cga.png obj/menu_vga.ppm test/ref/menu_vga.png

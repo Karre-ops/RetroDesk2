@@ -5,6 +5,7 @@
 # 4 Sound=COVOX an LPT1 (QEMU-Druckerport): Samples ueber den Zeitgeber, Piep ueber den Lautsprecher. Lautsprecher (1) spielt Samples auch.
 # 5 Sound=ADLIB ohne AdLib, Systemklang=0: Rueckfall auf den Lautsprecher, Piep still, Noten gehen.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 SER=obj/klang_com1.txt; SOCK=/tmp/qmon_klang.sock; : > obj/klang_alle.txt
 lauf() {  # $1 Name  $2 Befehl  $3 RD2.INI-Inhalt (leer = keine)  $4 QEMU-Zusatz
   local IMG=obj/klang_$1.img
@@ -26,4 +27,3 @@ lauf sb B '[System]\r\nSound=SB\r\nSB=A220 I5 D1\r\n' "-device sb16,audiodev=a0 
 lauf covox C '[System]\r\nSound=COVOX\r\n' "-parallel file:/dev/null"
 lauf leise L '[System]\r\nSound=ADLIB\r\nSystemklang=0\r\n'
 grep -E "Piep endet nach|START dauert|Musik endet|Sample endet|WAV endet|BIOS-Takte|Kern ms|SndCaps" obj/klang_alle.txt | sort | uniq -c
-exit 0

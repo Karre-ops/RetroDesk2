@@ -10,7 +10,20 @@ DRV drv[MAXDRV]; int ndrv, bootdrv; SFT sft[MAXSFT];
 #define NWEG 4
 typedef struct { u32 lba, zeit, ab; u8 bios, da, schmutz, d; } SEKT;   /* schmutz: 1 Verzeichnis, 2 FAT; ab: Abschnitt und Stufe */
 static SEKT *sk; static u8 *sd; static u32 nset, uhr_; static u8 *lauf;   /* lauf: 8 KB Vorauslesen */
-static u8 dreckig[MAXDRV]; static u32 fremdz;     /* fremdz: zaehlt fremdes Schreiben ueber INT 13h */
+static u8 dreckig[MAXDRV]; static u8 *pruef;   /* pruef: 8 KB zum Vergleichen von Disketten */
+/* Ein Diskettenlaufwerk, zwei Buchstaben: immer nur die Diskette eines Buchstabens (phantom) gilt als eingelegt, nur fuer ihn gibt es
+ * Gepuffertes. zwilling: beide Buchstaben meinen gerade dieselbe Diskette; unsicher: mit 440Fh umgeschaltet, noch nicht geprueft; stumm: PSP des
+ * Programms, das dabei selbst gefragt hat; falschd: es liegt die Diskette des anderen Buchstabens, der Aufruf ist zu wiederholen */
+u8 phantom, falschd; static u8 zwilling, unsicher; static u16 stumm;
+int fat_einlw(void) { return ndrv > 1 && !drv[0].bios && !drv[1].bios; }
+static int aktiv(int d) { return d > 1 || d == phantom || !fat_einlw(); }
+#define NKZ 40
+static u32 kz[2][NKZ];                            /* Summen der FAT- und Wurzelsektoren, die von der Diskette bekannt sind: der Bootsektor allein unterscheidet gleich formatierte nicht */
+static struct { int d; u32 cl, k, c; } ovz = { -1 };   /* zuletzt gefundener Cluster eines Ordners: k-ter der Kette ab cl */
+#define NSAH 8
+static struct { u32 lba; u16 off, psp; u8 da, d, nein, such; } sah[NSAH]; static u32 nsah;   /* siehe fat_sah() */
+static void sahweg(void) { int i; for (i = 0; i < NSAH; i++) sah[i].da = 0; }
+static u32 fremdz;     /* fremdz: zaehlt fremdes Schreiben ueber INT 13h */
 #define TICKS D(0x46C)
 #define RUHE 18                                   /* 1 s ohne Aenderung */
 #define HOECHST 91                                /* 5 s seit der ersten */
@@ -36,6 +49,13 @@ static SEKT *finde(int b, u32 lba)
     for (i = 0; i < NWEG; i++) if (sk[s + i].da && sk[s + i].lba == lba && sk[s + i].bios == b) { sk[s + i].zeit = ++uhr_; return &sk[s + i]; }
     return 0;
 }
+static u32 summe(const u8 *p) { u32 i, s = 0x52443253UL; for (i = 0; i < 512; i++) s = (s << 5 | s >> 27) + p[i]; return s ? s : 1; }
+static void merk(int d, u32 sek, const u8 *p)     /* p 0: unbekannt */
+{
+    DRV *v = &drv[d]; u32 i; if (d > 1 || v->bios & 0x80) return;
+    if (sek >= v->fat0 && sek - v->fat0 < v->fatsz) i = sek - v->fat0; else if (sek >= v->root0 && sek < v->data0) i = sek - v->root0 + v->fatsz; else return;
+    if (i < NKZ) kz[d][i] = p ? summe(p) : 0;
+}
 static u8 *dat(SEKT *s) { return sd + ((u32)(s - sk) << 9); }
 /* nass: ab Abschnitt nass - 1 steht Geschriebenes vielleicht erst im Schreibcache; nassd: dasselbe fuer Daten, darauf warten nur Verzeichnisse */
 static int leer(int d)                            /* Schreibcache des Geraets leeren; 0 oder DOS-Fehler */
@@ -46,7 +66,8 @@ static int leer(int d)                            /* Schreibcache des Geraets le
 /* Endgueltiger Schreibfehler: Ungeschriebenes verwerfen (der Rest passt zueinander, dafuer sorgen die Abschnitte), Laufwerk nur noch lesbar */
 static void defekt(int d, int e)
 {
-    DRV *v = &drv[d]; u32 i; int k; SFT *s; if (!TAUSCH(v->bios) && !v->nurles) v->sfehl = (u8)e; vergiss(d);
+    DRV *v = &drv[d]; u32 i; int k; SFT *s; if (kdrv_belegt(v->bios)) return;   /* ein Behandler kam dazwischen, waehrend der Plattentreiber wartet: kein Fehler der Platte */
+    if (!TAUSCH(v->bios) && !v->nurles) v->sfehl = (u8)e; vergiss(d); ovz.d = -1;
     if (!v->nurles) kprintf("K32: %c: Schreibfehler, nur noch lesbar\n", 'A' + d);
     for (i = 0; i < nset * NWEG; i++) if (sk[i].schmutz && sk[i].d == d) sk[i].da = sk[i].schmutz = 0;
     for (i = 0; i < MAXSFT; i++) if (sft[i].ref && !sft[i].art && sft[i].drv == d && sft[i].gen == v->gen && (sft[i].neu || sft[i].wart))
@@ -67,7 +88,7 @@ static int raus(SEKT *s)                          /* schmutzigen Sektor schreibe
     if (!s->schmutz) return 0;
     if (v->nass && v->nass <= s->ab || s->schmutz == 1 && v->nassd && v->nassd <= s->ab) { if ((e = zwischen(s->d)) != 0) return e; }
     if (!v->nass || s->ab + 1 < v->nass) v->nass = s->ab + 1;
-    if ((e = bios_rw(s->bios, s->lba, 1, dat(s), 1)) != 0) return fehl(e);
+    merk(s->d, s->lba - v->lba0, 0); if ((e = bios_rw(s->bios, s->lba, 1, dat(s), 1)) != 0) return fehl(e); merk(s->d, s->lba - v->lba0, dat(s));
     if (s->schmutz == 2) for (i = 1; i < v->nfat; i++) if ((e = bios_rw(s->bios, s->lba + i * v->fatsz, 1, dat(s), 1)) != 0) return fehl(e);
     s->schmutz = 0; return 0;
 }
@@ -94,19 +115,23 @@ static SEKT *platz(int b, u32 lba, int *e)
 /* Sektor sek des Laufwerks d; vor = so viele Sektoren duerfen vorausgelesen werden */
 static u8 *hole(int d, u32 sek, u32 vor, int *e)
 {
-    DRV *v = &drv[d]; u32 lba = v->lba0 + sek, n, i, z; int k = 0; SEKT *s = finde(v->bios, lba);
+    DRV *v = &drv[d]; u32 lba = v->lba0 + sek, n, i, z; int k = 0, kop = 0; SEKT *s = finde(v->bios, lba);
     *e = 0; if (!v->da) { *e = 34; return 0; }    /* mitten in der Arbeit gewechselt */
+    if (sek >= v->nsec) { *e = 31; return 0; }    /* dahinter liegt etwas anderes */
     if (s) return dat(s);
     n = vor > 16 ? 16 : vor ? vor : 1;
     if (sek + n > v->nsec) n = v->nsec > sek ? v->nsec - sek : 1;
     if (v->ft != 32 && !(v->bios & 0x80)) { i = v->spt - lba % v->spt; if (n > i) n = i; }
 nochmal:
-    z = fremdz; if (bios_rw(v->bios, lba, n, lauf, 0)) { n = 1; if ((*e = bios_rw(v->bios, lba, 1, lauf, 0)) != 0) { *e = fehl(*e); return 0; } }
+    z = fremdz; if (bios_rw(v->bios, lba, n, lauf, 0)) { n = 1; if ((*e = bios_rw(v->bios, lba, 1, lauf, 0)) != 0) {
+        *e = fehl(*e); if (v->nfat < 2 || sek < v->fat0 || sek - v->fat0 >= v->fatsz || !endlich(d, *e)) return 0;   /* FAT nicht lesbar: die Kopie nehmen */
+        if (bios_rw(v->bios, lba + v->fatsz, 1, lauf, 0)) return 0; *e = 0; kop = 1; kprintf("K32: %c: FAT-Sektor %u aus der Kopie\n", 'A' + d, sek - v->fat0);
+    } }
     for (i = n; i-- > 0; ) {                      /* der gewuenschte Sektor zuletzt, damit ihn keiner verdraengt */
         if (finde(v->bios, lba + i)) continue;
         if (!(s = platz(v->bios, lba + i, e))) return 0;
         if (!v->da) { s->da = 0; *e = 34; return 0; }   /* beim Freimachen gewechselt: das Gelesene ist vom alten Datentraeger */
-        s->d = (u8)d; kcpy(dat(s), lauf + (i << 9), 512);
+        s->d = (u8)d; kcpy(dat(s), lauf + (i << 9), 512); merk(d, sek + i, kop ? 0 : lauf + (i << 9));   /* gleich() liest nur die erste FAT */
     }
     if (z != fremdz && k++ < 3) { fat_weg(d); goto nochmal; }   /* inzwischen hat jemand geschrieben */
     return dat(finde(v->bios, lba));
@@ -129,7 +154,8 @@ static void verwerfen(int b)                      /* anderer Datentraeger: auch 
 {
     u32 i; int d;
     for (i = 0; i < nset * NWEG; i++) if (sk[i].bios == b) sk[i].da = sk[i].schmutz = 0;
-    for (d = 0; d < ndrv; d++) if (drv[d].bios == b) { drv[d].da = drv[d].prf = 0; drv[d].gen++; drv[d].summe = 0; drv[d].spt = 0; drv[d].nurles = drv[d].befreit = drv[d].alt = drv[d].lfehl = drv[d].sfehl = 0; drv[d].nass = drv[d].nassd = 0; dreckig[d] = 0; vergiss(d); }
+    ovz.d = -1; if (b < 0x80) { zwilling = 0; sahweg(); }
+    for (d = 0; d < ndrv; d++) if (drv[d].bios == b && aktiv(d)) { if (d < 2) kset(kz[d], 0, sizeof kz[d]); drv[d].ordw = 1; drv[d].da = drv[d].prf = 0; drv[d].gen++; drv[d].summe = 0; drv[d].spt = 0; drv[d].nurles = drv[d].befreit = drv[d].alt = drv[d].lfehl = drv[d].sfehl = 0; drv[d].nass = drv[d].nassd = 0; dreckig[d] = 0; vergiss(d); }
 }
 static int freigeben(int d);
 static int schreibe(int d, int ganz)              /* 0 oder der erste Fehler; Ungeschriebenes bleibt dann vorgemerkt. ganz: zuletzt auch den Schreibcache leeren */
@@ -154,7 +180,8 @@ static int schreibe(int d, int ganz)              /* 0 oder der erste Fehler; Un
     return erg;
 }
 int fat_flush(int d) { return schreibe(d, 1); }
-static int fertig(int d, int ganz) { return TAUSCH(drv[d].bios) ? schreibe(d, ganz) : 0; }   /* Ende eines Vorgangs: Festplatten sammeln weiter */
+int fat_halb;                                     /* Laufwerk + 1: der Vorgang ist fertig, nur das Schreiben ging noch nicht. Zum Wiederholen genuegt fat_flush() */
+static int fertig(int d, int ganz) { int e = TAUSCH(drv[d].bios) ? schreibe(d, ganz) : 0; if (e && dreckig[d]) fat_halb = d + 1; return e; }   /* Ende eines Vorgangs: Festplatten sammeln weiter */
 static int faellig(int d)                         /* auch sofort, solange Strg und Alt gedrueckt sind: gleich kommt vielleicht Entf */
 {
     if (!(fat_wart >> d & 1)) return 0; if (TICKS != stand) { stand = TICKS; stand0 = irq0; }
@@ -174,29 +201,42 @@ void fat_leerfehl(int b, int e)                   /* Leeren der Platte gescheite
 {
     int d; for (d = 0; d < ndrv; d++) if (drv[d].bios == b && (drv[d].nass || drv[d].nassd)) defekt(d, fehl(e));
 }
-void fat_weg(int d)                               /* Gelesenes verwerfen (fremdes Schreiben) */
-{
-    u32 i; for (i = 0; i < nset * NWEG; i++) if (sk[i].bios == drv[d].bios && !sk[i].schmutz) sk[i].da = 0;
-}
+static void raeum(int d) { u32 i; ovz.d = -1; if (aktiv(d)) for (i = 0; i < nset * NWEG; i++) if (sk[i].bios == drv[d].bios && !sk[i].schmutz) sk[i].da = 0; }   /* Gelesenes verwerfen, die Diskette ist dieselbe */
+void fat_weg(int d) { raeum(d); if (d < 2) kset(kz[d], 0, sizeof kz[d]); }   /* dasselbe nach fremdem Schreiben: auch die Summen gelten nicht mehr */
 void fat_bios13(int b, int art)
 {
-    int d;
+    int d; if (kdrv_belegt(b)) return;            /* der Zugriff wird abgelehnt */
     if (art == 1) fremdz++;                       /* das Dateisystem kann mitten in der Arbeit sein: eingelesen wird erst vor dem naechsten Aufruf neu */
-    for (d = 0; d < ndrv; d++) if (drv[d].bios == b) {
+    for (d = 0; d < ndrv; d++) if (drv[d].bios == b && aktiv(d)) {
         if (dreckig[d]) { if (!d_eigen) fat_flush(d); else if (kdrv_platte(b)) bis(d, ALLE); }   /* d_eigen: Lesepuffer und BIOS sind gerade belegt */
         if (art == 1) { fat_weg(d); drv[d].alt = 1; if (kdrv_platte(b)) gemerkt(d); } else if (art == 2 && b < 0x80) drv[d].prf = 1;
     }
 }
-static u32 summe(const u8 *p) { u32 i, s = 0x52443253UL; for (i = 0; i < 512; i++) s = (s << 5 | s >> 27) + p[i]; return s ? s : 1; }
-int fat_wechsel(int b)                            /* Wechsel gemeldet oder moeglich. Ist etwas offen oder ungeschrieben, entscheidet der Bootsektor: manche Laufwerke melden immer einen Wechsel */
+int fat_hat(int d) { int i; for (i = 0; i < MAXSFT; i++) if (sft[i].ref && !sft[i].art && sft[i].drv == d && sft[i].gen == drv[d].gen) return 1; return 0; }   /* offene Dateien */
+static int gleich(int d)                          /* liegt die Diskette, die zu Buchstabe d gehoert? 1 ja, 0 nein, < 0 BIOS-Fehler */
 {
-    static u8 t[512]; int d, i, e, ref = -1, nutz = 0;
-    for (d = 0; d < ndrv; d++) if (drv[d].bios == b && drv[d].da) { if (ref < 0) ref = d; if (dreckig[d]) nutz = 1; }
-    if (ref < 0) return 1;
-    for (i = 0; i < MAXSFT; i++) if (sft[i].ref && !sft[i].art && drv[sft[i].drv].bios == b && sft[i].gen == drv[sft[i].drv].gen) nutz = 1;
-    if (nutz) {
-        d_wechsel++; e = bios_rw(b, 0, 1, t, 0); d_wechsel--; if (e) return -e;
-        if (summe(t) == drv[ref].summe) { fat_weg(ref); for (d = 0; d < ndrv; d++) if (drv[d].bios == b) drv[d].prf = 0; return 0; }
+    DRV *v = &drv[d]; u32 i, k, n, g, sek; int e; if (!v->summe) return 0;
+    if (v->spt) bios_geo(v->bios, &v->spt, &v->heads);
+    d_wechsel++; e = bios_rw(v->bios, 0, 1, pruef, 0); d_wechsel--; if (e) return -e; if (summe(pruef) != v->summe) return 0;
+    if (d < 2 && v->nsec) for (i = 0; i < NKZ; i = k) {   /* Stuecke bis 16 Sektoren, nicht ueber die Grenze zwischen FAT und Wurzel */
+        k = i + 1; if (!kz[d][i]) continue; g = i < v->fatsz ? v->fatsz : NKZ;
+        for (n = 1; k < g && k < NKZ && k - i < 16; k++) if (kz[d][k]) n = k - i + 1;
+        sek = i < v->fatsz ? v->fat0 + i : v->root0 + i - v->fatsz; d_wechsel++; e = bios_rw(v->bios, sek, n, pruef, 0); d_wechsel--; if (e) return -e;
+        while (n--) if (kz[d][i + n] && summe(pruef + (n << 9)) != kz[d][i + n]) return 0;
+    }
+    return 1;
+}
+int fat_wechsel(int b)                            /* Wechsel gemeldet oder moeglich. Ist etwas offen oder ungeschrieben, entscheidet der Inhalt: manche Laufwerke melden immer einen Wechsel */
+{
+    int d, e, auf;
+    for (d = 0; d < ndrv && !(drv[d].bios == b && drv[d].da && aktiv(d)); d++) ;
+    if (d >= ndrv) return 1;
+    if ((auf = fat_hat(d)) != 0 || dreckig[d]) {
+        if ((e = gleich(d)) < 0) return e;
+        if (e) { raeum(d); drv[d].prf = 0; return 0; }
+        if (auf && d < 2 && fat_einlw()) {        /* zu frueh gewechselt: nichts verwerfen, drv_bereit() fragt nach der richtigen */
+            e = gleich(d ^ 1); if (drv[d].spt) bios_geo(b, &drv[d].spt, &drv[d].heads); if (e == 1) { raeum(d); drv[d].prf = falschd = 1; return 2; }
+        }
         kprintf("K32: andere Diskette in %x, offene Dateien ungueltig\n", b);
     }
     verwerfen(b); return 1;
@@ -239,9 +279,10 @@ static int eins(int d, u32 a, u32 b)              /* stehen beide FAT-Eintraege 
 }
 /* Verweis auf c, das am Kettenende steht. Nennt schon ein Eintrag die Kette (lose = 0), muss c vorher dauerhaft sein, ausser beides steht im selben
  * Sektor; inhalt: der Inhalt von c auch (Ordner) */
+static int losen(int d, u32 c);
 static int haenge(int d, u32 nach, u32 c, int lose, int inhalt)
 {
-    int e; if (!lose && (inhalt || !eins(d, nach, c))) { if ((e = bis(d, drv[d].ab)) != 0) return e; if ((e = zwischen(d)) != 0) { e &= ~NLEER; if (!TAUSCH(drv[d].bios)) defekt(d, e); return e; } }
+    int e; if (!lose && (inhalt || !eins(d, nach, c))) { if ((e = bis(d, drv[d].ab)) == 0 && (e = zwischen(d)) != 0) { e &= ~NLEER; if (!TAUSCH(drv[d].bios)) defekt(d, e); } if (e) { losen(d, c); return e; } }
     return fatset(d, nach, c);
 }
 static u32 neucl(int d, u32 nach, int *e)         /* freien Cluster suchen, moeglichst hinter nach, und als Ende eintragen */
@@ -283,7 +324,7 @@ static int freigeben(int d)                       /* wartende Ketten austragen; 
 static u32 frplatz(void) { u32 i; for (i = 0; i < nfr && fr[i].d != LEER; i++) ; return i; }   /* NFR: voll */
 static int losen(int d, u32 c)                    /* Kette ab c freigeben, sobald nichts mehr auf sie zeigt; den Verweis hat der Aufrufer schon geaendert */
 {
-    int e; u32 i; if (c < 2 || c >= drv[d].ncl + 2) return 0;
+    int e; u32 i; ovz.d = -1; if (c < 2 || c >= drv[d].ncl + 2 || !drv[d].da || drv[d].nurles) return 0;
     if ((i = frplatz()) == NFR) { if ((e = schreibe(d, 1)) != 0 || (i = frplatz()) == NFR && (e = schreibe(-1, 1)) != 0) return e; if ((i = frplatz()) == NFR) return 31; }
     fr[i].c = c; fr[i].d = (u8)d; fr[i].gez = 0; if (i == nfr) nfr++; dreckig[d] = 1; gemerkt(d); return 0;
 }
@@ -293,6 +334,7 @@ u32 fat_frei(int d)
     if (v->frei == 0xFFFFFFFFUL) { for (c = 2; c < v->ncl + 2; c++) { if (!fatget(d, c, &e)) n++; if (e) return 0; } v->frei = n; for (i = 0; i < nfr; i++) if (fr[i].d == d) fr[i].gez = 0; }
     for (i = 0; i < nfr; i++) if (fr[i].d == d && !fr[i].gez) {   /* Wartendes zaehlt als frei */
         for (n = z = 0, c = fr[i].c; c >= 2 && c < v->ncl + 2 && z++ <= v->ncl; n++) { c = fatget(d, c, &e); if (e) return v->frei; }
+        if (z > v->ncl) { if (schreibe(d, 1) || hatfrei(d)) return v->frei; v->frei = 0xFFFFFFFFUL; return fat_frei(d); }   /* Kette im Kreis: austragen, dann neu zaehlen */
         v->frei += n; fr[i].gez = 1;
     }
     return v->frei;
@@ -333,10 +375,11 @@ static int wsuchen(int d)                         /* Wechseldatentraeger: ohne E
     return 0;
 da: if (v->pn > v->msek - v->lba0) v->pn = v->msek - v->lba0; return 0;
 }
+static u32 aufbau(DRV *v) { return v->serial * 31 + v->data0 * 37 + v->fatsz * 41 + v->nsec * 43 + v->ncl * 47 + v->spc * 53 + v->rootcl; }
 static int bpb(int d)
 {
     static const u8 std[6] = { 9, 9, 15, 9, 18, 36 };
-    DRV *v = &drv[d]; u8 *b = lauf; u32 s = 9, h = 2, n; int e;
+    DRV *v = &drv[d]; u8 *b = lauf; u32 s = 9, h = 2, n, res, alt = fat_hat(d) ? aufbau(v) : 0; int e;
     if (WL(v->bios) && (e = wsuchen(d)) != 0) return e;
     if (bios_geo(v->bios, &s, &h)) return 21;
     d_wechsel++; e = bios_rw(v->bios, v->lba0, 1, b, 0); d_wechsel--; if (e) return fehl(e);
@@ -346,18 +389,27 @@ static int bpb(int d)
         if (WL(v->bios)) { v->spt = s; v->heads = h; }
         return 26;
     }
-    v->spc = b[13]; v->nfat = b[16]; v->rootn = W(b + 17); v->media = b[21];
+    ovz.d = -1; v->spc = b[13]; v->nfat = b[16]; v->rootn = W(b + 17); v->media = b[21];
     v->nsec = W(b + 19) ? W(b + 19) : D(b + 32); v->fatsz = W(b + 22) ? W(b + 22) : D(b + 36);
-    v->fat0 = W(b + 14); v->root0 = v->fat0 + v->nfat * v->fatsz; v->data0 = v->root0 + (v->rootn + 15) / 16;
-    v->ncl = (v->nsec - v->data0) / v->spc; v->ft = (u8)(v->ncl < 4085 ? 12 : v->ncl < 65525UL ? 16 : 32);
-    if (!W(b + 22)) v->ft = 32;
+    v->fat0 = res = W(b + 14); v->root0 = v->fat0 + v->nfat * v->fatsz; v->data0 = v->root0 + (v->rootn + 15) / 16;
+    if (!res || v->fatsz >= 0x1000000UL || v->nsec <= v->data0) return 26;
+    v->ncl = (v->nsec - v->data0) / v->spc; v->ft = (u8)(!W(b + 22) ? 32 : v->ncl < 4085 ? 12 : 16);
+    /* die Art folgt aus den Angaben, benutzt wird nur, was in der Partition und in der FAT Platz hat */
+    if (v->bios & 0x80 && v->pn && v->nsec > v->pn) { v->nsec = v->pn; if (v->nsec <= v->data0) return 26; v->ncl = (v->nsec - v->data0) / v->spc; }
+    n = v->ft == 12 ? v->fatsz * 1024 / 3 : v->fatsz * (v->ft == 16 ? 256 : 128); if (n > (v->ft == 16 ? 0xFFF7UL : 0x0FFFFFF7UL)) n = v->ft == 16 ? 0xFFF7UL : 0x0FFFFFF7UL;
+    if (n < 3) return 26; if (v->ncl > n - 2) v->ncl = n - 2; if (!v->ncl) return 26;
     n = v->ft == 32 ? 64 : 36;
-    v->rootcl = v->ft == 32 ? D(b + 44) : 0; v->infos = v->ft == 32 ? W(b + 48) : 0;
+    v->rootcl = v->ft == 32 ? D(b + 44) & 0x0FFFFFFFUL : 0; v->infos = v->ft == 32 ? W(b + 48) : 0;
+    if (v->ft == 32) {                            /* unbekannte Fassung oder Wurzel ausserhalb: Finger weg. Ohne Spiegelung gilt nur eine FAT */
+        if (W(b + 42) || v->rootcl < 2 || v->rootcl >= v->ncl + 2) return 26;
+        if (b[40] & 0x80) { if ((b[40] & 15) >= v->nfat) return 26; v->fat0 += (b[40] & 15) * v->fatsz; v->nfat = 1; }
+    }
     v->serial = b[n + 2] == 0x29 || b[n + 2] == 0x28 ? D(b + n + 3) : 0;
     if (!(v->bios & 0x80)) { v->spt = W(b + 24) ? W(b + 24) : 9; v->heads = W(b + 26) ? W(b + 26) : 2; bios_geo(v->bios, &v->spt, &v->heads); }
     else { v->spt = s; v->heads = h; }
+    if (alt && alt != aufbau(v) && fat_hat(d)) { v->gen++; vergiss(d); kprintf("K32: %c: neues Dateisystem, offene Dateien ungueltig\n", 'A' + d); }   /* jemand hat formatiert */
     v->frei = 0xFFFFFFFFUL; v->such = 2; v->da = 1;
-    if (v->infos && v->infos < v->fat0 && !bios_rw(v->bios, v->lba0 + v->infos, 1, b, 0) && D(b) == 0x41615252UL && D(b + 484) == 0x61417272UL) {
+    if (v->infos && v->infos < res && !bios_rw(v->bios, v->lba0 + v->infos, 1, b, 0) && D(b) == 0x41615252UL && D(b + 484) == 0x61417272UL) {
         if (D(b + 488) <= v->ncl) v->frei = D(b + 488);
         if (D(b + 492) >= 2 && D(b + 492) < v->ncl + 2) v->such = D(b + 492);
     } else v->infos = 0;
@@ -386,19 +438,62 @@ static int wbereit(int d)                         /* Treiber fragen: Datentraege
     if (!n) n = 0xFFFFFFFFUL; if (kdrv_wmeld(v->bios) || v->da && n != v->msek) fat_neuedisk(v->bios);
     v->msek = n; v->zeit = TICKS; return 0;      /* die Zeit zaehlt ab der Frage, sonst faellt bei pausenlosen Zugriffen kein Wechsel auf */
 }
+/* ---- Ein Diskettenlaufwerk, zwei Buchstaben ---- */
+static void umstellen(int d) { raeum(phantom); phantom = (u8)d; *(u8 *)0x504 = (u8)d; }
+void fat_phantom(int d)                           /* 440Fh: das Programm hat selbst gefragt. Die Diskette ist vielleicht schon eine andere: Gesammeltes nur auf die richtige */
+{
+    int a = phantom; stumm = dos_psp(); if (d == a) return;
+    if (dreckig[a]) { if (gleich(a) == 1) alles(a); else fat_wechsel(0); if (dreckig[a]) verwerfen(0); }
+    umstellen(d); unsicher = 1;
+}
+void fat_stumm(u16 p) { if (stumm == p) stumm = 0; sahweg(); }   /* das Programm endet */
+/* Buchstabe d soll gelten: Ungeschriebenes hinaus, zum Wechsel auffordern, Diskette pruefen. Gehoeren zu d offene Dateien, muss es ihre Diskette sein.
+ * Liegt noch die des anderen Buchstabens, wird noch einmal gefragt: ein COPY mit versehentlich nicht gewechselter Diskette leerte sonst die Quelle. Wer
+ * es so will, nimmt mit G dieselbe fuer beide, dann schuetzt offen() die offenen Dateien. Wer mit 440Fh selbst fragt, bekommt Fehler 21 statt Text */
+static int waehlen(int d)
+{
+    static const char *const text[] = { "Bitte Diskette", "Falsche oder keine Diskette.\nDie richtige", "Es liegt noch dieselbe Diskette.\nDie richtige" };
+    DRV *v = &drv[d]; int o = d ^ 1, e = 0, grund = 0, frage = d != phantom, zw = 0, auf = fat_hat(d), laut = !stumm || stumm != dos_psp(), nochmal = !frage;
+    if (frage && !drv[phantom].da && fat_hat(phantom)) drv_bereit(phantom);   /* roh beschrieben: neu einlesen, sonst ist ihre Diskette spaeter nicht mehr zu erkennen */
+    if (frage) { if ((dreckig[phantom] || fat_hat(phantom)) && (e = alles(phantom)) != 0) return e; letztlw = d; if (auf && !laut || zwilling && gleich(o) == 1) frage = 0; }
+    for (;; frage = 1) {
+        if (frage && (e = dos_lwfrage(d, text[grund], grund)) != 0) { if (e == 1) return 21; zw = 1; break; }
+        if (!auf) {
+            if (!laut && !fat_hat(o)) break; e = gleich(o); if (e < 0 && laut && (e == -0x80 || !nochmal++)) { grund = 1; continue; }   /* leer oder unformatiert: das unterscheidet nicht jedes BIOS */
+            if (e != 1) break; if (!laut || zwilling) { zw = 1; break; } grund = 2; continue;
+        }
+        if ((e = gleich(d)) == 1) { zw = zwilling && gleich(o) == 1; break; }
+        if (!e && zwilling && gleich(o) == 1) { zw = 1; kcpy(kz[d], kz[o], sizeof kz[d]); v->summe = drv[o].summe; v->frei = 0xFFFFFFFFUL; v->such = 2; break; }   /* ueber den anderen Buchstaben veraendert */
+        if (!laut) return 21; grund = 1;
+    }
+    if (!zw) sahweg(); umstellen(d); unsicher = (u8)(e < 0); zwilling = (u8)zw; v->prf = 0; v->zeit = TICKS;
+    if (!auf) { v->da = 0; v->ordw = 1; kset(kz[d], 0, sizeof kz[d]); } if (v->spt) bios_geo(0, &v->spt, &v->heads); return 0;
+}
+int fat_waehl(int d) { return d < 2 && (d != phantom || unsicher) && fat_einlw() ? dos_raeumt ? 21 : waehlen(d) : 0; }
 int drv_bereit(int d)
 {
     DRV *v; FRAME r; int e;
     if (!drv_gibt(d)) return 15;
     v = &drv[d]; letztlw = d;
+    if ((e = fat_waehl(d)) != 0) return e;
     if (WL(v->bios) && (e = wbereit(d)) != 0) return e;
     if (v->sfehl) return v->sfehl;                /* spaet bemerkter Schreibfehler: int21() streicht ihn, sobald ihn das Programm erfaehrt */
     if (v->alt) { v->alt = 0; if (dreckig[d]) fat_flush(d); fat_weg(d); v->da = 0; if (v->sfehl) return v->sfehl; }
     if (!(v->bios & 0x80) && v->da && (v->prf || TICKS - v->zeit > 18)) {   /* Wechselleitung fragen, wenn laenger nichts war; Laufwerke ohne sie melden auch CF */
         fclr(&r); r.eax = 0x1600; r.edx = v->bios; k_int13(&r);
-        if ((v->prf || r.fl & F_CF) && (e = fat_wechsel(v->bios)) < 0) { v->prf = 1; return fehl(-e); } v->zeit = TICKS;
+        if ((v->prf || r.fl & F_CF) && (e = fat_wechsel(v->bios)) < 0) { v->prf = 1; return fehl(-e); }
+        if ((v->prf || r.fl & F_CF) && e == 2) { falschd = 0; if (dos_raeumt) return 21; if ((e = waehlen(d)) != 0) return e; } v->zeit = TICKS;
     }
-    if (!v->da) { if ((e = bpb(d)) != 0) return e; v->wechsel = 1; v->zeit = TICKS; }
+    if (!v->da) {
+        if ((e = bpb(d)) != 0) return e; v->wechsel = 1; v->zeit = TICKS;
+        if (fat_hat(d)) for (e = 0; e < MAXSFT; e++) {   /* nach rohem Schreiben (Formatieren): steht der Eintrag der offenen Datei noch da? */
+            SFT *s = &sft[e]; int k; u8 *p; if (!s->ref || s->art || s->drv != d || s->gen != v->gen || !(p = hole(d, s->lba, 1, &k))) continue;
+            p += s->off; if (kcmp(p + 1, s->name + 1, 10) || p[0] != (s->name[0] == 0xE5 ? 5 : s->name[0])) { s->gen--; kprintf("K32: %c: Eintrag weg, offene Datei ungueltig\n", 'A' + d); }
+        }
+    }
+    if (v->ordw) {                                /* anderer Datentraeger: gibt es den aktuellen Ordner dort? */
+        char z[72]; u32 c; v->ordw = 0; if (v->cwd[0]) { z[0] = (char)('A' + d); z[1] = ':'; z[2] = '\\'; kcpy(z + 3, v->cwd, sizeof v->cwd); if (fat_dir(z, &c) == 3) lw_wurzel(d); }
+    }
     return 0;
 }
 static int neudrv(int bios, u32 lba0, u8 pt, u32 pn) { DRV *v = &drv[ndrv]; kset(v, 0, sizeof *v); v->pt = pt; v->pn = pn; v->bios = (u8)bios; v->lba0 = lba0; v->frei = 0xFFFFFFFFUL; return ndrv++; }
@@ -406,24 +501,26 @@ static u8 diskart(int b) { FRAME r; fclr(&r); r.eax = 0x0800; r.edx = b; k_int13
 void fat_init(void)
 {
     nset = ki.ext > 7168 ? 256 : 128;             /* 512 bzw. 256 KB */
-    sk = (SEKT *)kalloc(nset * NWEG * sizeof(SEKT)); sd = kalloc(nset * NWEG * 512); lauf = kalloc(8192);
+    sk = (SEKT *)kalloc(nset * NWEG * sizeof(SEKT)); sd = kalloc(nset * NWEG * 512); lauf = kalloc(8192); pruef = kalloc(8192);
 }
 void lw_suchen(void)                              /* nach v86_init: Disketten, dann Partitionen wie DOS (primaer je Platte, dann logische) */
 {
-    int b, i, nf, nh; u32 s, h, basis, ext; u8 *p = lauf; u8 mbr[2][64]; u8 gut[2];
-    nf = W(0x410) & 1 ? ((W(0x410) >> 6) & 3) + 1 : 0; nh = *(u8 *)0x475; if (nh > 2) nh = 2; if (nf > 2) nf = 2;
+    int b, i, nf, nh; u32 s, h, basis, ext; u8 *p = lauf; u8 mbr[4][64], gut[4], erst[4]; u32 war[24];
+    nf = W(0x410) & 1 ? ((W(0x410) >> 6) & 3) + 1 : 0; nh = *(u8 *)0x475; if (nh > 4) nh = 4; if (nf > 2) nf = 2;
     neudrv(0, 0, diskart(0), 0); neudrv(nf > 1 ? 1 : 0, 0, diskart(nf > 1), 0);
     if (!nf) drv[0].bios = drv[1].bios = 0x7F;
     for (b = 0; b < nh; b++) {
         gut[b] = 0; if (bios_geo(0x80 + b, &s, &h) || bios_rw(0x80 + b, 0, 1, p, 0) || W(p + 510) != 0xAA55) continue;
         kcpy(mbr[b], p + 446, 64); gut[b] = 1;
-        for (i = 0; i < 4; i++) if (fattyp(mbr[b][i * 16 + 4])) { neudrv(0x80 + b, D(mbr[b] + i * 16 + 8), mbr[b][i * 16 + 4], D(mbr[b] + i * 16 + 12)); break; }
+        for (erst[b] = 4, i = 3; i >= 0; i--) if (fattyp(mbr[b][i * 16 + 4]) && (mbr[b][i * 16] & 0x80 || erst[b] == 4 || !(mbr[b][erst[b] * 16] & 0x80))) erst[b] = (u8)i;   /* die aktive, sonst die erste */
+        if ((i = erst[b]) < 4) neudrv(0x80 + b, D(mbr[b] + i * 16 + 8), mbr[b][i * 16 + 4], D(mbr[b] + i * 16 + 12));
     }
     for (b = 0; b < nh; b++) if (gut[b]) {
         for (i = 0; i < 4; i++) {
             u8 t = mbr[b][i * 16 + 4]; if (t != 5 && t != 0xF) continue;
             basis = ext = D(mbr[b] + i * 16 + 8);
             for (s = 0; s < 24 && ndrv < MAXDRV; s++) {
+                for (h = 0; h < s && war[h] != ext; h++) ; if (h < s) break; war[s] = ext;   /* Kette im Kreis */
                 if (bios_rw(0x80 + b, ext, 1, p, 0) || W(p + 510) != 0xAA55) break;
                 if (fattyp(p[446 + 4])) neudrv(0x80 + b, ext + D(p + 446 + 8), p[446 + 4], D(p + 446 + 12));
                 if (p[462 + 4] != 5 && p[462 + 4] != 0xF) break;
@@ -432,14 +529,16 @@ void lw_suchen(void)                              /* nach v86_init: Disketten, d
         }
     }
     for (b = 0; b < nh; b++) if (gut[b]) {        /* weitere primaere */
-        int erst = 1; for (i = 0; i < 4 && ndrv < MAXDRV; i++) if (fattyp(mbr[b][i * 16 + 4])) { if (!erst) neudrv(0x80 + b, D(mbr[b] + i * 16 + 8), mbr[b][i * 16 + 4], D(mbr[b] + i * 16 + 12)); erst = 0; }
+        for (i = 0; i < 4 && ndrv < MAXDRV; i++) if (i != erst[b] && fattyp(mbr[b][i * 16 + 4])) neudrv(0x80 + b, D(mbr[b] + i * 16 + 8), mbr[b][i * 16 + 4], D(mbr[b] + i * 16 + 12));
     }
     bootdrv = 0; for (i = 0; i < ndrv; i++) if (drv[i].bios == ki.boot) { bootdrv = i; break; }
     for (i = 2; i < ndrv; i++) kprintf("K32: %c: BIOS %x ab %u\n", 'A' + i, drv[i].bios, drv[i].lba0);
 }
 
 /* ---- Namen und Verzeichnisse ---- */
-static u8 gr(u8 c) { return (u8)(c >= 'a' && c <= 'z' ? c - 32 : c == 0x84 ? 0x8E : c == 0x94 ? 0x99 : c == 0x81 ? 0x9A : c == 0x82 ? 0x90 : c == 0x87 ? 0x80 : c == 0x86 ? 0x8F : c == 0x91 ? 0x92 : c == 0xA4 ? 0xA5 : c); }
+static const u8 gr8[] = { 0x80, 0x9A, 0x90, 'A', 0x8E, 'A', 0x8F, 0x80, 'E', 'E', 'E', 'I', 'I', 'I', 0x8E, 0x8F, 0x90, 0x92, 0x92, 'O', 0x99, 'O', 'U', 'U', 'Y', 0x99, 0x9A, 0x9B, 0x9C, 0x9D, 0x9E, 0x9F, 'A', 'I', 'O', 'U', 0xA5, 0xA5 };   /* 437, wie DOS */
+u8 fat_gross(u8 c) { return (u8)(c >= 'a' && c <= 'z' ? c - 32 : c >= 0x80 && c < 0x80 + sizeof gr8 ? gr8[c - 0x80] : c); }
+#define gr fat_gross
 void fat_fcb(const char *n, u8 *f)                /* "NAME.EXT" -> 11 Zeichen, * wird zu ? */
 {
     int i; kset(f, ' ', 11);
@@ -449,17 +548,18 @@ void fat_fcb(const char *n, u8 *f)                /* "NAME.EXT" -> 11 Zeichen, *
     if (*n == '.') for (n++, i = 8; *n && *n != '\\' && *n != '.'; n++) { if (*n == '*') { while (i < 11) f[i++] = '?'; } else if (i < 11) f[i++] = gr(*n); }
 }
 static int schlecht(u8 c) { return c <= 32 || c == '"' || c == '/' || c == '[' || c == ']' || c == ':' || c == '|' || c == '<' || c == '>' || c == '+' || c == '=' || c == ';' || c == ','; }
+int fat_strich;                                   /* der letzte Pfad endete mit \: nur ein Ordner kann gemeint sein */
 int fat_pfad(const char *p, char *z)              /* z: 128 Zeichen */
 {
-    int d, n, k; char t[13];
+    int d, n, k; char t[13]; fat_strich = 0;
     if (p[0] && p[1] == ':') { d = gr(p[0]) - 'A'; p += 2; } else { d = aktlw; }
-    if (!lw_da(d)) return 15;
+    if (!lw_da(d)) return 3;
     z[0] = (char)('A' + d); z[1] = ':'; z[2] = '\\'; n = 3;
     if (*p == '\\' || *p == '/') p++; else { const char *c = drv[d].cwd; while (*c) z[n++] = *c++; if (n > 3) z[n++] = '\\'; }
     while (*p) {
         const char *s = p; int pk = 0, vor = 0, nach = 0;
         while (*p && *p != '\\' && *p != '/') p++;
-        if (p == s) { if (!*p) break; return 3; }
+        if (p == s) { if (!*p) break; p++; continue; }   /* doppelter Trenner */
         if (p - s == 1 && s[0] == '.') { if (*p) p++; continue; }
         if (p - s == 2 && s[0] == '.' && s[1] == '.') {
             if (n <= 3) return 3;
@@ -467,16 +567,15 @@ int fat_pfad(const char *p, char *z)              /* z: 128 Zeichen */
             if (*p) p++; continue;
         }
         for (k = 0; s < p; s++) {
-            u8 c = gr(*s); if (schlecht(c) && c != ' ') return 3;
-            if (c == ' ') continue;
-            if (c == '.') { if (pk) return 3; pk = 1; t[k++] = '.'; continue; }
+            u8 c = gr(*s); if (schlecht(c) && c != ' ') return 3;   /* Leerzeichen im Namen gehoeren dazu, am Ende fallen sie weg wie im Verzeichnis */
+            if (c == '.') { if (pk) return 3; pk = 1; while (k && t[k - 1] == ' ') k--; if (!k) return 3; t[k++] = '.'; continue; }
             if (pk ? nach++ < 3 : vor++ < 8) t[k++] = (char)c;
         }
-        if (!vor) return 3;
-        if (k && t[k - 1] == '.') k--;
+        while (k && t[k - 1] == ' ') k--; if (k && t[k - 1] == '.') k--;
+        if (!k) return 3;
         if (n + k > 126) return 3;
         for (d = 0; d < k; d++) z[n++] = t[d];
-        if (*p) { p++; if (*p) z[n++] = '\\'; else { z[n] = 0; z[n + 1] = 0; return 0; } }
+        if (*p) { while (*p == '\\' || *p == '/') p++; if (*p) z[n++] = '\\'; else { fat_strich = 1; z[n] = 0; return 0; } }
     }
     if (n > 3 && z[n - 1] == '\\') n--;
     z[n] = 0; return 0;
@@ -484,21 +583,23 @@ int fat_pfad(const char *p, char *z)              /* z: 128 Zeichen */
 /* Sektor eines Verzeichnisses: pos = Eintrag (32 Bytes); cl 0 = Wurzel. Ergebnis Zeiger, lba im Laufwerk */
 static u8 *deint(int d, u32 cl, u32 pos, u32 *lba, int *e, int neu)
 {
-    DRV *v = &drv[d]; u32 s = pos >> 4, k, c; u8 *p;
+    DRV *v = &drv[d]; u32 s = pos >> 4, k, i, c; u8 *p;
+    if (pos >= 65536UL) { *e = 18; return 0; }    /* 2 MB sind bei DOS das Ende: so hoert auch eine Kette im Kreis auf */
     if (!cl && v->ft != 32) { if (pos >= v->rootn) { *e = 18; return 0; } *lba = v->root0 + s; }
     else {
-        c = cl ? cl : v->rootcl; k = s / v->spc;
-        while (k--) {
-            u32 n = fatget(d, c, e); if (*e) return 0;
+        c = cl ? cl : v->rootcl; k = s / v->spc; i = 0; if (c < 2 || c >= v->ncl + 2) { *e = 31; return 0; }
+        if (ovz.d == d && ovz.cl == cl && ovz.k <= k) { i = ovz.k; c = ovz.c; }
+        for (; i < k; i++) {
+            u32 n = fatget(d, c, e), j; if (*e) return 0;
             if (n < 2 || n >= v->ncl + 2) {
-                if (!neu) { *e = 18; return 0; }
+                if (!neu) { *e = 18; return 0; } if (n < 2) { *e = 31; return 0; }
                 if (!(n = neucl(d, c, e))) return 0;
-                for (k = 0; k < v->spc; k++) { if (!(p = heb(d, clsek(v, n) + k, 1, 1, 0, e))) return 0; kset(p, 0, 512); }
+                for (j = 0; j < v->spc; j++) { if (!(p = heb(d, clsek(v, n) + j, 1, 1, 0, e))) { losen(d, n); return 0; } kset(p, 0, 512); }
                 if ((*e = haenge(d, c, n, 0, 1)) != 0) return 0;
-                k = 0;
             }
             c = n;
         }
+        ovz.d = d; ovz.cl = cl; ovz.k = k; ovz.c = c;
         *lba = clsek(v, c) + s % v->spc;
     }
     if (!(p = hole(d, *lba, v->spc, e))) return 0;
@@ -524,6 +625,7 @@ int fat_next(int d, u32 cl, u32 *pos, const u8 *m, u8 attr, DENT *t)
         lies(t, lba, *pos, p, drv[d].ft); ++*pos; return 0;
     }
 }
+static int frage(const u8 *f) { int i; for (i = 0; i < 11; i++) if (f[i] == '?') return 1; return 0; }   /* Platzhalter? */
 static int eltern(const char *z, u32 *cl, const char **name)   /* Ordner von z oeffnen, letzten Namen liefern */
 {
     int d = z[0] - 'A', e; const char *s = z + 3, *q; u8 f[11]; DENT t; u32 pos;
@@ -532,7 +634,7 @@ static int eltern(const char *z, u32 *cl, const char **name)   /* Ordner von z o
     for (;;) {
         for (q = s; *q && *q != '\\'; q++) ;
         if (!*q) { *name = s; return 0; }
-        fat_fcb(s, f); pos = 0; e = fat_next(d, *cl, &pos, f, 0x16, &t);
+        fat_fcb(s, f); if (frage(f)) return 3; pos = 0; e = fat_next(d, *cl, &pos, f, 0x16, &t);
         if (e) return e == 18 ? 3 : e;
         if (!(t.attr & 0x10)) return 3;
         *cl = t.start; s = q + 1;
@@ -543,7 +645,7 @@ int fat_such(const char *z, DENT *t)
     u32 cl, pos = 0; const char *n; u8 f[11]; int e = eltern(z, &cl, &n);
     if (e) return e;
     if (!*n) { kset(t, 0, sizeof *t); t->attr = 0x10; return 0; }
-    fat_fcb(n, f); if ((e = fat_next(z[0] - 'A', cl, &pos, f, 0x16, t)) == 18) e = 2;
+    fat_fcb(n, f); if (frage(f)) return 2; if ((e = fat_next(z[0] - 'A', cl, &pos, f, 0x16, t)) == 18) e = 2;
     return e;
 }
 int fat_dir(const char *z, u32 *cl)
@@ -589,9 +691,26 @@ static void lnweg(int d, u32 cl, u32 lba, u16 off)   /* lange Namen vor dem Eint
     while (p && pos--) { p = deint(d, cl, pos, &l, &e, 0); if (!p || p[11] != 15 || p[0] == 0xE5 || !(p = heb(d, l, 1, 1, 1, &e))) break; p[(pos & 15) << 5] = 0xE5; if (l != lba) s = 1; }
     if (s) schranke(d);
 }
+/* Dieselbe Diskette fuer beide Buchstaben: COPY A:X B:X fragt die Quelle nur ab, leert das Ziel und oeffnet erst dann die Quelle. Gemerkt wird darum,
+ * welche Eintraege ein Programm ueber einen Buchstaben abgefragt, aber nicht gelesen hat; ueber den anderen leert es sie nicht (3Ch, 16h: 32). Nach einer
+ * Ablehnung (nein) hebt die naechste Abfrage ueber den anderen Buchstaben das auf */
+void fat_sah(int d, const DENT *t, int such)      /* abgefragt; such: durch 4Eh, 4Fh, nur der letzte Treffer zaehlt, t 0: Suche zu Ende */
+{
+    u32 i; u16 psp; if (d > 1 || !fat_einlw()) return; psp = dos_psp();
+    for (i = 0; i < NSAH; i++) if (sah[i].da && sah[i].psp == psp) {
+        if (sah[i].d == d ? such && sah[i].such || t && sah[i].lba == t->lba && sah[i].off == t->off : sah[i].nein && t && sah[i].lba == t->lba && sah[i].off == t->off) sah[i].da = 0;
+    }
+    if (!t || !t->lba) return; i = nsah++ % NSAH; sah[i].da = 1; sah[i].nein = 0; sah[i].such = (u8)such; sah[i].d = (u8)d; sah[i].psp = psp; sah[i].lba = t->lba; sah[i].off = t->off;
+}
+static int selbst(int d, u32 lba, u16 off)
+{
+    u32 i; if (d > 1 || !zwilling) return 0;
+    for (i = 0; i < NSAH; i++) if (sah[i].da && sah[i].d != d && sah[i].lba == lba && sah[i].off == off && sah[i].psp == dos_psp()) { sah[i].nein = 1; return 1; }
+    return 0;
+}
 static SFT *offen(int d, u32 lba, u16 off, SFT *ausser)
 {
-    int i; for (i = 0; i < MAXSFT; i++) if (&sft[i] != ausser && sft[i].ref && !sft[i].art && sft[i].drv == d && sft[i].lba == lba && sft[i].off == off && sft[i].gen == drv[d].gen) return &sft[i];
+    int i; for (i = 0; i < MAXSFT; i++) if (&sft[i] != ausser && sft[i].ref && !sft[i].art && (sft[i].drv == d || zwilling && d < 2 && sft[i].drv == (d ^ 1)) && sft[i].lba == lba && sft[i].off == off && sft[i].gen == drv[sft[i].drv].gen) return &sft[i];
     return 0;
 }
 
@@ -609,25 +728,35 @@ int fat_open(const char *z, SFT *s)
     if ((s->mode & 3) && (t.attr & 1)) return 5;
     fuell(s, z[0] - 'A', &t);
     { SEKT *x = finde(drv[s->drv].bios, drv[s->drv].lba0 + s->lba); s->wart = (u8)(x && x->schmutz); }   /* der Eintrag ist noch nicht geschrieben: scheitert das, gilt auch dieses Handle nicht mehr */
-    if ((o = offen(s->drv, s->lba, s->off, s)) != 0) { s->size = o->size; s->start = o->start; }   /* schon offen: Laenge steht noch nicht auf der Platte */
+    if ((o = offen(s->drv, s->lba, s->off, s)) != 0 && o->drv != s->drv && (s->mode | o->mode) & 3) return 32;   /* dieselbe Datei ueber beide Buchstaben: nur lesen */
+    if (o) { s->size = o->size; s->start = o->start; }   /* schon offen: Laenge steht noch nicht auf der Platte */
     return 0;
 }
 int fat_neu(const char *z, u8 attr, SFT *s, int nurneu)
 {
-    DENT t; u32 cl, pos = 0; const char *n; u8 f[11], *p; int e, d = z[0] - 'A', i;
+    DENT t; u32 cl, pos = 0; const char *n; u8 f[11], *p; int e, d = z[0] - 'A';
     stempel(); if ((e = eltern(z, &cl, &n)) != 0) return e;
     if (!*n) return 5;
-    fat_fcb(n, f); for (i = 0; i < 11; i++) if (f[i] == '?') return 3;
+    fat_fcb(n, f); if (frage(f)) return 3;
     e = fat_next(d, cl, &pos, f, 0x16, &t);
     if (!e) {
         if (nurneu) return 80;
-        if (t.attr & 0x11) return 5;
-        if (offen(d, t.lba, t.off, s)) return 32;
+        if (t.attr & 0x11 || t.attr & 6 & ~attr) return 5;   /* Verstecktes und Systemdateien nur, wer sie so nennt */
+        if (offen(d, t.lba, t.off, s) || selbst(d, t.lba, t.off)) return 32;
         if ((e = eintrag(d, t.lba, t.off, &p)) != 0) return e; pos = t.start;
         setze(p, f, (u8)(attr | 0x20), 0, 0); lies(&t, t.lba, t.off >> 5, p, drv[d].ft);
         if ((e = losen(d, pos)) != 0) return e;
     } else { if (e != 18) return e; if ((e = anlegen(d, cl, f, (u8)(attr | 0x20), 0, &t)) != 0) return e; }
     fuell(s, d, &t); s->neu = 1; return 0;
+}
+/* Name des Datentraegers: n 0 loeschen, sonst setzen; art 1: nur, wenn noch keiner da ist; art 2: nur, wenn einer da ist */
+int fat_name(int d, const u8 *n, int art)
+{
+    DENT t; u8 *p; u32 pos = 0; int e, da; stempel(); if ((e = drv_bereit(d)) != 0) return e;
+    e = fat_next(d, 0, &pos, (const u8 *)"???????????", 8, &t); if (e && e != 18) return e; da = !e;
+    if (da ? art == 1 : !n || art == 2) return da ? 80 : 2;
+    if (!da) e = anlegen(d, 0, n, 8, 0, &t); else if ((e = eintrag(d, t.lba, t.off, &p)) == 0) { if (n) { kcpy(p, n, 11); if (p[0] == 0xE5) p[0] = 5; W(p + 22) = jzeit; W(p + 24) = jdatum; } else p[0] = 0xE5; }
+    return e ? e : fertig(d, 1);
 }
 static int zucl(SFT *s, u32 k, int neu)           /* Cluster Nummer k der Datei nach s->cl */
 {
@@ -637,10 +766,11 @@ static int zucl(SFT *s, u32 k, int neu)           /* Cluster Nummer k der Datei 
         if (!(n = neucl(s->drv, 0, &e))) return e;
         s->start = n; s->lose = 1; s->cl = 0; for (i = 0; i < MAXSFT; i++) if (sft[i].ref && !sft[i].art && sft[i].drv == s->drv && sft[i].lba == s->lba && sft[i].off == s->off) sft[i].start = n;
     }
+    if (s->start < 2 || s->start >= v->ncl + 2) return 31;   /* beschaedigter Eintrag */
     if (!s->cl || k < s->cli) { s->cl = s->start; s->cli = 0; }
     while (s->cli < k) {
         n = fatget(s->drv, s->cl, &e); if (e) return e;
-        if (n < 2 || n >= v->ncl + 2) { if (!neu) return 38; if (!(n = neucl(s->drv, s->cl, &e)) || (e = haenge(s->drv, s->cl, n, s->lose, 0)) != 0) return e; }
+        if (n < 2 || n >= v->ncl + 2) { if (!neu) return 38; if (n < 2) return 31; if (!(n = neucl(s->drv, s->cl, &e)) || (e = haenge(s->drv, s->cl, n, s->lose, 0)) != 0) return e; }
         s->cl = n; s->cli++;
     }
     return 0;
@@ -650,7 +780,7 @@ int fat_read(SFT *s, u8 *b, u32 n, u32 *got)
     DRV *v = &drv[s->drv]; u32 bpc, o, k; u8 *p; int e = drv_bereit(s->drv);
     *got = 0; if (e) return e; if (s->gen != v->gen) return 34; if (s->neu == 3) return 29;
     bpc = v->spc << 9;
-    if (s->pos >= s->size) return 0;
+    if (s->pos >= s->size) return 0; if (s->drv < 2) for (k = 0; k < NSAH; k++) if (sah[k].d == s->drv && sah[k].lba == s->lba && sah[k].off == s->off) sah[k].da = 0;   /* das Programm hat den Inhalt */
     if (n > s->size - s->pos) n = s->size - s->pos;
     while (n) {
         if ((e = zucl(s, s->pos / bpc, 0)) != 0) return e == 38 ? 0 : e;
@@ -682,12 +812,12 @@ static int laenge(SFT *s, u32 start, u32 size)    /* Anfang und Laenge in den Ei
     if ((e = eintrag(s->drv, s->lba, s->off, &p)) != 0) return e; for (i = 0; i < MAXSFT; i++) if (sft[i].drv == s->drv && sft[i].lba == s->lba && sft[i].off == s->off) sft[i].lose = 0;
     D(p + 28) = size; W(p + 26) = (u16)start; if (f32) W(p + 20) = (u16)(start >> 16); return 0;
 }
-static int daten(SFT *s, u32 sek, u32 n, const void *b)   /* Daten am Zwischenspeicher vorbei; bei endgueltigem Fehler alles andere noch sichern */
+static int daten(SFT *s, u32 sek, u32 n, const void *b)   /* Daten am Zwischenspeicher vorbei. Ein Fehler betrifft nur diese Datei: FAT und Verzeichnisse bleiben gueltig */
 {
     DRV *v = &drv[s->drv]; int e; if (!v->nassd || v->ab + 1 < v->nassd) v->nassd = v->ab + 1; gemerkt(s->drv);
     if ((e = bios_rw(v->bios, v->lba0 + sek, n, (void *)b, 1)) == 0) return 0;
     for (e = fehl(e); n--; ) { SEKT *x = finde(v->bios, v->lba0 + sek + n); if (x && !x->schmutz) x->da = 0; }
-    if (endlich(s->drv, e)) { alles(s->drv); if (!v->nurles) defekt(s->drv, e); } return e;
+    s->lang = 1; return e;
 }
 static int schreib(SFT *s, const u8 *b, u32 n, u32 *got)
 {
@@ -730,12 +860,20 @@ int fat_write(SFT *s, const u8 *b, u32 n, u32 *got)
     if (e != 34) for (i = 0; i < MAXSFT; i++) { x = &sft[i]; if (x != s && x->ref && !x->art && x->drv == s->drv && x->lba == s->lba && x->off == s->off && x->gen == s->gen) { x->size = s->size; x->start = s->start; if (!n) x->cl = 0; } }
     return e;
 }
+static int kappen(SFT *s, u32 *c)                 /* nach einem Datenfehler: Cluster hinter dem Dateiende abtrennen; *c gibt der Aufrufer frei, wenn der Eintrag steht */
+{
+    u32 k = s->start; int e = 0, i; *c = 0; if (!k) return 0;
+    if (s->size) { if ((e = zucl(s, (s->size - 1) / (drv[s->drv].spc << 9), 0)) != 0) return e; k = fatget(s->drv, s->cl, &e); if (e || k < 2 || k >= drv[s->drv].ncl + 2) return e; schranke(s->drv); if ((e = fatset(s->drv, s->cl, 0x0FFFFFFFUL)) != 0) return e; }
+    for (i = 0; i < MAXSFT; i++) if (sft[i].ref && !sft[i].art && sft[i].drv == s->drv && sft[i].lba == s->lba && sft[i].off == s->off) { if (!s->size) sft[i].start = 0; sft[i].cl = 0; }
+    *c = k; return 0;
+}
 int fat_close(SFT *s)                             /* Laenge und Start eintragen */
 {
-    u8 *p; int e;
+    u8 *p; int e; u32 c = 0;
     if (!s->neu) return 0; stempel();
     if ((e = drv_bereit(s->drv)) != 0) return e; if (s->gen != drv[s->drv].gen) { s->neu = 0; return 34; }
-    if (s->neu == 3) return 29; if ((e = laenge(s, s->start, s->size)) != 0 || (e = eintrag(s->drv, s->lba, s->off, &p)) != 0) return e;
+    if (s->neu == 3) return 29; if (s->lang) { s->lang = 0; kappen(s, &c); }
+    if ((e = laenge(s, s->start, s->size)) != 0 || (e = losen(s->drv, c)) != 0 || (e = eintrag(s->drv, s->lba, s->off, &p)) != 0) return e;
     if (s->neu == 2) { W(p + 22) = s->zeit; W(p + 24) = s->datum; } else { W(p + 22) = jzeit; W(p + 24) = jdatum; p[11] |= 0x20; }
     if ((e = fertig(s->drv, 1)) == 0) { s->neu = 0; s->wart = 1; } return e;
 }
@@ -757,8 +895,8 @@ int fat_attr(const char *z, int neu)              /* neu < 0: lesen; Ergebnis At
 {
     DENT t; u8 *p; int e = fat_such(z, &t);
     if (e) return -e;
-    if (neu < 0) return t.attr;
-    if (!z[3] || neu & 0xD8) return -5;
+    if (neu < 0) { fat_sah(z[0] - 'A', &t, 0); return t.attr; }
+    if (!z[3] || neu & 0xC8 || neu & 0x10 && !(t.attr & 0x10)) return -5;
     if ((e = eintrag(z[0] - 'A', t.lba, t.off, &p)) != 0) return -e;
     p[11] = (u8)((p[11] & 0x18) | (neu & 0x27)); neu = p[11]; e = fertig(z[0] - 'A', 1); return e ? -e : neu;
 }
@@ -768,27 +906,29 @@ int fat_ren(const char *a, const char *b)
     if (a[0] != b[0]) return 17;
     if ((e = fat_such(a, &t)) != 0) return e;
     if (!a[3]) return 5;
-    e = fat_such(b, &u); if (!e && !(u.lba == t.lba && u.off == t.off)) return 5; if (e && e != 2) return e;
+    if (t.attr & 0x10) { const char *c = drv[d].cwd; for (e = 3; a[e] && a[e] == *c; e++) c++; if (!a[e] && (!*c || *c == '\\')) return 16; }   /* der aktuelle Ordner liegt darin */
+    if ((e = fat_such(b, &u)) != 2) return e ? e : 5;
     if ((e = eltern(a, &ca, &n)) != 0 || (e = eltern(b, &cb, &n)) != 0) return e;
     if (ca != cb && t.attr & 0x10) return 5;      /* Ordner nur umbenennen */
     fat_fcb(n, f);
-    if (ca == cb) { lnweg(d, ca, t.lba, t.off); namneu(d, cb, f, t.lba); namweg(d, ca, t.name, t.lba); if ((e = eintrag(d, t.lba, t.off, &p)) != 0) return e; kcpy(p, f, 11); if (p[0] == 0xE5) p[0] = 5; return fertig(d, 1); }
+    if (ca == cb) { lnweg(d, ca, t.lba, t.off); namneu(d, cb, f, t.lba); namweg(d, ca, t.name, t.lba); if ((e = eintrag(d, t.lba, t.off, &p)) != 0) return e; kcpy(p, f, 11); if (p[0] == 0xE5) p[0] = 5; for (e = 0; e < MAXSFT; e++) if (sft[e].ref && !sft[e].art && sft[e].drv == d && sft[e].lba == t.lba && sft[e].off == t.off) kcpy(sft[e].name, f, 11); return fertig(d, 1); }
     /* anderer Ordner: erst der neue Eintrag. Laesst er sich nicht schreiben, bleibt der alte */
     if (!(p = hole(d, t.lba, 1, &e))) return e; kcpy(alt, p + t.off, 32); if ((e = anlegen(d, cb, f, alt[11], 0, &u)) != 0) return e;
     if ((e = eintrag(d, u.lba, u.off, &p)) != 0) return e; kcpy(p + 11, alt + 11, 21); schranke(d); lnweg(d, ca, t.lba, t.off);
     if ((e = eintrag(d, t.lba, t.off, &p)) != 0) return e; p[0] = 0xE5; namweg(d, ca, t.name, t.lba); e = fertig(d, 1);
-    if (!e || !drv[d].nurles) while ((o = offen(d, t.lba, t.off, 0)) != 0) { o->lba = u.lba; o->off = u.off; }   /* offen: der Eintrag ist umgezogen */
+    if (!e || !drv[d].nurles) while ((o = offen(d, t.lba, t.off, 0)) != 0) { o->lba = u.lba; o->off = u.off; kcpy(o->name, f, 11); }   /* offen: der Eintrag ist umgezogen */
     return e;
 }
 int fat_mk(const char *z)
 {
     DENT t; u32 cl, c, k; const char *n; u8 f[11], *p; int e, d = z[0] - 'A'; DRV *v = &drv[d];
     stempel(); if (!(e = fat_such(z, &t))) return 5; if (e != 2) return e;
+    if (kslen(z) > 66) return 3;                  /* laengere kann CHDIR nicht betreten */
     if ((e = eltern(z, &cl, &n)) != 0) return e;
-    fat_fcb(n, f); for (k = 0; k < 11; k++) if (f[k] == '?') return 3;
+    fat_fcb(n, f); if (frage(f)) return 3;
     if (!(c = neucl(d, 0, &e))) return e == 39 ? 5 : e;
     for (k = 0; k < v->spc; k++) {
-        if (!(p = heb(d, clsek(v, c) + k, 1, 1, 0, &e))) return e;
+        if (!(p = heb(d, clsek(v, c) + k, 1, 1, 0, &e))) { losen(d, c); return e; }
         kset(p, 0, 512);
         if (!k) { setze(p, (const u8 *)".          ", 0x10, c, 0); setze(p + 32, (const u8 *)"..         ", 0x10, cl, 0); }
     }
@@ -797,10 +937,11 @@ int fat_mk(const char *z)
 }
 int fat_rm(const char *z)
 {
-    DENT t, u; u32 pos = 2, cl; const char *n; int e = fat_such(z, &t), d = z[0] - 'A', i;
+    DENT t, u; u32 pos = 0, cl; const char *n; int e = fat_such(z, &t), d = z[0] - 'A', i;
     if (e) return e == 2 ? 3 : e;
     if (!(t.attr & 0x10)) return 3; if (!z[3]) return 16;
     for (i = 0; drv[d].cwd[i] && drv[d].cwd[i] == z[3 + i]; i++) ; if (!drv[d].cwd[i] && !z[3 + i]) return 16;
-    if ((e = fat_next(d, t.start, &pos, (const u8 *)"???????????", 0x16, &u)) != 18) return e ? e : 5;
+    do e = fat_next(d, t.start, &pos, (const u8 *)"???????????", 0x16, &u); while (!e && (!kcmp(u.name, ".          ", 11) || !kcmp(u.name, "..         ", 11)));
+    if (e != 18) return e ? e : 5;
     eltern(z, &cl, &n); return weg(d, cl, &t);
 }

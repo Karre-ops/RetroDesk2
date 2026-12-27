@@ -6,7 +6,8 @@
  * Ring fuer den Mischer RDMIX (strm: auto-init ab DSP 2.00, Stereo ab Pro, 16 Bit ab SB16 ueber den hohen DMA-Kanal). Ohne FM-Chip
  * gehen Pieptoene und Noten ueber den Lautsprecher. Lautsprecher und Covox spielen Samples ueber den Zeitgeber: PIT-Kanal 0 laeuft
  * mit der Abtastrate, der Interrupt gibt ein Byte aus (Lautsprecher: Pulsbreite ueber Kanal 2 im Modus 0, Covox: Byte an den
- * Druckerport) und ruft den Kern-Takt (145,6 Hz) im alten Rhythmus weiter. Covox: init(param) Bits 0-1 LPT-Nummer - 1;
+ * Druckerport) und ruft den Kern-Takt (145,6 Hz) im alten Rhythmus weiter. Der erste Block misst, wie lange ein Interrupt auf diesem
+ * Rechner dauert: ist er fuer die Rate zu langsam, klingt nur jeder 2., 4. oder 8. Abtastwert (gleiche Laenge und Tonhoehe). Covox: init(param) Bits 0-1 LPT-Nummer - 1;
  * Pieptoene und Noten ueber den Lautsprecher. SB init(param): Bits 0-3 Port (2..8 = 220h..280h),
  * 4-7 IRQ, 8-10 DMA+1, 11-13 hoher DMA (H5..H7) - 3; 0 = Vorgabe A220 I5 D1 (H5 auf SB16). Bit 15 (alle Treiber): nur FM-Chip neu setzen (nach Musik). */
 #include <conio.h>
@@ -37,7 +38,7 @@ static void spk(WORD f)
 /* Samples ueber den Zeitgeber (Kanal 0 mit der Abtastrate, Kern-Takt weiter im alten Rhythmus) */
 static void (__interrupt __far *alt8)(void);
 static void (RDAPI *weiter)(void);
-static const BYTE FAR * volatile tp; static volatile WORD tn; static WORD tdiv, tacc; static volatile BYTE takt;
+static const BYTE FAR * volatile tp; static volatile WORD tn; static WORD tdiv, tacc, tstep; static volatile BYTE takt;   /* tstep: nur jeder n-te Abtastwert (langsamer Rechner) */
 #ifdef SPK
 static BYTE skal[256];                            /* Sample -> Zaehlwert fuer Kanal 2 (Pulsbreite) */
 #define AUSGABE(v) outp(0x42, skal[v])
@@ -64,27 +65,43 @@ static void tstop(void)                           /* gesperrt: Kern-Takt wieder 
 static void __interrupt __far tirq(void)
 {
     if (tn) {
-        AUSGABE(*tp); tp++;
+        AUSGABE(*tp); tp += tstep;
         if (!--tn) { if (weiter) weiter(); if (!tn) tstop(); }   /* RDSND: naechster Block oder Ende */
     }
     tacc += tdiv;
     if (tacc < tdiv) alt8();                      /* 65536 = ein Kern-Takt vergangen: Kern (sendet EOI) */
     else outp(0x20, 0x20);
 }
+static WORD lese(void) { WORD l; outp(0x43, 0); l = inp(0x40); return l | ((WORD)inp(0x40) << 8); }
+static WORD dauer(void)                           /* Zeitgeberschritte je Abtastwert auf diesem Rechner, mit Luft (gesperrt) */
+{
+    WORD i, j, a, z, best = 0x1FFF; static const BYTE leer = 0x80;
+    for (i = 0; i < 3; i++) {                     /* kleinster von drei Werten: Emulatoren geben den Prozessor zwischendurch ab */
+        a = lese();
+        for (j = 0; j < 8; j++) { tn = 9; tstep = 0; tp = &leer; tdiv = 0; tacc = 1; tirq(); }
+        z = (WORD)((a - lese()) & 0x1FFF);
+        if (z < best) best = z;
+    }
+    tn = 0;
+    return (WORD)((best >> 4) + (best >> 5));     /* 8 Aufrufe, Modus 3 zaehlt in Zweierschritten; ein Drittel der Zeit bleibt frei */
+}
 static WORD RDEXPORT d_pcm(const BYTE FAR *b, WORD n, WORD rate, void (RDAPI *f)(void))
 {
     WORD d;
     if (!n || rate < 4000 || rate > 22050) return RD_ERR_HANDLE;
     weiter = f;
-    if (takt && *(void (__interrupt __far * __far *)(void))MK_FP(0, 8 * 4) == tirq) { tp = b; tn = n; return 0; }   /* Folgeblock (aus dem Interrupt): Rate bleibt */
+    if (takt && *(void (__interrupt __far * __far *)(void))MK_FP(0, 8 * 4) == tirq) { tp = b; tn = n / tstep; if (!tn) tn = 1; return 0; }   /* Folgeblock (aus dem Interrupt): Rate bleibt */
     takt = 0;                                     /* nach RunDos ausgehaengt: neu einhaengen */
-    d = teil(rate); tdiv = d << 3; tacc = 0;      /* 65536 / 8 = 8192 Zaehler je Kern-Interrupt */
+    { WORD m = dauer(), s = 1;
+      while ((d = teil(rate / s)) < m) { s <<= 1; if (rate / s < 2000) return RD_ERR_NOTSUP; }   /* sonst kaeme kein Programm mehr an die Reihe */
+      tstep = s; }
+    tdiv = d << 3; tacc = 0;                      /* 65536 / 8 = 8192 Zaehler je Kern-Interrupt */
 #ifdef SPK
     { WORD i, m = d - 2 < 254 ? d - 2 : 254;
       for (i = 0; i < 256; i++) skal[i] = (BYTE)(1 + ((i * m) >> 8)); }   /* 255 * 254 passt in WORD */
     outp(0x43, 0x90); outp(0x42, 1); outp(0x61, inp(0x61) | 3);   /* Kanal 2: Modus 0, nur Low-Byte */
 #endif
-    tp = b; tn = n;
+    tp = b; tn = n / tstep; if (!tn) tn = 1;
     alt8 = *(void (__interrupt __far * __far *)(void))MK_FP(0, 8 * 4);
     *(void (__interrupt __far * __far *)(void))MK_FP(0, 8 * 4) = tirq;
     takt = 1; pit(d);
@@ -218,9 +235,13 @@ static WORD dspreset(void)
     for (i = 0; i < 100; i++) if (dspr() == 0xAA) return 1;
     return 0;
 }
+static BYTE isr(WORD p) { outp(p, 0x0B); return (BYTE)inp(p); }
 static void __interrupt __far sbirq(void)
 {
+    if (irq == 7 && !(isr(0x20) & 0x80)) return;  /* Stoerimpuls: kein Interrupt der Karte, kein EOI */
+    if (irq == 15 && !(isr(0xA0) & 0x80)) { outp(0x20, 0x20); return; }
     if (sfmt & SF_16BIT) inp(sp + 0x0F); else inp(sp + 0x0E);   /* 16- oder 8-Bit-DMA-Interrupt quittieren */
+    if (!halbe && !weiter && !altmask) { altvec(); return; }   /* wir warten auf nichts, und die Leitung war schon in Gebrauch */
     if (irq >= 8) outp(0xA0, 0x20);
     outp(0x20, 0x20);
     if (halbe) {                                  /* Ring: Haelfte shf ist gespielt */
@@ -308,6 +329,29 @@ static void RDEXPORT d_vol(WORD art, WORD w)      /* art 1 PCM, 2 Gesamt, w 0..1
     if (dver >= 0x400) { v = (BYTE)((w >> 2) << 3); mix((BYTE)(art == 1 ? 0x32 : 0x30), v); mix((BYTE)(art == 1 ? 0x33 : 0x31), v); }
     else if (dver >= 0x300) { v = (BYTE)(w >> 3); mix((BYTE)(art == 1 ? 0x04 : 0x22), (BYTE)((v << 4) | v)); }
 }
+static WORD at(void);                             /* ab 286: zweiter Interrupt-Controller da (auf dem XT ist A0h die NMI-Sperre) */
+#pragma aux at = "pushf" "xor ax, ax" "push ax" "popf" "pushf" "pop ax" "popf" "and ax, 0F000h" "xor ax, 0F000h" value [ax]
+static WORD irr(BYTE zwei) { WORD v; outp(0x20, 0x0A); v = (WORD)inp(0x20); if (zwei) { outp(0xA0, 0x0A); v |= (WORD)inp(0xA0) << 8; } return v; }
+/* Leitung der Karte (sp, zurueckgesetzt): Befehl F2h loest den Interrupt aus, abgelesen wird er am Interrupt-Controller, auch wenn die
+   Leitung gesperrt ist. soll: eingestellte Leitung, gilt, wenn auch sie anspricht. 0 = nichts zu sehen. Interrupts gesperrt aufrufen. */
+static WORD leitung(WORD soll)
+{
+    BYTE zwei = (BYTE)(at() != 0); WORD m = zwei ? 0x0EA8 : 0xAC, a, v, n = 0, i;   /* IRQ 3 5 7 9 10 11, auf dem XT 2 3 5 7 */
+    if (soll == 2 && zwei) soll = 9;
+    a = irr(zwei); dspw(0xF2);
+    for (i = 0; i < 1000 && !(n & (1 << soll)); i++) n |= irr(zwei) & ~a & m;
+    inp(sp + 0x0E);
+    if (!n || (n & (1 << soll))) return n ? soll : 0;
+    v = irr(zwei);                                /* eine andere: sie muss mit der Bestaetigung verschwinden und mit F2h wiederkommen, sonst war es ein fremdes Geraet */
+    if (n & ~v) {
+        n &= ~v; dspw(0xF2);
+        for (v = 0, i = 0; i < 1000 && (v & n) != n; i++) v |= irr(zwei);
+        inp(sp + 0x0E); n &= v;
+    } else n &= inp(0x21) | (zwei ? (WORD)inp(0xA1) << 8 : 0);   /* QEMU haelt die Anforderung fest: dann nur eine gesperrte Leitung, eine offene gehoert schon jemandem */
+    if (!n) return 0;
+    for (i = 0; !(n & 1); i++) n >>= 1;
+    return n == 1 ? i : 0;                        /* zwei neue zugleich: nicht zu entscheiden */
+}
 static WORD RDEXPORT d_init(WORD p)
 {
     void (__interrupt __far * __far *iv)(void); WORD pic, v;
@@ -317,6 +361,9 @@ static WORD RDEXPORT d_init(WORD p)
     if (p & 0x700) dma = ((p >> 8) & 7) - 1;
     if (p & 0x3800) hdma = ((p >> 11) & 7) + 3;   /* H5..H7 (+1 kodiert wie D) */
     if (dma > 3 || irq < 2 || irq > 15 || !dspreset()) return RD_ERR_NOTFOUND;
+    v = leitung(irq);
+    if (v) irq = v;
+    else if (!(inp(irq < 8 ? 0x21 : 0xA1) & (1 << (irq & 7)))) return RD_ERR_NOTFOUND;   /* nichts zu sehen, und die Leitung gehoert schon jemandem */
     dspw(0xE1); v = dspr(); dver = (v << 8) | (dspr() & 0xFF);
     if (v == 0xFFFF) dver = 0x100;
     caps = SC_PCM;
@@ -338,6 +385,7 @@ static WORD RDEXPORT d_init(WORD p)
 static void RDEXPORT d_done(void)
 {
     WORD pic = irq < 8 ? 0x21 : 0xA1;
+    if (!an) return;
     d_pcmstop();
     if (fm) { still(); if (opl3) oplp(0x38A, 5, 0); } else spk(0);
     outp(pic, inp(pic) | altmask); *(void (__interrupt __far * __far *)(void))MK_FP(0, vec * 4) = altvec;
@@ -377,8 +425,8 @@ FARPROC RDEXPORT DrvTab(void) { return (FARPROC)(void FAR *)&tab; }
 static WORD RDEXPORT d_pruefe(char FAR *t, WORD n) { if (n) *t = 0; return da() ? 0 : RD_ERR_NOTFOUND; }   /* Zeitgeber: still */
 HWB(HB_KLANG, HE_SICHER, 0, "AdLib (OPL2)", "System", "Sound", "ADLIB", d_pruefe, HV_KEINE, 0, 0)
 #elif defined(SB)
-/* (an steht oben) Wert fuer SB=: Port aus BLASTER= oder 220h/240h (DSP-Ruecksetzen ist still), IRQ/DMA aus BLASTER=, sonst 5/1 (zu klaeren:
-   ohne BLASTER= nicht geprueft). Laeuft der Treiber schon, nur die laufenden Werte (nichts an der Karte anfassen). */
+/* (an steht oben) Wert fuer SB=: Port aus BLASTER= oder 220h/240h (DSP-Ruecksetzen ist still), IRQ und DMA aus BLASTER=, sonst 5/1;
+   die Leitung nennt die Karte selbst (leitung). Laeuft der Treiber schon, nur die laufenden Werte (nichts an der Karte anfassen). */
 static char FAR *zt(char FAR *t, char c, WORD v, WORD b)
 {
     char z[5]; int i = 0;
@@ -401,6 +449,7 @@ static WORD RDEXPORT d_pruefe(char FAR *t, WORD n)
             while (*e == ' ') e++;
         }
         sp = a; if (!a || !dspreset()) { sp = 0x220; if (!dspreset()) { sp = 0x240; if (!dspreset()) { sp = ns; return RD_ERR_NOTFOUND; } } }
+        { WORD l; _disable(); l = leitung(i); _enable(); if (l) i = l; }   /* Karte selbst fragen statt raten */
         a = sp; sp = ns;
     } else { a = sp; i = irq; d = dma; h = hdma; }
     if (n < 16) { if (n) *t = 0; return 0; }

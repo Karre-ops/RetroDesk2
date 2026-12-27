@@ -13,6 +13,9 @@ TEXTE
   10 "Zieldiskette ist schreibgeschÅtzt."
   11 "Fertig, Diskette kopiert."
   12 "RDDISK.MOD fehlt."
+  13 "Das ist nicht die Quelldiskette.\nQuelldiskette einlegen."
+  14 "Das ist nicht die Zieldiskette.\nZieldiskette einlegen. Ihr Inhalt wird Åberschrieben."
+  15 "Diese Diskette gleicht der Quelldiskette.\nTrotzdem beschreiben?"
 ENDE
 DIALOG 10 "Diskette kopieren" 0 0 220 118
   GROUP    "Laufwerke"   -1   8   4 204 36
@@ -39,6 +42,9 @@ TEXTE
   10 "Target disk is write-protected."
   11 "Done, disk copied."
   12 "RDDISK.MOD is missing."
+  13 "This is not the source disk.\nInsert the source disk."
+  14 "This is not the target disk.\nInsert the target disk. Its contents will be overwritten."
+  15 "This disk is identical to the source disk.\nWrite to it anyway?"
 ENDE
 DIALOG 10 "Copy disk" 0 0 220 118
   GROUP    "Drives"      -1   8   4 204 36

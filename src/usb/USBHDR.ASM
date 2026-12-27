@@ -7,7 +7,7 @@ DGROUP group _TEXT, CONST, CONST2, _DATA, _BSS, BSSE, U_TEXT, U_END, O_TEXT, O_E
 _TEXT segment para public use16 'CODE'
 assume cs:DGROUP, ds:DGROUP
 public _kopf, _anzahl, _rhp, _gdtr, _gdt, _alt2f, _treiberseg, _lwneu
-extrn _dos_anfrage:near, _api2f:near
+extrn _dos_anfrage:near, _api2f:near, _erstlw:byte, _nein:byte
 
 _kopf   dd -1                   ; naechster Treiber
         dw 0802h                ; Block, Open/Close/Removable (0800h), 32-Bit-Sektoren (0002h)
@@ -23,6 +23,7 @@ _alt2f  dd 0
 _lwneu  db 0                    ; /L:x: Laufwerke nach dem CONFIG.SYS verschieben (bei INT 2Fh AX=AE00h)
 belegt  db 0                    ; Treiber laeuft (eigener Stapel belegt)
 weiter  db 0                    ; danach an den alten INT-2Fh-Haken
+cpuok   db 0                    ; 386 erkannt (erster Aufruf, INIT)
 align 8
 _gdt    dq 0
         dw 0FFFFh, 0, 9200h, 008Fh     ; 08h Daten, Basis 0, Grenze 4 GB
@@ -35,7 +36,75 @@ strat proc far
     ret
 strat endp
 
+; Bis zur Erkennung des Prozessors nur 8086-Befehle: der Treiber kann auch auf einem 8088 oder 286 in der CONFIG.SYS stehen.
+.8086
 intr proc far
+    cmp  byte ptr cs:cpuok, 0
+    je   pruef
+    cmp  byte ptr cs:belegt, 0
+    je   los
+    push bx                         ; der Treiber arbeitet schon (Suche ueber INT 2Fh, Aufruf aus einem Interrupt): "nicht bereit"
+    push es
+    les  bx, cs:_rhp
+    mov  word ptr es:[bx+3], 8102h
+    pop  es
+    pop  bx
+    ret
+pruef:
+    push ax
+    push bx
+    push dx
+    push ds
+    push es
+    pushf
+    pop  ax
+    and  ax, 0FFFh                  ; 8088: Bits 12 bis 15 bleiben 1; 286: Bits 12 bis 14 bleiben 0
+    push ax
+    popf
+    pushf
+    pop  ax
+    and  ax, 0F000h
+    cmp  ax, 0F000h
+    je   alt
+    mov  ax, 7000h
+    push ax
+    popf
+    pushf
+    pop  ax
+    test ax, 7000h
+    jz   alt
+    xor  ax, ax                     ; IOPL und NT wieder 0
+    push ax
+    popf
+    sti
+    inc  byte ptr cs:cpuok
+    pop  es
+    pop  ds
+    pop  dx
+    pop  bx
+    pop  ax
+    jmp  short los
+alt:sti
+    push cs
+    pop  ds
+    mov  dx, offset DGROUP:altmsg
+    mov  ah, 9
+    int  21h
+    les  bx, _rhp                   ; keine Einheiten, nichts resident
+    xor  ax, ax
+    mov  es:[bx+13], al
+    mov  es:[bx+14], ax
+    mov  es:[bx+16], cs
+    mov  word ptr es:[bx+3], 100h
+    pop  es
+    pop  ds
+    pop  dx
+    pop  bx
+    pop  ax
+    ret
+altmsg db 'RDUSB: braucht mindestens einen 386, nicht geladen.', 13, 10, '$'
+.386p
+los:
     pushf
     pushad
     push ds
@@ -81,7 +150,22 @@ int2f_ proc far
     mov  byte ptr cs:weiter, 1
     jmp  short i1
 iw: jmp  dword ptr cs:_alt2f
-i1: inc  cs:belegt
+voll:                               ; eine Suche laeuft schon: Kennung wie sonst, alles andere abweisen (D501h: 0 Sticks, D504h, D506h: CX = 0)
+    cmp  al, 1
+    mov  al, 0
+    je   i2v
+    mov  al, 0FFh
+    mov  cx, 0
+    ja   i2v
+    mov  bx, 5552h
+    mov  cx, 0101h
+    mov  dl, cs:_erstlw
+    mov  dh, cs:_nein
+i2v:iret
+i1: cli
+    cmp  byte ptr cs:belegt, 0
+    jne  voll
+    inc  cs:belegt
     sti
     push ds
     push es

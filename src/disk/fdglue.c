@@ -16,7 +16,28 @@ static int platte;
 void Pause(void) { }                              /* FDISK-Rueckfragen im Textmodus: entfallen */
 
 int fg_386;                                        /* RDFDISK: ab 386 FAT32 waehlbar und LBA (PLAN_FS 2) */
-void fg_fat32(int an) { flags.fat32 = an && fg_386; flags.fprmt = TRUE; flags.version = flags.fat32 ? COMP_W95B : COMP_SIX; }
+void fg_fat32(int an) { flags.fat32 = an && fg_386; flags.fprmt = TRUE; }   /* Vorgabe FAT16, bis 2 GB */
+extern int weitere_platten;                        /* pdiskio.c dla_msdos */
+static int weitere(void)                          /* Platten ab 82h mit primaerer FAT-Partition: ihr Buchstabe kommt vor den logischen */
+{
+    union REGPACK r; int p, i, n = 0;
+    for (p = 0x80 + MAX_DISKS; p < 0x88; p++) {
+        memset(&r, 0, sizeof r); r.h.ah = 8; r.h.dl = 0x80; intr(0x13, &r);
+        if ((r.w.flags & INTR_CF) || p - 0x80 >= r.h.dl) break;
+        memset(&r, 0, sizeof r); r.w.ax = 0x0201; r.w.cx = 1; r.w.dx = p; r.w.bx = FP_OFF(sector_buffer); r.w.es = FP_SEG(sector_buffer); intr(0x13, &r);
+        if ((r.w.flags & INTR_CF) || *(unsigned short *)(sector_buffer + 510) != 0xAA55) continue;
+        for (i = 0; i < 4; i++) if (IsRecognizedFatPartition(sector_buffer[0x1C2 + i * 16])) { n++; break; }
+    }
+    return n;
+}
+int fg_sektor0(const FG_TEIL *t, void __far *b)   /* erster Sektor einer Partition der gewaehlten Platte, 0 = ok */
+{
+    Partition_Table *d = &part_table[platte]; unsigned long c, h, s; unsigned i;
+    lba_to_chs(t->start, d, &c, &h, &s);
+    if (Read_Physical_Sectors(0x80 + platte, c, h, s, 1)) return 1;
+    for (i = 0; i < 512; i++) ((unsigned char __far *)b)[i] = sector_buffer[i];
+    return 0;
+}
 int fg_start(void)
 {
     int i;
@@ -30,20 +51,22 @@ int fg_start(void)
     flags.use_extended_int_13 = fg_386;           /* LBA (INT-13h-Erweiterungen) erst ab 386, sonst CHS wie DOS 6 */
     for (i = 0; i < MAX_DISKS; i++) user_defined_chs_settings[i].defined = FALSE;
     Determine_DOS_Version();
-    /* Vorgabe wie DOS 6: nur FAT12/FAT16 (bis 2 GB je Laufwerk). So bleibt die Platte auch fuer MS-DOS 5
+    /* Vorgabe beim Anlegen wie DOS 6: nur FAT12/FAT16 (bis 2 GB je Laufwerk). So bleibt die Platte auch fuer MS-DOS 5
        lesbar (SYS A: nach dem Tausch des Kerns); der FreeDOS-Kern meldet sich als DOS 7.10, das allein
        reicht nicht. Unter dem 386: keine INT-13h-Erweiterungen, Platten ueber 8 GB nur der per CHS
        erreichbare Teil. Ab 386 (PLAN_FS 2, 25.11.2026): LBA, wenn das BIOS es kann (Typen 0Ch/0Eh/0Fh
        hinter 8 GB), und FAT32 auf Wunsch je neuem Laufwerk (fg_fat32). */
-    flags.version = COMP_SIX;
+    flags.version = COMP_W95B;                    /* erkannt werden immer auch FAT32, LBA und die erweiterte 0Fh; angelegt wird FAT16 (flags.fat32) */
     flags.fat32 = FALSE;
     if (flags.use_extended_int_13) Check_For_INT13_Extensions();   /* ab 386: LBA je Platte (41h), sonst bleibt alles CHS */
     Initialize_LBA_Structures();
+    weitere_platten = weitere();
     if ((fg_fehler = Read_Partition_Tables()) != 0) return 0;
     Determine_Drive_Letters();
     return flags.maximum_drive_number >= 0x80 ? flags.maximum_drive_number - 0x7F : 0;   /* hoechste Nummer 80h.. -> Anzahl */
 }
 void fg_platte(int n) { platte = n; flags.drive_number = 0x80 + n; }
+int fg_plattegeaendert(int n) { return part_table[n].usable && part_table[n].part_values_changed; }
 unsigned long fg_plattemb(void) { return part_table[platte].disk_size_mb; }
 unsigned long fg_plattesek(void) { return part_table[platte].disk_size_sect; }
 int fg_geaendert(void) { return flags.partitions_have_changed; }
@@ -67,6 +90,7 @@ int fg_liste(FG_TEIL *t)
         t[n].nr = (unsigned char)i; t[n].typ = (unsigned char)p->num_type; t[n].aktiv = (p->active_status & 0x80) != 0;
         t[n].lw = t[n].art == FG_PRI ? drive_lettering_buffer[platte][i] : 0;
         t[n].dos = (unsigned char)IsRecognizedFatPartition(p->num_type);
+        if (t[n].art == FG_EXT) t[n].dos = (unsigned char)(d->ext_usable != 0);   /* Kette lesbar */
         t[n].start = p->rel_sect; t[n].anzahl = p->num_sect; t[n].mb = p->size_in_MB;
         n++;
     }
@@ -146,6 +170,7 @@ int fg_loeschen(const FG_TEIL *t)
     if (t->art == FG_PRI) return fg_fehler = Delete_Primary_Partition(t->nr);
     if (t->art == FG_LOG) return fg_fehler = Delete_Logical_Drive(t->nr);
     if (t->art != FG_EXT) return fg_fehler = 1;
+    if (Num_Ext_Part(d) > 1) return fg_fehler = 5;   /* der Kern von FDISK loescht immer alle erweiterten */
     for (i = MAX_LOGICAL_DRIVES - 1; i >= 0; i--)
         if (d->log_drive[i].num_type && (e = Delete_Logical_Drive(i)) != 0) return fg_fehler = e;
     return fg_fehler = Delete_Extended_Partition();

@@ -78,6 +78,8 @@ PY
   r=$?
   [ $FALL = zurueck ] && { md5sum -c --quiet obj/fdisk_$FALL.md5 && ! grep -q "RDFDISK: geschrieben" $SER; r=$?; }
   grep -q "Speicher vollstaendig zurueck" $SER || r=1
-  [ $r = 0 ] && { echo "OK $FALL"; ok=$((ok+1)); } || { echo "FEHLER $FALL"; fehler=$((fehler+1)); }
+  [ $r = 0 ] && { echo "ok     $FALL"; ok=$((ok+1)); } || { echo "FEHLER $FALL"; fehler=$((fehler+1)); }
 done
 echo "fdisk.sh: $ok ok, $fehler Fehler"
+python3 test/fdiskhd.py || fehler=$((fehler+1))   # fertige Platten mit FAT32, LBA, 0Fh, Schutz des RD2-Laufwerks, zweite Platte
+[ $fehler = 0 ]

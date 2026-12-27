@@ -30,6 +30,6 @@ sleep 6; Q "sendkey f1"
 ok "HILFE: Start" "Notizblock: F1 startet die Hilfe" 2
 sleep 3; Q "screendump obj/hilfe3.ppm"; Q "sendkey esc"; sleep 1; Q "sendkey esc"; sleep 1; Q "sendkey n"
 wait $QP 2>/dev/null
-for i in 1 2 3; do [ -f obj/hilfe$i.ppm ] && python3 -c "from PIL import Image; Image.open('obj/hilfe$i.ppm').save('obj/hilfe$i.png')"; done
+python3 test/bildvergleich.py obj/hilfe1.ppm test/ref/hilfe1.png obj/hilfe2.ppm test/ref/hilfe2.png obj/hilfe3.ppm test/ref/hilfe3.png || F=1
 [ $F = 0 ] && echo "Hilfe: alles ok"
 exit $F

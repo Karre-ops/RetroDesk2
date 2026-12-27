@@ -4,6 +4,7 @@
 # Testen (Host: FTP-Begruessung Port 2121, IRC 6667, SNTP 1123: Ports unter 1024 braucht root mit 26.10.2026 10:30:00 UTC -> Berlin 11:30:00 Winterzeit), OK.
 # CGA: Seite 1 und 4 im Bild (200 Zeilen). Pruefung: RD2.INI-Werte, INSTALL=-Zeile in CONFIG.SYS, Testzeilen, Bilder.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/rdnet.img; SER=obj/rdnet_com1.txt; SOCK=/tmp/qmon_rdnet.sock; HOSTLOG=obj/rdnet_host.txt
 cat > obj/ae_rdnet.txt <<'AE'
 @echo off
@@ -17,7 +18,7 @@ mcopy -o -i $IMG test/qemu/pkt/NE2000.COM ::/
 printf '[Netz]\r\nNTPPort=1123\r\n[FTP]\r\nPort=2121\r\n' > obj/rdnet_ini0.txt; mcopy -o -i $IMG obj/rdnet_ini0.txt ::/RD2/RD2.INI   # Testports ueber 1024
 mkdir -p obj/rdn/T1; printf 'FILES=20\r\nSHELL=A:\\RD2\\RD2.EXE /P A:\\RD2\\SHELL.EXE\r\n' > obj/rdn/T1/CONFIG.SYS
 mmd -i $IMG ::/T1 2>/dev/null; mcopy -o -i $IMG obj/rdn/T1/CONFIG.SYS ::/T1/
-rm -f $SER $SOCK $HOSTLOG obj/rdnet?_*.ppm
+rm -f $SER $SOCK $HOSTLOG obj/rdnet?_*.ppm obj/rdnet?_*.png
 python3 - > $HOSTLOG 2>&1 <<'PY' &
 import socket, threading, time, struct, datetime
 def ftp():
@@ -79,7 +80,5 @@ ok "Test: FTP-Begruessung" "grep -q 'Test: FTP: 220 RD2-Testserver' <<< \"\$S\""
 ok "Test: IRC erreichbar" "grep -q 'Test: IRC-Server erreichbar' <<< \"\$S\""
 ok "Test: Zeit 26.10.2026 11:30:00 (Berlin, Winterzeit)" "grep -q 'Test: Zeit: 26.10.2026 11:30:0' <<< \"\$S\""
 ok "Speicher zurueck (2 Laeufe)" "[ \$(grep -c 'Speicher vollstaendig zurueck' <<< \"\$S\") -ge 2 ]"
-for f in obj/rdnet?_*.ppm; do [ -f "$f" ] && python3 -c "from PIL import Image; Image.open('$f').save('${f%.ppm}.png')"; done
 # Seite 2: aktuelle Adresse/Lease wechselt, Feld ausgeblendet
-[ -f test/ref/rdnet1_vga.png ] && BV_MASKE="rdnet2:130,320,480,336" python3 test/bildvergleich.py $(for f in obj/rdnet?_*.png; do echo $f test/ref/$(basename $f); done)
-exit 0
+BV_MASKE="rdnet2:130,320,480,336" python3 test/bildvergleich.py $(for b in 1_vga 2_vga 3_vga 4_vga 5_vga 6_cga 7_cga 8_vga; do echo obj/rdnet$b.ppm test/ref/rdnet$b.png; done)

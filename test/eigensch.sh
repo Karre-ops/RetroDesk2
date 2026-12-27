@@ -7,7 +7,7 @@ printf '@echo off\nrem RDEIGEN.MOD RDLISTE.MOD RDSYMB.MOD\nA:\\RD2\\RD2.EXE /NOM
 FMT=720 bash tools/mkdisk.sh $IMG obj/ae_eig.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }   # 360 KB voll (24.11.2026): RD2.INI braucht Platz
 printf '[System]\r\n' > obj/eig_rd2.ini; mcopy -o -i $IMG obj/eig_rd2.ini ::/RD2/RD2.INI   # wie nach dem Setup: Startart landet in RD2.INI
 G=$(mdir -i $IMG ::/AUTOEXEC.BAT | awk '/AUTOEXEC/{print $3}')
-rm -f $SER $S
+rm -f $SER $S obj/eig1.ppm
 timeout 240 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \
   -serial file:$SER -monitor unix:$S,server,nowait >/dev/null 2>&1 &
 QP=$!
@@ -32,5 +32,5 @@ Q "sendkey esc"; sleep 1; Q "sendkey alt-f4"; sleep 2; Q "sendkey alt-spc"; slee
 wait $QP 2>/dev/null
 mtype -i $IMG ::/RD2/RD2.INI | tr -d '\r' | grep -qi '^A:\\AUTOEXEC.BAT=Voll' && echo "ok     RD2.INI [Startart] A:\\AUTOEXEC.BAT=Voll" || { echo "FEHLER RD2.INI ohne Startart"; F=1; }
 mattrib -i $IMG ::/AUTOEXEC.BAT | grep -q "^ *A *R\|R" && echo "ok     AUTOEXEC.BAT ist auf der Diskette schreibgeschuetzt" || { echo "FEHLER Attribut auf Diskette"; mattrib -i $IMG ::/AUTOEXEC.BAT; F=1; }
-[ -f obj/eig1.ppm ] && python3 -c "from PIL import Image; Image.open('obj/eig1.ppm').save('obj/eig1.png')"
+BV_MASKE="eig1:116,196,320,213" python3 test/bildvergleich.py obj/eig1.ppm test/ref/eig1.png || F=1
 [ $F = 0 ] && echo "Eigenschaften: alles ok"; exit $F

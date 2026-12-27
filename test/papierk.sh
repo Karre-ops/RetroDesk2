@@ -3,13 +3,13 @@
 # wieder her. Auf A: (Diskette) wird weiter direkt geloescht. Platte: Kopie von obj/satz_hd.img (test/satz.sh).
 cd "$(dirname "$0")/.."
 IMG=obj/pk.img; HD=obj/pk_hd.img; SER=obj/pk_com1.txt; S=/tmp/qmon_pk.sock; export QMON=$S; F=0
-[ -f obj/satz_hd.img ] || { echo "FEHLER obj/satz_hd.img fehlt (erst test/satz.sh)"; exit 1; }
+. test/gemein.inc; vorher obj/satz_hd.img satz
 cp obj/satz_hd.img $HD
 O=$(python3 -c "import struct;d=open('$HD','rb').read(512);print(struct.unpack('<I',d[454:458])[0]*512)")
 C="-i $HD@@$O"; echo weg > obj/WEG.TXT; mcopy -o $C obj/WEG.TXT ::/; mdeltree $C ::/PAPIERK 2>/dev/null
 printf '@echo off\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\SHELL.EXE\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\PAPIERK.EXE C\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_pk.txt
 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') PAPIERK.EXE" bash tools/mkdisk.sh $IMG obj/ae_pk.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
-rm -f $SER $S; touch $SER
+rm -f $SER $S obj/pk?.ppm; touch $SER
 timeout 140 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -drive file=$HD,format=raw,if=ide,index=0 -boot a \
   -serial file:$SER -monitor unix:$S,server,nowait >/dev/null 2>&1 &
 QP=$!
@@ -29,5 +29,5 @@ ok "PAPIERK: Eintraege 0x00000000" "Liste danach leer"
 sleep 1; Q "sendkey esc"; wait $QP 2>/dev/null
 mdir $C -b ::/WEG.TXT 2>/dev/null | grep -qi "WEG.TXT" && echo "ok     C:\\WEG.TXT wieder da" || { echo "FEHLER WEG.TXT nicht zurueck"; F=1; }
 mdir $C -b ::/PAPIERK/ 2>/dev/null | grep -qi "WEG.TXT\|PAPIERK.LST" && { echo "FEHLER Reste im Papierkorb"; mdir $C ::/PAPIERK; F=1; } || echo "ok     Papierkorb leer"
-for i in 1 2; do [ -f obj/pk$i.ppm ] && python3 -c "from PIL import Image; Image.open('obj/pk$i.ppm').save('obj/pk$i.png')"; done
+python3 test/bildvergleich.py obj/pk1.ppm test/ref/pk1.png obj/pk2.ppm test/ref/pk2.png || F=1
 [ $F = 0 ] && echo "Papierkorb: alles ok"; exit $F

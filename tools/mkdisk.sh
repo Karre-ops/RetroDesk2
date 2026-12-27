@@ -6,6 +6,7 @@
 set -e
 cd "$(dirname "$0")/.."
 IMG=$1; AE=$2; SRC=$(bash tools/bootimg.sh) || exit 1
+[ -z "$KERN32" ] || export FMT=${FMT:-720}   # der DOS-freie Kern kommt nie auf 360 KB: sonst bliebe fuer das, was der Test selbst dazukopiert, kein Platz
 rm -f $IMG
 mformat -C -f ${FMT:-360} -v RD2SYSTEM -i $IMG ::
 python3 - $SRC $IMG <<'PY'
@@ -40,7 +41,7 @@ if [ -z "$NUR" ]; then   # Vorgabe: Systemdateien (S) + alle in AUTOEXEC/SHELL g
   case " $NUR " in *" RDDATEI.EXE "*) NUR="$NUR RDZIEH.MOD";; esac
   case " $NUR " in *" PING.EXE "*) NUR="$NUR PONG.EXE RECHNE.EXE MEMTEST.EXE";; esac
 fi
-for f in out/*.EXE out/*.MOD out/*.DRV out/*.FNT out/*.LNG out/*.BIN out/*.RDB out/*.HLP out/*.COM out/*.KBD out/*.K32; do [ -f "$f" ] || continue; if [ -n "$NUR" ]; then case " $NUR " in *" ${f##*/} "*) ;; *) continue;; esac; fi; [ "${f##*/}" = RD2SETUP.EXE ] && [ -z "$SETUP" ] && continue; [ "${f##*/}" = INSTALL.EXE ] && [ -z "$SETUP" ] && continue; mcopy -i $IMG "$f" ::/RD2/ 2>/dev/null || { [ -z "$FMT" ] || echo "mkdisk: FEHLER ${f##*/} passt nicht auf $IMG" | tee -a obj/mkdisk_fehler.txt >&2; VOLL=1; }; done   # RD2SETUP und INSTALL nur, wenn SETUP=1 (sonst fragt der erste Start; Platz auf der 360-KB-Testdiskette)
+for f in out/*.EXE out/*.MOD out/*.DRV out/*.FNT out/*.LNG out/*.BIN out/*.RDB out/*.HLP out/*.COM out/*.KBD out/*.K32; do [ -f "$f" ] || continue; if [ -n "$NUR" ]; then case " $NUR " in *" ${f##*/} "*) ;; *) continue;; esac; fi; [ "${f##*/}" = RD2SETUP.EXE ] && [ -z "$SETUP" ] && continue; [ "${f##*/}" = INSTALL.EXE ] && [ -z "$SETUP" ] && continue; [ "${f##*/}" = SYSK.FNT ] && [ -z "$SYSK" ] && continue; mcopy -i $IMG "$f" ::/RD2/ 2>/dev/null || { [ -z "$FMT" ] || echo "mkdisk: FEHLER ${f##*/} passt nicht auf $IMG" | tee -a obj/mkdisk_fehler.txt >&2; VOLL=1; }; done   # RD2SETUP und INSTALL nur, wenn SETUP=1 (sonst fragt der erste Start; Platz auf der 360-KB-Testdiskette); SYSK.FNT nur mit SYSK=1: die Bildreferenzen auf 320x200 zeigen SYS8.FNT
 python3 -c "import shutil; shutil.rmtree('$T', True)"
 if [ -n "$VOLL" ] && [ -z "$FMT" ]; then   # FreeDOS-Testkern + COMMAND.COM (131 KB) sind groesser als DOS 5: Testdiskette dann 720 KB
     echo "mkdisk: $IMG passt nicht auf 360 KB, baue sie in 720 KB (echte Systemdiskette mit DOS 5 prueft tools/budget.py)" >&2

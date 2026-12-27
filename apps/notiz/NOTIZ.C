@@ -11,7 +11,7 @@
 #define CM_OEFFNEN   102
 #define CM_UNTER     103
 #define CM_ENDE      109
-static HINST hi; static HWND fe, ed; static HMENU mn; static BYTE test, geaendert, nurlesen;
+static HINST hi; static HWND fe, ed; static HMENU mn; static BYTE test, geaendert, nurlesen, teil;   /* teil: Text nicht vollstaendig geladen */
 static char pfad[80], titel[100];
 
 static WORD slen(LPCSTR s) { WORD n = 0; while (s[n]) n++; return n; }
@@ -33,16 +33,17 @@ static void laden(void)                           /* Datei lesen, Grenzen pruefe
         SetLastError(0); n = FileRead(f, b, 8192);
         if (n == 8192 || LastError()) nurlesen = 1;   /* zu gross (abgeschnitten) oder Lesefehler (Audit 24.11.): nur lesen */
         FileClose(f);
-    }
+    } else if (LastError() != RD_ERR_NOTFOUND) { nurlesen = 1; MsgBox(fe, StrGet(hi, 8), pfad, MB_OK | MB_ERROR); }   /* da, aber nicht zu oeffnen */
     for (i = j = 0; i < n; i++) {                 /* \r weg, Ctrl+Z (Dateiende) beachten, Zeilen und Spalten zaehlen */
         char c = b[i];
-        if (c == 26) break;
+        if (c == 26) { while (i < n && b[i] == 26) i++; if (i < n) nurlesen = 1; break; }   /* Text hinter Strg+Z ginge verloren */
         if (c == '\r') continue;
         if (c == '\n') { z++; s = 0; } else if (++s > SPALTEN) nurlesen = 1;
         b[j++] = c;
     }
     b[j] = 0;
     if (z >= ZEILEN + (j && b[j - 1] != '\n') || j > GRENZE) nurlesen = 1;
+    teil = nurlesen;
     SendMessage(ed, C_SETLIMIT, nurlesen ? 8192 : GRENZE, nurlesen ? 0 : MAKELONG(SPALTEN, ZEILEN));
     SetWindowData(ed, WD_STIL, nurlesen ? GetWindowData(ed, WD_STIL) | ES_READONLY : GetWindowData(ed, WD_STIL) & ~ES_READONLY);
     SendMessage(ed, C_SETTEXT, 0, (DWORD)b);
@@ -53,11 +54,11 @@ static void laden(void)                           /* Datei lesen, Grenzen pruefe
 }
 static BYTE speichern(void)                       /* \n -> \r\n, sicher schreiben (erst .$$$) */
 {
-    HMEM m; char FAR *b; WORD n, i, j; BYTE ok = 0;
+    HMEM m; char FAR *b; WORD n, i, j, g = teil ? 8192 : GRENZE; BYTE ok = 0;
     if (nurlesen) return 0;
-    if (!(m = MemAlloc(2 * GRENZE + 2, MEM_MOVABLE)) || !(b = (char FAR *)MemLock(m))) { if (m) MemFree(m); return 0; }
-    n = (WORD)SendMessage(ed, C_GETTEXT, GRENZE + 1, (DWORD)(b + GRENZE));
-    for (i = j = 0; i < n; i++) { if (b[GRENZE + i] == '\n') b[j++] = '\r'; b[j++] = b[GRENZE + i]; }
+    if (!(m = MemAlloc(2 * g + 2, MEM_MOVABLE)) || !(b = (char FAR *)MemLock(m))) { if (m) MemFree(m); return 0; }
+    n = (WORD)SendMessage(ed, C_GETTEXT, g + 1, (DWORD)(b + g));
+    for (i = j = 0; i < n; i++) { if (b[g + i] == '\n') b[j++] = '\r'; b[j++] = b[g + i]; }
     ok = FileSaveSafe(pfad, b, j) == 0;
     MemUnlock(m); MemFree(m);
     if (ok) { geaendert = 0; kopf(); if (test) DbgPrint("NOTIZ: gespeichert"); }
@@ -76,10 +77,11 @@ static void dialog(BYTE sp)                       /* Oeffnen / Speichern unter *
 {
     FILEDLG d; char p[80];
     scpy(p, pfad, sizeof p);
-    d.groesse = sizeof d; d.flags = sp ? FD_SAVE | FD_ASKOVER : FD_OPEN | FD_MUSTEXIST;
+    d.groesse = sizeof d; d.flags = sp ? teil ? FD_SAVE : FD_SAVE | FD_ASKOVER : FD_OPEN | FD_MUSTEXIST;
     d.titel = StrGet(hi, sp ? 6 : 5); d.filter = StrGet(hi, 7); d.datei = p; d.len = sizeof p;
     if (!sp && !weg()) return;
     if (!FileDialog(fe, &d)) return;
+    if (sp && teil && FileAttr(p, 0, 0) != 0xFFFF) { MsgBox(fe, StrGet(hi, 9), StrGet(hi, 1), MB_OK | MB_WARN); if (test) DbgPrint("NOTIZ: gekuerzt, nicht ersetzt"); return; }
     scpy(pfad, p, sizeof pfad);
     if (sp) { nurlesen = 0; speichern(); kopf(); } else laden();
 }

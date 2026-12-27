@@ -1,0 +1,11 @@
+#!/bin/bash
+# Huelle um den gleichnamigen Emulator (qemu-system-i386, dosbox, dosbox-x, bochs; alles dieselbe Datei): meldet nach $DOSLISTE, welches DOS
+# startet, und gibt dem DOS-freien Kern mindestens 8 MB (er braucht 3), wenn er startet; HUELLE_MB=0 laesst -m, wie es ist.
+n=$(basename "$0"); d=$(cd "$(dirname "$0")" && pwd); IFS=: read -ra p <<< "$PATH"; e=
+for x in "${p[@]}"; do [ "$x" -ef "$d" ] || [ ! -x "$x/$n" ] || { e=$x/$n; break; }; done
+[ -n "$e" ] || { echo "$n nicht gefunden" >&2; exit 127; }
+dos=$(python3 "$d/dosart.py" "$n" "$@"); [ -z "$DOSLISTE" ] || echo "$dos" >> "$DOSLISTE"
+if [[ $dos == RDKERN* ]] && [ "$HUELLE_MB" != 0 ]; then
+  a=(); while [ $# -gt 0 ]; do if [ "$1" = -m ] && [ "$2" -lt 4 ] 2>/dev/null; then a+=(-m 8); shift 2; else a+=("$1"); shift; fi; done; set -- "${a[@]}"
+fi
+exec "$e" "$@"

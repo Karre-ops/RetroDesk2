@@ -2,6 +2,7 @@
 # Audit 24.11. (FPU-Erkennung): 386SX ohne 387 mit gesetztem CR0.EM. EMSET.COM setzt EM, dann startet RD2: es muss
 # "8087 0" melden und normal laufen (ohne Pruefung haengt fninit in INT 7). Gegenprobe ohne EMSET: 8087 1.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; [ -z "$KERN32" ] || ausgelassen "CR0 ist unter RDKERN nur vorgespielt, ohne Koprozessor prueft test/boese.sh (ohnefpu)"
 F=0; SER=obj/fpuem_com1.txt; IMG=obj/fpuem.img
 nasm -f bin -o obj/EMSET.COM test/m512/EMSET.ASM || exit 1
 for em in 1 0; do

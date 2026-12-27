@@ -21,14 +21,14 @@ static BYTE lin[LNMAX + 1];                       /* Zeile beginnt mitten in ein
 static short top, vis, kh, sel = -1;
 static struct { short x0, x1, y; BYTE k; } hr[HRMAX]; static WORD nhr;
 static WORD hist[8], nh, thema;
-static char blk[512]; static WORD bp, bn; static short fh;
+static char blk[512]; static WORD bp, bn; static short fh; static BYTE lf;   /* lf: Lesefehler */
 
 #define RAND 6
 static short zeile(char *b, WORD max)            /* naechste Zeile der Datei ohne CR/LF, -1 am Ende */
 {
     WORD k = 0; char c;
     for (;;) {
-        if (bp >= bn) { bn = FileRead(fh, blk, sizeof blk); bp = 0; if (!bn || bn == 0xFFFF) { bn = 0; return k ? (short)k : -1; } }
+        if (bp >= bn) { bn = FileRead(fh, blk, sizeof blk); bp = 0; if (!bn) { if (LastError()) lf = 1; b[k] = 0; return k && !lf ? (short)k : -1; } }
         c = blk[bp++];
         if (c == '\n') break;
         if (c != '\r' && k < max - 1) b[k++] = c;
@@ -60,7 +60,7 @@ static BOOL laden(WORD n)                         /* Thema n in tx; FALSE: Datei
     char z[200]; short l; BYTE drin = 0, gef = 0; WORD i;
     tn = 0; nlk = 0; titel[0] = 0;
     if ((fh = FileOpen(datei, FO_READ)) < 0) return FALSE;
-    bp = bn = 0;
+    bp = bn = 0; lf = 0;
     while ((l = zeile(z, sizeof z)) >= 0) {
         if (z[0] == '#') continue;
         if (z[0] == '@') {
@@ -73,7 +73,7 @@ static BOOL laden(WORD n)                         /* Thema n in tx; FALSE: Datei
         }
         if (drin) anhaengen(z);
     }
-    FileClose(fh);
+    FileClose(fh); if (lf) return FALSE;
     if (!gef && n) return laden(0);
     thema = n; return TRUE;
 }

@@ -3,6 +3,7 @@
 # 1 VGA: neue Datei, Tippen, Spaltengrenze 60, Strg+S, Esc.  2 VGA+CGA: zu lange Datei nur lesend, Tippen wirkungslos.
 # 3 VGA: Aenderung, Esc -> Rueckfrage, Eingabe = Ja speichert.  4 VGA: 80 Zeilen voll, Eingabe abgewiesen.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/notiz.img; SER=obj/notiz_com1.txt; SOCK=/tmp/qmon_notiz.sock
 cat > obj/ae_notiz.txt <<'AE'
 @echo off
@@ -50,5 +51,4 @@ pr "NEU.TXT: Text, 60 Spalten, Rueckfrage speichert" "$(mtype -i $IMG ::/NEU.TXT
 pr "LANG.TXT unveraendert (nur lesen)" "$(mtype -i $IMG ::/LANG.TXT | md5sum)" "$(md5sum < /tmp/LANG.TXT)"
 pr "VOLL.TXT: 80 Zeilen, Eingabe abgewiesen" "$(mtype -i $IMG ::/VOLL.TXT | md5sum)" "$( (printf 'b'; printf 'a\r\n%.0s' $(seq 79)) | md5sum)"
 [ "$(tr -d '\r' < $SER | grep -c 'nur lesen')" = 2 ] && echo "ok     LANG.TXT zweimal nur lesend geladen" || echo "FEHLER LANG.TXT nicht nur lesend"
-[ -f test/ref/notiz1_vga.png ] && python3 test/bildvergleich.py obj/notiz1_vga.ppm test/ref/notiz1_vga.png obj/notiz2_vga.ppm test/ref/notiz2_vga.png obj/notiz2_cga.ppm test/ref/notiz2_cga.png obj/notiz3_vga.ppm test/ref/notiz3_vga.png obj/notiz4_vga.ppm test/ref/notiz4_vga.png
-exit 0
+python3 test/bildvergleich.py obj/notiz1_vga.ppm test/ref/notiz1_vga.png obj/notiz2_vga.ppm test/ref/notiz2_vga.png obj/notiz2_cga.ppm test/ref/notiz2_cga.png obj/notiz3_vga.ppm test/ref/notiz3_vga.png obj/notiz4_vga.ppm test/ref/notiz4_vga.png

@@ -53,6 +53,7 @@ TEXTE
   39 "FAT32 geht erst ab 129 MB, FAT16 h”chstens bis 2 GB.\nBitte das Laufwerk mit RDFDISK neu anlegen."
   40 "Der Partitionstyp l„sst sich nicht schreiben (BIOS-Status %s)."
   41 "Formatieren wird nach dem Neustart fortgesetzt: Laufwerk %s:"
+  42 "Auf Laufwerk %s: sind noch Dateien ge”ffnet.\nBitte die Programme beenden, die sie benutzen,\ndann noch einmal formatieren."
 ENDE
 SPRACHE EN
 DIALOG 10 "Format" 0 0 200 106
@@ -108,4 +109,5 @@ TEXTE
   39 "FAT32 needs at least 129 MB, FAT16 at most 2 GB.\nPlease recreate the drive with RDFDISK."
   40 "Cannot write the partition type (BIOS status %s)."
   41 "Formatting continues after the restart: drive %s:"
+  42 "Files are still open on drive %s:.\nPlease quit the programs using them,\nthen format again."
 ENDE

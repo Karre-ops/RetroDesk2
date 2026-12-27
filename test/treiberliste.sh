@@ -3,7 +3,7 @@
 # (Klasse H in tools/budget.txt) mit Beschreibung steht darin, mit Datei, Eintrag in RD2.INI und Bedingung; die Liste
 # liegt auf der Treiberdiskette und in TREIBER\ aller Verteilformen. Laeuft ohne Emulator.
 cd "$(dirname "$0")/.."
-F=0; V=out/verteilung
+. test/gemein.inc; frisch verteilung; F=0; V=out/verteilung
 pr() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 python3 - <<'P' || F=1
 import struct
@@ -44,6 +44,7 @@ p('Kennung RDHW und kein Zeiger in jedem Satz', all(v[7] == b'RDHW' and v[8] == 
 p('VGA16 und EGA als Grundtreiber, sonst keiner', {k for k, v in e.items() if v[2] & 1} == {'VGA16.DRV', 'EGA.DRV'})
 p('Bedingungen: VESA braucht VBE, VGA16 VGA, EGA EGA, SB keine', e['VESA.DRV'][6] == 3 and e['VGA16.DRV'][6] == 1 and e['EGA.DRV'][6] == 2 and e['SB.DRV'][6] == 0)
 p('BOCHS: Karte=BOCHS.DRV, ab 386', e['BOCHS.DRV'][4:6] == ('Karte', 'BOCHS.DRV') and e['BOCHS.DRV'][2] & 2)
+p('VESA, VESA800, VESA1024 nur ab 386 (386-Befehle), SVGA16 und MCGA ueberall', all(e[x][2] & 2 for x in ('VESA.DRV', 'VESA800.DRV', 'VESA1024.DRV')) and not e['SVGA16.DRV'][2] & 2 and not e['MCGA.DRV'][2] & 2)
 p('Drucker in [Drucker] Treiber=, von Hand', all(e[x][3:5] == ('Drucker', 'Treiber') and e[x][1] == 3 for x in ('EPSON9.DRV', 'ESCP24.DRV', 'PCL.DRV')))
 exit(f)
 P

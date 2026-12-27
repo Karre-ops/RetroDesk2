@@ -10,6 +10,8 @@ Stand 16.12.2026. Alles 16 Bit (Real Mode), Treiber ab 386.
 
 ## Einrichten
 
+Auf einem 8088 oder 286 meldet sich `RDUSB.SYS` mit einem Hinweis ab, belegt keinen Speicher und kein Laufwerk; DOS startet normal weiter.
+
 1. Ab 386 kopiert `INSTALL.EXE` beide Dateien mit: `RDUSB.SYS` nach `C:\RD2\TREIBER`, `RDUSB.EXE` nach `C:\RD2\PROG`.
    Von Hand: Sie liegen auf Diskette 5 (RD2 32).
 2. In `CONFIG.SYS` eintragen und neu starten:
@@ -81,7 +83,10 @@ trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (
 - **Speicher antwortet nicht:** Nach 5 s gibt der Treiber den Befehl auf und hält den Transfer am Controller an, damit
   verspätete Daten nicht im Puffer des nächsten Befehls landen. Die Wartezeiten eicht er beim Start am BIOS-Takt
   (`/D`-Protokoll: „Zeitfaktor“, auf echten Rechnern 1, in QEMU deutlich mehr).
+  Wechselt das dafür benutzte Bit 4 von Port 61h nie, zählt der Treiber stattdessen seine Abfragen.
 - Überträgt der Speicher weniger Daten als verlangt, gilt das als Fehler.
+- **Unsinnige Angaben eines defekten Speichers:** Eine Paketgröße 0 oder über dem Erlaubten (64, 512 oder 1024 Bytes je nach Tempo) ersetzt der Treiber durch den höchsten erlaubten Wert.
+- **Zugriff während der Suche:** Greift ein residentes Programm aus einem Interrupt auf ein USB-Laufwerk zu, während der Treiber arbeitet, bekommt es „nicht bereit“.
 - Auswerfen, Neusuchen und das Ende von RD2 leeren den Schreibcache des Speichers (wichtig bei USB-Festplatten).
   Bestätigt er das nicht, meldet `RDUSB.EXE` es beim Auswerfen.
 
@@ -147,8 +152,10 @@ Programmierschnittstelle sind dieselben. Nur in QEMU geprüft. Unterschiede:
   Zeitüberschreitungen in Folge meldet der Treiber das Laufwerk bis zur nächsten Suche ab.
 - **Abziehen mitten in einer Übertragung** bemerkt der Treiber nach wenigen Millisekunden, weil er beim Warten den Anschluss am Controller prüft.
   Bis zum 24.12.2026 wartete er an OHCI, EHCI und xHCI bis zur Zeitgrenze (2 oder 5 s): der Controller lässt den Auftrag einfach stehen.
-  Hinter einem Hub sieht er es so nicht; am xHCI dauerte es in QEMU dort weiterhin rund 25 s. `RDUSB.SYS` unter DOS wartet unverändert die Zeitgrenze ab.
+  Hinter einem Hub sieht er es so nicht. Am xHCI wartet er dort eine Zeitgrenze ab, in QEMU rund 5,5 s; bis zum 26.12.2026 waren es rund 25 s, weil er
+  danach noch viermal mit dem fehlenden Gerät sprach. Seitdem fragt er nach einem Fehler zuerst die Hubs, ob der Speicher noch steckt. `RDUSB.SYS` unter DOS wartet unverändert die Zeitgrenze ab.
 - Auswerfen schreibt auch den Stand noch offener Dateien.
+- **Neustart und Ausschalten:** `USB.K32` hält vorher alle Controller an, auch mitten in einer Suche. `RDUSB.SYS` unter DOS tut das nicht.
 
 ## Programmierschnittstelle (INT 2Fh, AH = D5h)
 
@@ -161,6 +168,8 @@ Programmierschnittstelle sind dieselben. Nur in QEMU geprüft. Unterschiede:
 | D505h | BL = 1: DOS kann FAT32, BL = 0: FAT32-Sticks ablehnen (gilt ab der nächsten Suche) | – |
 | D504h | Controllerliste nach ES:DI, je 4 Byte (Typ, Bus, Gerät/Funktion, Ports) | CX = Zahl |
 
+Arbeitet der Treiber gerade (Aufruf aus einem Interrupt), antwortet nur D500h wie sonst. D501h meldet dann 0 Sticks, alle anderen AL = FFh und CX = 0.
+
 Vor D501h und D503h sollte das Programm die DOS-Puffer schreiben (INT 21h AH=0Dh). RDUSB.EXE schickt nach jeder
 Suche die Nachricht `RD2_USB` (MsgRegister) an alle Tasks; die Shell liest dann ihre Laufwerke neu.
 
@@ -171,4 +180,5 @@ Suche die Nachricht `RD2_USB` (MsgRegister) an alle Tasks; die Shell liest dann 
 `test/usbfehler.sh`: abgelehnte Schreibbefehle, defekte Sektoren, Schreibschutz, Schreibcache, V86-Monitor nach dem
 Treiber, Datenträgerwechsel ohne neue Suche, gescheitertes Leeren vor einer Suche, vier Hubs an xHCI ohne und mit HIMEM.
 `test/usblangsam.sh`: langsame und hängende Sticks, auch im Betrieb angesteckt, an allen vier Controllern.
+`test/usbprobe.sh`: stehender Port 61h, unsinnige Paketgrößen, Start auf 8086, 286 und 386 (DOSBox-X), Zugriff während der Suche.
 `test/usbk32.sh`: `USB.K32` am DOS-freien Kern; benutzt die drei anderen mit `KERN32=1` mit. Getestet in QEMU, auf echter Hardware noch nicht abschließend.

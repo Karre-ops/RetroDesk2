@@ -201,6 +201,9 @@ zu klären ist, wie die Bitte aussieht, bevor die Grafik läuft (Textmodus) und 
 - Mit Beschreibung: alle Treiber der Treiberdiskette und VGA16, EGA (Grundtreiber, `HF_GRUND`).
   - Grafik: `pruefe` ist die Erkennung aus `init`, ohne Moduswechsel; der gespeicherte alte Modus bleibt, falls derselbe
     Treiber gerade läuft. BOCHS meldet „Bochs VBE“, `HF_386`.
+    Seit 27.12.2026 sucht BOCHS nur, wenn das PCI-BIOS eine passende Karte nennt (QEMU, VirtualBox, QXL, virtio,
+    VMware): 1CEh/1CFh gehören auf alten Rechnern anderen Karten. Auf einem ISA-Rechner (QEMU `isapc`) hilft
+    `Karte=BOCHS.DRV` von Hand.
   - AdLib: Zeitgeber des OPL (still). SB: Port aus `BLASTER=` oder 220h/240h (Rücksetzen des DSP ist still), Text ist der
     Wert für `SB=`, etwa `A220 I5 D1 H5`. Läuft SB schon, meldet er nur die laufenden Werte und fasst die Karte nicht an.
   - Covox und die drei Druckertreiber: nur von Hand (`HE_HAND`, ohne `pruefe`).
@@ -226,7 +229,7 @@ Grund: Alle Treiber von Diskette zu laden, um sie zu fragen, dauert auf dem XT g
   gelesen. Passt sie, wird er geladen und `pruefe` gerufen (außer bei `HE_HAND`). Die Routine dafür kommt als RD2-Funktion,
   nicht doppelt in Setup und Verwaltung.
 - Heutige Bedingungen: VGA16, VGA4, MCGA `HV_VGA`; EGA, EGA4, EGA200, EGA320, EGAM `HV_EGA`; VESA, VESA800, VESA1024,
-  SVGA16 `HV_VBE`; CGA4, BOCHS, AdLib, SB `HV_KEINE` (BOCHS mit `HF_386`). S3 hat `HV_PCI` mit 5333h. Genaue Chips nennen seit 24.12.2026 die Kennungen (`HWKENN`).
+  SVGA16 `HV_VBE`; CGA4, BOCHS, AdLib, SB `HV_KEINE`. `HF_386` haben BOCHS und seit 27.12.2026 auch VESA, VESA800 und VESA1024 (mit 386-Befehlen übersetzt; RDGDI lädt sie auf kleineren Rechnern auch dann nicht, wenn sie in RD2.INI stehen). S3 hat `HV_PCI` mit 5333h. Genaue Chips nennen seit 24.12.2026 die Kennungen (`HWKENN`).
 - Test `test/treiberliste.sh` (ohne Emulator).
 
 ## H4: Umsetzung (21.12.2026)
@@ -297,8 +300,25 @@ die Makros in `src/drv/HWB.H`, das Muster ist `src/drv/NE2000.C`.
   Interrupts (auch geteilte), ISA-DMA, Wartezeiten und PCI.
 - Der Lader (`TRLADEN`) lädt den Treiber, prüft die Tabelle und übergibt die Dienste vor `init()`. `TRFREI` gibt ihn frei und
   löst Interrupts, die er vergessen hat.
+- Quittiert 1000-mal niemand einen Interrupt, wird die Leitung gesperrt. Eine neue Anmeldung öffnet sie wieder; hat sich ein anderes Programm
+  später davorgehängt, bleibt sie offen.
+- Meldet sich ein Treiber ab, während sich ein anderes Programm dahinter eingehängt hat, bleibt dessen Vektor stehen (27.12.2026). Die
+  Leitung gilt weiter als belegt und wird frei, sobald das Programm geht. Nur am Ende von RD2 wird der alte Vektor in jedem Fall eingesetzt.
 - `RDTREIB.MOD` wird erst mit dem ersten solchen Treiber geladen und bleibt dann bis zum Ende von RD2.
 - Unter RD2V ohne DOS muss später nur `RDTREIB.MOD` ersetzt werden, nicht die Treiber.
+
+### Maustreiber `RDMAUS.COM` (27.12.2026)
+
+- **Interrupt:** erst quittieren, dann den Zeiger zeichnen. In 0Dh bis 12h zeichnet das BIOS, das dauert auf einem 8088 lange; Uhr und
+  Tastatur laufen dabei weiter. Kommt inzwischen neue Bewegung, zeichnet der laufende Durchgang den Zeiger noch einmal. Ausnahme: Bei PS/2-Mäusen über das BIOS (ohne Rad oder mit `/N`)
+  quittiert das BIOS selbst, SeaBIOS in QEMU erst nach dem Zeichnen: Uhr und Tastatur laufen weiter, nachrangige Interrupts (COM, Diskette) warten so lange.
+- **Umstecken (PS/2-Radmaus):** eine neu gesteckte Maus meldet `AAh 00h`. RDMAUS erkennt das nach einer Pause im Datenstrom und stellt Rad und
+  Datenmeldung wieder ein. Meldet sie kein Rad, geht es mit drei Bytes weiter. Mäuse ohne Rad hängen am BIOS und bleiben nach dem Umstecken aus.
+- **Suche an COM:** nur Ports, die sich wie ein UART verhalten und die niemand benutzt (Interrupts an, oder DTR mit Träger). Findet
+  sich keine Maus, stehen Baudrate, Format, Interrupts und Leitungen danach wie vorher. Mit `/S1` bis `/M4` nimmt RDMAUS den Anschluss ohne Prüfung.
+- **Suche nach der Busmaus:** ab dem AT wird an 23Ch bis 23Fh erst gelesen; steht dort nichts, wird nichts geschrieben. Auf XT-Rechnern
+  wird weiter gesucht wie bisher (die Mausanschlüsse mancher Rechner lesen sich leer).
+- Test: `test/rdmaus.sh` (`bios`, `umstecken`, `suche`), Busmaus `test/busmaus.sh`.
 
 ### Erkennen und Zuordnen (`RDGERAT.MOD`)
 

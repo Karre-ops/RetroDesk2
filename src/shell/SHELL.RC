@@ -145,6 +145,9 @@ TEXTE
   48 "ein Netz (Paketreiber)"
   49 "3D-Karte"
   50 "%s wollte resident bleiben.\nRD2 hat es danach wieder entfernt.\n\nKÅnftig allein starten (RD2 beendet sich\nund startet danach neu)?"
+ 51 "%s lÑuft allein:\nRD2 beendet dafÅr alle offenen Programme,\nungespeicherte énderungen gehen verloren.\n\nTrotzdem starten?"
+ 52 "Nicht alles: "
+ 53 "Lesefehler: "
 ENDE
 SPRACHE EN
 MENU 1
@@ -293,6 +296,9 @@ TEXTE
   48 "a network (packet driver)"
   49 "3D card"
   50 "%s wanted to stay resident.\nRD2 removed it afterwards.\n\nRun it alone from now on (RD2 exits\nand restarts afterwards)?"
+ 51 "%s runs alone:\nRD2 closes all open programs for it,\nunsaved changes are lost.\n\nStart anyway?"
+ 52 "Not all: "
+ 53 "Read error: "
 ENDE
 SPRACHE ALLE
 SYMBOL 1 "FLOPPY.ICO"

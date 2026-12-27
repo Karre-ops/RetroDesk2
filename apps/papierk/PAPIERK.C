@@ -26,7 +26,7 @@ static void lesen(void)                           /* PAPIERK.LST -> Tabelle */
         if (k < ZL - 1) e[n * ZL + k++] = c;
     }
     if (k && n < NMAX) { e[n * ZL + k] = 0; n++; }
-    mehr = (BYTE)(n == NMAX);
+    mehr = (BYTE)(n == NMAX || LastError());      /* Lesefehler: Liste unvollstaendig */
     MemUnlock(hm); FileClose(f);
 }
 static void teile(WORD i, char *name, char *orig)  /* name = Name im Muell, orig = Originalpfad */

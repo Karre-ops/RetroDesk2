@@ -1,5 +1,8 @@
 ; LESEFEHL.COM - Testhilfe (test/lesefehler.sh): INT 13h meldet fuer LBA TS..TS+TN-1 der Diskette A "Sektor nicht gefunden", die Sektoren
 ; davor werden uebertragen. Rollen an (Scroll Lock) = Diskette wieder lesbar. SPDX-License-Identifier: GPL-2.0-or-later
+%ifndef SPT
+%define SPT 18  ; Sektoren je Spur: 18 = 1,44 MB, 9 = 360 KB
+%endif
 RES equ 300h        ; unbenutzte Interruptvektoren C0h.. (0:300h)
 org 100h
  xor ax,ax
@@ -37,11 +40,11 @@ res:
  push dx
  push ax
  mov al,ch
- mov bl,36
+ mov bl,2*SPT
  mul bl
  mov bx,ax
  mov al,dh
- mov ah,18
+ mov ah,SPT
  mul ah
  add bx,ax
  dec cl

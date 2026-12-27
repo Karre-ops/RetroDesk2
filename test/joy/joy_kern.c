@@ -15,7 +15,8 @@ static double t0 = -1e12, trig[4];        /* letzter Start */
 static BYTE strom[600]; static int nstrom, ndaten, kennung; static uint64_t paketwert;
 static int f_ges, f_ok;
 void sim_if(int an) { if (!an && ifl) ifzu = jetzt; if (an && !ifl && jetzt - ifzu > ifmax) ifmax = jetzt - ifzu; ifl = an; }
-WORD pit(void) { jetzt += 2500; { uint64_t n = (uint64_t)(jetzt * 1.193182e-3) * 2; return (WORD)(8192 - n % 8192); } }
+static int teiler = 8192; static uint64_t nlies;                 /* Klang ueber den Zeitgeber: Teiler der Abtastrate */
+WORD pit(void) { jetzt += 2500; if (++nlies > 4000000) { printf("FEHLER Endlosschleife (Teiler %d)\n", teiler); exit(2); } { uint64_t n = (uint64_t)(jetzt * 1.193182e-3) * 2; return (WORD)(teiler - n % teiler); } }
 DWORD TaktCount(void) { return (DWORD)(jetzt / 1e9 * 145.65) + 5; }
 static void daten(void)                           /* Datenpaket in den Strom */
 {
@@ -132,6 +133,17 @@ int main(void)
     digitaltest(3, "Precision Pro", 1500, 5); digitaltest(3, "Precision Pro", 400, 8); digitaltest(4, "Force Feedback Pro", 1500, 5);
     neu(2); paketwert = p3d(1, 2, 3, 4, 0, 0); JoyReadEx(0, &e); gelesen = 0; erk = 0; art = 0; n = JoyReadEx(0, &e);
     pr("3D Pro schon digital (naechstes Programm): erkannt", !n && e.art == 2 && e.roh[0] == 1);
+    for (i = n = 0; i < 6; i++) {                 /* Klang laeuft: Teiler zu 22050 bis 4000 Hz, ohne und mit Joystick */
+        static const int tl[6] = { 54, 74, 108, 298, 433, 596 }; int j, k; double m = ifmax;
+        for (j = 0; j < 4; j++) {
+            neu(j); memset(la, 0, sizeof la); teiler = 8192; paketwert = j == 3 ? ppp(700, 7, 5, 9, 1, 2) : p3d(700, 7, 5, 9, 1, 2); if (j) { ax[0] = 300; JoyReadEx(0, &e); if (JoyReadEx(0, &e)) n++; } k = e.x;
+            teiler = tl[i]; nlies = 0; memset(&e, 0, sizeof e);
+            { WORD r = JoyReadEx(0, &e), c = JoyCalibrate(0); if (j ? r || e.x != k || c != RD_ERR_BUSY : r != RD_ERR_BUSY || c != RD_ERR_BUSY) { n++; printf("       Teiler %d, Art %d: Lesen %d, Lage %d statt %d, Kalibrieren %d\n", teiler, j, r, e.x, k, c); } }
+            teiler = 8192; jetzt += 1e8; if (JoyReadEx(0, &e) != (j ? 0 : 8)) n++;
+        }
+        ifmax = m;
+    }
+    snprintf(z, sizeof z, "Klang ueber den Zeitgeber: kein Stillstand, letzte Lage gilt weiter (%d falsch)", n); pr(z, !n);
     snprintf(z, sizeof z, "Interrupts hoechstens %.1f ms gesperrt", ifmax / 1e6); pr(z, ifmax < 9e6);
     printf("%d von %d ok\n", f_ok, f_ges);
     return f_ok != f_ges;

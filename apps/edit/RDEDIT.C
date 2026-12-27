@@ -1,7 +1,7 @@
 /* RDEDIT.C - Texteditor fuer RD2 (Checkliste Punkt 6, wie RD1 RDEDIT 1.0).
  * Bis 8000 Zeilen zu 250 Zeichen, Tabulator 8. Auswahl mit Umschalt+Pfeil oder Maus, Ablage (Strg+X/C/V,
  * Umschalt+Entf/Strg+Einfg/Umschalt+Einfg), Suchen (Strg+F, F3), Ersetzen (Strg+H), Gehe zu (Strg+G),
- * Einfuegen/Ueberschreiben (Einfg). Sicheres Speichern: erst NAME.$$$ ganz schreiben, dann umbenennen.
+ * Einfuegen/Ueberschreiben (Einfg). Sicheres Speichern: erst NAME.$$$ ganz schreiben, dann tauschen (FileReplace).
  * Startdateien (CONFIG.SYS, AUTOEXEC.BAT, FDCONFIG.SYS, FDAUTO.BAT) beim ersten Speichern als .BAK behalten.
  * Text in Bloecken zu hoechstens 4 KB (MemAlloc beweglich, also auslagerbar), je Block ganze Zeilen mit \n.
  * Datei = Zeilen mit \r\n getrennt (ohne Zeilenende nach der letzten), Laden und Speichern verlustfrei.
@@ -38,7 +38,7 @@ static BLOCK bl[MAXB];
 static WORD nb, nz, cb, cbz;                      /* Bloecke, Zeilen; Merker: Block cb beginnt mit Zeile cbz */
 static WORD kz = 0xFFFF, kb, ka;                  /* Lesemerker: Zeile kz kopiert, naechste ab Block kb Stelle ka */
 static HINST hi; static HWND fe; static HMENU mn;
-static BYTE ansehen, test, geaendert, nurlesen, ueber, bak, ziehen, sel;
+static BYTE ansehen, test, geaendert, nurlesen, ueber, bak, ziehen, sel, teil;   /* teil: Text nicht vollstaendig oder umgebrochen geladen */
 static char pfad[80], titel[100], meld[48], such_s[41], ers_s[41];
 static char lb[LMAX + 1], tb[LMAX + 1], io[2048];
 static WORD ll, lz = 0xFFFF;                      /* aktuelle Zeile lz in lb, Laenge ll */
@@ -249,31 +249,35 @@ static BYTE anh(void)                             /* lb[0..ll) beim Laden hinten
 }
 static void laden(void)
 {
-    short f; WORD n, i; char c; BYTE ok = 1;
-    alle_frei(); nurlesen = geaendert = sel = bak = 0; cy = cx = wx = top = left = 0; meld[0] = 0;
-    if (!bneu(0)) { nurlesen = 1; return; }
+    short f; WORD n, i, ende = 0; char c; BYTE ok = 1;
+    alle_frei(); nurlesen = geaendert = sel = bak = teil = 0; cy = cx = wx = top = left = 0; meld[0] = 0;
+    if (!bneu(0)) { nurlesen = teil = 1; return; }
     ll = 0;
     if (pfad[0] && (f = FileOpen(pfad, FO_READ)) >= 0) {
         CursorBusy(TRUE); SetLastError(0);
         while (ok && (SetLastError(0), n = FileRead(f, io, sizeof io)) != 0 && !LastError()) {   /* Fehler je Lesen pruefen */
             for (i = 0; i < n; i++) {
                 c = io[i];
-                if (c == 26) { ok = 2; break; }    /* Strg+Z: Dateiende */
+                if (c == 26) { ende++; continue; }   /* Strg+Z am Schluss: Dateiende */
+                for (; ende; ende--) {            /* dahinter kommt noch Text: gewoehnliches Zeichen, nichts verlieren */
+                    if (ll >= LMAX) { nurlesen = 1; if (!anh()) { ok = 0; break; } }
+                    lb[ll++] = 26;
+                }
+                if (!ok) break;
                 if (c == '\r') continue;
                 if (c == '\n') { if (!anh()) { ok = 0; break; } continue; }
                 if (ll >= LMAX) { nurlesen = 1; if (!anh()) { ok = 0; break; } }   /* zu lang: umbrechen, nur lesen */
                 lb[ll++] = c;
             }
-            if (ok == 2) break;
         }
         if (LastError()) ok = 0;                  /* Lesefehler (Audit 24.11.): nicht gekuerzt speichern lassen */
         FileClose(f);
         CursorBusy(FALSE);
-    }
+    } else if (pfad[0] && LastError() != RD_ERR_NOTFOUND) { ok = 0; MsgBox(fe, StrGet(hi, 27), pfad, MB_OK | MB_ERROR); }   /* da, aber nicht zu oeffnen: nicht als leer ausgeben */
     if (!ok) nurlesen = 1;
     else if (!anh()) nurlesen = 1;                /* letzte Zeile (auch leer) */
     if (!nz) { ll = 0; anh(); }
-    n = nurlesen; if (ansehen) { nurlesen = 1; ansehen = 0; }   /* nur die erste Datei */
+    n = teil = nurlesen; if (ansehen) { nurlesen = 1; ansehen = 0; }   /* nur die erste Datei */
     lz = kz = 0xFFFF;
     MenuEnable(mn, CM_SPEICHERN, !nurlesen);
     kopf(); balken(); neu_a();
@@ -304,8 +308,7 @@ static BYTE speichern(void)
 {
     char tmp[80], alt[80]; short f; WORD b, i, z = 0; char FAR *p; BYTE ok = 1, sb = 0;
     if (nurlesen || !pfad[0]) return 0;
-    endung(tmp, pfad, "$$$");
-    if ((f = FileCreate(tmp, 0)) < 0) ok = 0;
+    if (FileBeside(pfad, tmp) || (f = FileCreate(tmp, 0)) < 0) ok = 0;
     else {
         CursorBusy(TRUE); iop = 0;
         for (b = 0; b < nb && ok; b++) {
@@ -324,8 +327,11 @@ static BYTE speichern(void)
     }
     if (ok) {                                     /* neue Fassung ist ganz da: alte weg (Startdatei: als .BAK) */
         if (!bak && startdatei()) { endung(alt, pfad, "BAK"); FileDelete(alt); sb = FileRename(pfad, alt) == 0; bak = 1; }
-        else FileDelete(pfad);
-        if (FileRename(tmp, pfad)) ok = 0;
+        if (FileReplace(tmp, pfad)) {             /* Original zurueck; ist es nicht da, bleibt die neue Fassung als .TMP liegen */
+            if (sb && FileRename(alt, pfad) == 0) bak = 0;
+            if (FileAttr(pfad, 0, 0) != 0xFFFF) FileDelete(tmp);
+            sb = 0; ok = 0;
+        }
     }
     if (ok) { geaendert = 0; kopf(); melden(sb ? 25 : 0); if (test) { DbgPrint(sb ? "RDEDIT: gespeichert, BAK" : "RDEDIT: gespeichert"); } }
     else MsgBox(fe, StrGet(hi, 3), StrGet(hi, 1), MB_OK | MB_ERROR);
@@ -344,12 +350,15 @@ static void dialog(BYTE sp)                       /* Oeffnen / Speichern unter *
 {
     FILEDLG d; char p[80];
     scpy(p, pfad, sizeof p);
-    d.groesse = sizeof d; d.flags = sp ? FD_SAVE | FD_ASKOVER : FD_OPEN | FD_MUSTEXIST;
+    d.groesse = sizeof d; d.flags = sp ? teil ? FD_SAVE : FD_SAVE | FD_ASKOVER : FD_OPEN | FD_MUSTEXIST;
     d.titel = StrGet(hi, sp ? 6 : 5); d.filter = StrGet(hi, 7); d.datei = p; d.len = sizeof p;
     if (!sp && !weg()) return;
     if (!FileDialog(fe, &d)) return;
+    if (sp && teil && FileAttr(p, 0, 0) != 0xFFFF) {   /* gekuerzter Text darf keine Datei ersetzen */
+        MsgBox(fe, StrGet(hi, 28), StrGet(hi, 1), MB_OK | MB_WARN); if (test) DbgPrint("RDEDIT: gekuerzt, nicht ersetzt"); return;
+    }
     scpy(pfad, p, sizeof pfad);
-    if (sp) { nurlesen = 0; bak = 0; MenuEnable(mn, CM_SPEICHERN, 1); speichern(); kopf(); } else laden();
+    if (sp) { nurlesen = 0; bak = 0; MenuEnable(mn, CM_SPEICHERN, 1); if (speichern()) teil = 0; kopf(); } else laden();
 }
 
 /* ---------------- Bearbeiten ---------------- */
@@ -367,32 +376,38 @@ static BYTE aus_loeschen(void)                    /* Auswahl entfernen */
     if (y1 > y0) { zloeschen(y0 + 1, y1 - y0); neu_a(); } else neu_z(y0, y0);
     geaend(); return 1;
 }
-static void kopieren(void)
+static BYTE kopieren(void)                        /* 1 = liegt in der Ablage */
 {
     WORD y0, x0, y1, x1, z, n, a, e; DWORD g = 1; HMEM h; char FAR *p;
-    if (!hatsel()) return;
+    if (!hatsel()) return 0;
     bereich(&y0, &x0, &y1, &x1);
     for (z = y0; z <= y1; z++) { n = zkopie(z, tb); a = z == y0 ? x0 : 0; e = z == y1 ? x1 : n; g += e - a + (z < y1 ? 2 : 0); if (g > 65000UL) break; }
-    if (g > 65000UL) { melden(22); piep(); return; }
-    if (!(h = MemAlloc(g, MEM_MOVABLE | MEM_SHARE))) { melden(24); piep(); return; }
-    if (!(p = (char FAR *)MemLock(h))) { MemFree(h); return; }
+    if (g > 65000UL) { melden(22); piep(); return 0; }
+    if (!(h = MemAlloc(g, MEM_MOVABLE | MEM_SHARE))) { melden(24); piep(); return 0; }
+    if (!(p = (char FAR *)MemLock(h))) { MemFree(h); melden(24); piep(); return 0; }
     for (z = y0, g = 0; z <= y1; z++) {
         n = zkopie(z, tb); a = z == y0 ? x0 : 0; e = z == y1 ? x1 : n;
         _fmemcpy(p + (WORD)g, tb + a, e - a); g += e - a;
         if (z < y1) { p[(WORD)g++] = '\r'; p[(WORD)g++] = '\n'; }
     }
     p[(WORD)g] = 0; MemUnlock(h);
-    if (ClipOpen(fe)) { ClipEmpty(); ClipSet(CF_TEXT, h); ClipClose(); dbg("RDEDIT: Ablage", (WORD)g); }
-    else MemFree(h);
+    if (ClipOpen(fe)) {
+        ClipEmpty(); n = ClipSet(CF_TEXT, h); ClipClose();
+        if (n) { dbg("RDEDIT: Ablage", (WORD)g); return 1; }
+    }
+    MemFree(h); melden(24); piep(); return 0;
 }
 static void einfuegen(void)                       /* Ablage an der Schreibmarke, \r\n oder \n */
 {
-    HMEM h = ClipGet(CF_TEXT); char FAR *p; WORD n, i, rn, y; BYTE ok = 1;
+    HMEM h = ClipGet(CF_TEXT); char FAR *p; WORD n, i, rn, y; BYTE ok = 1, teilen_ = 0;
     if (!h || !aus_loeschen()) return;
     y = cy;
     if (!(p = (char FAR *)MemLock(h))) return;
     n = MemSize(h) > 65535UL ? 65535U : (WORD)MemSize(h);
-    zholen(cy); rn = ll - cx; _fmemcpy(tb, lb + cx, rn); ll = cx;   /* Rest der Zeile merken */
+    zholen(cy); rn = ll - cx;
+    for (i = 0; i < n && p[i]; i++) if (p[i] == '\n' || i + ll >= LMAX) { teilen_ = 1; break; }
+    if (teilen_ && !zsetzen(cy + 1, lb + cx, rn, 1)) { MemUnlock(h); melden(24); piep(); return; }   /* der Rest der Zeile steht sicher darunter */
+    zholen(cy); _fmemcpy(tb, lb + cx, rn); ll = cx;
     CursorBusy(TRUE);
     for (i = 0; i < n && p[i]; i++) {
         if (p[i] == '\r') continue;
@@ -405,12 +420,15 @@ static void einfuegen(void)                       /* Ablage an der Schreibmarke,
     }
     MemUnlock(h);
     cx = ll;
-    if (ll + rn > LMAX) { rn = LMAX - ll; ok = 0; }
-    _fmemcpy(lb + ll, tb, rn); ll += rn;
-    if (!(cy == y ? zsetzen(cy, lb, ll, 0) : zsetzen(cy, lb, ll, 1))) ok = 0;
+    if (ll + rn > LMAX) {                         /* passt nicht dahinter: Rest bleibt eigene Zeile */
+        ok = 0; if (!zsetzen(cy, lb, ll, (BYTE)(cy != y)) && cy != y) cy--;
+    } else {
+        _fmemcpy(lb + ll, tb, rn); ll += rn;      /* cy != y: Zeile cy ist der Rest */
+        if (!zsetzen(cy, lb, ll, 0)) ok = 0; else if (cy == y && teilen_) zloeschen(cy + 1, 1);
+    }
     lz = 0xFFFF; CursorBusy(FALSE);
     if (!ok) { melden(24); piep(); }
-    if (cy != y) neu_a(); else neu_z(cy, cy);
+    if (cy != y || teilen_) neu_a(); else neu_z(cy, cy);
     geaend();
     dbg("RDEDIT: eingefuegt bis Zeile", cy + 1);
 }
@@ -554,7 +572,7 @@ static void befehl(WORD id)
     case CM_SPEICHERN: if (!pfad[0]) dialog(1); else speichern(); break;
     case CM_UNTER: dialog(1); break;
     case CM_ENDE: PostMessage(fe, M_CLOSE, 0, 0); break;
-    case CM_AUS: if (!nurlesen && hatsel()) { kopieren(); aus_loeschen(); } break;
+    case CM_AUS: if (!nurlesen && hatsel()) { if (kopieren()) aus_loeschen(); } break;
     case CM_KOPIE: kopieren(); break;
     case CM_EIN: if (!nurlesen) einfuegen(); else piep(); break;
     case CM_LOESCH: entf(0); break;
@@ -567,7 +585,7 @@ static void befehl(WORD id)
     }
     zeigen();
 }
-static void taste(WORD k, WORD ks)
+static BYTE taste(WORD k, WORD ks)                /* 0 = nicht verbraucht: F10, Alt+... an RD2 */
 {
     WORD oy = cy, n; BYTE sh = (ks & KS_SHIFT) != 0, ct = (ks & KS_CTRL) != 0, bew = 1;
     if (meld[0]) melden(0);
@@ -584,7 +602,7 @@ static void taste(WORD k, WORD ks)
         case 22: befehl(CM_EIN); break;
         case 24: befehl(CM_AUS); break;
         }
-        neu_z(oy, cy); return;
+        neu_z(oy, cy); return 1;
     }
     zholen(cy);
     switch (k) {
@@ -600,14 +618,14 @@ static void taste(WORD k, WORD ks)
     case K_DOWN: if (cy + 1 < nz) cy++; break;
     case K_PGUP: n = rows > 1 ? rows - 1 : 1; cy = cy > n ? cy - n : 0; top = top > n ? top - n : 0; neu_a(); break;
     case K_PGDN: n = rows > 1 ? rows - 1 : 1; cy = cy + n < nz ? cy + n : nz - 1; if (top + n + rows <= nz) top += n; else top = nz > rows ? nz - rows : 0; neu_a(); break;
-    case K_INS: bew = 0; if (sh) befehl(CM_EIN); else if (ct) befehl(CM_KOPIE); else befehl(CM_UEBER); return;
+    case K_INS: bew = 0; if (sh) befehl(CM_EIN); else if (ct) befehl(CM_KOPIE); else befehl(CM_UEBER); return 1;
     case K_DEL: bew = 0; if (sh) befehl(CM_AUS); else entf(0); break;
     case K_BACK: bew = 0; entf(1); break;
     case K_ENTER: bew = 0; umbruch(); break;
     case K_TAB: bew = 0; if (!ct && !(ks & KS_ALT)) zeichen('\t'); break;
-    case K_ESC: PostMessage(fe, M_CLOSE, 0, 0); return;
-    case K_F3: befehl(CM_WEITER); return;
-    default: return;
+    case K_ESC: PostMessage(fe, M_CLOSE, 0, 0); return 1;
+    case K_F3: befehl(CM_WEITER); return 1;
+    default: return 0;
     }
     if (bew) {
         if (k == K_UP || k == K_DOWN || k == K_PGUP || k == K_PGDN) {   /* Spalte merken */
@@ -616,7 +634,7 @@ static void taste(WORD k, WORD ks)
         } else { lz = 0xFFFF; zholen(cy); if (cx > ll) cx = ll; wx = spalte(lb, ll, cx); }
     }
     (void)sh;
-    zeigen(); neu_z(oy, cy);                      /* Anker bleibt: Auswahl aendert sich nur zwischen alter und neuer Zeile */
+    zeigen(); neu_z(oy, cy); return 1;            /* Anker bleibt: Auswahl aendert sich nur zwischen alter und neuer Zeile */
 }
 static void bewegen_start(WORD ks)                /* vor einer Bewegung: Umschalt zieht die Auswahl auf */
 {
@@ -646,7 +664,8 @@ static DWORD RDAPI proc(HWND w, WORD msg, WORD p1, DWORD p2)
     case M_SETFOCUS: case M_KILLFOCUS: neu_z(cy, cy); return 0;
     case M_KEY:
         if (bewegung(p1)) bewegen_start(HIWORD(p2));
-        taste(p1, HIWORD(p2)); return 0;
+        if (taste(p1, HIWORD(p2))) return 0;
+        break;
     case M_CHAR: if ((BYTE)p1 >= ' ' && !(HIWORD(p2) & (KS_CTRL | KS_ALT))) { WORD oy = cy; zeichen((char)p1); zeigen(); neu_z(oy, cy); } return 0;
     case M_BUTTONDOWN:
         SetFocus(w);

@@ -6,6 +6,7 @@
 #         gross (100 MB, Typ 06h ueber 32 MB: INT 25h/26h mit Paket, Audit M5). FAELLE="schnell nein" waehlt aus.
 # Bilder obj/hdd{1..4}_FALL.ppm: 1 Einstellungen  2 Rueckfrage  3 Fortschritt  4 Ergebnis
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 SOCK=/tmp/qmon_hdd.sock
 sed "s#/tmp/qmon.sock#$SOCK#" test/qemu/qmon.py > obj/qmon_hdd.py
 Q() { python3 obj/qmon_hdd.py "$@"; }
@@ -56,6 +57,6 @@ for FALL in ${FAELLE:-schnell voll nein heim gross}; do
     nein)  ! grep -q "RDFORMAT: fertig" $SER && mdir -i $H@@$OFS ::/ALT.TXT >/dev/null 2>&1 && grep -q "Speicher vollstaendig zurueck" $SER;;
     *)     { [ $FALL != voll ] || mlabel -s -i $H@@$OFS :: 2>/dev/null | grep -q "NEU"; } && grep -q "RDFORMAT: fertig" $SER && ! mdir -i $H@@$OFS ::/ALT.TXT >/dev/null 2>&1 && grep -q "Speicher vollstaendig zurueck" $SER \
            && dd if=$H of=obj/hdd_part.img bs=512 skip=63 count=$NSEK 2>/dev/null && fsck.fat -n obj/hdd_part.img >/dev/null 2>&1;;
-  esac && { echo "OK $FALL"; ok=$((ok+1)); } || { echo "FEHLER $FALL"; fehler=$((fehler+1)); }
+  esac && { echo "ok     $FALL"; ok=$((ok+1)); } || { echo "FEHLER $FALL"; fehler=$((fehler+1)); }
 done
 echo "hdd.sh: $ok ok, $fehler Fehler"

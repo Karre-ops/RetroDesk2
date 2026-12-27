@@ -5,7 +5,7 @@ IMG=obj/such.img; SER=obj/such_com1.txt; S=/tmp/qmon_such.sock; export QMON=$S; 
 printf '@echo off\nrem RDEIGEN.MOD RDLISTE.MOD RDSYMB.MOD\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_such.txt
 bash tools/mkdisk.sh $IMG obj/ae_such.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 n1=$(mdir -i $IMG -/ -b :: 2>/dev/null | grep -ci '\.drv$'); n2=$(mdir -i $IMG -/ -b :: 2>/dev/null | grep -ciE '/RD.?\.EXE$')
-rm -f $SER $S; touch $SER
+rm -f $SER $S obj/such1.ppm; touch $SER
 timeout 140 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a \
   -serial file:$SER -monitor unix:$S,server,nowait >/dev/null 2>&1 &
 QP=$!
@@ -22,5 +22,5 @@ if waitn "^EIGEN: Suche $n2 Treffer in A:"; then echo "ok     RD?.EXE: $n2 Treff
 sleep 1; Q "screendump obj/such1.ppm"; Q "sendkey ret"
 if waitn "SHELL: Ordner A:\\\\RD2\\\\ "; then echo "ok     Ordner oeffnen zeigt A:\\RD2\\"; else echo "FEHLER Ordner oeffnen"; F=1; fi
 Q "quit"; wait $QP 2>/dev/null
-[ -f obj/such1.ppm ] && python3 -c "from PIL import Image; Image.open('obj/such1.ppm').save('obj/such1.png')"
+BV_MASKE="such1:440,155,596,172" python3 test/bildvergleich.py obj/such1.ppm test/ref/such1.png || F=1
 [ $F = 0 ] && echo "Suchen: alles ok"; exit $F

@@ -9,7 +9,7 @@ T() { timeout 10 python3 test/qemu/qmon.py text 2>/dev/null; }
 waitscr() { for i in $(seq ${2:-30}); do T | grep -q "$1" && return 0; sleep 1; done; return 1; }
 waitser() { for i in $(seq ${3:-60}); do [ "$(tr -d '\r' < $SER | grep -c "$1")" -ge "${2:-1}" ] && return 0; sleep 1; done; return 1; }
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
-[ -f $V/4_CD_USB/RD2_CD.ISO ] || bash tools/mkverteil.sh >/dev/null || exit 1
+. test/gemein.inc; frisch verteilung
 platte() { HD=obj/vt_hd.img; bash tools/mkhd.sh $HD >/dev/null; dd if=test/daten/mbr_rdfdisk.bin of=$HD conv=notrunc 2>/dev/null
   printf 'x' > obj/io.tmp; mcopy -i $HD@@32256 obj/io.tmp ::/IO.SYS; }   # Platte hat schon ein DOS: kein SYS
 start() { rm -f $S $SER; touch $SER

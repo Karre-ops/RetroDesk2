@@ -33,5 +33,8 @@ chk "erster Eintrag ${N[0]} = Ordner $E1"   "[ \"${N[0]}\" = \"$E1\" ]"
 chk "letzter Eintrag ${N[1]} = Datei $EL"   "[ \"${N[1]}\" = \"$EL\" ]"
 chk "Ansicht umgeschaltet und zurueck"       "echo \"\$L\" | grep -q 'Ansicht 0x00000001' && echo \"\$L\" | grep -q 'Ansicht 0x00000000'"
 chk "Speicher vollstaendig zurueck"          "echo \"\$L\" | grep -q 'Speicher vollstaendig zurueck'"
-[ -f test/ref/liste_auf.png ] && for b in auf runter; do python3 test/bildvergleich.py obj/liste_$b.ppm test/ref/liste_$b.png || ok=0; done
+# Groessen gegen die Diskette (Kern und CONFIG.SYS wechseln mit KERN32, im Bild mit dem Datum ausgeblendet)
+y=131; for f in $(grep "[A-Z]" <<< "$FILES"); do g=$(python3 test/bildtext.py obj/liste_auf.ppm 189 $y 7 | tr -d ' '); m=$(mtype -i $IMG ::/$f | wc -c); [ -n "$g" ] && [ "$g" = $m ] || { echo "FEHLER Groesse $f: '$g' statt $m"; ok=0; g=x; }; [ $g = x ] || echo "ok     Groesse $f: $g"; y=$((y + 18)); done
+export BV_MASKE="liste_:252,113,338,220;liste_:188,166,248,182;liste_:188,202,248,218"
+for b in auf runter; do python3 test/bildvergleich.py obj/liste_$b.ppm test/ref/liste_$b.png || ok=0; done
 [ $ok = 1 ] && echo "Liste: alles ok" || { echo "Liste: FEHLER"; exit 1; }

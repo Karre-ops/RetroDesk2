@@ -3,12 +3,12 @@
 # EXIT holt RD2 zurueck. Braucht obj/ifmt_hd.img aus test/install_fmt.sh (frisch eingerichtete Platte, FreeDOS-Kern).
 # 31.10.: kein COMMAND.COM mehr von Hand auf C:\ legen; das hatte verdeckt, dass die Installation keins mitbrachte.
 cd "$(dirname "$0")/.."
-F=0; S=/tmp/qmon_dsh.sock; export QMON=$S
+. test/gemein.inc; F=0; S=/tmp/qmon_dsh.sock; export QMON=$S
 Q() { timeout 10 python3 test/qemu/qmon.py "$@" >/dev/null 2>&1; }
 T() { timeout 10 python3 test/qemu/qmon.py text 2>/dev/null; }
 waitscr() { for i in $(seq ${2:-30}); do T | grep -q "$1" && return 0; sleep 1; done; return 1; }
-gfx() { for i in $(seq ${1:-60}); do sleep 1; Q "screendump obj/dsh.ppm"; python3 -c "from PIL import Image; import sys; sys.exit(0 if Image.open('obj/dsh.ppm').size==(640,480) else 1)" 2>/dev/null && return 0; done; return 1; }
-[ -f obj/ifmt_hd.img ] || { echo "FEHLER obj/ifmt_hd.img fehlt (erst test/install_fmt.sh)"; exit 1; }
+gfx() { for i in $(seq ${1:-60}); do sleep 1; Q "screendump obj/dsh.ppm"; oberflaeche obj/dsh.ppm && return 0; done; return 1; }
+vorher obj/ifmt_hd.img install_fmt
 HD=obj/dsh_hd.img; cp obj/ifmt_hd.img $HD; P=$HD@@32256
 mdir -i $P ::/COMMAND.COM >/dev/null 2>&1 && { echo "FEHLER C:\\COMMAND.COM vorhanden, Test waere wertlos"; F=1; }
 mdir -i $P ::/RD2/COMMAND.COM >/dev/null 2>&1 && echo "ok     Installation brachte C:\\RD2\\COMMAND.COM (FreeCOM) mit" || { echo "FEHLER C:\\RD2\\COMMAND.COM fehlt"; F=1; }

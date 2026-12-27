@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Treiberschicht des 32-Bit-Kerns in QEMU, aufgerufen von test/treiber32.sh. treiber32.py [FALL...]; KOUT=ORDNER nimmt RDKERN.SYS und *.K32 von dort.
+api: Dienste der Fassung 1.2, Lader, Leitung ohne Besitzer. pruef: INT 13h 04h, 44h und 440Dh/62h an einem defekten Sektor. haengt: Platte antwortet
+15 s oder gar nicht. entf: Strg+Alt+Entf mitten im Schreiben. elf: berichtigte Lesefehler (11h). netz: NE2000.K32. ende: Neustart und Ausschalten, auch mit laufenden USB-Controllern."""
+import os, re, socket, struct, subprocess, sys, time
+H = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(H); sys.path.insert(0, H + '/test/k32')
+from fsop import platte, fsck, V
+O = H + '/obj/treiber32/'; K = os.environ.get('KOUT', 'out') + '/'; schlecht = 0
+MUSTER = bytes((i * 7 + (i >> 8)) & 255 for i in range(300000))
+
+
+def ok(t, g, zusatz=''):
+    global schlecht; print(('ok     ' if g else 'FEHLER ') + t + (f'  ({zusatz})' if zusatz != '' else ''), flush=True); schlecht += not g
+
+
+def lauf(n, treiber, befehl, extra=(), dateien=(), zeit=60, tun={}, vorher=''):
+    """Startdiskette mit DEVICE-Zeilen, dann TREIB32 befehl. tun: {Zeile: Monitorbefehl}; bei "HOST: x" folgt ein Tastendruck. Protokoll, Werte, von selbst beendet?"""
+    img, ser, mon = O + n + '.img', O + n + '.ser', O + n + '.mon'
+    open(img + '.ae', 'w').write(f'@echo off\n{vorher}A:\\TREIB32.EXE {befehl}\n')
+    env = dict(os.environ, KERN32='1', NUR='RD2.EXE', FMT='1440', SHELLZEILE=''.join(f'DEVICE=A:\\{t}\r\n' for t in treiber) + 'LASTDRIVE=Z\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P /F')
+    subprocess.run(['bash', 'tools/mkdisk.sh', img, img + '.ae'], env=env, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(['mcopy', '-o', '-i', img, O + 'TREIB32.EXE', *[K + x for x in ('ATA.K32', 'NE2000.K32', 'USB.K32')], *dateien, '::/'], check=True); subprocess.run(['mcopy', '-o', '-i', img, K + 'RDKERN.SYS', '::/KERNEL.SYS'], check=True)
+    for f in (ser, mon):
+        if os.path.exists(f): os.unlink(f)
+    p = subprocess.Popen(['qemu-system-i386', '-cpu', 'pentium', '-m', '16', '-display', 'none', '-no-reboot', '-drive', f'file={img},format=raw,if=floppy,index=0', '-boot', 'a', '-serial', 'file:' + ser, '-serial', 'null',
+                          '-monitor', f'unix:{mon},server,nowait', '-device', 'isa-debug-exit,iobase=0xf4', *extra], stdout=subprocess.DEVNULL, stderr=open(O + n + '.log', 'w'))
+    s = None; k = 0; t0 = time.time()
+    while p.poll() is None and time.time() - t0 < zeit:
+        if s is None and os.path.exists(mon):
+            try: s = socket.socket(socket.AF_UNIX); s.connect(mon); s.setblocking(False)
+            except OSError: s = None
+        d = open(ser, 'rb').read().decode('latin-1').replace('\r', '') if os.path.exists(ser) else ''
+        z = [x for x in d.split('\n')[:-1] if x.startswith('HOST: ')]
+        if s and k < len(z):
+            for b in tun.get(z[k], '').split('\n'):
+                if b.startswith('WARTE '): time.sleep(float(b[6:]))
+                elif b: s.sendall(b.encode() + b'\n')
+            if 'sendkey' not in tun.get(z[k], ''): time.sleep(.3); s.sendall(b'sendkey spc\n')
+            k += 1
+        if 'K32: HALT' in d: break
+        try:
+            if s: s.recv(65536)
+        except OSError: pass
+        time.sleep(.05)
+    aus = p.poll() is not None
+    if not aus: p.kill()
+    p.wait(); d = open(ser, 'rb').read().decode('latin-1').replace('\r', '')
+    for x in d.split('\n'):
+        if x.startswith(('ok     ', 'FEHLER ')): ok(f'{n}: {x[7:]}', x[0] == 'o')
+    return d, dict((a, int(b)) for a, b in re.findall(r'^(.*?) = (-?\d+)$', d, re.M)), aus
+
+
+def fertig(n, d): ok(f'{n}: bis zum Ende, kein Halt, kein Absturz', 'TREIB32 ENDE' in d and 'K32: HALT' not in d and 'K32: ABSTURZ' not in d, '' if 'TREIB32 ENDE' in d else d[-300:])
+
+
+def api():
+    b = open(O + 'TESTE.K32', 'rb').read(); bild = struct.unpack_from('<I', b, 80)[0]
+    def anders(o, v): x = bytearray(b); struct.pack_into('<I', x, o, v); return bytes(x)
+    kopien = [b, anders(80, 0xFFFFFFFC), anders(bild, 0x40000000), anders(68, 0x200000), anders(bild + 4, 0xFFFFFFFE), b[:bild + 8], anders(76, 0x7FFFFFFF)]
+    for i, x in enumerate(kopien): open(f'{O}K{i}.K32', 'wb').write(x)
+    d, w, _ = lauf('api', ['TESTE.K32'], 'a', dateien=[O + 'TESTE.K32'] + [f'{O}K{i}.K32' for i in range(7)]); fertig('api', d)
+    ok('api: ende und takt sind da', 'TESTE: ende und takt angemeldet, 0' in d); ok('api: Treiber laeuft nicht zweimal an', d.count('TESTE: Start') == 2 and 'ist schon geladen' in d, d.count('TESTE: Start'))
+
+
+def pruef():
+    f = O + 'pruef.hd'; platte(f, 20, 16, 2); c = O + 'pruef.conf'; open(c, 'w').write('[inject-error]\nevent = "read_aio"\nerrno = "5"\nsector = "5000"\n')
+    for n, t in (('pruef_ata', ['ATA.K32']), ('pruef_bios', [])):
+        d, w, _ = lauf(n, t, 'v' if t else 'vb', ['-drive', f'file=blkdebug:{c}:{f},format=raw,if=ide,index=0,werror=report,rerror=report']); fertig(n, d)
+
+
+def haengt():
+    for n, bremse, soll in (('anlauf', 1100, (10, 35)), ('tot', 100, (25, 60))):   # der erste Zugriff geht noch durch, der zweite wartet Bytes / Bremse Sekunden
+        f = O + n + '.hd'; platte(f, 20, 16, 2); g = O + 'gross'; open(g, 'wb').write(MUSTER); subprocess.run(['mcopy', '-i', f'{f}@@{V}', g, '::/GROSS.BIN'], check=True)
+        d, w, _ = lauf(n, ['ATA.K32'], 'h', ['-drive', f'file={f},format=raw,if=none,id=p0', '-device', 'ide-hd,drive=p0,bus=ide.0,unit=0'], zeit=200,
+                       tun={'HOST: BREMSE': f'block_set_io_throttle p0 {bremse} 0 0 0 0 0', 'HOST: LOS': 'block_set_io_throttle p0 0 0 0 0 0 0'}); fertig(n, d)
+        s, t = w.get('Sekunden', 0), w.get('Takte', 0)
+        ok(f'{n}: ' + ('Platte braucht laenger als 10 s: gelesen' if n == 'anlauf' else 'Platte antwortet nicht: Fehler nach begrenzter Zeit'), (w.get('Fehler') == 0) == (n == 'anlauf') and soll[0] <= s <= soll[1], f"Fehler {w.get('Fehler')} nach {s} s")
+        ok(f'{n}: die Uhr geht dabei weiter', s and abs(t - s * 18.2) < 40, f'{t} Takte in {s} s')
+        ok(f'{n}: Zugriffe von innen abgewiesen', w.get('abgewiesen', 0) > 3 and w.get('durchgelassen') == 0, f"{w.get('abgewiesen')}, {w.get('durchgelassen')}")
+        ok(f'{n}: danach geht die Platte wieder', w.get('danach lesen') == 0 and w.get('Bytes') == 300000 and w.get('danach schreiben') == 0, (w.get('danach lesen'), w.get('danach schreiben')))
+        r, a = fsck(f); x = subprocess.run(['mtype', '-i', f'{f}@@{V}', '::/NEU.BIN'], capture_output=True).stdout; ok(f'{n}: Dateisystem heil, Datei am Host richtig', not r and x == b'\x5A' * 16384 + x[16384:] and len(x) == 20000, '' if not r else a[-300:])
+
+
+
+def entf():
+    f = O + 'entf.hd'; platte(f, 20, 16, 2)       # acht kleine Dateien, 1500 Bytes je Sekunde; Strg+Alt+Entf gleich nach dem letzten Schliessen
+    d, w, aus = lauf('entf', ['ATA.K32'], 'k', ['-drive', f'file={f},format=raw,if=none,id=p0', '-device', 'ide-hd,drive=p0,bus=ide.0,unit=0'], zeit=40,
+                     tun={'HOST: BREMSE': 'block_set_io_throttle p0 1500 0 0 0 0 0', 'HOST: ENTF': 'WARTE 0.1\nsendkey ctrl-alt-delete'})
+    r, a = fsck(f); x = [subprocess.run(['mtype', '-i', f'{f}@@{V}', f'::/NEU/Q{i}.DAT'], capture_output=True).stdout for i in range(8)]
+    ok('entf: Strg+Alt+Entf, waehrend die Platte schreibt: Neustart erst danach, alles da', aus and w.get('schreiben') == 0 and 'K32: Neustart' in d and not r and x == [b'\x5A' * 1000] * 8, (aus, [len(y) for y in x], r))
+
+
+def elf():
+    f = O + 'elf.hd'; platte(f, 20, 16, 2); g = O + 'gross'; open(g, 'wb').write(MUSTER); subprocess.run(['mcopy', '-i', f'{f}@@{V}', g, '::/GROSS.BIN'], check=True)
+    d, w, _ = lauf('elf', [], 'l', ['-drive', f'file={f},format=raw,if=ide,index=0'], dateien=[O + 'K11.COM'], vorher='A:\\K11.COM\n'); fertig('elf', d)
+
+
+def netz():
+    def karte(n, zeile, irq=3, da=1):
+        cap = O + n + '.cap'
+        d, w, _ = lauf(n, ['NE2000.K32 ' + zeile] if zeile is not None else ['NE2000.K32'], 'n' if da else 'x', ['-netdev', 'user,id=n0', '-device', f'ne2k_isa,iobase=0x300,irq={irq},netdev=n0', '-object', f'filter-dump,id=f0,netdev=n0,file={cap}']); fertig(n, d)
+        if da:
+            b = open(cap, 'rb').read(); i = 24; r = []
+            while i + 16 <= len(b): l = struct.unpack_from('<I', b, i + 8)[0]; r.append(b[i + 16:i + 16 + l]); i += 16 + l
+            r = [x for x in r if x[12:14] == b'\x08\x06' and x[21] == 1 and x[31] == 15]; ok(f'{n}: kurzer Rahmen mit Nullen aufgefuellt', r and len(r[0]) >= 60 and not any(r[0][42:]), r[0][42:].hex() if r else 'fehlt')
+        return d
+    d = karte('netz0x', 'PORT=0x300 IRQ=3'); ok('netz0x: PORT=0x300 wird verstanden', 'NE2000: Port 300, IRQ 3' in d and 'nichts an' not in d)
+    d = karte('netzohne', None); ok('netzohne: ohne Angabe 300h', 'NE2000: Port 300, IRQ 3' in d)
+    d = karte('netzirq', 'PORT=300 IRQ=5'); ok('netzirq: falsche Leitung erkannt, Abfrage mit dem Zeitgeber', 'auf IRQ 5 kommt nichts an' in d)
+    d = karte('netzport', 'PORT=1F', da=0); ok('netzport: Port unter 200h abgelehnt', 'NE2000: Port 1F ungueltig' in d and 'Fehler 5' in d)
+
+
+def ende():
+    for b, was, art in (('1', 'INT 19h', 1), ('2', 'Port 64h', 1), ('3', 'Port 92h', 1), ('4', 'APM aus', 2), ('5', 'APM Bereitschaft', 0)):
+        n = 'ende' + b; d, w, aus = lauf(n, ['TESTE.K32'], 'e' + b, dateien=[O + 'TESTE.K32'], zeit=30); z = re.findall(r'TESTE: ende (\d), (\w+)', d)
+        ok(f'{n}: {was}: ' + (f'Treiber einmal gerufen, Art {art}' if art else 'Treiber nicht gerufen, es geht weiter'), aus and 'JETZT' in d and (z == [(str(art), '1234')] if art else not z and 'weiter' in d), z)
+    marken = {'uhci': (r'mmio_writew addr 0x0+, val 0x0*c1\b', r'mmio_writew addr 0x0+, val 0x0+\b', ['usb_uhci_mmio_writew']), 'ohci': (r'usb_ohci_start', r'usb_ohci_stop|usb_ohci_reset', ['usb_ohci_*']), 'ehci': (r'usb_ehci_usbsts.*HALT 0', r'usb_ehci_usbsts.*HALT 1', ['usb_ehci_usbsts']), 'xhci': (r'usb_xhci_run', r'usb_xhci_stop', ['usb_xhci_run', 'usb_xhci_stop'])}
+    for c, h in (('uhci', 'piix3-usb-uhci'), ('ohci', 'pci-ohci'), ('ehci', 'usb-ehci'), ('xhci', 'qemu-xhci')):
+        for b, was in (('u1', 'nach der Suche'), ('w', 'mitten in der Suche')):
+            n = f'usb_{c}_{b}'; f = O + n + '.stick'; subprocess.run(['mformat', '-C', '-i', f, '-T', '32768', '-h', '16', '-s', '32', '::'], check=True)
+            d, w, aus = lauf(n, ['USB.K32'], b, ['-device', h + ',id=u', '-drive', f'if=none,id=s,file={f},format=raw', '-device', 'usb-storage,bus=u.0,drive=s', *[y for x in marken[c][2] for y in ('-trace', x)]], zeit=60)
+            t = open(O + n + '.log').read(); a = [m.start() for m in re.finditer(marken[c][0], t)]; z = [m.start() for m in re.finditer(marken[c][1], t)]; os.unlink(f)
+            ok(f'{n}: Neustart {was}: Controller vorher angehalten', aus and 'JETZT' in d and 'zu kurz' not in d and a and z and z[-1] > a[-1] and (b == 'w' or w.get('Sticks') == 1), (len(a), len(z)))
+
+
+F = {'api': api, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'ende': ende}
+for x in sys.argv[1:] or F: F[x]()
+sys.exit(1 if schlecht else 0)

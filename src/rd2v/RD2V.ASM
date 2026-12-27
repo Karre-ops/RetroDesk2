@@ -453,18 +453,20 @@ f0008:  mov  ax, [ebp+32]
         movzx eax, word [ebp+40]      ; CX:DX = Grenze
         shl  eax, 16
         mov  ax, [ebp+36]
-        and  byte [ebx+6], 70h        ; G und Grenze 16-19 neu
+        xor  ch, ch                   ; CH = G
         cmp  eax, 0FFFFFh
         jbe  .bytes
         mov  edx, eax
         and  edx, 0FFFh
         cmp  edx, 0FFFh
-        jne  falsch31
+        jne  falsch31                 ; abgelehnt: Deskriptor bleibt, wie er war
         shr  eax, 12
-        or   byte [ebx+6], 80h
+        mov  ch, 80h
 .bytes: mov  [ebx], ax
         shr  eax, 16
         and  al, 0Fh
+        or   al, ch
+        and  byte [ebx+6], 70h        ; G und Grenze 16-19 neu
         or   [ebx+6], al
         jmp  gut31
 

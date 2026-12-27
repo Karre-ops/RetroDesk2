@@ -5,6 +5,7 @@
 # Liste sortiert (Ordner vorn, dann Namen): "F" springt zu FDAPM.COM.
 # Graue Tasten (Pos1, Pfeile, Entf) kommen unter QEMU/SeaBIOS doppelt an, daher Ziffernblock (NumLock aus).
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/desk2.img; SER=obj/desk2_com1.txt; SOCK=/tmp/qmon_desk2.sock
 printf '@echo off\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_desk2.txt
 FMT=720 bash tools/mkdisk.sh $IMG obj/ae_desk2.txt || exit 1   # 720 KB: Platz fuer die Kopien (360 KB hat nur noch ca. 3 KB frei)
@@ -36,4 +37,3 @@ chk "Kopie gleich dem Original"          "mtype -i $IMG ::/FDAPM.COM | cmp -s - 
 chk "Original FDAPM.COM noch da"         "mdir -i $IMG ::/FDAPM.COM >/dev/null 2>&1"
 chk "Speicher zurueck"                   "tr -d '\r' < $SER | grep -q 'Speicher vollstaendig zurueck'"
 [ $ok = 1 ] && echo "Dateioperationen: alles ok"
-exit 0

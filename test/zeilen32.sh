@@ -2,10 +2,11 @@
 # ScreenUpdateZeilen (RD2/32, 22.12.2026): mit Bankumschaltung nur geaenderte Zeilen zeigen. DOSBox-X, zwei Modi (640x480 mit 256
 # Farben, 800x600 mit 16 Bit: Bankgrenzen mitten in der Zeile). Das Bild muss gleich dem sein, das ScreenUpdate im Ganzen zeigt.
 cd "$(dirname "$0")/.."; F=0; DBX=${DBX:-dosbox-x}
-command -v "$DBX" >/dev/null || { echo "zeilen32: ausgelassen, dosbox-x fehlt"; exit 0; }
+. test/gemein.inc
+vorhanden "$DBX" || ausgelassen "dosbox-x fehlt"
 pr() { if (eval "$2"); then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 lauf() { R=$PWD/obj/zeil/$1; rm -rf $R; mkdir -p $R/RD2 $R/f
-  cp out/RD2.EXE out/*.MOD out/VGA16.DRV out/VGAM.DRV out/SPEAKER.DRV out/*.FNT out/ZEILEN32.EXE out/CWSDPMI.EXE $R/RD2/; printf '[System]\r\nGrafik=VGA16\r\nProfil=KOMFORT\r\n' > $R/RD2/RD2.INI
+  cp out/RD2.EXE out/*.MOD out/VGA16.DRV out/VGAM.DRV out/SPEAKER.DRV $(schriften) out/ZEILEN32.EXE out/CWSDPMI.EXE $R/RD2/; printf '[System]\r\nGrafik=VGA16\r\nProfil=KOMFORT\r\n' > $R/RD2/RD2.INI
   printf '[dosbox]\nmachine=%s\nvmemsize=4\nmemsize=16\n[cpu]\ncore=normal\ncputype=486\ncycles=fixed 30000\n[mixer]\nnosound=true\n[sdl]\noutput=surface\n' ${2:-svga_s3} > $R/c.conf
   (cd $R/f; [ $1 = T0 ] || export SDL_VIDEO_DUMMY_SAVE_FRAMES=1; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -s KILL 22 "$DBX" -fastlaunch -nomenu -nogui -conf $R/c.conf -c "mount c $R" -c c: -c "cd \\RD2" \
     -c "CWSDPMI.EXE -p" -c "RD2.EXE /D /NOMAUS ZEILEN32.EXE $1 > C:\\LOG.TXT" -c exit > $R/dosbox.txt 2>&1) 2>/dev/null

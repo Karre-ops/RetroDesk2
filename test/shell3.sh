@@ -50,4 +50,5 @@ chk "ohne Wechselsignal erkannt, kein Dauerlesen" "echo \"\$L\" | grep -q 'kein 
 chk "andere Diskette gelesen (3 Dateien)"   "echo \"\$L\" | grep -q 'Ordner A:. 3$'"
 chk "RD2.STA beim Beenden geschrieben"      "mdir -i $IMG ::/RD2/RD2.STA >/dev/null 2>&1"
 chk "Speicher vollstaendig zurueck"         "echo \"\$L\" | grep -q 'Speicher vollstaendig zurueck'"
+python3 test/bildvergleich.py obj/sh3_desk.ppm test/ref/sh3_desk.png obj/sh3_prgmenu.ppm test/ref/sh3_prgmenu.png obj/sh3_zurueck.ppm test/ref/sh3_zurueck.png obj/sh3_wechsel.ppm test/ref/sh3_wechsel.png obj/sh3_alle.ppm test/ref/sh3_alle.png || ok=0
 [ $ok = 1 ] && echo "Shell 3: alles ok" || { echo "Shell 3: FEHLER"; exit 1; }

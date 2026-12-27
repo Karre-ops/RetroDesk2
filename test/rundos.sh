@@ -8,6 +8,7 @@
 # OBEN.COM beschreibt den Speicher bis A000h (wie manche Spiele): RD2 muss trotzdem zurueckkommen,
 # mit XMS, mit Auslagerdatei und mit UMB (sechstes Feld umb).
 cd "$(dirname "$0")/.."
+. test/gemein.inc; braucht dosbox
 R=obj/dbxr; F=0
 LAEUFE=${LAEUFE:-"vgaonly,386,true,/D cga,8086,false,/D hercules,8086,false,- vgaonly,386,true,/D,TSR cga,8086,false,/D,TSR vgaonly,386,true,/D,OBEN cga,8086,false,/D,OBEN vgaonly,386,true,/D,OBEN,umb"}
 for lauf in $LAEUFE; do lauf=${lauf//,/ }

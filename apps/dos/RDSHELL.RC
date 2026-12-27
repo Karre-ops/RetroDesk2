@@ -42,6 +42,7 @@ TEXTE
   38 "Kein COMMAND.COM (RD2.INI [DOS] Comspec=)."
   39 "<DIR>"
   40 " (Abbruch)"
+  42 " gibt es schon. Ersetzen?"
 ENDE
 MENU 1
   POPUP "&DOS"
@@ -94,6 +95,7 @@ TEXTE
   38 "No COMMAND.COM (RD2.INI [DOS] Comspec=)."
   39 "<DIR>"
   40 " (aborted)"
+  42 " already exists. Replace?"
 ENDE
 MENU 1
   POPUP "&DOS"

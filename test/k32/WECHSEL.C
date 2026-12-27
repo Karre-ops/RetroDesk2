@@ -144,7 +144,8 @@ int main(void)
     medium(7, 0); n24 = 0; ok("unformatiert: Suchen scheitert", finde("F:\\*.*") != 0); ok("unformatiert: INT 25h liest", !absolut(0) && !absolut(4095)); ok("INT 25h hinter dem Ende", absolut(4096) != 0);
     medium(0, 0); ok("Partition: INT 25h Sektor 0 ist der Bootsektor", !absolut(0) && b2[510] == 0x55 && *(u16 *)(b2 + 11) == 512); ok("hinter der Partition", absolut(40257UL) != 0 && !absolut(40256UL));
     /* INT 2Fh und luft */
-    r.x.ax = 0xD703; r.x.si = FP_OFF("A:\\U\\USB.K32 /L:H"); int86(0x2F, &r, &r); ok("zweites Laden scheitert (INT 2Fh belegt), Laufwerk H: wieder weg", r.x.cflag && ioctl(8, 8, 0) == -15 && t2f(0, 0, 0, 0) == 0x5457 && text(0));
+    r.x.ax = 0xD703; r.x.si = FP_OFF("A:\\U\\USB.K32 /L:H"); int86(0x2F, &r, &r); ok("dieselbe Datei noch einmal: Fehler 5", r.x.cflag && r.x.ax == 5);
+    r.x.ax = 0xD703; r.x.si = FP_OFF("A:\\U\\ZWEI.K32 /L:H"); int86(0x2F, &r, &r); ok("zweites Laden scheitert (INT 2Fh belegt), Laufwerk H: wieder weg", r.x.cflag && ioctl(8, 8, 0) == -15 && t2f(0, 0, 0, 0) == 0x5457 && text(0));
     memset(b2, 0, 16); segread(&sg); sg.es = sg.ds; r.x.ax = 0xDE06; r.x.dx = FP_OFF("ABC"); r.x.si = FP_OFF("Xy"); r.x.di = FP_OFF(b2); int86x(0x2F, &r, &r, &sg); ok("INT 2Fh: Zeiger", !r.x.cflag && r.x.ax == 'X' && !strcmp((char *)b2, "BCD"));
     ok("INT 2Fh: CF aus dem Treiber", t2f(0x55, 0, 0, 0) == -1 && r.x.ax == 1);
     alt1c = _dos_getvect(0x1C); _dos_setvect(0x1C, neu1c); ticks = belegt = abgewiesen = 0; t2f(7, 1000, 0, 0); a = ticks;

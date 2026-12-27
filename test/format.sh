@@ -43,6 +43,8 @@ for FALL in ${FAELLE:-360 720 abbruch wp}; do
     wp) grep -q "RDFORMAT: Meldung 8" $SER && ! grep -q "RDFORMAT: fertig" $SER && mdir -i $B ::/ALT.TXT >/dev/null 2>&1 && grep -q "Speicher vollstaendig zurueck" $SER;;
     *) grep -q "RDFORMAT: fertig" $SER && ! mdir -i $B ::/ALT.TXT >/dev/null 2>&1 && fsck.fat -n $B >/dev/null 2>&1 \
        && [ "$(minfo -i $B :: 2>/dev/null | grep -m1 'sectors per track' | grep -o '[0-9]*$')" = "9" ];;
-  esac && { echo "OK $FALL"; ok=$((ok+1)); } || { echo "FEHLER $FALL"; fehler=$((fehler+1)); }
+  esac && { echo "ok     $FALL"; ok=$((ok+1)); } || { echo "FEHLER $FALL"; fehler=$((fehler+1)); }
 done
 echo "format.sh: $ok ok, $fehler Fehler"
+python3 test/fmtdefekt.py || fehler=$((fehler+1))   # defekte Sektoren, 2,88 MB, offene Dateien
+[ $fehler = 0 ]

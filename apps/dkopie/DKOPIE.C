@@ -13,9 +13,9 @@
 #define ID_BALKEN 41
 #define ID_TEXT 42
 #define MAXB 40                                   /* Zylinderpuffer */
-static BYTE gleich11(const char *a, const char FAR *b) { WORD i; for (i = 0; i < 11; i++) if (a[i] != b[i]) return 0; return 1; }
 static HINST hi; static RDD_INT_F dInt; static HMEM hb[MAXB]; static WORD nb, spt, kopf, zyl, zgr;
 static BYTE von, nach, test; static char FAR *bounce; static HMEM hbo;
+static char qbs[512], marke[16] = "RD2KOPIE";        /* Startsektor der Quelle; Merker im Startsektor des Ziels, solange die Kopie laeuft */
 
 static WORD i13(WORD ax, WORD cx, WORD dx, void FAR *p)   /* 0 = ok, sonst BIOS-Fehler (AH) */
 {
@@ -46,18 +46,45 @@ static WORD spur(BYTE schreib, BYTE lw, WORD c, WORD h, char FAR *p)   /* eine S
 static void text(HWND d, WORD n) { DlgSetText(d, ID_TEXT, StrGet(hi, n)); }
 static BYTE wechsel(HWND d, WORD n)               /* Diskette einlegen lassen; 0 = Abbruch */
 {
-    DbgPrint(n == 3 ? "DKOPIE: Quelle einlegen" : "DKOPIE: Ziel einlegen");
+    DbgPrint(n == 3 || n == 13 ? "DKOPIE: Quelle einlegen" : "DKOPIE: Ziel einlegen");
     return MsgBox(d, StrGet(hi, n), StrGet(hi, 1), MB_OKCANCEL | MB_INFO) == ID_OK;
+}
+static BYTE gleich(const char FAR *a, const char FAR *b, WORD n) { while (n--) if (*a++ != *b++) return 0; return 1; }
+static BYTE istquelle(void)                       /* Diskette im Ziellaufwerk: Zylinder 0 (Startsektor, FAT, Ordner) wie im Puffer? Nur ein gelesener Sektor beweist das Gegenteil */
+{
+    char FAR *p = (char FAR *)MemLock(hb[0]); WORD s; BYTE g = 0, f = 0;   /* g: ein Sektor gelesen und gleich, f: Lesefehler */
+    if (!p) return 1;                             /* nicht zu pruefen: fragen */
+    for (s = 0; s < spt * kopf && f < 3; s++) {
+        if (i13(0x0201, s % spt + 1, (WORD)((s / spt << 8) | nach), bounce)) f++;
+        else if (gleich(bounce, p + s * 512, 512)) g = 1;
+        else { g = 0; break; }
+    }
+    MemUnlock(hb[0]); return g;                   /* nichts lesbar: nicht formatiert, also nicht die Quelle */
+}
+static BYTE pruefe(HWND d, BYTE ziel, BYTE neu)   /* liegt die richtige Diskette im Laufwerk? sonst noch einmal fragen; 0 = Abbruch. neu: Ziel vor dem ersten Schreiben */
+{
+    for (;;) {
+        if (!ziel) { if (!i13(0x0201, 1, von, bounce) && gleich(bounce, qbs, 512)) return 1; }
+        else if (neu) {
+            if (!istquelle()) return 1;
+            DbgPrint("DKOPIE: Ziel gleicht der Quelle");   /* die Quelle selbst oder eine Kopie davon */
+            if (MsgBox(d, StrGet(hi, 15), StrGet(hi, 1), MB_YESNO | MB_WARN | MB_DEFNO) == ID_YES) return 1;
+        }
+        else if (!i13(0x0201, 1, nach, bounce) && gleich(bounce, marke, sizeof marke)) return 1;
+        DbgPrint(ziel ? "DKOPIE: nicht das Ziel" : "DKOPIE: nicht die Quelle");
+        if (!wechsel(d, ziel ? 14 : 13)) return 0;
+    }
 }
 static void kopieren(HWND d)
 {
-    char FAR *p; WORD c, c0, n, h, e = 0, i; BYTE erst = 1; DWORD ser = 0; char lab[11];
+    char FAR *p; WORD c, c0, n, h, e = 0, i; BYTE erst = 1;
     for (i = 0; i < nb; i++) if (hb[i]) { MemFree(hb[i]); hb[i] = 0; } nb = 0;
     if (!wechsel(d, 3)) return;
     text(d, 5);
     if ((e = i13(0x0201, 1, von, bounce)) != 0) { text(d, 6); DbgHex("DKOPIE: Bootsektor Fehler", e); return; }
     spt = *(WORD FAR *)(bounce + 24); kopf = *(WORD FAR *)(bounce + 26); n = *(WORD FAR *)(bounce + 19);
-    if ((BYTE)bounce[38] == 0x29) { ser = *(DWORD FAR *)(bounce + 39); for (i = 0; i < 11; i++) lab[i] = bounce[43 + i]; }   /* Seriennummer der Quelle (Audit: Quelle nicht als Ziel ueberschreiben) */
+    for (i = 0; i < 512; i++) qbs[i] = bounce[i];
+    *(DWORD *)(marke + 8) = TickCount(); *(DWORD *)(marke + 12) = *(DWORD *)(qbs + 39);
     if (spt < 8 || spt > 36 || kopf < 1 || kopf > 2 || !n) { text(d, 6); DbgPrint("DKOPIE: kein gueltiges Format"); return; }
     zyl = (WORD)(n / (spt * kopf)); zgr = (WORD)(spt * kopf * 512);
     for (nb = 0; nb < MAXB && nb < zyl && (hb[nb] = MemAlloc(zgr, MEM_MOVABLE)) != 0; nb++) ;
@@ -66,7 +93,7 @@ static void kopieren(HWND d)
     SendMessage(DlgItem(d, ID_BALKEN), C_SETRANGE, 0, zyl * 2);
     for (c0 = 0; c0 < zyl && !e; c0 += nb) {
         n = zyl - c0 < nb ? zyl - c0 : nb;
-        if (!erst && von == nach && !wechsel(d, 3)) return;
+        if (!erst && von == nach && (!wechsel(d, 3) || !pruefe(d, 0, 0))) return;
         erst = 0; CursorBusy(TRUE); text(d, 5);
         for (c = 0; c < n && !e; c++) {
             if (!(p = (char FAR *)MemLock(hb[c]))) { e = 0xFE; break; }
@@ -75,16 +102,15 @@ static void kopieren(HWND d)
         }
         CursorBusy(FALSE);
         if (e) { text(d, 6); break; }
-        if (von == nach && !wechsel(d, 4)) return;
-        while (von == nach && !c0 && ser && !i13(0x0201, 1, nach, bounce) && (BYTE)bounce[38] == 0x29 && *(DWORD FAR *)(bounce + 39) == ser && gleich11(lab, bounce + 43)) {   /* Seriennummer und Name gleich */
-            DbgPrint("DKOPIE: Ziel ist die Quelle"); if (!wechsel(d, 4)) return;   /* noch die Quelldiskette im Laufwerk */
-        }
+        if (von == nach && (!wechsel(d, 4) || !pruefe(d, 1, (BYTE)!c0))) return;
         CursorBusy(TRUE); text(d, 8);
         for (c = 0; c < n && !e; c++) {
             if (!(p = (char FAR *)MemLock(hb[c]))) { e = 0xFE; break; }
+            if (!(c0 + c)) for (i = 0; i < 512; i++) p[i] = i < sizeof marke ? marke[i] : 0;   /* der Startsektor kommt zuletzt: daran ist das halbfertige Ziel zu erkennen */
             for (h = 0; h < kopf && !e; h++) e = spur(1, nach, c0 + c, h, p + h * spt * 512);
             MemUnlock(hb[c]); SendMessage(DlgItem(d, ID_BALKEN), C_SETPOS, 0, (c0 + c) * 2 + 2);
         }
+        if (!e && c0 + n >= zyl) { for (i = 0; i < 512; i++) bounce[i] = qbs[i]; e = i13(0x0301, 1, nach, bounce); }
         CursorBusy(FALSE);
         if (e) { text(d, e == 3 ? 10 : 9); break; }
     }

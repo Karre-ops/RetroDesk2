@@ -25,9 +25,9 @@ static BYTE namz(char c) { return (BYTE)(c > ' ' && !strchr("\\/:=,;\"<>|+[]", c
 static WORD lesen(const char *n)                  /* nach ein, 0 = fehlt oder leer, 0xFFFF = zu gross oder Lesefehler */
 {
     short f; WORD k;
-    if (!da(n)) return 0;
+    if (!da(n)) return LastError() == RD_ERR_NOTFOUND ? 0 : 0xFFFF;
     if ((f = FileOpen(n, FO_READ)) < 0) return 0xFFFF;
-    SetLastError(0); k = FileRead(f, ein, MAXT);
+    k = FileRead(f, ein, MAXT);
     if (LastError()) k = 0xFFFF;
     FileClose(f);
     return k >= MAXT ? 0xFFFF : k;
@@ -115,10 +115,11 @@ static void startdatei(void)                      /* nm liegt direkt im RD2-Ordn
     flach(nm); neu(nm);
     if (!bleibt) { weg(p1); return; }
     DbgPrint("RDORDNER: bleibt"); DbgPrint(nm);
-    { static char t[96]; kop(kop(t, ziel), "RDORDNER.$$$");   /* erst neben die alte schreiben: nie eine halbe Startdatei */
+    { static char t[96]; WORD at;                 /* erst neben die alte schreiben: nie eine halbe Startdatei */
+      if (FileBeside(p1, t)) return;
       if (!kopie(p2, t)) { FileDelete(t); return; }
-      FileAttr(p1, 0, 1); if (FileDelete(p1)) { FileDelete(t); return; }
-      FileRename(t, p1); }
+      at = FileAttr(p1, 0, 0); FileAttr(p1, 0, 1);
+      if (FileReplace(t, p1)) { DbgPrint("RDORDNER: Fehler"); FileAttr(p1, at & 7, 1); FileDelete(t); } }
 }
 /* alle Dateien mit dem Muster direkt im RD2-Ordner: erst die Namen sammeln, dann aendern */
 static void muster(const char *m, BYTE start)

@@ -3,6 +3,7 @@
 # 1 VGA T1: Systemklaenge aus, Start aus -> RD-Zeile und DOSKEY (steht in AUTOEXEC) "REM RD2 ", alte Shell wieder aktiv.
 # 2 VGA T1: Start an -> CONFIG.SYS wieder genau wie vorher.  3 CGA T2: kein COMMAND.COM -> Aus abgelehnt, Datei gleich.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/optionen.img; SER=obj/optionen_com1.txt; SOCK=/tmp/qmon_optionen.sock
 cat > obj/ae_optionen.txt <<'AE'
 @echo off
@@ -48,5 +49,4 @@ pr "T1 nach Aus und An wie vorher" "$(md5sum < obj/opt/t1_neu.sys)" "$(md5sum < 
 pr "T2 abgelehnt, unveraendert" "$(md5sum < obj/opt/t2_neu.sys)" "$(md5sum < obj/opt/T2/CONFIG.SYS)"
 pr "Rueckgaben: Aus 0, An 0, ohne Shell 3" "$(tr -d '\r' < $SER | grep 'OPTIONEN: gespeichert, Fehler' | cut -c31- | tr '\n' ' ')" "0x00000000 0x00000000 0x00000003 "
 pr "RD2.INI Systemklaenge aus" "$(mtype -i $IMG ::/RD2/RD2.INI 2>/dev/null | tr -d '\r' | grep -i '^Systemklang=')" "Systemklang=0"
-[ -f test/ref/optionen1_vga.png ] && python3 test/bildvergleich.py obj/optionen1_vga.ppm test/ref/optionen1_vga.png obj/optionen2_cga.ppm test/ref/optionen2_cga.png obj/optionen3_vga.ppm test/ref/optionen3_vga.png
-exit 0
+python3 test/bildvergleich.py obj/optionen1_vga.ppm test/ref/optionen1_vga.png obj/optionen2_cga.ppm test/ref/optionen2_cga.png obj/optionen3_vga.ppm test/ref/optionen3_vga.png

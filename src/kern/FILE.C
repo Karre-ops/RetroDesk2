@@ -7,6 +7,7 @@
 #include "KERN.H"
 
 static KREGS kin;
+static WORD clipown;                              /* Task, der die Zwischenablage offen hat */
 static BYTE fown[64];                             /* DOS-Handle -> Task */
 static char msg[64];                              /* "Bitte Diskette <11> in Laufwerk A: einlegen" */
 
@@ -24,11 +25,15 @@ static void put(LPCSTR s) { while (*s && mn < sizeof msg - 1) msg[mn++] = *s++; 
 static int ask_insert(WORD drive, LPCSTR label)  /* drive 0 = A: */
 {
     static char lw[3];
-    int g;
+    int g; WORD t = 0;
     lw[0] = (char)('A' + drive); lw[1] = ':'; lw[2] = 0;
     mn = 0;
-    put("Bitte Diskette "); if (label && *label) { put(label); put(" "); }
-    put("in Laufwerk "); put(lw); put(" einlegen");
+    if (drive == FR_INI) { put(label); put(" nicht gespeichert (Schreibschutz, voll?)"); }
+    else if (drive == FR_MODUL) { put(label); put(": Modul nicht ladbar"); }
+    else {
+        put("Bitte Diskette "); if (label && *label) { put(label); put(" "); }
+        put("in Laufwerk "); put(lw); put(" einlegen");
+    }
     k_out(msg, 0);
     if (!(g = k_wnd && k_wnd(4, drive, 0, 1, (DWORD)label) != 0)) { bios_out("\r\n"); bios_out(msg); bios_out(" [Enter/Esc]\r\n"); }
     for (;;) {
@@ -37,6 +42,7 @@ static int ask_insert(WORD drive, LPCSTR label)  /* drive 0 = A: */
             kr.ax = 0x0000; rd_int(0x16, &kr);
             if ((kr.ax & 0xFF) == 13 || (kr.ax & 0xFF) == 27) break;
         } else rd_idle();
+        if (drive == FR_INI && ++t > 400) break;  /* nur ein Hinweis: haelt nichts auf */
     }
     if (g) k_wnd(4, 0, 0, 0, 0);
     g = (kr.ax & 0xFF) == 13;
@@ -68,11 +74,13 @@ static int unter(WORD n)                          /* kin auf den n-ten Unterordn
     kin.dx = (WORD)p; kin.ds = FP_SEG((void __far *)&kr);
     return HomePath(n, r, p, sizeof p);
 }
+static BYTE nein;                                 /* Esc in der Frage, die DOS selbst ausgeloest hat: nicht gleich noch einmal */
+WORD __cdecl k_einlegen(WORD lw) { return !(nein = (BYTE)!ask_insert(lw & 0xFF, 0)); }   /* INT 2Fh AX=4A00h (KASM.ASM) */
 /* ---- DOS-Aufruf mit Fehlerbehandlung --------------------------------------- */
 static int dos21(void)
 {
     WORD u = 0;
-    kin = kr;
+    kin = kr; nein = 0;
     for (;;) {
         kr = kin;
         k_crit = 0;
@@ -82,7 +90,7 @@ static int dos21(void)
             WORD code = k_crit - 1, drv = k_critdrv & 0xFF;
             if (code == 0) { k_lasterr = RD_ERR_WPROT; return 0; }
             if (code == 2 && drv < 2) {           /* Laufwerk nicht bereit */
-                if (ask_insert(drv, 0)) continue;
+                if (!nein && ask_insert(drv, 0)) continue;
                 k_lasterr = RD_ERR_NODISK; return 0;
             }
             k_lasterr = RD_ERR_DISK; return 0;
@@ -101,6 +109,8 @@ static int dos21(void)
 int k_dos(void) { return dos21(); }
 int k_askdisk(WORD drive, LPCSTR label) { return ask_insert(drive, label); }
 
+/* 440Eh: 1 = im einzigen Diskettenlaufwerk gilt der andere Buchstabe; 440Fh: umschalten (d 1 = A:) */
+static int gilt(WORD ax, WORD d) { kr.ax = ax; kr.bx = d; rd_int(0x21, &kr); return !CARRY && (BYTE)kr.ax && (BYTE)kr.ax != d; }
 /* Ein Laufwerk fuer A: und B:? Dann selbst fragen, bevor DOS es tut. */
 static void prep(LPCSTR path)
 {
@@ -108,10 +118,9 @@ static void prep(LPCSTR path)
     if (path && path[0] && path[1] == ':') d = (WORD)((path[0] | 0x20) - 'a');
     else { kr.ax = 0x1900; rd_int(0x21, &kr); d = kr.ax & 0xFF; }
     if (d > 1) return;
-    kr.ax = 0x440E; kr.bx = d + 1; rd_int(0x21, &kr);
-    if (CARRY || !(kr.ax & 0xFF) || (kr.ax & 0xFF) == d + 1) return;
+    if (!gilt(0x440E, d + 1)) return;
     ask_insert(d, 0);
-    kr.ax = 0x440F; kr.bx = d + 1; rd_int(0x21, &kr);
+    gilt(0x440F, d + 1);
 }
 #define SETNAME(p) (kr.dx = FP_OFF(p), kr.ds = FP_SEG(p))
 
@@ -136,7 +145,7 @@ short RDK FileCreate(LPCSTR name, WORD attr)
 }
 WORD RDK FileRead(short f, void FAR *buf, WORD n)
 {
-    kr.ax = 0x3F00; kr.bx = f; kr.cx = n; SETNAME(buf);
+    kr.ax = 0x3F00; kr.bx = f; kr.cx = n; SETNAME(buf); k_lasterr = 0;   /* 0 Bytes: LastError 0 = Dateiende, sonst Lesefehler */
     return dos21() ? kr.ax : 0;
 }
 WORD RDK FileWrite(short f, const void FAR *buf, WORD n)
@@ -203,8 +212,7 @@ static DWORD ms; static char mlab[12];           /* DriveInfo, DiskRequest, Prof
 static WORD media(WORD drive, DWORD *serial, char *label)
 {
     WORD i, e;
-    kr.ax = 0x440E; kr.bx = drive + 1; rd_int(0x21, &kr);          /* Phantomlaufwerk ohne DOS-Text umschalten */
-    if (!CARRY && (kr.ax & 0xFF) && (kr.ax & 0xFF) != drive + 1) { kr.ax = 0x440F; kr.bx = drive + 1; rd_int(0x21, &kr); }
+    if (gilt(0x440E, drive + 1)) gilt(0x440F, drive + 1);          /* Phantomlaufwerk ohne DOS-Text umschalten */
     for (i = 0; i < 3; i++) if (!(e = rd_absread(drive, bootsek))) break;   /* Motor anlaufen lassen */
     if (e) return k_lasterr = ((e & 0xFF) == 2) ? RD_ERR_NODISK : RD_ERR_DISK;
     *serial = bootsek[0x26] == 0x29 ? *(DWORD *)(bootsek + 0x27) : 0;
@@ -228,9 +236,9 @@ WORD RDK DriveInfo(WORD drive, DRIVEINFO FAR *di)       /* drive 1 = A: */
     di->typ = CARRY ? DT_NONE : (kr.ax == 0 && d <= 2 ? DT_FLOPPY : DT_HARD);   /* Wechselmedium ab C: (USB-Stick, RDUSB.SYS): kein INT 13h, keine Wechselleitung (09.12.2026) */
     kr.ax = 0x4409; kr.bx = d; rd_int(0x21, &kr);
     if (!CARRY && (kr.dx & 0x1000)) di->typ = DT_NET;
+    else if (!CARRY && d <= 2 && !(kr.dx & 0x8000) && di->typ == DT_HARD) di->typ = DT_FLOPPY;   /* A: und B: sind bei DOS immer Disketten, ausser mit SUBST; FreeDOS 2046 nennt das Startlaufwerk A: fest (27.12.2026) */
     if (di->typ == DT_NET) { kr.ax = 0x150B; kr.bx = 0; kr.cx = d - 1; rd_int(0x2F, &kr); if (kr.bx == 0xADAD && kr.ax) di->typ = DT_CDROM; }   /* RDCD.COM oder MSCDEX (22.12.2026) */
-    kr.ax = 0x440E; kr.bx = d; rd_int(0x21, &kr);
-    if (!CARRY && (kr.ax & 0xFF) && (kr.ax & 0xFF) != d) di->flags |= DI_PHANTOM;
+    if (gilt(0x440E, d)) di->flags |= DI_PHANTOM;
     if (di->typ == DT_FLOPPY) {
         if (di->flags & DI_PHANTOM) return 0;     /* nicht nachfragen */
         kr.ax = 0x1600; kr.dx = d - 1; rd_int(0x13, &kr);   /* Wechselleitung (AT), ohne Zugriff */
@@ -276,30 +284,55 @@ WORD RDK DiskRequest(WORD drive, DWORD serial, LPCSTR label)   /* drive 1 = A: *
     }
 }
 
+static int pgleich(LPCSTR a, LPCSTR b);
+WORD RDK FileBeside(LPCSTR name, LPSTR d)         /* name mit .$$$, .$$0 .. .$$9: der erste, den es noch nicht gibt; nie name selbst */
+{
+    WORD i, j; char c;
+    for (i = 0; i < 76 && name[i]; i++) d[i] = name[i];
+    if (name[i]) return k_lasterr = RD_ERR_HANDLE;   /* zu lang: nicht abschneiden (anderer Name) */
+    for (j = i; j > 0 && d[j - 1] != '.' && d[j - 1] != '\\' && d[j - 1] != ':'; j--) ;
+    if (j > 0 && d[j - 1] == '.') i = j - 1;
+    if (i > 75) return k_lasterr = RD_ERR_HANDLE;   /* d hat 80 Bytes */
+    d += i; d[0] = '.'; d[1] = d[2] = d[3] = '$'; d[4] = 0;
+    for (c = '0'; ; d[3] = c++) {
+        if (!pgleich(d - i, name) && FileAttr(d - i, 0, 0) == 0xFFFF) return k_lasterr == RD_ERR_NOTFOUND ? 0 : k_lasterr;
+        if (c > '9') return k_lasterr = RD_ERR_FULL;
+    }
+}
+/* Nach einem Ausfall mittendrin liegt mindestens eine ganze Fassung da (alt als .$$0) */
+WORD RDK FileReplace(LPCSTR neu, LPCSTR name)
+{
+    char *alt = (char *)bootsek + 80; WORD at, i;   /* bootsek ist hier frei (kein media) */
+    alt[0] = 0;
+    if ((at = FileAttr(name, 0, 0)) == 0xFFFF) { if (k_lasterr != RD_ERR_NOTFOUND) return k_lasterr; }   /* darf fehlen */
+    else if (at & 0x11) return k_lasterr = RD_ERR_WPROT;   /* schreibgeschuetzt, Ordner */
+    else if (FileBeside(name, alt) || FileRename(name, alt)) return k_lasterr;
+    if (FileRename(neu, name)) { i = k_lasterr; if (alt[0]) FileRename(alt, name); return k_lasterr = i; }
+    if (alt[0]) { FileDelete(alt); if (at & 6) FileAttr(name, at, 1); }   /* versteckt, System wie vorher */
+    return 0;
+}
 WORD RDK FileSaveSafe(LPCSTR name, const void FAR *buf, DWORD n)
 {
-    char *tmp = (char *)bootsek; WORD i, j; short f; const BYTE FAR *p = (const BYTE FAR *)buf;   /* bootsek ist hier frei (kein media) */
+    char *tmp = (char *)bootsek; WORD i; short f; const BYTE FAR *p = (const BYTE FAR *)buf;
     PFL0();                                       /* Audit 24.11.: INI vorher schreiben, sonst belegt deren FileSaveSafe tmp mit */
-    for (i = 0; i < 76 && name[i]; i++) tmp[i] = name[i];
-    if (name[i]) return k_lasterr = RD_ERR_HANDLE;   /* zu lang: nicht abschneiden (anderer Name) */
-    for (j = i; j > 0 && tmp[j - 1] != '.' && tmp[j - 1] != '\\' && tmp[j - 1] != ':'; j--) ;
-    if (j > 0 && tmp[j - 1] == '.') i = j - 1;
-    tmp[i] = '.'; tmp[i + 1] = '$'; tmp[i + 2] = '$'; tmp[i + 3] = '$'; tmp[i + 4] = 0;
-    if ((f = FileCreate(tmp, 0)) < 0) return k_lasterr;
+    if (FileBeside(name, tmp) || (f = FileCreate(tmp, 0)) < 0) return k_lasterr;   /* fremde Dateien .$$$ nie anfassen */
     while (n) {
         WORD k = n > 32768UL ? 32768U : (WORD)n;
-        if (FileWrite(f, p, k) != k) { FileClose(f); FileDelete(tmp); return k_lasterr ? k_lasterr : RD_ERR_FULL; }
-        p = (const BYTE FAR *)MK_FP(FP_SEG(p) + (k >> 4), FP_OFF(p));
+        if (FileWrite(f, p, k) != k) { i = k_lasterr; FileClose(f); goto weg; }
+        p = (const BYTE FAR *)((const BYTE __huge *)p + k);
         n -= k;
     }
-    if (FileClose(f)) { FileDelete(tmp); return k_lasterr ? k_lasterr : RD_ERR_FULL; }   /* Fehler erst beim Schliessen: Original behalten */
-    if (FileDelete(name) && k_lasterr != RD_ERR_NOTFOUND) { i = k_lasterr; FileDelete(tmp); return k_lasterr = i; }   /* darf fehlen */
-    return FileRename(tmp, name);
+    if (FileClose(f)) i = k_lasterr ? k_lasterr : RD_ERR_FULL;   /* Fehler erst beim Schliessen: Original behalten */
+    else if (!FileReplace(tmp, name)) return 0;
+    else i = k_lasterr;
+weg:
+    FileDelete(tmp); return k_lasterr = i;
 }
 
 void file_owner_close(WORD task)
 {
     WORD i;
+    if (clipown == task) clipown = 0;             /* sonst bliebe die Ablage fuer alle gesperrt */
     for (i = 5; i < 64; i++) if (fown[i] == task && task) { kr.ax = 0x3E00; kr.bx = i; rd_int(0x21, &kr); fown[i] = 0; }
 }
 
@@ -318,14 +351,15 @@ static LPCSTR ppfad(LPCSTR f)                     /* nur Dateiname (ohne X: und 
 }
 static int pgleich(LPCSTR a, LPCSTR b) { while (lc((BYTE)*a) == lc((BYTE)*b)) { if (!*a) return 1; a++; b++; } return 0; }
 static BYTE imram(void) { return (BYTE)(INIRAM[0] == INIRAM_DA && pgleich(pname, k_hpath(k_ini))); }   /* RD2.INI der Einrichtung im Speicher (INIRAM.H) */
+static WORD perr;                                 /* letzter Schreibfehler, bis ProfileSave ihn abholt */
 WORD profile_flush(void)
 {
     WORD r = 0;
     if (!pb || pin) return 0;
     pin = 1; if (pdirty) r = FileSaveSafe(pname, pb, pn); pin = 0;
     if (pdirty && !r && imram()) INIRAM[0] = 0;   /* ausdruecklich auf Diskette gespeichert: gilt ab jetzt */
-    if (r) k_out("RD2.INI nicht geschrieben", 2);   /* Audit: nicht still verlieren (Schreibschutz, voll) */
     pdirty = 0; pfree();
+    if (r) { LPCSTR q, n; perr = r; for (n = q = pname; *q; q++) if (*q == '\\') n = q + 1; ask_insert(FR_INI, n); k_lasterr = r; }   /* nicht still verlieren (Schreibschutz, voll) */
     return r;
 }
 static BYTE pin2(void) { return (BYTE)(pin || !pb); }
@@ -333,7 +367,7 @@ static int pload(LPCSTR file)
 {
     short f; void FAR *m; LPCSTR fp = ppfad(file); WORD i;
     if (pb && pgleich(pname, fp)) return 1;
-    profile_flush();
+    profile_flush(); fp = ppfad(file);            /* neu: das Schreiben benutzt den Puffer von k_hpath */
     for (i = 0; i < sizeof pname - 1 && fp[i]; i++) pname[i] = fp[i];
     pname[i] = 0;
     pn = 0; pb = 0;
@@ -420,6 +454,7 @@ static int pput(WORD at, WORD del, LPCSTR s1, LPCSTR s2, LPCSTR s3)
     for (p = s3; p && *p; p++) pb[at++] = *p;
     return 1;
 }
+WORD RDK ProfileSave(void) { WORD r; profile_flush(); r = perr; perr = 0; return r; }   /* auch, was unterwegs schon geschrieben wurde */
 WORD RDK ProfileSetStr(LPCSTR file, LPCSTR sec, LPCSTR key, LPCSTR val)
 {
     static WORD se, v; WORD line, r;
@@ -453,7 +488,7 @@ WORD RDK ProfileSetStr(LPCSTR file, LPCSTR sec, LPCSTR key, LPCSTR val)
 }
 
 /* ---- Zwischenablage -------------------------------------------------------- */
-static HMEM clip[4]; static WORD clipown;
+static HMEM clip[4];
 BOOL RDK ClipOpen(HWND owner) { if (clipown && clipown != k_cur) return FALSE; clipown = k_cur; (void)owner; return TRUE; }
 void RDK ClipClose(void)      { if (clipown == k_cur) clipown = 0; }
 void RDK ClipEmpty(void)      { WORD i; for (i = 1; i < 4; i++) if (clip[i]) { MemFree(clip[i]); clip[i] = 0; } }
@@ -475,7 +510,7 @@ void file_api(void)
     KAPI(FileSeek, FileSeek); KAPI(FileClose, FileClose); KAPI(FileDelete, FileDelete); KAPI(FileRename, FileRename);
     KAPI(FileFindFirst, FileFindFirst); KAPI(FileFindNext, FileFindNext); KAPI(FileAttr, FileAttr);
     KAPI(DirMake, DirMake); KAPI(DirRemove, DirRemove); KAPI(DirChange, DirChange); KAPI(DirGet, DirGet);
-    KAPI(DriveInfo, DriveInfo); KAPI(DiskRequest, DiskRequest); KAPI(FileSaveSafe, FileSaveSafe);
-    KAPI(ProfileGetStr, ProfileGetStr); KAPI(ProfileGetInt, ProfileGetInt); KAPI(ProfileSetStr, ProfileSetStr);
+    KAPI(DriveInfo, DriveInfo); KAPI(DiskRequest, DiskRequest); KAPI(FileSaveSafe, FileSaveSafe); KAPI(FileBeside, FileBeside); KAPI(FileReplace, FileReplace);
+    KAPI(ProfileGetStr, ProfileGetStr); KAPI(ProfileGetInt, ProfileGetInt); KAPI(ProfileSetStr, ProfileSetStr); KAPI(ProfileSave, ProfileSave);
     KAPI(ClipOpen, ClipOpen); KAPI(ClipClose, ClipClose); KAPI(ClipEmpty, ClipEmpty); KAPI(ClipSet, ClipSet); KAPI(ClipGet, ClipGet);
 }

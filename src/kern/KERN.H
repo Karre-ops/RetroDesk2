@@ -35,8 +35,9 @@ extern void  __cdecl rd_swtch(WORD *save_sssp, WORD ss, WORD sp);
 extern WORD  __cdecl rd_newstack(WORD ss, WORD sp, void (*start)(void)); /* liefert SP des vorbereiteten Stacks */
 extern void  __cdecl rd_pmove(WORD dst, WORD src, WORD paras);
 extern void  __cdecl rd_pfill(WORD seg, WORD paras, WORD wort);
-extern void  __cdecl rd_timer_on(WORD divisor);   /* auch INT 9, 23h, 24h */
+extern void  __cdecl rd_timer_on(WORD divisor);   /* auch INT 9, 15h, 23h, 24h, 2Fh */
 extern void  __cdecl rd_timer_off(void);
+WORD  __cdecl k_einlegen(WORD lw);                /* Diskettenabfrage aus INT 2Fh AX=4A00h, 0 = Esc */
 extern WORD  __cdecl rd_absread(WORD drive, void *buf);   /* INT 25h, Sektor 0 */
 extern volatile WORD rd_killreq;                 /* INT 9: Strg+Alt+Rueckschritt */
 extern volatile WORD k_crit, k_critdrv;          /* INT 24h: Fehlercode+1, AX */
@@ -77,6 +78,7 @@ void  mem_done(void);
 WORD  mem_get(WORD paras, WORD flags, WORD owner); /* liefert Segment, 0 = kein Platz */
 void  mem_put(WORD seg);
 void  mem_owner_free(WORD owner);
+#define B_SYSTEM 0xFF                             /* Besitzer: RD2 selbst (MemRealloc mit MEM_SYSTEM) */
 DWORD mem_free_bytes(int groesster);
 void  mem_api(void);
 void  mem_share(HMEM h);                          /* gehoert danach keinem Task */
@@ -92,7 +94,9 @@ extern DWORD (*mem_mod_stamp)(WORD mod);
 void  file_api(void);
 void  file_owner_close(WORD task);
 void  clip_done(void);
-int   k_askdisk(WORD drive, LPCSTR label);         /* 0 = Abbruch */
+int   k_askdisk(WORD drive, LPCSTR label);         /* 0 = Abbruch. drive auch FR_MODUL, FR_INI */
+#define FR_MODUL 0x100                            /* "Modul nicht ladbar", label = Programm: Modul */
+#define FR_INI   0x101                            /* Hinweis "nicht gespeichert", label = Dateiname, geht nach einigen Sekunden weiter */
 int   k_dos(void);
 HMOD  k_sysmod(const char *name, WORD base, WORD n, const WORD *extra);
 void  k_sysend(HMOD m);
@@ -113,10 +117,14 @@ extern WORD k_gfx;                                /* /CGA /HGC /VGA: GFX_*, 0 = 
 WORD  k_media(WORD drive, DWORD *serial, char *label);   /* drive 0 = A: */
 
 /* ---- TASK.C ------------------------------------------------------------------ */
-#define MAXTASK 12
+#define MAXTASK RD_TASKS
 #define QLEN    16
 #define NTIMER  4
+#define RSMAX   20                                /* Tiefe verschachtelter Modulaufrufe je Task; gemessen 12: Editor, Dateidialog, "Ersetzen?" */
 enum { T_FREE, T_READY, T_WAIT, T_ZOMBIE, T_KERNEL };
+#pragma pack(push, 1)
+typedef struct { WORD ip, cs; BYTE mod; } RUECK;
+#pragma pack(pop)
 typedef struct {
     WORD  state;
     WORD  ss, sp;                                 /* gesichert beim Umschalten */
@@ -128,13 +136,12 @@ typedef struct {
     WORD  ecs, eip, show;
     struct { WORD id, ms; HWND w; DWORD next; } tm[NTIMER];
     DWORD lastget;
-    BYTE  rsp;                                    /* Ruecksprungstapel fuer Modulaufrufe */
-    struct { WORD ip, cs, mod; } rs[12];
+    BYTE  rsp;                                    /* Ruecksprungstapel fuer Modulaufrufe: Stand, Eintraege in TASKX */
     char  name[16];
     WORD  xs;                                     /* Zusatzblock des Tasks: Befehlszeile, Pfad, RD2-Block */
     BYTE  halt;                                   /* TaskHalt: 2 = anhalten, sobald die Warteschlange leer ist, 1 = angehalten */
 } TASK;
-typedef struct { char cmd[80], path[80]; DWORD blk; } TASKX;
+typedef struct { char cmd[80], path[80]; DWORD blk; RUECK rs[RSMAX]; } TASKX;
 #define TX(t) ((TASKX __far *)MK_FP((t)->xs, 0))
 extern TASK k_task[MAXTASK];
 extern WORD k_cur;
@@ -147,7 +154,7 @@ typedef struct { char sig[4]; WORD api, flags, stack, kb; char name[16]; WORD ve
 extern WORD xrb[64]; WORD xrel(int f, WORD i); int k_auf(const char *path); void k_zu(int f); extern KMZ k_mz; extern KRD2 k_rb;
 WORD  k_imgload(const char *path, const char *typen, WORD *seg, WORD *paras);   /* 0 = ok, sonst RD_ERR_* */
 void  task_api(void);
-extern void (__far __pascal *k_taskende)(WORD t);
+extern RDENDE k_ende;                             /* RD2ORD.H, rd_api[RDO_TASKENDE] zeigt hierher */
 int k_lebt(WORD n);
 extern DWORD (__far __pascal *k_wnd)(WORD art, HWND w, WORD msg, WORD p1, DWORD p2);   /* von RDUSER */
 WORD  task_load(LPCSTR path, LPCSTR cmd, WORD show);   /* HTASK oder 0 */

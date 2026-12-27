@@ -11,6 +11,9 @@
  * bei AdLib/SB ein FM-Ton), beide fuer Spiele, die ihre Geraeusche vorab berechnen (kein API-Aufruf im Takt-Rueckruf noetig). */
 #include <i86.h>
 #include "RD2DRV.H"
+#include "RD2ORD.H"
+extern FARPROC FAR *_rd2api;
+#define ENDE ((RDENDE FAR *)_rd2api[RDO_TASKENDE])
 
 typedef struct { WORD hz; BYTE t; } NOTE;         /* t in Takten zu 13,7 ms; hz 1 = Pause */
 static const NOTE s_start[] = { {523,8},{659,8},{784,8},{1047,16},{0,0} };   /* wie RD1, Takte x4 */
@@ -30,7 +33,8 @@ static const NOTE * volatile q; static volatile BYTE rest; static WORD laut = 12
 typedef struct { WORD (RDAPI *play)(SNDDRV FAR *dv, LPCSTR d, WORD fl, HMEM h); BYTE (RDAPI *takt)(void); void (RDAPI *stop)(void); } MUSTAB;
 /* Mischer: RDMIX.MOD, beim ersten SndMix* geladen (SC_STREAM), bleibt bis zum Ende oder SndSamplePlay */
 typedef struct { WORD (RDAPI *init)(SNDDRV FAR *dv, WORD rate); WORD (RDAPI *play)(HWND w, HMEM d, WORD r, WORD fl); WORD (RDAPI *set)(WORD k, WORD l, WORD p);
-    void (RDAPI *stop)(WORD k); WORD (RDAPI *out)(WORD r, WORD f); WORD (RDAPI *state)(WORD k); void (RDAPI *poll)(void); } MIXTAB;
+    void (RDAPI *stop)(WORD k); WORD (RDAPI *out)(WORD r, WORD f); WORD (RDAPI *state)(WORD k); void (RDAPI *poll)(void);
+    void (RDAPI *ende)(WORD t); void (RDAPI *ruhe)(void); } MIXTAB;
 static MIXTAB FAR *xt; static HMOD xm; static WORD xrate;
 static MUSTAB FAR *mt; static HMOD mm; static volatile BYTE mart, mfertig; static HWND mwin; static HTASK mtask;
 
@@ -51,11 +55,12 @@ static WORD laden(LPCSTR n)
     dv = t; if (t->volume) t->volume(2, laut);    /* Gesamtlautstaerke (Mischer ab SB Pro) aus RD2.INI */
     return 1;
 }
+static void RDEXPORT taskende(WORD t);
 static const char ssys[] = "System";
 static void init(void)                            /* beim ersten Aufruf (laedt auf dem Stapel des Programms) */
 {
     SYSINFO si; char ini[80], w[10]; WORD i = 0;
-    bereit = 1;
+    bereit = 1; ENDE->f[1] = taskende;
     KernInfo(&si);
     while (si.home[i] && i < 66) { ini[i] = si.home[i]; i++; }
     if (i && ini[i - 1] != '\\') ini[i++] = '\\';
@@ -97,7 +102,7 @@ static void mstop(void)                           /* im Task: anhalten, RDMUS fr
     if (dv) { f = aus(); dv->h.init(0x8000); ein(f); }   /* nur FM-Chip neu: Glockenklaenge fuer Pieptoene zurueck */
 }
 static void xfrei(void) { if (xm) { xt->stop(0); ModFree(xm); xm = 0; xt = 0; } }
-void RDEXPORT s_Ende(void) { WORD f; mstop(); xfrei(); s_SndSampleStop(); f = aus(); q = 0; rest = 0; if (dv) { dv->beep(0, 0); dv->h.done(); } dv = 0; ein(f); if (dm) ModFree(dm); dm = 0; }
+void RDEXPORT s_Ende(void) { WORD f; ENDE->f[1] = 0; mstop(); xfrei(); s_SndSampleStop(); f = aus(); q = 0; rest = 0; if (dv) { dv->beep(0, 0); dv->h.done(); } dv = 0; ein(f); if (dm) ModFree(dm); dm = 0; }
 WORD RDEXPORT s_SndCaps(void) { return da() ? dv->caps() : 0; }
 void RDEXPORT s_SndBeep(WORD hz, WORD ms)
 {
@@ -142,19 +147,19 @@ WORD RDEXPORT s_SndMusicMem(HWND w, HMEM h, WORD fl) { return musik(w, 0, fl | S
 void RDEXPORT s_SndMusicStop(void) { if (bereit) mstop(); }
 WORD RDEXPORT s_SndTonePlay(HMEM h, WORD fl)      /* Tonfolge im Kern-Takt (13,7 ms), wie SndBeep, aber ohne Systemklang-Schalter */
 {
-    static NOTE b[65]; const WORD __far *p; WORD i, t, f;
+    static NOTE b[65]; const WORD __far *p; WORD i, t, f; DWORD g = MemSize(h) >> 2;
     (void)fl;
     if (!da() || mart) return RD_ERR_NOTSUP;
     if (!(p = (const WORD __far *)MemLock(h))) return RD_ERR_HANDLE;
     f = aus(); q = 0; rest = 0; ein(f);          /* laufende Folge erst anhalten, dann neu fuellen */
-    for (i = 0; i < 64 && p[1]; i++, p += 2) { t = p[1] / 14 + 1; if (t > 255) t = 255; b[i].hz = p[0] ? p[0] : 1; b[i].t = (BYTE)t; }
+    for (i = 0; i < 64 && i < g && p[1]; i++, p += 2) { t = p[1] / 14 + 1; if (t > 255) t = 255; b[i].hz = p[0] ? p[0] : 1; b[i].t = (BYTE)t; }
     MemUnlock(h); b[i].t = 0;
     if (i) folge(b); else dv->beep(0, 0);
     return 0;
 }
 /* Samples: 8 Bit mono vorzeichenlos im Block des Programms (bleibt gesperrt, solange er klingt), in Stuecken bis zur
    naechsten 64-KB-Seite (DMA); den naechsten startet der Interrupt der Karte ueber s_Weiter. */
-static HMEM ph; static HWND pwin; static HTASK ptask; static WORD prate; static volatile BYTE part, pfertig; static BYTE ploop;
+static HMEM ph; static HWND pwin; static HTASK ptask; static WORD prate; static volatile BYTE part, pfertig; static BYTE ploop; static WORD perr;
 static DWORD panf, plen, pa, prest, pmitte; static volatile BYTE phfert;   /* pmitte 0 ohne SM_HALBE; phfert = Haelfte + 1 */
 static void RDEXPORT s_Weiter(void);
 static void pblock(void)
@@ -163,7 +168,7 @@ static void pblock(void)
     if (k > prest) k = prest;
     if (k > 0xFFFF) k = 0xFFFF;
     if (pa < pmitte) { DWORD m = pmitte - pa; if (k > m) k = m; }   /* SM_HALBE: Stueck endet an der Blockmitte */
-    if (dv->pcm_start((const BYTE FAR *)MK_FP((WORD)(pa >> 4), (WORD)pa & 15), (WORD)k, prate, s_Weiter)) { part = 0; pfertig = 1; return; }
+    if ((perr = dv->pcm_start((const BYTE FAR *)MK_FP((WORD)(pa >> 4), (WORD)pa & 15), (WORD)k, prate, s_Weiter)) != 0) { part = 0; pfertig = 1; return; }
     pa += k; prest -= k;
 }
 static void RDEXPORT s_Weiter(void)
@@ -190,7 +195,7 @@ WORD RDEXPORT s_SndSamplePlay(HWND w, HMEM d, WORD r, WORD fl)
     ph = d; pwin = w; ptask = TaskSelf(); prate = r; ploop = (BYTE)(fl & SM_LOOP);
     panf = ((DWORD)FP_SEG(p) << 4) + FP_OFF(p); pa = panf; prest = plen; pmitte = (fl & SM_HALBE) ? panf + (plen >> 1) : 0;
     f = aus(); part = 1; pblock(); ein(f);
-    if (!part && pfertig) { pfertig = 0; MemUnlock(ph); ph = 0; SetLastError(RD_ERR_HANDLE); return RD_ERR_HANDLE; }   /* Rate ungueltig */
+    if (!part && pfertig) { pfertig = 0; MemUnlock(ph); ph = 0; SetLastError(perr); return perr; }   /* Rate ungueltig oder zu schnell fuer den Rechner */
     return 0;
 }
 WORD RDEXPORT s_SndVolume(WORD art, WORD wert)    /* art 0: Gesamtlautstaerke 0..127 fuer Noten; Rueckgabe alter Wert */
@@ -228,6 +233,12 @@ void RDEXPORT s_Takt(void)                        /* INT 8, gesperrt: Ton beende
     if (mart && !ruhe && mt->takt()) { mart = 0; mfertig = 1; }
     if (dv->tick) dv->tick();
 }
+static void RDEXPORT taskende(WORD t)             /* Kern: Programm t ist zu Ende, sein Speicher wird gleich frei; auch Musik endet mit ihm */
+{
+    if (ph && ptask == t) s_SndSampleStop();
+    if ((mm || mfertig) && mtask == t) mstop();
+    if (xm) xt->ende(t);
+}
 static void melde(HWND w, HTASK t, WORD p1, WORD p2) { if (w) PostMessage(w, M_SOUNDDONE, p1, p2); else PostTask(t, M_SOUNDDONE, p1, p2); }
 void RDEXPORT s_Pause(WORD an)                    /* RunDos: 0 still und Treiber aus, 1 wieder an */
 {
@@ -241,11 +252,15 @@ void RDEXPORT s_Pause(WORD an)                    /* RunDos: 0 still und Treiber
         if (xm) xt->poll();
         return;
     }
-    if (!an && xm) xt->stop(0);                   /* RunDos: Mischkanaele enden (ohne Meldung) */
+    if (!an && xm) xt->ruhe();                    /* RunDos: alles endet, gemeldet wird es danach (an == 2) */
     f = aus();
-    if (!an) { q = 0; rest = 0; mart = 0; part = 0; dv->beep(0, 0); dv->h.done(); ruhe = 1; }
-    else if (ruhe) { ruhe = 0; dv->h.init(dpar); }
+    if (!an) {
+        if (mart) mfertig = 1;
+        if (part) { dv->pcm_stop(); phfert = 0; pfertig = 1; }
+        q = 0; rest = 0; mart = 0; part = 0; dv->beep(0, 0); dv->h.done(); ruhe = 1;
+    } else if (ruhe) ruhe = (BYTE)(dv->h.init(dpar) != 0);   /* Karte antwortet nicht mehr: Klang bleibt aus */
     ein(f);
+    if (!an && pfertig && ph) { MemUnlock(ph); ph = 0; }
 }
 static struct { WORD n; FARPROC f[22]; } ex = { 22, {
     (FARPROC)s_Ende, (FARPROC)s_SndCaps, (FARPROC)s_SndBeep, (FARPROC)s_SndSystem, (FARPROC)s_SndNote, (FARPROC)s_SndNoteOff,

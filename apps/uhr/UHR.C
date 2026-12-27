@@ -113,7 +113,7 @@ static void netz(void)                            /* 1 Netz, 2 Name, 3 Antwort *
 }
 static void netzmsg(WORD msg, WORD p1, DWORD p2)
 {
-    BYTE q[48]; WORD i; RDTIME t; DWORD s;
+    static DWORD kenn; BYTE q[48]; WORD i; RDTIME t; DWORD s;
     switch (msg) {
     case M_NETSTATE: if (nphase != 1) return;
         if (p1 != NS_OPEN) { nfertig(17, 0); return; }
@@ -123,9 +123,11 @@ static void netzmsg(WORD msg, WORD p1, DWORD p2)
         nphase = 3; nw = 0; return;
     case M_NETCONNECT: if (nphase != 3 || p1 != ns) return;
         for (i = 0; i < 48; i++) q[i] = 0;
-        q[0] = 0x1B; NetSend(ns, q, 48); return;
+        q[0] = 0x1B; kenn = (TickCount() ^ ((DWORD)(WORD)q << 16)) * 1664525UL + 1013904223UL;   /* die Antwort muss diese Sendezeit wiederholen */
+        *(DWORD *)(q + 40) = kenn; NetSend(ns, q, 48); return;
     case M_NETDATA: if (nphase != 3 || p1 != ns) return;
-        if (NetRecv(ns, q, 48) < 44) return;
+        if (NetRecv(ns, q, 48) < 48) return;
+        if ((q[0] & 7) != 4 || (q[0] >> 6) == 3 || !q[1] || q[1] > 15 || *(DWORD *)(q + 24) != kenn) return;   /* nur ein gestellter Zeitserver, und nur auf unsere Frage */
         s = ((DWORD)q[40] << 24) | ((DWORD)q[41] << 16) | ((DWORD)q[42] << 8) | q[43];
         nz_ortszeit(s, (short)ProfileGetInt(ini, "Netz", "Zone", 60), (BYTE)ProfileGetInt(ini, "Netz", "Sommer", 1), &t);
         t.hsek = 6;                                /* DOS zaehlt in 55-ms-Schritten: sonst liest man xx:59 zurueck */

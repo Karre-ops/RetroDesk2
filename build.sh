@@ -28,7 +28,7 @@ wlink option quiet format raw bin name $O/RDSWAP.BIN file obj/rdswap.obj option 
 python3 -c "import sys; d=open('$O/RDSWAP.BIN','rb').read(); assert not any(d[:400]) and len(d)<=2240, 'RDSWAP: Code ueber CODEMAX'; open('$O/RDSWAP.BIN','wb').write(d[400:])"   # leeren Datenbereich abschneiden, Kern laedt nach S_DATA
 (cd obj && wasm -q -0 -fo=rdkeyb.obj ../src/drv/RDKEYB.ASM && wlink option quiet format dos com name ../$O/RDKEYB.COM file rdkeyb.obj) && python3 tools/mkkbd.py $O   # Tastatur DE/US, Belegungen DE/US/PC10.KBD
 (cd obj && wasm -q -0 -fo=rdmaus.obj ../src/drv/RDMAUS.ASM && wlink option quiet format dos com name ../$O/RDMAUS.COM file rdmaus.obj)   # Maus: Bus, InPort, PS/2, seriell
-rm -f $O/RDCD.COM; mkdir -p obj/cd && wasm -q -0 -ms -fo=obj/cd/cdhdr.obj src/cd/CDHDR.ASM && wcc -0 -ms -s -os -zq -zl -w4 -bt=dos -fo=obj/cd/rdcd.obj src/cd/RDCD.C \
+rm -f $O/RDCD.COM; mkdir -p obj/cd && wasm -q -0 -ms -fo=obj/cd/cdhdr.obj src/cd/CDHDR.ASM && wcc -2 -ms -s -os -zq -zl -w4 -bt=dos -fo=obj/cd/rdcd.obj src/cd/RDCD.C \
   && wlink option quiet format dos com name $O/RDCD.COM file obj/cd/cdhdr.obj,obj/cd/rdcd.obj library $WATCOM/lib286/dos/clibs.lib option nodefaultlibs,map=obj/cd/rdcd.map || exit 1   # CD-ROM-Treiber (docs/CDROM.md, 22.12.2026)
 rm -f $O/RDUSB.SYS; mkdir -p obj/usb && wasm -q -3p -fo=obj/usb/usbhdr.obj src/usb/USBHDR.ASM && wcc -3 -ms -s -os -zq -zl -zp1 -zfp -zgp -w4 -bt=dos -fo=obj/usb/rdusb.obj src/usb/RDUSB.C \
   && wlink option quiet format raw bin name $O/RDUSB.SYS file obj/usb/usbhdr.obj,obj/usb/rdusb.obj library $WATCOM/lib286/dos/clibs.lib option nodefaultlibs,offset=0,map=obj/usb/rdusb.map 2>&1 | grep -v "W1014\|W1023" || true; [ -f $O/RDUSB.SYS ] || { echo "RDUSB.SYS: Fehler"; exit 1; }   # USB-Sticks: DOS-Blocktreiber ab 386 (09.12.2026)
@@ -124,7 +124,7 @@ wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/RDTCP.MOD.obj src/net/R
 wlink option quiet format dos name $O/RDTCP.MOD file obj/rd2mod.obj,obj/RDTCP.MOD.obj,obj/pkt.obj library $O/RD2.LIB,$WATCOM/lib286/dos/clibm.lib option nodefaultlibs,stack=16,map=obj/RDTCP.MOD.map disable 1172 >/dev/null
 mv $O/RDTCP.MOD.exe $O/RDTCP.MOD 2>/dev/null || true
 python3 tools/rd2link.py $O/RDTCP.MOD "TCP/IP" --type M --flags 0 >/dev/null
-for t in MODTEST FILETEST HAENGT STRESS GDITEST GFXWAHL TEXTTEST INPTEST RESTEST WINTEST JOYTEST MENUTEST ZEIGTEST DLGTEST LISTTEST DISKFRAG DOPPFMT SYSTEST VOLLTEST TAKTTEST VOLLMAUS KOPTEST HWTEST S3TEST TREIBTES; do app apps/test/$t.C $t.EXE "$t"; done
+for t in MODTEST FILETEST HAENGT STRESS GDITEST GFXWAHL TEXTTEST INPTEST RESTEST WINTEST JOYTEST MENUTEST ZEIGTEST DLGTEST LISTTEST DISKFRAG DOPPFMT SYSTEST VOLLTEST TAKTTEST VOLLMAUS KOPTEST HWTEST ROPTEST S3TEST TREIBTES FEHLTEST; do app apps/test/$t.C $t.EXE "$t"; done
 modul src/shell/SHELLX.C SHELLX.MOD "Shell-Zusatz" 0x0080 M "-ml -r -oa -ol"   # Info, Laufwerksinfo, Eigenschaften, Suchen (verwerfbar)
 APPSTACK=4096 app src/shell/SHELL.C SHELL.EXE "Shell"   # Stack 4 KB (17.12.: beim Laufwerksdialog (RDEIGEN.MOD) blieben von 3,5 KB nur 294 Bytes, COM1 "SHELL: Stapel frei")
 app apps/hilfe/HILFE.C HILFE.EXE "Hilfe"   # F1: HelpShow -> RDKX -> RDPRN.MOD Nr. 6 -> HILFE.EXE
@@ -241,9 +241,11 @@ app apps/test/SWAPTEST.C SWAPTEST.EXE "Speicher-Test"
 app apps/test/PRNTEST.C PRNTEST.EXE "PRNTEST"
 app apps/test/SNDTEST.C SNDTEST.EXE "SNDTEST"
 app apps/test/MIXTEST.C MIXTEST.EXE "MIXTEST"
+app apps/test/ENDTEST.C ENDTEST.EXE "ENDTEST"
 app apps/test/VESATEST.C VESATEST.EXE "VESATEST"
 app apps/test/GESAMT.C GESAMT.EXE "Gesamt"
 app apps/test/NETTEST.C NETTEST.EXE "NETTEST"
+app apps/test/NETFEHL.C NETFEHL.EXE "NETFEHL"
 wcl -0 -ms -os -s -zq -bt=dos -fe=$O/FREIMEM.EXE -fo=obj/freimem.obj apps/test/FREIMEM.C >/dev/null
 wcl -0 -ms -os -s -zq -bt=dos -fe=$O/TSRTEST.EXE -fo=obj/tsrtest.obj apps/test/TSRTEST.C >/dev/null
 python3 tools/mkpas.py $O/RD2.PAS 2>/dev/null || echo "FEHLER RD2.PAS"   # Unit RD2 fuer Turbo Pascal und Free Pascal (SDK)
@@ -267,8 +269,8 @@ wlink option quiet system dos name $O/RDSYS.EXE file obj/sys/sys.obj,obj/sys/fdk
 # COMMAND.COM: FreeCOM 0.85a deutsch (GPL v2) unveraendert, Diskette 3; INSTALL kopiert es nach C:\RD2 (31.10.2026)
 cp src/disk/freecom/COMMAND.COM $O/COMMAND.COM
 cp src/disk/cwsdpmi/CWSDPMI.EXE $O/CWSDPMI.EXE   # DPMI-Host fuer DJGPP-Programme (PLAN_32BIT Schritt 3, nur ab 386 installiert)
-wcc -0 -ms -os -s -zq -w4 -bt=dos -fo=obj/rd2setup.obj src/setup/RD2SETUP.C
-wlink option quiet system dos name $O/RD2SETUP.EXE file obj/rd2setup.obj,obj/setasm.obj option map=obj/rd2setup.map >/dev/null
+wcc -0 -ms -os -s -zq -w4 -bt=dos -zl -fo=obj/rd2setup.obj src/setup/RD2SETUP.C
+wlink option quiet,dosseg format dos name $O/RD2SETUP.EXE file obj/setasm.obj,obj/rd2setup.obj library $WATCOM/lib286/dos/clibs.lib option nodefaultlibs,map=obj/rd2setup.map >/dev/null   # eigener Startcode und Laufzeit (SETLIB.H)
 # G12-Test: LEER.EXE mit Mindestzuteilung FFFFh (Bild + minalloc laeuft ueber 64K Paragraphen), muss RD_ERR_FORMAT liefern
 python3 -c "import sys; d=bytearray(open('$O/LEER.EXE','rb').read()); d[10:12]=b'\xff\xff'; open('$O/UEBER.EXE','wb').write(d)"
 bash tools/mkk32.sh >/dev/null   # DOS-freier 32-Bit-Kern RDKERN.SYS und seine Treiber *.K32 (docs/KERN32.md)

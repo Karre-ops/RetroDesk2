@@ -199,11 +199,12 @@ static int weiterkey(HWND h, WORD k, DWORD p2, WORD pfeile)
     }
     return 0;
 }
+static LPCSTR mbtxt;                              /* MsgBox-Text (laenger als die 32 Zeichen des Fenstertexts) auf dem Weg zum Fenster, dort Wort 0 */
 static DWORD gemeinsam(HWND h, WORD typ, WORD msg, WORD p1, DWORD p2)
 {
     char t[33];
     switch (msg) {
-    case M_CREATE: SetWindowData(h, 3, MAGIC | typ); if (stil(h, ES_CHECKED)) SetWindowData(h, 0, 1); return 0;
+    case M_CREATE: SetWindowData(h, 3, MAGIC | typ); if ((WORD)GetWindowData(h, WD_ID) == 0xFFFE) SetWindowData(h, 0, (DWORD)mbtxt); if (stil(h, ES_CHECKED)) SetWindowData(h, 0, 1); return 0;
     case M_SETFOCUS: case M_KILLFOCUS: if (typ <= T_RADIO) { fokus(h, typ, msg == M_SETFOCUS); return 0; }
     case M_ENABLE: neu(h); return 0;
     case C_SETTEXT: ltset(h, (LPCSTR)p2); InvalidateRect(h, 0, TRUE); return 0;
@@ -273,7 +274,6 @@ DWORD RDEXPORT c_Radio(HWND h, WORD msg, WORD p1, DWORD p2)
     return gemeinsam(h, T_RADIO, msg, p1, p2);
 }
 /* ---- STATIC / GROUP ---------------------------------------------------------------- */
-static LPCSTR mbtxt;                              /* MsgBox-Text: laenger als die 32 Zeichen des Fenstertexts */
 DWORD RDEXPORT c_Static(HWND h, WORD msg, WORD p1, DWORD p2)
 {
     PAINT ps; RECT r; HDC d; char t[33];
@@ -281,7 +281,7 @@ DWORD RDEXPORT c_Static(HWND h, WORD msg, WORD p1, DWORD p2)
     d = anfang(h, &ps, &r);
     { LPCSTR x = ltget(h, t, sizeof t);
    
-    if ((WORD)GetWindowData(h, WD_ID) == 0xFFFE && mbtxt) TextBox(d, &r, mbtxt, TB_WRAP);   /* G31 */
+    if ((WORD)GetWindowData(h, WD_ID) == 0xFFFE) TextBox(d, &r, (LPCSTR)GetWindowData(h, 0), TB_WRAP);   /* je Fenster: mehrere Programme zeigen zugleich eine MsgBox */
     else if (mkey(x)) ctext(d, 0, 0, x, 1); else TextBox(d, &r, x, TB_WRAP);
     ltfrei(h); }
     ende(h, &ps, &r);
@@ -835,25 +835,26 @@ short RDEXPORT c_MsgBox(HWND owner, LPCSTR text, LPCSTR titel, WORD fl)
         zeilen += tw / zw + 1; if (tw > w) w = tw;
         if (!*s) break;
     }
+    zeilen *= 8; if (GetCaps(d, CAPS_W) <= 320) zeilen += zeilen >> 3;   /* ab hier Hoehe in Dialogeinheiten; SYSK.FNT ist 9 Punkte hoch, CAPS_TEXTH 8 */
     ReleaseDC(0, d);
     if (w > zw) w = zw;
     for (n = 1; n < 4 && kid[art][n]; n++) ;
     if (w < n * 48 - 8) w = (short)(n * 48 - 8);
-    w += 16; h = (short)(zeilen * 8 + 34);
-    if (!(hm = MemAlloc(512, MEM_MOVABLE))) return -1;
+    w += 16; h = (short)(zeilen + 34);
+    if (!titel) titel = StrGet(0, (fl & 0xF0) == MB_ERROR ? 6 : 1);
+    if (!(hm = MemAlloc(512UL + slen(titel), MEM_MOVABLE))) return -1;
     v = (BYTE FAR *)MemLock(hm);
     *(DWORD FAR *)v = 0; q = (short FAR *)(v + 4); q[0] = q[1] = 0; q[2] = w; q[3] = h; q[4] = (short)(n + 1);
-    p = put(v + 14, titel ? titel : StrGet(0, (fl & 0xF0) == MB_ERROR ? 6 : 1));
-    p = elem(p, CL_STATIC, "", 0xFFFE, 8, 6, (short)(w - 16), (short)(zeilen * 8), 0);   /* Text ueber mbtxt */
+    p = put(v + 14, titel);
+    p = elem(p, CL_STATIC, "", 0xFFFE, 8, 6, (short)(w - 16), zeilen, 0);   /* Text ueber mbtxt */
     bx = (short)((w - (n * 48 - 8)) / 2);
     for (j = 0; j < (WORD)n; j++) {                /* MB_DEFNO: Nein zuerst anlegen (Fokus, Vorgabe), Platz bleibt */
         i = (short)((fl & MB_DEFNO) && n > 1 && (j == 0 || j == dn) ? dn - j : j);   /* Nein mit Eingabe zuerst */
         kernt(kt[i], knr[art][i]);
         p = elem(p, CL_BUTTON, kt[i], kid[art][i], (short)(bx + i * 48), (short)(h - 18), 40, 14, j == 0 ? ES_DEFAULT : 0);
     }
-    s = mbtxt; mbtxt = text;                       /* verschachtelt: alten Text danach zurueck */
+    mbtxt = text;                                 /* uebernimmt das Textfeld beim Anlegen */
     erg = lauf(0, v, owner, 0, 0);
-    mbtxt = s;
     MemUnlock(hm); MemFree(hm);
     return erg;
 }
@@ -872,11 +873,13 @@ BOOL RDEXPORT c_InputBox(HWND owner, LPCSTR frage, LPCSTR titel, LPSTR buf, WORD
 {
     HMEM hm; BYTE FAR *v, FAR *p; short FAR *q; IBX x; short e; char k[2][16]; WORD i;
     if (!buf || len < 2) { SetLastError(RD_ERR_HANDLE); return FALSE; }
-    if (!(hm = MemAlloc(384, MEM_MOVABLE))) return FALSE;
+    if (!titel) titel = StrGet(0, 1);
+    if (!frage) frage = "";
+    if (!(hm = MemAlloc(384UL + slen(titel) + slen(frage), MEM_MOVABLE))) return FALSE;
     v = (BYTE FAR *)MemLock(hm);
     *(DWORD FAR *)v = 0; q = (short FAR *)(v + 4); q[0] = q[1] = 0; q[2] = 200; q[3] = 62; q[4] = 4;
-    p = put(v + 14, titel ? titel : StrGet(0, 1));
-    p = elem(p, CL_STATIC, frage ? frage : "", 0xFFFF, 8, 6, 184, 10, 0);
+    p = put(v + 14, titel);
+    p = elem(p, CL_STATIC, frage, 0xFFFF, 8, 6, 184, 10, 0);
     p = elem(p, CL_EDIT, "", 20, 8, 20, 184, 12, 0);
     for (i = 0; i < 2; i++) kernt(k[i], (WORD)(2 + i));
     p = elem(p, CL_BUTTON, k[0], ID_OK, 52, 42, 44, 14, ES_DEFAULT);

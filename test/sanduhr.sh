@@ -13,12 +13,13 @@ NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') ZEIGTEST.EXE" FMT
 mcopy -o -i $IMG out/RDMAUS.COM ::/; [ -f out/$K.DRV ] && mcopy -o -i $IMG out/$K.DRV ::/RD2/
 printf '[System]\r\nGrafik=%s\r\n' $K > obj/sand_$K.ini; mcopy -o -i $IMG obj/sand_$K.ini ::/RD2/RD2.INI
 rm -f $SER $QMON obj/sand_${K}_*.ppm
-timeout 120 qemu-system-i386 -m 4 -display none -no-reboot -drive file=$IMG,format=raw,if=none,id=f -device floppy,id=fl,drive=f,unit=0 -boot a \
+timeout 160 qemu-system-i386 -m 4 -display none -no-reboot -drive file=$IMG,format=raw,if=none,id=f -device floppy,id=fl,drive=f,unit=0 -boot a \
   -serial file:$SER -monitor unix:$QMON,server,nowait >/dev/null 2>&1 & QP=$!
 for i in $(seq 200); do grep -q "ZEIGTEST: bereit" $SER 2>/dev/null && break; sleep 0.2; done
 Q() { python3 test/qemu/qmon.py "$@" >/dev/null; }; B() { echo "screendump obj/sand_${K}_$1.ppm"; }
 sleep 1; Q "mouse_move 36 24" sleep0.4 "mouse_move 9 6" sleep0.5 "sendkey p" sleep0.5 "$(B 0)"
 for t in 5 6 7 a b; do Q "sendkey $t" sleep0.25 "$(B ${t}_frueh)" sleep1.4 "$(B ${t}_mitte)" sleep2.2 "$(B ${t}_ende)"; done
+for i in $(seq 24); do Q "sendkey c" sleep0.95 "$(B c$i)"; done   # die Sanduhr darf nicht stehen bleiben, wenn RDGDI gerade zeichnete, als sie kommen sollte
 Q "sendkey 8" sleep0.15 "$(B 8_frueh)" sleep0.12 "$(B 8_mitte)" sleep1 "$(B 8_ende)"
 Q "block_set_io_throttle fl 0 0 0 4 0 0" "sendkey 9" sleep0.7 "$(B 9_frueh)" sleep0.4 "$(B 9_mitte)" "block_set_io_throttle fl 0 0 0 0 0 0" sleep3 "$(B 9_ende)"
 kill $QP; wait $QP 2>/dev/null

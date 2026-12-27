@@ -132,7 +132,9 @@ static void k_close(void)
 }
 static void k_info(R3INFO *i)
 {
-    WORD n; for (n = 0; n < 31 && tr->name[n]; n++) i->name[n] = tr->name[n]; i->name[n] = 0;
+    WORD n;
+    if (!tr) { BYTE *p = (BYTE *)i; for (n = 0; n < sizeof *i; n++) p[n] = 0; return; }   /* nichts offen */
+    for (n = 0; n < 31 && tr->name[n]; n++) i->name[n] = tr->name[n]; i->name[n] = 0;
     i->w = bl.w; i->h = bl.h; i->bpp = bl.bpp; i->chip = chip; i->kann = tr->kann & maske; i->texmax = tr->texmax; i->texte = (WORD)(KANN(R3K_TEX2) ? 2 : 1);
 }
 static WORD k_kann(DWORD k)

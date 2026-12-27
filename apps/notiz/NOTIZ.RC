@@ -8,6 +8,8 @@ TEXTE
   5 "™ffnen"
   6 "Speichern unter"
   7 "Texte|*.TXT|Alle|*.*|"
+ 8 "Datei l„sst sich nicht ”ffnen."
+ 9 "Der Text ist nicht vollst„ndig geladen (zu groá oder Lesefehler). Er ersetzt keine vorhandene Datei. Bitte einen neuen Namen w„hlen."
 ENDE
 MENU 1
   POPUP "&Datei"
@@ -27,6 +29,8 @@ TEXTE
   5 "Open"
   6 "Save as"
   7 "Text|*.TXT|All|*.*|"
+ 8 "Cannot open the file."
+ 9 "The text was not loaded completely (too big or read error). It never replaces an existing file. Please choose a new name."
 ENDE
 MENU 1
   POPUP "&File"

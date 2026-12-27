@@ -1,8 +1,55 @@
 ; SETASM.ASM - CPU- und 8087-Erkennung fuer RD2SETUP (aus dem Kern uebernommen), Modell Small
 .8086
 .8087
+; Startcode statt cstart der Bibliothek (SETLIB.H): DS = SS = DGROUP, _BSS loeschen, Speicher auf den Bedarf verkleinern, haupt()
+DGROUP group _NULL, CONST, CONST2, _DATA, _BSS, STACK
+_NULL   segment para public 'BEGDATA'
+        db   32 dup (0)                 ; ab 0 darf nichts liegen, Zeiger 0 heisst "keiner"
+_NULL   ends
+CONST   segment word public 'DATA'
+CONST   ends
+CONST2  segment word public 'DATA'
+CONST2  ends
+_DATA   segment word public 'DATA'
+extrn __psp:word
+_DATA   ends
+_BSS    segment word public 'BSS'
+_BSS    ends
+STACK   segment para stack 'STACK'
+        db   3072 dup (?)
+st_ende label byte
+STACK   ends
 _TEXT segment word public 'CODE'
-assume cs:_TEXT
+assume cs:_TEXT, ds:DGROUP
+extrn haupt_:near, _edata:byte, _end:byte
+start:
+    mov  dx, ds
+    mov  ax, DGROUP
+    mov  ds, ax
+    mov  __psp, dx
+    cli
+    mov  ss, ax
+    mov  sp, offset DGROUP:st_ende
+    sti
+    cld
+    mov  es, ax
+    mov  di, offset DGROUP:_edata
+    mov  cx, offset DGROUP:_end
+    sub  cx, di
+    xor  al, al
+    rep  stosb
+    mov  bx, sp
+    mov  cl, 4
+    shr  bx, cl
+    mov  ax, ds
+    add  bx, ax
+    sub  bx, dx
+    mov  es, dx
+    mov  ah, 4Ah
+    int  21h
+    call haupt_
+    mov  ah, 4Ch
+    int  21h
 public _rd_cpudet
 _rd_cpudet proc near
     pushf
@@ -109,4 +156,4 @@ fd_no:
     ret
 _rd_fpudet endp
 _TEXT ends
-end
+end start

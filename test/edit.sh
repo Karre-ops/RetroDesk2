@@ -5,6 +5,7 @@
 # 3 CGA: T\AUTOEXEC.BAT, Strg+H alle ersetzen, Strg+S legt .BAK an; Aenderung, Esc -> Rueckfrage speichert (ohne neue .BAK).
 # 4 VGA: Zeile laenger als 250 Zeichen: nur lesen, Tippen wirkungslos, Esc ohne Rueckfrage.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/edit.img; SER=obj/edit_com1.txt; SOCK=/tmp/qmon_edit.sock
 cat > obj/ae_edit.txt <<'AE'
 @echo off
@@ -63,5 +64,4 @@ pr "AUTOEXEC.BAK: Original" "$(mtype -i $IMG ::/T/AUTOEXEC.BAK | md5sum)" "$(md5
 pr "BREIT.TXT unveraendert (nur lesen)" "$(mtype -i $IMG ::/BREIT.TXT | md5sum)" "$(md5sum < /tmp/BREIT.TXT)"
 [ "$(tr -d '\r' < $SER | grep -c 'geladen, nur lesen')" = 1 ] && echo "ok     BREIT.TXT nur lesend geladen" || echo "FEHLER BREIT.TXT nicht nur lesend"
 mdir -i $IMG ::/ | grep -q '\$\$\$' && echo "FEHLER .\$\$\$ liegt noch da" || echo "ok     keine .\$\$\$-Reste"
-[ -f test/ref/edit1_vga.png ] && python3 test/bildvergleich.py obj/edit1_vga.ppm test/ref/edit1_vga.png obj/edit2_vga.ppm test/ref/edit2_vga.png obj/edit3_cga.ppm test/ref/edit3_cga.png obj/edit4_vga.ppm test/ref/edit4_vga.png
-exit 0
+python3 test/bildvergleich.py obj/edit1_vga.ppm test/ref/edit1_vga.png obj/edit2_vga.ppm test/ref/edit2_vga.png obj/edit3_cga.ppm test/ref/edit3_cga.png obj/edit4_vga.ppm test/ref/edit4_vga.png

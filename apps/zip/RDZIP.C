@@ -9,7 +9,6 @@
 
 #define MAXE 256                                  /* so viele zeigt die Liste; FileJob kennt keine Grenze */
 #define ZN   100
-#define NAMEN 16384U                              /* Auswahl fuer FileJob */
 #define ID_LISTE 10
 #define ID_STAT  11
 #define CM_NEU     101
@@ -93,7 +92,7 @@ static WORD laden(void)                           /* 0 = ok, sonst Text-Nr. */
     if ((f = FileOpen(arch, FO_READ)) < 0) return 20;
     gr_ = FileSeek(f, 0, FS_END);
     p = gr_ > 4096 ? gr_ - 4096 : 0;
-    FileSeek(f, p, FS_SET); n = FileRead(f, io, 4096); if (n == 0xFFFF) n = 0;
+    FileSeek(f, p, FS_SET); n = FileRead(f, io, 4096); if (LastError()) { FileClose(f); return 20; }
     for (k = n >= 22 ? n - 22 + 1 : 0; k-- > 0; ) if (io[k] == 'P' && io[k + 1] == 'K' && io[k + 2] == 5 && io[k + 3] == 6) break;
     if (!gr_) { FileClose(f); offen = 1; return 0; }   /* leere Datei: neues Archiv */
     if (n < 22 || k == 0xFFFF) { FileClose(f); return 21; }
@@ -106,7 +105,7 @@ static WORD laden(void)                           /* 0 = ok, sonst Text-Nr. */
             if (bn - bp < 46 + 255) {             /* Rest nach vorn, nachladen */
                 for (j = 0; bp + j < bn; j++) io[j] = io[bp + j];
                 bn = (WORD)(bn - bp); bp = 0;
-                k = FileRead(f, io + bn, (WORD)(4096 - bn)); if (k != 0xFFFF) bn += k;
+                bn += k = FileRead(f, io + bn, (WORD)(4096 - bn)); if (!k && LastError()) { FileClose(f); return 20; }
             }
             if (bn - bp < 46 || rl(io + bp) != 0x02014B50UL) { FileClose(f); return 21; }
             if (nz >= MAXE) { FileClose(f); meldung(22, 0); break; }
@@ -164,12 +163,13 @@ static WORD lauf(WORD art, WORD fl, LPCSTR ordner, LPCSTR namen, LPSTR z, WORD n
 }
 static void entpacken(BYTE auswahl, BYTE nurpruefen)   /* auswahl: markierte, sonst die gewaehlte; 0 = alle */
 {
-    WORD i, k, sel = (WORD)SendMessage(li, L_GETSEL, 0, 0), mk = 0; char o[80]; HMEM h; char FAR *p;
+    WORD i, k, sel = (WORD)SendMessage(li, L_GETSEL, 0, 0), mk = 0, g = 16; char o[80]; HMEM h; char FAR *p;
     if (!offen || !nz) return;
-    if (!(h = MemAlloc(NAMEN, MEM_MOVABLE)) || !(p = (char FAR *)MemLock(h))) { if (h) MemFree(h); meldung(39, 0); return; }
-    i = ordner_von(arch, o, sizeof o); fcpy(p, arch + i); k = slen(p) + 1;
     for (i = 0; i < nz; i++) if (ze[i].mk) mk++;
-    if (auswahl) for (i = 0; i < nz; i++) if ((mk ? ze[i].mk : i == sel) && k < NAMEN - ZN - 2) { fcpy(p + k, ze[i].n); k += slen(p + k) + 1; }
+    if (auswahl) for (i = 0; i < nz; i++) if (mk ? ze[i].mk : i == sel) g += slen(ze[i].n) + 1;   /* hoechstens 256 * 100 */
+    if (!(h = MemAlloc(g, MEM_MOVABLE)) || !(p = (char FAR *)MemLock(h))) { if (h) MemFree(h); meldung(39, 0); return; }
+    i = ordner_von(arch, o, sizeof o); fcpy(p, arch + i); k = slen(p) + 1;
+    if (auswahl) for (i = 0; i < nz; i++) if (mk ? ze[i].mk : i == sel) { fcpy(p + k, ze[i].n); k += slen(p + k) + 1; }
     p[k] = 0;
     lauf(FJ_UNZIP, nurpruefen ? FJF_PRUEF : 0, o, p, ziel, nurpruefen ? 41 : 42);
     MemUnlock(h); MemFree(h);

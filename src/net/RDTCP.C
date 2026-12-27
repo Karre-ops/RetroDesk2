@@ -43,16 +43,18 @@ typedef struct {
     HWND w;
     WORD lport, rport, rmss, rwin, rto, tsent, rh, rt;
     BYTE rip[4], rmac[6];
-    DWORD una, nxt, end, rcv, iss, adv;           /* adv: bis hierher ist das Fenster gemeldet */
+    DWORD una, nxt, end, rcv, iss, adv, max;      /* adv: bis hierher ist das Fenster gemeldet; max: bis hierher schon einmal gesendet */
+    WORD probe, tzu; BYTE still;                  /* Fenster 0: Abstand der Nachfragen, wie viele ohne Antwort; tzu: letzter Fortschritt nach NetClose */
     HMEM hm; BYTE FAR *rx; BYTE FAR *tb; WORD rxb, txb;   /* Empfang 4 oder 8 KB (NO_GROSS), Senden 2 oder 4 KB (NO_SENDEN) */
 } SOCK;
 static SOCK so[NS];
-static struct { BYTE ip[4], mac[6]; } arpc[8];
+static struct { BYTE ip[4], mac[6]; WORD t; } arpc[8];
 static WORD arpn, arpw;
-static struct { HWND w; WORD id, tries, t0; BYTE st; char name[64]; } dq[NDNS];
+static struct { HWND w; WORD id, tries, t0, port; BYTE st; char name[64]; } dq[NDNS];
 static BYTE my_ip[4], mask[4], gw[4], dns[4], my_mac[6], dh_srv[4], dh_ntp[4], lease[20];
 static BYTE up, startet, pausiert, busy, dh_st, dh_tries, use_dhcp, dh_type;
-static WORD nrx, ntx, nwied, pvec, h_ip = 0xFFFF, h_arp = 0xFFFF, nport, mss = 1024, fehler = RD_ERR_NOTSUP, dh_t0, ipid, dnsid;
+static BYTE dh_neu, frage, belegt; static DWORD dh_miete, dh_seit, dh_frist;   /* dh_neu: Verlaengern laeuft; dh_miete: Mietzeit in ms (0 = unbegrenzt) ab dh_seit; frage: Pruefung, ob die gemerkte Adresse schon jemand hat */
+static WORD nrx, ntx, nwied, pvec, h_ip = 0xFFFF, h_arp = 0xFFFF, nport, mss = 1024, fehler = RD_ERR_NOTSUP, dh_t0, ipid;
 static DWORD dh_xid;
 static HWND warte[4];
 static BYTE tx[SLOT], dhb[16];
@@ -65,11 +67,14 @@ static void (__far __pascal * FAR *haken)(WORD);
 static FARPROC alt[10];
 
 /* ---------------- Hilfen ---------------- */
-static WORD ticks(void)
+static WORD ticks(void) { return (WORD)(TaktCount() >> 3); }   /* 18,2 Hz wie die BIOS-Uhr, aber ohne ihren Sprung um Mitternacht */
+static DWORD mac32(void);
+static DWORD zufall(void)                         /* Folgenummern, Ports, DNS-Kennungen: nicht aus der Uhrzeit zu erraten */
 {
-    volatile DWORD __far *p = (volatile DWORD __far *)MK_FP(0x40, 0x6C); DWORD v;
-    do v = *p; while (v != *p);
-    return (WORD)v;
+    static DWORD z; WORD v;
+    _disable(); outp(0x43, 0); v = inp(0x40); v |= (WORD)inp(0x40) << 8; _enable();
+    z = (z ^ v ^ mac32()) * 1664525UL + 1013904223UL + TaktCount(); z ^= z >> 13;
+    return z;
 }
 static void put16(BYTE *p, WORD v) { p[0] = (BYTE)(v >> 8); p[1] = (BYTE)v; }
 static WORD get16(const BYTE *p) { return (p[0] << 8) | p[1]; }
@@ -77,6 +82,7 @@ static void put32(BYTE *p, DWORD v) { put16(p, (WORD)(v >> 16)); put16(p + 2, (W
 static DWORD get32(const BYTE *p) { return ((DWORD)get16(p) << 16) | get16(p + 2); }
 static DWORD ipd(const BYTE *ip) { return (DWORD)ip[0] | ((DWORD)ip[1] << 8) | ((DWORD)ip[2] << 16) | ((DWORD)ip[3] << 24); }
 static void dip(BYTE *ip, DWORD v) { ip[0] = (BYTE)v; ip[1] = (BYTE)(v >> 8); ip[2] = (BYTE)(v >> 16); ip[3] = (BYTE)(v >> 24); }
+static DWORD mac32(void) { return get32(my_mac + 2); }
 static BYTE null4(const BYTE *ip) { return !(ip[0] | ip[1] | ip[2] | ip[3]); }
 
 unsigned csum16(const void *b, unsigned n);
@@ -205,15 +211,16 @@ static void arp_send(WORD op, const BYTE *tm, const BYTE *tip)
 static void arp_put(const BYTE *ip, const BYTE *mac, BYTE neu)
 {
     WORD i;
-    for (i = 0; i < arpn; i++) if (!memcmp(arpc[i].ip, ip, 4)) { memcpy(arpc[i].mac, mac, 6); return; }
+    for (i = 0; i < arpn; i++) if (!memcmp(arpc[i].ip, ip, 4)) { memcpy(arpc[i].mac, mac, 6); arpc[i].t = ticks(); return; }
     if (!neu) return;
     if (arpn < 8) i = arpn++; else { i = arpw; arpw = (arpw + 1) & 7; }
-    memcpy(arpc[i].ip, ip, 4); memcpy(arpc[i].mac, mac, 6);
+    memcpy(arpc[i].ip, ip, 4); memcpy(arpc[i].mac, mac, 6); arpc[i].t = ticks();
 }
 static void arp_in(const BYTE *a)
 {
     if (get16(a) != 1 || get16(a + 2) != 0x0800 || a[4] != 6 || a[5] != 4) return;   /* nur Ethernet/IPv4 */
-    if (!memcmp(a + 24, my_ip, 4)) { arp_put(a + 14, a + 8, 1); if (get16(a + 6) == 1) arp_send(2, a + 8, a + 14); }
+    if (frage && !memcmp(a + 14, lease, 4) && memcmp(a + 8, my_mac, 6)) belegt = 1;
+    if (!null4(my_ip) && !memcmp(a + 24, my_ip, 4)) { arp_put(a + 14, a + 8, 1); if (get16(a + 6) == 1) arp_send(2, a + 8, a + 14); }
     else arp_put(a + 14, a + 8, 0);
 }
 static const BYTE *hop(const BYTE *ip)            /* naechster Sprung: eigenes Netz direkt, sonst Gateway */
@@ -228,9 +235,18 @@ static BYTE mac_von(const BYTE *ip, BYTE *mac, BYTE fragen)   /* 1 = bekannt; so
     if (!memcmp(ip, ip_bc, 4)) { memcpy(mac, bcast, 6); return 1; }
     h = hop(ip);
     if (null4(h)) return 0;
-    for (i = 0; i < arpn; i++) if (!memcmp(arpc[i].ip, h, 4)) { memcpy(mac, arpc[i].mac, 6); return 1; }
+    for (i = 0; i < arpn; i++) if (!memcmp(arpc[i].ip, h, 4)) {
+        memcpy(mac, arpc[i].mac, 6);
+        if (ticks() - arpc[i].t > 10920) { arpc[i].t = ticks(); arp_send(1, 0, h); }   /* 10 min alt: gilt weiter, aber nachfragen */
+        return 1;
+    }
     if (fragen) arp_send(1, 0, h);
     return 0;
+}
+static void arp_weg(const BYTE *ip)               /* Eintrag des naechsten Sprungs vergessen */
+{
+    const BYTE *h = hop(ip); WORD i;
+    for (i = 0; i < arpn; i++) if (!memcmp(arpc[i].ip, h, 4)) memset(arpc[i].ip, 0, 4);
 }
 static void ip_out(const BYTE *ip, const BYTE *mac, BYTE proto, WORD n)
 {
@@ -282,12 +298,12 @@ static void lease_schreiben(void)
     ProfileSetStr(ini, "Netz", "Lease", sb);
     if (!null4(dh_ntp)) { ipstr(sb, dh_ntp); ProfileSetStr(ini, "Netz", "NTPDHCP", sb); }
 }
-static void dhcp_send(BYTE typ, const BYTE *want, const BYTE *srv)
+static void dhcp_send(BYTE typ, const BYTE *want, const BYTE *srv)   /* dh_neu: verlaengern, die Adresse gilt dabei weiter */
 {
     BYTE *b = tx + 42, *o; WORD n;
     memset(b, 0, 300);
     b[0] = 1; b[1] = 1; b[2] = 6;
-    put32(b + 4, dh_xid); put16(b + 10, 0x8000);
+    put32(b + 4, dh_xid); if (dh_neu) memcpy(b + 12, my_ip, 4); else put16(b + 10, 0x8000);
     memcpy(b + 28, my_mac, 6);
     b[236] = 99; b[237] = 130; b[238] = 83; b[239] = 99;
     o = b + 240;
@@ -296,9 +312,9 @@ static void dhcp_send(BYTE typ, const BYTE *want, const BYTE *srv)
     if (want) { *o++ = 50; *o++ = 4; memcpy(o, want, 4); o += 4; }
     if (srv)  { *o++ = 54; *o++ = 4; memcpy(o, srv, 4); o += 4; }
     if (hname[0]) { n = strlen(hname); *o++ = 12; *o++ = (BYTE)n; memcpy(o, hname, n); o += n; }
-    *o++ = 55; *o++ = 4; *o++ = 1; *o++ = 3; *o++ = 6; *o++ = 42;
+    *o++ = 55; *o++ = 5; *o++ = 1; *o++ = 3; *o++ = 6; *o++ = 42; *o++ = 51;
     *o = 255;
-    memset(my_ip, 0, 4);
+    if (!dh_neu) memset(my_ip, 0, 4);
     udp_out(ip_bc, bcast, 68, 67, 300);
     dh_t0 = ticks();
 }
@@ -307,7 +323,7 @@ static void dhcp_in(const BYTE *b, WORD n)
     const BYTE *o, *e = b + n; BYTE t = 0;
     if (n < 244 || b[0] != 2 || get32(b + 4) != dh_xid || memcmp(b + 28, my_mac, 6)) return;
     if (b[236] != 99 || b[237] != 130 || b[238] != 83 || b[239] != 99) return;
-    memcpy(dhb, b + 16, 4); memset(dhb + 4, 0, 12);
+    memcpy(dhb, b + 16, 4); memset(dhb + 4, 0, 12); dh_frist = 0;
     for (o = b + 240; o < e && *o != 255; o += 2 + o[1]) {
         if (!*o) { o--; continue; }
         if (o + 2 > e || o + 2 + o[1] > e) break;
@@ -317,10 +333,16 @@ static void dhcp_in(const BYTE *b, WORD n)
             else if (*o == 6) memcpy(dhb + 12, o + 2, 4);
             else if (*o == 54 && dh_st == 1) memcpy(dh_srv, o + 2, 4);
             else if (*o == 42) memcpy(dh_ntp, o + 2, 4);
+            else if (*o == 51) dh_frist = get32(o + 2);
         }
         if (*o == 53 && o[1]) t = o[2];
     }
+    if (null4(dhb) && (t == 2 || t == 5)) return;   /* ohne Adresse kein Angebot */
     dh_type = t;
+}
+static void mieten(void)                          /* Mietzeit laeuft ab jetzt; mehr als 40 Tage zaehlt TickCount nicht */
+{
+    dh_seit = TickCount(); dh_miete = dh_frist > 3456000UL ? 0 : dh_frist * 1000; if (dh_miete && dh_miete < 60000UL) dh_miete = 60000UL;
 }
 static void fertig(WORD e)                        /* Start beendet: alle Wartenden benachrichtigen */
 {
@@ -328,17 +350,25 @@ static void fertig(WORD e)                        /* Start beendet: alle Wartend
     startet = 0; fehler = e; up = e == 0;
     if (!up) { pk_aus(); fp = 0; }
     for (i = 0; i < 4; i++) if (warte[i]) { post(warte[i], M_NETSTATE, up ? NS_OPEN : NS_ERROR, e); warte[i] = 0; }
-    if (up) { nport = 1024 + (ticks() & 0x3FFF); DbgPrint("RDTCP: Netz bereit"); ipstr(sb, my_ip); DbgPrint(sb); }
+    if (up) { nport = 1024 + ((WORD)(zufall() >> 8) & 0x3FFF); DbgPrint("RDTCP: Netz bereit"); ipstr(sb, my_ip); DbgPrint(sb); }
     else { DbgHex("RDTCP: Netz Fehler", e); DbgHex("RDTCP: Pakete", nrx); DbgHex("RDTCP: verworfen", rx_drop); DbgHex("RDTCP: Treiber", pvec); }
 }
-static void dhcp_takt(void)                       /* 1 DISCOVER gesendet, 2 REQUEST gesendet, 3 REQUEST alte Adresse */
+static void lease_nehmen(void) { memcpy(my_ip, lease, 4); memcpy(mask, lease + 4, 4); memcpy(gw, lease + 8, 4); memcpy(dns, lease + 12, 4); }
+static void dhcp_takt(void)                       /* 1 DISCOVER gesendet, 2 REQUEST gesendet, 3 REQUEST alte Adresse, 4 Server schweigt: hat jemand die alte Adresse? */
 {
     WORD t = ticks() - dh_t0;
+    if (dh_st == 4) {
+        if (!belegt && t < 9) return;
+        if (!belegt && ++dh_tries < 3) { arp_send(1, 0, lease); dh_t0 = ticks(); return; }
+        frage = 0; dh_st = 0;
+        if (belegt) { DbgPrint("RDTCP: gemerkte Adresse ist vergeben"); fertig(RD_ERR_TIMEOUT); return; }
+        lease_nehmen(); dh_frist = 120; mieten(); fertig(0); return;   /* jede Minute beim Server nachfragen */
+    }
     if (dh_type == 2 && dh_st == 1) { memcpy(ipb, dhb, 4); dh_st = 2; dh_tries = 0; dh_type = 0; dhcp_send(3, ipb, dh_srv); return; }
     if (dh_type == 5 && (dh_st == 2 || dh_st == 3)) {
         memcpy(my_ip, dhb, 4); memcpy(mask, dhb + 4, 4); memcpy(gw, dhb + 8, 4); memcpy(dns, dhb + 12, 4);
         if (!mask[0]) mask[0] = mask[1] = mask[2] = 255;
-        dh_st = 0; lease_schreiben(); fertig(0); return;
+        dh_st = 0; mieten(); lease_schreiben(); fertig(0); return;
     }
     if (dh_type == 6) { dh_st = 1; dh_tries = 0; dh_type = 0; dhcp_send(1, 0, 0); return; }   /* NAK: neu anfragen */
     dh_type = 0;
@@ -346,9 +376,8 @@ static void dhcp_takt(void)                       /* 1 DISCOVER gesendet, 2 REQU
     if (++dh_tries < 4) { if (dh_st == 1) dhcp_send(1, 0, 0); else if (dh_st == 2) dhcp_send(3, ipb, dh_srv); else dhcp_send(3, lease, 0); return; }
     if (dh_st == 3) { dh_st = 1; dh_tries = 0; dhcp_send(1, 0, 0); return; }
     dh_st = 0;
-    if (!null4(lease)) {                          /* Server schweigt: alte Adresse gilt weiter */
-        memcpy(my_ip, lease, 4); memcpy(mask, lease + 4, 4); memcpy(gw, lease + 8, 4); memcpy(dns, lease + 12, 4);
-        fertig(0); return;
+    if (!null4(lease)) {                          /* Server schweigt: alte Adresse gilt weiter, wenn sie sonst niemand hat */
+        dh_st = 4; dh_tries = 0; belegt = 0; frage = 1; arp_send(1, 0, lease); dh_t0 = ticks(); return;
     }
     fertig(RD_ERR_TIMEOUT);
 }
@@ -394,10 +423,11 @@ static void senden(SOCK *c)                       /* was das Fenster erlaubt; da
         if (n < c->rmss && fl && !c->wfin) break; /* Rest erst mit der naechsten Bestaetigung: keine winzigen Pakete (Nagle) */
         if (c->una == c->nxt) c->tsent = ticks();
         tcp_out(c, F_ACK | F_PSH, n, c->nxt); c->nxt += n;
+        if ((long)(c->nxt - c->max) > 0) c->max = c->nxt;
     }
     if (c->wfin && c->nxt == c->end) {
         c->st = S_FIN; c->tsent = ticks(); c->tries = 0;
-        tcp_out(c, F_ACK | F_FIN, 0, c->end); c->nxt = c->end + 1;
+        tcp_out(c, F_ACK | F_FIN, 0, c->end); c->nxt = c->max = c->end + 1;
     }
 }
 static void wiederholen(SOCK *c)
@@ -428,7 +458,10 @@ static SOCK *neu(HWND w, BYTE udp)                /* NO_GROSS: 8 KB Empfang, NO_
     if (!h) { SetLastError(RD_ERR_NOMEM); return 0; }
     c = &so[i]; memset(c, 0, sizeof *c);
     c->hm = h; c->rx = (BYTE FAR *)MemLock(h); c->rxb = b; c->txb = s; c->tb = c->rx + b; c->w = w; c->udp = (BYTE)(udp & 1);
-    if (++nport < 1024 || nport > 60000U) nport = 1024;
+    do {                                          /* Port, den hier noch niemand hat */
+        nport += 1 + ((WORD)zufall() & 7); if (nport < 1024 || nport > 60000U) nport = 1024 + ((WORD)zufall() & 0x3FF);
+        for (i = 0; i < NS && !(so[i].st && so[i].lport == nport); i++) ;
+    } while (i < NS);
     c->lport = nport; c->rmss = 536; c->rto = 18; c->rwin = 0;
     return c;
 }
@@ -438,6 +471,7 @@ static void schliessen_melden(SOCK *c, WORD e) { if (!c->mfin && post(c->w, M_NE
 static void fehl(SOCK *c, WORD e)
 {
     BYTE war = c->st;
+    if (war == S_SYNR) { frei(c); return; }       /* das Programm kennt die Verbindung noch nicht */
     c->st = S_ERR;
     if (war == S_ARP || war == S_SYN) { post(c->w, M_NETCONNECT, hnd(c), e); c->mfin = 1; } else schliessen_melden(c, e);
     if (c->zu) frei(c);
@@ -445,7 +479,7 @@ static void fehl(SOCK *c, WORD e)
 static void verbunden(SOCK *c)
 {
     if (c->udp) { c->st = S_UDP; offen_melden(c); return; }
-    c->iss = ((DWORD)ticks() << 16) | c->lport; c->una = c->iss; c->nxt = c->end = c->iss + 1;
+    c->iss = zufall(); c->una = c->iss; c->nxt = c->end = c->max = c->iss + 1;
     c->st = S_SYN; c->tries = 0; wiederholen(c);
 }
 static void rx_rein(SOCK *c, const BYTE *d, WORD k)
@@ -461,6 +495,15 @@ static void melde_platz(SOCK *c)                  /* NetSend nahm nicht alles: w
     WORD a = c->txb - (WORD)(c->end - c->una);
     if (c->swill && c->st == S_OPEN && !c->wfin && a >= c->txb >> 1 && post(c->w, M_NETSEND, hnd(c), a)) c->swill = 0;
 }
+static void messen(SOCK *c) { WORD r = ticks() - c->tsent; c->rto = r > 62 ? 128 : r * 2 + 4; }   /* Wiederholzeit, hoechstens 7 s */
+static void abweisen(const BYTE *f, const BYTE *ih, const BYTE *t, WORD n)   /* RST auf ein Paket ohne Verbindung: die Gegenstelle muss nicht warten */
+{
+    static SOCK r; BYTE fl = t[13];
+    if ((fl & F_RST) || memcmp(ih + 16, my_ip, 4)) return;
+    memcpy(r.rip, ih + 12, 4); memcpy(r.rmac, f + 6, 6); r.rport = get16(t); r.lport = get16(t + 2); r.udp = 1;   /* udp: Fenster 0 */
+    if (fl & F_ACK) { tcp_out(&r, F_RST, 0, get32(t + 8)); return; }
+    r.rcv = get32(t + 4) + n + (fl & F_SYN ? 1 : 0) + (fl & F_FIN ? 1 : 0); tcp_out(&r, F_RST | F_ACK, 0, 0);
+}
 static void tcp_in(const BYTE *f, const BYTE *ih, const BYTE *t, WORD n)
 {
     DWORD s, seq, ack; WORD hl, dl, i, k; BYTE fl, sofort = 1; SOCK *c, *l = 0; const BYTE *d;
@@ -470,28 +513,36 @@ static void tcp_in(const BYTE *f, const BYTE *ih, const BYTE *t, WORD n)
     for (i = 0; i < NS; i++) {
         c = &so[i];
         if (c->st == S_LISTEN && get16(t + 2) == c->lport) l = c;
-        if ((c->st >= S_SYN && c->st <= S_FIN) || c->st == S_SYNR)
+        if ((c->st >= S_SYN && c->st <= S_DONE) || c->st == S_SYNR)
             if (!c->udp && get16(t) == c->rport && get16(t + 2) == c->lport && !memcmp(ih + 12, c->rip, 4)) break;
     }
     seq = get32(t + 4); ack = get32(t + 8); hl = (t[12] >> 4) * 4; fl = t[13];
     if (hl < 20 || hl > n) return;
     if (i == NS) {                                /* neue Verbindung an einen Lauscher */
-        if (!l || (fl & (F_SYN | F_ACK | F_RST)) != F_SYN || !(c = neu(l->w, 0))) return;
+        if (!l) { abweisen(f, ih, t, n - hl); return; }
+        if ((fl & (F_SYN | F_ACK | F_RST)) != F_SYN) { abweisen(f, ih, t, n - hl); return; }
+        for (i = k = 0; i < NS; i++) if (so[i].st == S_SYNR) k++;
+        if (k > 2 || !(c = neu(l->w, 0))) return; /* hoechstens drei halbe Verbindungen: die uebrigen Plaetze bleiben fuer Programme */
         memcpy(c->rip, ih + 12, 4); memcpy(c->rmac, f + 6, 6); c->rport = get16(t); c->lport = l->lport;
         c->lis = (BYTE)hnd(l); c->rcv = c->adv = seq + 1; c->rwin = get16(t + 14);
         for (k = 20; k + 3 < hl; ) { if (!t[k]) break; if (t[k] == 1) { k++; continue; } if (t[k] == 2 && t[k + 1] == 4) c->rmss = get16(t + k + 2); if (t[k + 1] < 2) break; k += t[k + 1]; }
         if (c->rmss < 64) c->rmss = 536; if (c->rmss > mss) c->rmss = mss;   /* MSS 0 vom Gegenueber haengte den Versand */
-        c->iss = ((DWORD)ticks() << 16) ^ seq; c->una = c->iss; c->nxt = c->end = c->iss + 1;
+        c->iss = zufall(); c->una = c->iss; c->nxt = c->end = c->max = c->iss + 1;
         c->st = S_SYNR; wiederholen(c); return;
     }
     d = t + hl; dl = n - hl;
-    if (fl & F_RST) { fehl(c, RD_ERR_NET); return; }
+    if (fl & F_RST) {                             /* nur mit passender Nummer: sonst koennte jeder im Netz trennen (RFC 5961) */
+        if (c->st == S_DONE) return;
+        if (c->st == S_SYN ? (fl & F_ACK) && ack == c->nxt : seq == c->rcv) fehl(c, RD_ERR_NET);
+        else if (c->st != S_SYN && seq - c->rcv < (DWORD)offen(c)) bestaetigen(c);
+        return;
+    }
     if (c->st == S_SYN) {
         if ((fl & (F_SYN | F_ACK)) != (F_SYN | F_ACK) || ack != c->nxt) return;
         for (k = 20; k + 3 < hl; ) { if (!t[k]) break; if (t[k] == 1) { k++; continue; } if (t[k] == 2 && t[k + 1] == 4) c->rmss = get16(t + k + 2); if (t[k + 1] < 2) break; k += t[k + 1]; }
         if (c->rmss < 64) c->rmss = 536; if (c->rmss > mss) c->rmss = mss;   /* MSS 0 vom Gegenueber haengte den Versand */
         c->rcv = c->adv = seq + 1; c->una = ack; c->rwin = get16(t + 14);
-        c->st = S_OPEN; c->tries = 0; c->rto = (ticks() - c->tsent) * 2 + 4;
+        c->st = S_OPEN; c->tries = 0; messen(c);
         tcp_out(c, F_ACK, 0, c->nxt);
         offen_melden(c);
         senden(c); return;
@@ -502,14 +553,16 @@ static void tcp_in(const BYTE *f, const BYTE *ih, const BYTE *t, WORD n)
         post(c->w, M_NETACCEPT, hnd(c), c->lis);
     }
     if (fl & F_ACK) {
-        if ((long)(ack - c->una) > 0 && (long)(ack - c->nxt) <= 0) {
-            BYTE rec = c->tries;
-            if (!rec) c->rto = (ticks() - c->tsent) * 2 + 4;
-            if (c->rto > 128) c->rto = 128;
-            c->una = ack; c->tries = 0; c->dups = 0; c->tsent = ticks(); melde_platz(c);
+        c->still = 0;
+        if ((long)(ack - c->una) > 0 && (long)(ack - c->max) <= 0) {   /* max, nicht nxt: nach einer Wiederholung kann die Gegenstelle schon mehr haben */
+            BYTE rec = c->tries; DWORD vor = ack - c->una;
+            if (!rec) messen(c);
+            c->una = ack; if ((long)(ack - c->nxt) > 0) c->nxt = ack;
+            c->tries = 0; c->dups = 0; c->tsent = ticks(); if (vor > 1 || get16(t + 14)) c->tzu = c->tsent; melde_platz(c);   /* einzelne Pruefbytes bei Fenster 0 sind kein Fortschritt */
         } else if (ack == c->una && !dl && c->una != c->nxt && c->st == S_OPEN && ++c->dups == 3) wiederholen(c);
-        c->rwin = get16(t + 14);
+        c->rwin = get16(t + 14); if (c->rwin) c->probe = 0;
     }
+    if (!dl && !(fl & F_FIN) && seq != c->rcv && seq - c->rcv >= (DWORD)offen(c)) { bestaetigen(c); return; }   /* Lebenszeichen, wiederholtes SYN/ACK */
     if (dl || (fl & F_FIN)) {
         s = c->rcv - seq;
         if ((long)s > 0 && s <= dl && !c->rfin) { d += (WORD)s; dl -= (WORD)s; seq = c->rcv; }   /* <=: Wiederholung Daten+FIN, Daten schon da: FIN gilt */
@@ -524,6 +577,23 @@ static void tcp_in(const BYTE *f, const BYTE *ih, const BYTE *t, WORD n)
     if (c->st == S_FIN && c->una == c->end + 1 && c->rfin) { c->st = S_DONE; if (c->zu) frei(c); }
     else senden(c);
 }
+static BYTE dns_frage(const BYTE *b, const BYTE *e, const char *s)   /* Antwort mit genau einer Frage, und zwar unserer */
+{
+    const BYTE *p = b + 12; WORD n;
+    if (!(b[2] & 0x80) || get16(b + 4) != 1) return 0;
+    while (*s) {
+        if (p >= e || !(n = *p++) || n > 63 || n > (WORD)(e - p)) return 0;
+        for (; n; n--, p++, s++) if (!*s || *s == '.' || ((*p ^ *s) & ((*p | 32) >= 'a' && (*p | 32) <= 'z' ? 0xDF : 0xFF))) return 0;
+        if (*s == '.') s++; else if (*s) return 0;
+    }
+    return (BYTE)(p + 5 <= e && !*p && get16(p + 1) == 1 && get16(p + 3) == 1);
+}
+static BYTE rund_ip(const BYTE *ip)               /* Rundruf: allgemein oder an das eigene Netz */
+{
+    WORD i;
+    for (i = 0; i < 4; i++) if ((ip[i] | mask[i]) != 255) return 0;
+    return 1;
+}
 static void udp_in(const BYTE *ih, const BYTE *u, WORD n)
 {
     WORD i, dp = get16(u + 2), m;
@@ -531,10 +601,11 @@ static void udp_in(const BYTE *ih, const BYTE *u, WORD n)
     m = get16(u + 4); if (m < 8 || m > n) return;
     if ((u[6] | u[7]) && cfin(cadd(cadd(0, ih + 12, 8) + 17 + m, u, m))) return;   /* UDP-Pruefsumme, wenn gesetzt (Audit 24.11.) */
     m -= 8;
-    if (dp == 68 && dh_st) { dhcp_in(u + 8, m); return; }
+    if (dp == 68 && (dh_st || dh_neu)) { dhcp_in(u + 8, m); return; }
     for (i = 0; i < NDNS; i++)                    /* DNS-Antwort */
-        if (dq[i].st && dp == 0xF000 + i && m >= 12 && get16(u + 8) == dq[i].id && get16(u) == 53 && !memcmp(ih + 12, dns, 4)) {   /* nur vom eingestellten DNS-Server */
+        if (dq[i].st && dp == dq[i].port && m >= 12 && get16(u + 8) == dq[i].id && get16(u) == 53 && !memcmp(ih + 12, dns, 4)) {   /* nur vom eingestellten DNS-Server */
             const BYTE *b = u + 8, *p = b + 12, *e = b + m; WORD an = get16(b + 6), k;
+            if (!dns_frage(b, e, dq[i].name)) return;   /* keine Antwort oder auf eine andere Frage */
             if ((b[3] & 15) || !an) { post(dq[i].w, M_NETRESOLVED, RD_ERR_NOTFOUND, 0); dq[i].st = 0; return; }
             while (p < e && *p && *p < 0xC0) p += *p + 1;
             p += (p < e && *p >= 0xC0) ? 6 : 5;   /* Ende des Namens (0 oder Zeiger), Typ, Klasse */
@@ -551,7 +622,7 @@ static void udp_in(const BYTE *ih, const BYTE *u, WORD n)
         }
     for (i = 0; i < NS; i++) {
         SOCK *c = &so[i];
-        if (c->st == S_UDP && dp == c->lport && rfrei(c) >= m + 2) {
+        if (c->st == S_UDP && dp == c->lport && rfrei(c) >= m + 2 && (!memcmp(ih + 12, c->rip, 4) || rund_ip(c->rip))) {   /* nur von der Gegenstelle (Port darf ein anderer sein) */
             static BYTE l[2]; l[0] = (BYTE)m; l[1] = (BYTE)(m >> 8);
             rx_rein(c, l, 2); rx_rein(c, u + 8, m); melde_daten(c); return;
         }
@@ -560,7 +631,7 @@ static void udp_in(const BYTE *ih, const BYTE *u, WORD n)
 static void ip_in(const BYTE *f, WORD len)
 {
     const BYTE *h = f + 14; WORD hl, tl;
-    if (len < 34 || (h[0] >> 4) != 4) return;
+    if (len < 34 || (h[0] >> 4) != 4 || dh_st == 4) return;
     hl = (h[0] & 15) * 4; tl = get16(h + 2);
     if (hl < 20 || tl < hl || tl > len - 14) return;
     if (dh_st) { if (h[9] == 17) udp_in(h, h + hl, tl - hl); return; }
@@ -587,7 +658,7 @@ static void dns_send(WORD i)
     p = q + 12;
     while (*s) { BYTE *l = p++; n = 0; while (*s && *s != '.') { *p++ = *s++; n++; } *l = (BYTE)n; if (*s) s++; }
     *p++ = 0; put16(p, 1); put16(p + 2, 1); p += 4;
-    udp_out(dns, dmac, 0xF000 + i, 53, (WORD)(p - q));
+    udp_out(dns, dmac, dq[i].port, 53, (WORD)(p - q));
 }
 static void dns_takt(void)
 {
@@ -607,6 +678,26 @@ static void rein(BYTE *f, WORD n)
     WORD typ = get16(f + 12);
     if (typ == 0x0806 && n >= 42) arp_in(f + 14); else if (typ == 0x0800) ip_in(f, n);
 }
+static void alles_weg(WORD e)                     /* Netz faellt aus: Programme und Wartende erfahren es */
+{
+    WORD i;
+    for (i = 0; i < NS; i++) if (so[i].st && so[i].st != S_ERR && so[i].st != S_DONE) { if (so[i].zu) frei(&so[i]); else fehl(&so[i], e); }
+    for (i = 0; i < NDNS; i++) if (dq[i].st) { post(dq[i].w, M_NETRESOLVED, e, 0); dq[i].st = 0; }
+}
+static void miete_takt(void)                      /* nach der halben Mietzeit verlaengern, dann jede Minute; schweigt der Server, gilt die Adresse weiter */
+{
+    DWORD v = TickCount() - dh_seit;
+    if (dh_neu && dh_type) {
+        BYTE t = dh_type; dh_type = 0;
+        if (t == 5 && !memcmp(dhb, my_ip, 4)) { dh_neu = 0; mieten(); DbgPrint("RDTCP: Adresse verlaengert"); return; }
+        if (t == 6) {                             /* zurueckgenommen: Verbindungen enden, neue Adresse holen */
+            DbgPrint("RDTCP: Adresse zurueckgenommen"); dh_neu = 0; dh_miete = 0;
+            alles_weg(RD_ERR_NET); up = 0; startet = 1; arpn = 0; dh_st = 1; dh_tries = 0; dhcp_send(1, 0, 0); return;
+        }
+    }
+    if (v < dh_miete >> 1 || (dh_neu && (WORD)(ticks() - dh_t0) < 1092)) return;
+    dh_neu = 1; dh_type = 0; dh_xid = zufall(); dhcp_send(3, 0, 0);
+}
 static void takt(void)
 {
     WORD n, i; SOCK *c;
@@ -618,12 +709,13 @@ static void takt(void)
     for (c = so; c < so + NS; c++) if (c->ackn) bestaetigen(c);   /* eine Bestaetigung fuer alles Abgeholte */
     if (dh_st) { dhcp_takt(); return; }
     if (!up) return;
+    if (dh_miete) { miete_takt(); if (!up) return; }
     dns_takt();
     for (i = 0; i < NS; i++) {
         c = &so[i];
         if (c->st == S_FREE) continue;
         if (c->w && !IsWindow(c->w)) {            /* Programm ist weg: Verbindung abbauen */
-            c->w = 0; c->zu = 1;
+            c->w = 0; c->zu = 1; c->tzu = ticks();
             if (c->st == S_OPEN) { c->wfin = 1; senden(c); } else if (c->st != S_FIN) { frei(c); continue; }
         }
         if (c->mcon) offen_melden(c);
@@ -639,9 +731,24 @@ static void takt(void)
             mac_von(c->rip, c->rmac, 1); c->tsent = ticks(); continue;
         }
         if (c->st != S_SYN && c->st != S_SYNR && c->st != S_OPEN && c->st != S_FIN) continue;
-        if (c->st == S_OPEN && c->una == c->nxt) { if (c->nxt != c->end || c->wfin) senden(c); continue; }
+        if (c->st == S_OPEN && c->una == c->nxt) {
+            if (c->nxt == c->end && !c->wfin) continue;
+            senden(c);
+            if (c->st != S_OPEN || c->una != c->nxt) continue;
+            /* Fenster 0: mit einem Byte nachfragen, die Meldung "wieder offen" kann verloren gehen (RFC 1122) */
+            if (c->zu && (WORD)(ticks() - c->tzu) > 1092) { tcp_out(c, F_RST | F_ACK, 0, c->nxt); frei(c); continue; }   /* geschlossen und 60 s kein Fortschritt */
+            if ((WORD)(ticks() - c->tsent) < (c->probe ? c->probe : 91)) continue;
+            if (c->still >= 8) { fehl(c, RD_ERR_TIMEOUT); continue; }
+            c->still++; c->tries = 0; c->probe = c->probe ? (c->probe < 546 ? c->probe * 2 : 1092) : 182; c->tsent = ticks();
+            tcp_out(c, F_ACK | F_PSH, 1, c->una); if ((long)(c->una + 1 - c->max) > 0) c->max = c->una + 1;
+            continue;
+        }
         if (ticks() - c->tsent < c->rto) continue;
-        if (++c->tries > 8) { fehl(c, RD_ERR_TIMEOUT); continue; }
+        if (++c->tries > (c->st == S_SYNR ? 3 : 8)) { fehl(c, RD_ERR_TIMEOUT); continue; }
+        if (c->tries > 2) {                       /* vielleicht hat der Nachbar eine andere Karte: neu fragen */
+            if (c->tries == 3) arp_weg(c->rip);
+            mac_von(c->rip, c->rmac, 1);
+        }
         c->rto = c->rto < 64 ? c->rto * 2 : 128;
         wiederholen(c);
     }
@@ -650,7 +757,7 @@ static void RDEXPORT n_Haken(WORD art)
 {
     if (art == 2) { if (!busy && !pausiert && (up || dh_st)) { busy = 1; takt(); busy = 0; } return; }
     if (art == 0) { if (!pausiert && (h_ip != 0xFFFF || (nd && (up || startet)))) { pk_aus(); pausiert = 1; } return; }
-    if (art == 1 && pausiert) { pausiert = 0; if (!pk_an()) { up = 0; fehler = RD_ERR_NET; } }
+    if (art == 1 && pausiert) { pausiert = 0; if (!pk_an()) { alles_weg(RD_ERR_NET); up = 0; dh_st = dh_neu = 0; if (startet) fertig(RD_ERR_NET); fehler = RD_ERR_NET; fp = 0; } }
 }
 static void sperre(void) { while (busy) TaskYield(); busy = 1; }
 static void frei_s(void) { busy = 0; }
@@ -709,9 +816,10 @@ static WORD RDEXPORT n_NetStart(HWND w)
     if (!(pvec = find_pkt(pvec)) && (i = treiber()) != 0) return scheitert(i);
     if (!pk_an()) return scheitert(nd ? RD_ERR_NOTSUP : RD_ERR_BUSY);
     memset(warte, 0, sizeof warte); warte[0] = w; startet = 1; arpn = 0;
+    dh_miete = 0; dh_neu = 0;
     if (!use_dhcp) { fertig(0); return 0; }
     lease_lesen(); memset(dh_ntp, 0, 4);
-    dh_xid = ((DWORD)ticks() << 16) ^ get32(my_mac + 2); dh_tries = 0; dh_type = 0;
+    dh_xid = zufall(); dh_tries = 0; dh_neu = 0; dh_miete = 0; frage = 0; dh_type = 0;
     if (!null4(lease)) { dh_st = 3; dhcp_send(3, lease, 0); } else { dh_st = 1; dhcp_send(1, 0, 0); }
     return 0;
 }
@@ -724,7 +832,7 @@ static WORD RDEXPORT n_NetResolve(HWND w, LPCSTR host)
     n = _fstrlen(host);
     if (i == NDNS || n > 63 || null4(dns)) { SetLastError(RD_ERR_BUSY); return RD_ERR_BUSY; }
     sperre();
-    dq[i].w = w; _fstrcpy(dq[i].name, host); dq[i].id = ++dnsid ^ ticks(); dq[i].tries = 0; dq[i].t0 = ticks();
+    dq[i].w = w; _fstrcpy(dq[i].name, host); dq[i].id = (WORD)(zufall() >> 8); dq[i].port = 0xF000 + i + ((WORD)(zufall() >> 8) & 0xFFC); dq[i].tries = 0; dq[i].t0 = ticks();
     if (mac_von(dns, dmac, 1)) { dq[i].st = 2; dns_send(i); } else dq[i].st = 1;
     frei_s(); return 0;
 }
@@ -754,7 +862,7 @@ static WORD RDEXPORT n_NetSend(HSOCK s, const void FAR *buf, WORD n)
     if (!c) { SetLastError(RD_ERR_HANDLE); return 0; }
     sperre();
     if (c->st == S_UDP) {                         /* ein Datagramm */
-        if (n > SLOT - 42) n = SLOT - 42;
+        if (n > 1472) n = 1472;                   /* mehr fasst ein Ethernet-Rahmen nicht */
         _fmemcpy(tx + 42, buf, n); udp_out(c->rip, c->rmac, c->lport, c->rport, n);
         frei_s(); return n;
     }
@@ -776,8 +884,8 @@ static WORD RDEXPORT n_NetRecv(HSOCK s, void FAR *buf, WORD n)
     c->gem = 0;
     if (c->udp) {
         if (c->rh == c->rt) { frei_s(); return 0; }
-        i = c->rt & (RXB - 1); k = c->rx[i] | (c->rx[(i + 1) & (RXB - 1)] << 8); c->rt += 2;   /* UDP: immer 4 KB */
-        for (j = 0; j < k; j++) { if (j < n) ((BYTE FAR *)buf)[j] = c->rx[(c->rt + j) & (RXB - 1)]; }
+        i = c->rxb - 1; k = c->rx[c->rt & i] | (c->rx[(c->rt + 1) & i] << 8); c->rt += 2;
+        for (j = 0; j < k; j++) { if (j < n) ((BYTE FAR *)buf)[j] = c->rx[(c->rt + j) & i]; }
         c->rt += k; if (k > n) k = n;
         frei_s(); return k;
     }
@@ -797,7 +905,7 @@ static WORD RDEXPORT n_NetClose(HSOCK s)
     SOCK *c = sock(s);
     if (!c) return RD_ERR_HANDLE;
     sperre();
-    c->zu = 1; c->w = 0;
+    c->zu = 1; c->w = 0; c->tzu = ticks();
     if (c->st == S_OPEN) { c->wfin = 1; senden(c); }
     else if (c->st == S_SYN || c->st == S_SYNR) { tcp_out(c, F_RST | F_ACK, 0, c->nxt); frei(c); }
     else if (c->st != S_FIN) frei(c);

@@ -50,6 +50,7 @@ static int stueck(int b, u32 lba, u32 n, int wr)
         }
         k_int13(&r);
         if (!(r.fl & F_CF)) return 0;
+        if (AH(&r) == 0x11 && !wr) return n > 1 ? 0x11 : 0;   /* Lesefehler, den die Platte berichtigt hat: die Daten gelten. Viele BIOS hoeren nach diesem Sektor aber auf */
         if (AH(&r) == 6 && !(b & 0x80) && !d_wechsel) return 6;
         if (AH(&r) == 3 || AH(&r) == 0x80 && v) return AH(&r);   /* schreibgeschuetzt, keine Diskette */
         c = AH(&r); fclr(&r); r.edx = b; k_int13(&r);
@@ -60,18 +61,20 @@ static int stueck(int b, u32 lba, u32 n, int wr)
 int bios_geo(int b, u32 *spt, u32 *heads) { int e; if (WL(b)) { *spt = 63; *heads = 255; return 0; } d_eigen++; e = geo_(b, spt, heads); d_eigen--; return e; }
 static int rw_(int b, u32 lba, u32 n, void *buf, int wr)
 {
-    u8 *p = buf; u32 k, m; int e;
+    u8 *p = buf; u32 k, m, einz = 0; int e;       /* einz: so viele Sektoren einzeln lesen */
     if (WL(b)) return kdrv_wrw(b, lba, n, buf, wr);
     if (!G(b)->da) return 1;
     if (kdrv_platte(b)) return kdrv_rw(b, lba, n, buf, wr);
     while (n) {
         k = n > 16 ? 16 : n;
         if (!G(b)->lba) { m = G(b)->spt - lba % G(b)->spt; if (k > m) k = m; }
+        if (einz) { k = 1; einz--; }
         if (wr) kcpy((u8 *)BOUNCE, p, k << 9);
         if ((e = stueck(b, lba, k, wr)) == 6 && !(b & 0x80) && !d_wechsel) {   /* Diskette gewechselt: nur weiter, wenn es dieselbe ist */
             if ((e = fat_wechsel(b)) != 0) return e < 0 ? -e : 6;
             if (wr) kcpy((u8 *)BOUNCE, p, k << 9); d_wechsel++; e = stueck(b, lba, k, wr); d_wechsel--;
         }
+        if (e == 0x11 && !wr) { einz = k; continue; }
         if (e) return e;
         if (!wr) kcpy(p, (u8 *)BOUNCE, k << 9);
         lba += k; n -= k; p += k << 9;

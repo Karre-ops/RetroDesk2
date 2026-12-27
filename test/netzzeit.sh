@@ -5,6 +5,7 @@
 # 3. UHR.EXE N noch einmal: heute schon gestellt, kein Netz.
 # 4. SHELL.EXE mit [Netz] Zeit=1 startet UHR.EXE N (heute schon gestellt), dann QEMU aus.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/netzzeit.img; SER=obj/netzzeit_com1.txt; SOCK=/tmp/qmon_nz.sock; HOSTLOG=obj/netzzeit_host.txt
 cat > obj/ae_nz.txt <<'AE'
 @echo off
@@ -34,7 +35,7 @@ s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SO
 t = int(datetime.datetime(2026, 10, 26, 10, 30, 0, tzinfo=datetime.timezone.utc).timestamp()) + 2208988800
 try:
     while True:
-        d, a = s.recvfrom(100); r = bytearray(48); r[0] = 0x1C; r[1] = 2; r[40:44] = struct.pack('>I', t); s.sendto(bytes(r), a); print('host: NTP', len(d), flush=True)
+        d, a = s.recvfrom(100); r = bytearray(48); r[0] = 0x1C; r[1] = 2; r[40:44] = struct.pack('>I', t + 86400 * 900); s.sendto(bytes(r), a); r[24:32] = d[40:48]; r[1] = 0; s.sendto(bytes(r), a); r[1] = 2; r[40:44] = struct.pack('>I', t); s.sendto(bytes(r), a); print('host: NTP', len(d), flush=True)
 except socket.timeout: pass
 PY
 HP=$!
@@ -68,5 +69,4 @@ ok "Start still: gestellt, Gestellt= in RD2.INI" "[ \$(grep -c '^UHR: Netzzeit$'
 ok "Zweiter Start am selben Tag ohne Netz" "[ \$(grep -c 'UHR: heute schon gestellt' <<< \"\$S\") = 2 ] && [ \$(grep -c '^host: NTP' $HOSTLOG) = 2 ]"
 ok "Shell startet UHR N bei Zeit=1" "grep -A1 'UHR: Start' <<< \"\$S\" | grep -c '^N\$' | grep -q 3"
 ok "Speicher zurueck (3 Laeufe)" "[ \$(grep -c 'Speicher vollstaendig zurueck' <<< \"\$S\") -ge 3 ]"
-[ -f test/ref/netzzeit1_vga.png ] && python3 test/bildvergleich.py obj/netzzeit1_vga.ppm test/ref/netzzeit1_vga.png
-exit 0
+python3 test/bildvergleich.py obj/netzzeit1_vga.ppm test/ref/netzzeit1_vga.png

@@ -6,7 +6,7 @@
 # TEILE="A B C D" waehlt aus; ein Teil bricht nach dem ersten Fehlschlag ab.
 # C "I" und danach RDFDISK von Diskette: kein MBR1.BAK auf der Diskette; nach dem Ende von RD2 ist die Kennung bei 0040:00F0 geloescht.
 export LC_ALL=C MTOOLS_SKIP_CHECK=1; cd "$(dirname "$0")/.."; F=0; T=obj/merk; mkdir -p $T; export QMON=/tmp/qmon_merk.sock; V=out/verteilung/2_386_144MB
-[ -f $V/RD2_386A.IMG ] || bash tools/mkverteil.sh >/dev/null || exit 1
+. test/gemein.inc; frisch verteilung
 pr() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 Q() { timeout 10 python3 -I test/qemu/qmon.py "$@" >/dev/null 2>&1; }
 txt() { timeout 10 python3 -I test/qemu/qmon.py text 2>/dev/null; }

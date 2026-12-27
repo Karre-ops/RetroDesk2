@@ -10,7 +10,9 @@ waitn() { for i in $(seq 300); do [ "$(tr -d '\r' < $SER 2>/dev/null | grep -ac 
 bild() { python3 - obj/optf_$1.ppm test/ref/optf_$1.png <<'P' || F=1
 import sys, os; from PIL import Image, ImageChops
 a = Image.open(sys.argv[1]).convert('RGB'); n = sys.argv[1][:-3] + 'png'; a.save(n); a.paste((0, 0, 0), (500, 0, a.width, 20))
-if not os.path.exists(sys.argv[2]): print('NEU    %s, keine Referenz' % n); sys.exit()
+if not os.path.exists(sys.argv[2]):
+    if os.environ.get('NEUREF') == '1': Image.open(sys.argv[1]).convert('RGB').save(sys.argv[2]); print('NEU    Referenz %s angelegt, bitte ansehen' % sys.argv[2]); sys.exit()
+    print('FEHLER keine Referenz %s (Foto: %s)' % (sys.argv[2], n)); sys.exit(1)
 b = Image.open(sys.argv[2]).convert('RGB'); b.paste((0, 0, 0), (500, 0, b.width, 20))
 g = a.size == b.size and not ImageChops.difference(a, b).getbbox(); print('ok     %s wie Referenz' % n if g else 'FEHLER %s weicht ab' % n); sys.exit(not g)
 P

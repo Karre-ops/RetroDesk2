@@ -27,6 +27,8 @@ TEXTE
  24 "Zu viele Zeilen oder kein Speicher."
  25 "Sicherung .BAK angelegt."
  26 "von"
+ 27 "Datei l„sst sich nicht ”ffnen."
+ 28 "Der Text ist nicht vollst„ndig geladen (zu groá, Zeilen zu lang oder Lesefehler). Er ersetzt keine vorhandene Datei. Bitte einen neuen Namen w„hlen."
 ENDE
 MENU 1
   POPUP "&Datei"
@@ -90,6 +92,8 @@ TEXTE
  24 "Too many lines or out of memory."
  25 "Backup .BAK created."
  26 "of"
+ 27 "Cannot open the file."
+ 28 "The text was not loaded completely (too big, lines too long or read error). It never replaces an existing file. Please choose a new name."
 ENDE
 MENU 1
   POPUP "&File"

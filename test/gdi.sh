@@ -2,6 +2,7 @@
 # Phase 3: Testbild GDITEST auf CGA und VGA mono (QEMU), Bildschirmfotos nach obj/gdi_*.ppm,
 # Vergleich mit test/ref/gdi_*.png (python3 test/bildvergleich.py). Hercules: test/gdi_hgc.sh (DOSBox).
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/gdi.img; SER=obj/gdi_com1.txt; SOCK=/tmp/qmon_gdi.sock
 cat > obj/ae_gdi.txt <<'AE'
 @echo off

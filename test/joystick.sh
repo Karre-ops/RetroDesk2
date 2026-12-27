@@ -4,6 +4,7 @@
 # haengt nicht; Anzeige mit festen Werten (T3) auf VGA und CGA. 2) DOSBox mit joysticktype=2axis (ohne echten Knueppel:
 # Mitte, keine Taste) -> 0, x=y=0, Tasten 0; 300 Messungen ohne Ausfall (Ueberlauf des Zeitgebers); Protokoll.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; braucht dosbox
 F=0; SER=obj/joy_com1.txt; IMG=obj/joy.img; SOCK=/tmp/qmon_joy.sock
 pr() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 gcc -std=gnu11 -O1 -I test/joy -o obj/joy_kern test/joy/joy_kern.c -lm && timeout 60 obj/joy_kern > obj/joy_kern.txt; r=$?
@@ -20,7 +21,7 @@ waitn "JOYSTICK: Werte 2" 2 && { sleep 1; Q "screendump obj/joystick_cga.ppm" sl
 wait $QP
 pr "QEMU ohne Gameport: 6x Fehler 8, kein Haenger" "grep -q 'JOYTEST: Ende' $SER && [ \"\$(grep -c 'JOYTEST: [AB] 8 0 0 0' $SER)\" = 6 ]"
 pr "JOYSTICK: Ende, Speicher vollstaendig zurueck" "[ \"\$(grep -c 'Speicher vollstaendig zurueck' $SER)\" = 3 ]"
-[ -f test/ref/joystick_vga.png ] && { python3 test/bildvergleich.py obj/joystick_vga.ppm test/ref/joystick_vga.png obj/joystick_cga.ppm test/ref/joystick_cga.png || F=1; }
+{ python3 test/bildvergleich.py obj/joystick_vga.ppm test/ref/joystick_vga.png obj/joystick_cga.ppm test/ref/joystick_cga.png || F=1; }
 R=$PWD/obj/joydbx; python3 -c "import shutil; shutil.rmtree('$R', True)"; mkdir -p $R/RD2
 for f in $(awk '$4=="S" && $1!="RD2SETUP.EXE"{print $1}' tools/budget.txt) JOYTEST.EXE JOYSTICK.EXE; do [ -f out/$f ] && cp out/$f $R/RD2/; done
 printf '[sdl]\nfullscreen=false\n[dosbox]\nmachine=vgaonly\nmemsize=1\n[cpu]\ncore=normal\ncputype=386\ncycles=fixed 8000\n[mixer]\nnosound=true\n[speaker]\npcspeaker=false\n[joystick]\njoysticktype=2axis\ntimed=true\n[serial]\nserial1=file file:%s/com1.txt\n' "$R" > $R/dbx.conf

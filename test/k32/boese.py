@@ -11,7 +11,7 @@ B, KOUT = os.path.abspath(sys.argv[1]), os.environ.get('KOUT', 'out'); KARTE = '
 STURZ = "'K32: ABSTURZ' in d"
 F = {
  'lgdt':    ('a', 'LGDT: Programm beendet', STURZ + " and 'ging durch' not in d"),
- 'dr7':     ('b', 'MOV DR7: Programm beendet', STURZ + " and 'ging durch' not in d"),
+ 'dr7':     ('b', 'MOV DR7: nur fuer das Programm selbst, es laeuft weiter', "not " + STURZ + " and 'ging durch' in d"),
  'ffff':    ('c', 'Wort bei FFFFh: Programm beendet', STURZ + " and 'ging durch' not in d"),
  'stapel':  ('d', 'Stapel ueber FFFFh: Programm beendet', STURZ),
  'ud':      ('e', 'unbekannter Befehl: Programm beendet', STURZ),
@@ -63,7 +63,7 @@ F = {
  'mitternacht':('w', 'warteauf ueber Mitternacht und bei stehendem Takt, Datum', "2 <= w.get('warteauf 3 s', 0) <= 5 and 1 <= w.get('warteauf 2 s', 0) <= 6 and w.get('Ergebnis') == 0 and (w.get('Jahr'), w.get('Monat'), w.get('Tag'), w.get('Tag nochmal')) == (2027, 1, 1, 1)"),
  'ring':    ('x', 'Protokoll behaelt die letzten 16 KB', "w.get('Ring Bytes') == 16384 and w.get('Ende ist Zeile 699') == 1"),
  'com1':    ('y', 'COM1 bleibt ohne RDKERN=COM1 unberuehrt, Protokoll trotzdem lesbar', "w.get('LCR') != 3 and 'K32:' not in d and w.get('Protokoll lesbar') == 1"),
- 'leck':    ('z', 'Fehlstart eines Treibers gibt alles zurueck', "w.get('D703h') == 31 and w.get('KB verloren') == 0 and w.get('Kernseiten KB verloren') == 0 and w.get('Busmaster') == 0 and d.count('TESTB.K32 meldet Fehler 7') >= 5 and 'laedt einen Treiber' in d"),
+ 'leck':    ('z', 'Fehlstart eines Treibers gibt alles zurueck', "w.get('D703h') == 31 and w.get('KB verloren') == 0 and w.get('Kernseiten KB verloren') == 0 and w.get('Busmaster') == 0 and d.count('TESTF.K32 meldet Fehler 7') >= 5 and 'laedt einen Treiber' in d"),
  'ohnefpu': ('PP', 'Koprozessor abgeschaltet (EM): DPMI meldet keinen, Gleitkomma beendet das Programm', "w.get('0E00') == 0 and 'Gleitkomma ging' not in d and " + STURZ),
  'rd2':     ('', 'RD2 stuerzt ab: Meldung, nach einer Taste laeuft es wieder', "'RD2 abgestuerzt' in s1 and d.count('K32: ABSTURZ') == 1 and d.count('SHELL: bereit') == 2"),
  'rd2oft':  ('', 'RD2 stuerzt immer wieder ab: Eingabe', "d.count('K32: starte A:\\\\RD2\\\\RD2.EXE') == 4 and 'K32: starte A:\\\\COMMAND.COM' in d"),
@@ -86,9 +86,9 @@ def monitor(mon, befehl):                         # Antwort des QEMU-Monitors
 
 def nein(d, von, bis, zahl):                      # Zeilen "Name = 0" im Abschnitt; auch falsch, wenn es nicht genau so viele Pruefungen sind
     z = re.findall(r'^(.*) = (-?\d+)$', d[d.find(von):d.find(bis)], re.M); return [a for a, b in z if b != '1'] or len(z) != zahl
-def sftref(mon):                                  # Benutzerzahl jedes Dateieintrags im Kern (SFT.ref, 56 Bytes je Eintrag), dafuer KOUT/kern.map oder die des eben gebauten Kerns
-    a = int(re.search(r'^([0-9a-f]{8})\s+_sft\s*$', open(KARTE).read(), re.M).group(1), 16) - 0xC0000000
-    return [int(x, 16) for z in re.findall(r'^[0-9a-f]{8,}: (.*)$', monitor(mon, f'xp /{56 * 32}bx {a:#x}'), re.M) for x in z.split()][::56]
+def sftref(mon):                                  # Benutzerzahl jedes Dateieintrags im Kern (SFT.ref, 128 Eintraege bis zum naechsten Namen), dafuer KOUT/kern.map oder die des eben gebauten Kerns
+    k = open(KARTE).read(); a = int(re.search(r'^([0-9a-f]{8})\s+_sft\s*$', k, re.M).group(1), 16); n = (min(x for x in (int(y, 16) for y in re.findall(r'^([0-9a-f]{8})[ *]*\s\S+\s*$', k, re.M)) if x > a) - a) // 128 & ~3; a -= 0xC0000000
+    return [int(x, 16) for z in re.findall(r'^[0-9a-f]{8,}: (.*)$', monitor(mon, f'xp /{n * 32}bx {a:#x}'), re.M) for x in z.split()][::n]
 
 
 def fall(name):
@@ -108,6 +108,7 @@ def fall(name):
         i = k.find(bytes.fromhex('0F20C00C010F22C0')); assert i > 0; k[i + 4] = 5
     open(f'{T}/KERNEL.SYS', 'wb').write(k); open(f'{T}/RDKERN.BIN', 'wb').write(k + b'x' * 65536)
     lauf('mcopy', '-o', '-i', img, f'{B}/BOESE.EXE', f'{B}/TESTB.K32', f'{T}/KERNEL.SYS', f'{T}/RDKERN.BIN', '::/')
+    if name == 'leck': lauf('mcopy', '-o', '-i', img, f'{B}/TESTB.K32', '::/TESTF.K32')   # gleicher Treiber unter anderem Namen: einen geladenen Namen lehnt der Kern ab
     for f in (ser, mon):
         if os.path.exists(f): os.unlink(f)
     p = subprocess.Popen(['qemu-system-i386', '-cpu', 'pentium', '-m', '15' if name == 'pmloch' else '16', '-display', 'none', '-no-reboot', '-rtc', 'base=2026-12-31T12:00:00,clock=vm', '-drive', f'file={img},format=raw,if=floppy',

@@ -29,8 +29,7 @@ chk() { if echo "$L" | grep -q "$1"; then echo "ok     $2"; else echo "FEHLER $2
 bild() {  # $1 Name: Bild gegen test/ref/prn_$1.png
   if [ ! -s obj/prn_$1.out ]; then echo "FEHLER $1: keine Druckdaten"; F=1; return; fi
   echo "       $1: $(python3 test/escp.py obj/prn_$1.out obj/prn_$1.png)"
-  if [ -f test/ref/prn_$1.png ]; then python3 test/bildvergleich.py obj/prn_$1.png test/ref/prn_$1.png >/dev/null && echo "ok     $1 Bild wie Referenz" || { echo "FEHLER $1 Bild weicht ab"; F=1; }
-  else cp obj/prn_$1.png test/ref/prn_$1.png; echo "NEU    test/ref/prn_$1.png"; fi
+  python3 test/bildvergleich.py obj/prn_$1.png test/ref/prn_$1.png || F=1
 }
 lauf datei "" '[Drucker]\r\nPort=0\r\n'
 chk "PRNTEST: dpi x 0x00000078" "datei: 120 dpi"; chk "PRNTEST: Breite 0x000003C0" "datei: 960 Punkte breit"
@@ -59,16 +58,14 @@ uni() {  # $1 Name  $2 Treiber  $3 Entwurf  $4 dpi x  $5 Decoder
   local A; A=$(python3 test/$5.py obj/prn_$1.out obj/prn_$1.png); echo "       $1: $A"
   echo "$A" | grep -q "unbekannt \[\]" && echo "ok     $1: nur bekannte Befehle" || { echo "FEHLER $1: unbekannte Befehle"; F=1; }
   gleichr "$(rahmen "$A")" "$R9" && echo "ok     $1: Seite liegt wie bei EPSON9 ($R9 Zoll)" || { echo "FEHLER $1: Rahmen $(rahmen "$A") statt $R9"; F=1; }
-  if [ -f test/ref/prn_$1.png ]; then python3 test/bildvergleich.py obj/prn_$1.png test/ref/prn_$1.png >/dev/null && echo "ok     $1 Bild wie Referenz" || { echo "FEHLER $1 Bild weicht ab"; F=1; }
-  else cp obj/prn_$1.png test/ref/prn_$1.png; echo "NEU    test/ref/prn_$1.png"; fi
+  python3 test/bildvergleich.py obj/prn_$1.png test/ref/prn_$1.png || F=1
 }
 FMTP=1440 uni escp24 ESCP24 0 180 escp24;  # LQ: 360 KB Druckdaten, passt nicht auf 720 KB
  uni escp24e ESCP24 1 120 escp24; uni pcl PCL 0 300 pcl; uni pcle PCL 1 150 pcl
-# 5 Druckdialog: Datei vorgewaehlt (Port=0), Alt+K: Kopien 3, Eingabe druckt; Port und Kopien landen in RD2.INI
-lauf dialog "D" '[Drucker]\r\nPort=0\r\n' "" "sendkey alt-k|sleep0.5|sendkey backspace|sleep0.3|sendkey 3|sleep0.3|sendkey ret"
+# 5 Druckdialog: Datei vorgewaehlt (Port=0), Alt+K: Kopien 3, Eingabe druckt; Port und Kopien landen in RD2.INI. Mit dem DOS-freien Kern 1,44 MB: neben ihm passen drei Kopien (281 KB) nicht auf 720 KB
+FMTP=${KERN32:+1440} lauf dialog "D" '[Drucker]\r\nPort=0\r\n' "" "sendkey alt-k|sleep0.5|sendkey backspace|sleep0.3|sendkey 3|sleep0.3|sendkey ret"
 chk "PRNTEST: Kopien 0x00000003" "dialog: 3 Kopien aus dem Dialog"; chk "PRNTEST: PrnClose 0x00000000" "dialog: PrnClose ok"
 chk "Speicher vollstaendig zurueck" "dialog: Speicher zurueck"
 python3 -c "from PIL import Image; Image.open('obj/prn_dialog.ppm').save('obj/prn_dialog.png')" 2>/dev/null
-if [ -f test/ref/prn_dialog.png ]; then python3 test/bildvergleich.py obj/prn_dialog.png test/ref/prn_dialog.png >/dev/null && echo "ok     dialog: Bild wie Referenz" || { echo "FEHLER dialog: Bild weicht ab"; F=1; }
-else cp obj/prn_dialog.png test/ref/prn_dialog.png 2>/dev/null && echo "NEU    test/ref/prn_dialog.png"; fi
+python3 test/bildvergleich.py obj/prn_dialog.png test/ref/prn_dialog.png || F=1
 exit $F

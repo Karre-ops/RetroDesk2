@@ -6,7 +6,7 @@ DGROUP group _TEXT, CONST, CONST2, _DATA, _BSS, ENDE
 _TEXT segment para public use16 'CODE'
 assume cs:DGROUP, ds:DGROUP
 extrn main_:near, haken_:near
-public _alt2f, _ende, int2f_, _cstart_, _kopf
+public _alt2f, _ende, int2f_, _cstart_, _kopf, _rg, ruf_
 org 100h
 _cstart_:
     mov  sp, offset DGROUP:stapel_ende
@@ -16,9 +16,57 @@ _cstart_:
     xor  al, al
     cld
     rep  stosb
+    push sp                         ; 8088/8086: PUSH SP legt den schon verringerten Wert ab. RDCD.C ist mit 286-Befehlen uebersetzt
+    pop  ax
+    cmp  ax, sp
+    mov  dx, offset DGROUP:alttxt
+    jne  zualt
     call main_
+    jmp  short raus
+zualt:
+    mov  ah, 9
+    int  21h
+raus:
     mov  ah, 4Ch
     int  21h
+alttxt  db 'RDCD braucht mindestens einen 286.', 13, 10, '$'
+_rg     dw 7 dup (0)                ; AX BX CX DX SI DS ES fuer ruf()
+ruf_ proc near                      ; void ruf(BYTE nr): nur beim Laden und Entfernen
+    mov  byte ptr cs:rnr+1, al
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push bp
+    push ds
+    push es
+    mov  ax, cs:_rg
+    mov  bx, cs:_rg+2
+    mov  cx, cs:_rg+4
+    mov  dx, cs:_rg+6
+    mov  si, cs:_rg+8
+    mov  es, cs:_rg+12
+    mov  ds, cs:_rg+10
+    jmp  short rnr
+rnr:int  21h
+    mov  cs:_rg, ax
+    mov  cs:_rg+2, bx
+    mov  cs:_rg+4, cx
+    mov  cs:_rg+6, dx
+    mov  cs:_rg+8, si
+    mov  cs:_rg+10, ds
+    mov  cs:_rg+12, es
+    pop  es
+    pop  ds
+    pop  bp
+    pop  di
+    pop  si
+    pop  dx
+    pop  cx
+    pop  bx
+    ret
+ruf_ endp
 _alt2f  dd 0
 aufss   dw 0
 aufsp   dw 0
@@ -33,9 +81,30 @@ int2f_ proc far
     je   mein
 fremd:
     jmp  dword ptr cs:_alt2f
-mein:
-    cmp  cs:belegt, 0
+voll:                               ; der Treiber arbeitet schon (Aufruf aus einem Interrupt): Auftraege und Sektorlesen als "nicht bereit" abweisen
+    cmp  ah, 15h
     jne  fremd
+    push cx
+    inc  cx
+    cmp  cl, cs:_kopf+20
+    pop  cx
+    jne  fremd
+    cmp  al, 10h
+    jne  v1
+    mov  word ptr es:[bx+3], 8102h
+    iret
+v1: cmp  al, 08h
+    jne  fremd
+    mov  ax, 21
+    push bp
+    mov  bp, sp
+    or   byte ptr [bp+6], 1         ; CF
+    pop  bp
+    iret
+mein:
+    cli
+    cmp  cs:belegt, 0
+    jne  voll
     push ax
     push cx
     push dx
@@ -77,7 +146,8 @@ mein:
     jz   fremd
     iret
 int2f_ endp
-; Geraetekopf fuer Programme, die den Treiber direkt rufen (MSCDEX 1501h und IOCTL 0): laeuft ueber 1510h.
+; Geraetekopf fuer Programme, die den Treiber direkt rufen (MSCDEX 1501h und IOCTL 0): laeuft ueber 1510h, und zwar als echter
+; INT 2Fh: daran erkennt RDKERN.SYS, dass der Anschluss vergeben ist, und schreibt so lange nicht auf die Platte am selben Kabel.
 _kopf   db 4 dup (0FFh)
         dw 0C800h, strat, intr
         db 'MSCD001 '
@@ -100,9 +170,7 @@ intr proc far
     xor  ch, ch
     dec  cx
     les  bx, cs:auftr
-    pushf
-    push cs
-    call near ptr int2f_
+    int  2Fh
     pop  es
     pop  cx
     pop  bx

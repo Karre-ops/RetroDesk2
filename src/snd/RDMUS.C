@@ -11,7 +11,8 @@
 #define M_DRO2 3
 static SNDDRV FAR *dv; static BYTE mart, mloop, kurz, lang, cmap[128];
 static HMEM mh; static WORD mseg;
-static DWORD mpos, mend, manf, minc, mvor, mwarte;
+static DWORD mpos, mend, manf, minc, mvor, mwarte; static WORD nev;   /* nev: Ereignisse in diesem Takt */
+#define EVMAX 400                                 /* mehr rechnet ein Takt nicht (Stuecke ohne Pausen): der Rest folgt im naechsten */
 
 static BYTE hol(void) { BYTE __far *p = (BYTE __far *)MK_FP(mseg + (WORD)(mpos >> 4), (WORD)mpos & 15); mpos++; return *p; }
 static void schreib(WORD r, BYTE v, BYTE hoch) { if (!hoch) dv->reg(r, v); else if (dv->caps() & SC_OPL3) dv->reg(r | 0x100, v); }
@@ -20,6 +21,7 @@ static DWORD schritt(void)                        /* Ereignisse bis zur naechste
 {
     BYTE r, v; WORD d; static BYTE hoch;
     for (;;) {
+        if (++nev > EVMAX) return 0;
         if (mpos >= mend) return 0xFFFFFFFFUL;
         if (mart == M_IMF) {
             if (mpos + 4 > mend) return 0xFFFFFFFFUL;
@@ -43,9 +45,9 @@ static DWORD schritt(void)                        /* Ereignisse bis zur naechste
 }
 static BYTE RDEXPORT m_takt(void)                /* 1 = zu Ende */
 {
-    WORD n = 0; DWORD d;
+    DWORD d;
     if (!mart) return 1;
-    mvor += minc;
+    mvor += minc; nev = 0;
     while (mart && mvor >= mwarte) {
         mvor -= mwarte;
         d = schritt();
@@ -55,7 +57,7 @@ static BYTE RDEXPORT m_takt(void)                /* 1 = zu Ende */
         }
         if (d > 0xFFFF) d = 0xFFFF;
         mwarte = d << 16;
-        if (++n > 400) { mvor = 0; break; }       /* Interrupt kurz halten */
+        if (nev > EVMAX) { mvor = 0; break; }     /* Interrupt kurz halten */
     }
     return (BYTE)!mart;
 }

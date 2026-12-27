@@ -3,6 +3,7 @@
 # MIXTEST.EXE prueft Endmeldungen, Schleife, Stopp, acht Kanaele, Wechsel mit SndSamplePlay. Die Tonaufnahme (QEMU wav)
 # muss in der ersten halben Sekunde 440 Hz und 1000 Hz zugleich enthalten (Fourier, numpy).
 cd "$(dirname "$0")/.."
+. test/gemein.inc; braucht dosbox
 SER=obj/mix_com1.txt; IMG=obj/mix.img; WAV=obj/mix.wav; F=0
 pruef() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 printf '@echo off\r\nA:\\RD2\\RD2.EXE /NOMAUS /CGA A:\\RD2\\MIXTEST.EXE 6\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_mix.txt

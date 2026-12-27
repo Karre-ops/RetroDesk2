@@ -49,6 +49,8 @@ Stand der Prüfung:
 - Während eines Pakets sind die Interrupts gesperrt (rund 1 ms, bei der Suche bis zu 6 ms).
 - DOS-Programme lesen den Gameport selbst. Ob der 3D Pro nach RD2 dort wieder analog arbeitet, ist nicht geprüft; notfalls
   kurz abziehen.
+- Während ein Klang über Lautsprecher oder Covox läuft, ist der Zeitgeber umgestellt. RD2 misst dann nicht, sondern liefert die
+  letzte Lage mit frischen Tasten; Kalibrieren meldet „belegt“.
 
 ## Technik
 

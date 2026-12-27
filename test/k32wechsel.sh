@@ -31,7 +31,7 @@ for nr in 0 1 2 3 4 5 6 7 8 9; do dd if=$T/m$nr.img of=$T/medien.img bs=512 seek
 printf '@echo off\nA:\\WECHSEL.EXE\nA:\\FDAPM.COM POWEROFF\n' > $T/ae.txt
 SHELLZEILE=$'DEVICE=A:\\RDUSB.SYS\r\nDEVICE=A:\\U\\TESTW.K32 /L:F FEHLER\r\nDEVICE=A:\\U\\RDUSB.SYS /U:1 /L:F\r\nDEVICE=A:\\U\\USB.K32 /L:G\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P' \
   NUR="RD2.EXE" FMT=1440 bash tools/mkdisk.sh $T/boot.img $T/ae.txt >/dev/null || exit 1
-mmd -i $T/boot.img ::/U; mcopy -i $T/boot.img $T/WECHSEL.EXE ::/; mcopy -i $T/boot.img $T/TESTW.K32 ::/U/; mcopy -i $T/boot.img $T/TESTW.K32 ::/U/USB.K32
+mmd -i $T/boot.img ::/U; mcopy -i $T/boot.img $T/WECHSEL.EXE ::/; mcopy -i $T/boot.img $T/TESTW.K32 ::/U/; mcopy -i $T/boot.img $T/TESTW.K32 ::/U/USB.K32; mcopy -i $T/boot.img $T/TESTW.K32 ::/U/ZWEI.K32
 timeout ${ZEIT:-150} qemu-system-i386 -cpu pentium -m 16 -display none -no-reboot -drive file=$T/boot.img,format=raw,if=floppy,index=0 \
   -drive file=$T/medien.img,format=raw,if=ide,index=2 -boot a -serial file:$SER >/dev/null 2>&1
 S=$(tr -d '\r' < $SER)

@@ -3,7 +3,7 @@
 # (/W:seg). Die Werte der Einrichtung liegen nur im Speicher (INIRAM.H): Die Einrichtung darf nicht noch einmal erscheinen, und auf der
 # Diskette darf keine RD2.INI entstehen.
 export LC_ALL=C; cd "$(dirname "$0")/.."; F=0; T=obj/abbr; mkdir -p $T; export MTOOLS_SKIP_CHECK=1 QMON=/tmp/qmon_abbr.sock
-[ -f out/set/RD2_1.IMG ] || bash tools/mkset.sh >/dev/null || exit 1
+. test/gemein.inc; frisch satz
 pr() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 I=$T/a.img; S=$T/com.txt; rm -f $QMON; : > $S; cp out/set/RD2_1.IMG $I
 timeout 300 qemu-system-i386 -cpu 486 -m 1 -display none -no-reboot -drive file=$I,format=raw,if=floppy,index=0 -boot a -serial file:$S -monitor unix:$QMON,server,nowait >/dev/null 2>&1 & P=$!

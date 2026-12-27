@@ -113,8 +113,11 @@ static void voll(LPCSTR a, char *o)               /* Pfad relativ zu cwd -> "X:\
     if (*a == '\\') { o[3] = 0; a++; }
     n = slen(o);
     while (*a) {
-        char t[13]; WORD k = 0;
-        while (*a && *a != '\\') { if (k < 12) t[k++] = gr(*a); a++; }
+        char t[13]; WORD k = 0, m = 8;            /* 8.3 kuerzen wie DOS */
+        for (; *a && *a != '\\'; a++) {
+            if (*a == '.' && k && t[0] != '.') { if (m == 8) { t[k++] = '.'; m = k + 3; } else m = k; }
+            else if (k < m) t[k++] = gr(*a);
+        }
         t[k] = 0; if (*a) a++;
         if (!k || (k == 1 && t[0] == '.')) continue;
         if (k == 2 && t[0] == '.' && t[1] == '.') { while (n > 3 && o[n - 1] != '\\') n--; if (n > 3) n--; o[n] = 0; continue; }
@@ -160,8 +163,10 @@ static void dir(char *p)
             sag(z);
         }
         if (fd.attr & FA_DIR) b++; else { n++; sum += fd.groesse; }
-    } while (!FileFindNext(&fd));
+    } while (!(i = FileFindNext(&fd)));
+    else i = LastError();
     if (wide && z[0]) sag(z);
+    if (i != RD_ERR_NOTFOUND) fehler(i);          /* Lesefehler mitten im Ordner */
     if (!n && !b) { sagz(4); return; }
     { char t[16], s[80]; scpy(s, zahl(n, t + 9), sizeof s); scat(s, StrGet(hi, 13), sizeof s); scat(s, zahl(sum, t + 15), sizeof s); scat(s, StrGet(hi, 14), sizeof s); sag2("  ", s);
       if (!DriveInfo((WORD)(m[0] - 'A' + 1), &di)) { scpy(s, zahl(di.frei, t + 15), sizeof s); scat(s, StrGet(hi, 15), sizeof s); sag2("  ", s); } }
@@ -175,9 +180,10 @@ static void zweiarg(char *p, char **b)            /* p: "a b" -> p = a, *b = b *
     while (*p && *p != ' ') p++;
     *p = 0;
 }
+#include "../../src/ctl/GERAET.H"
 static void kopie(char *a)
 {
-    char *b, q[80], z[80], s[80], d[80]; FINDDATA fd; WORD n = 0, e = 0, ziel; HMEM h; char FAR *buf;
+    char *b, q[80], z[80], s[80], d[80], t[80]; FINDDATA fd; WORD n = 0, e = 0, a2, ziel; BYTE ger, aus = 0; HMEM h; char FAR *buf;
     zweiarg(a, &b);
     if (!*a) { sagz(11); return; }
     voll(a, q); voll(*b ? b : ".", z);
@@ -186,19 +192,28 @@ static void kopie(char *a)
     if (!(h = MemAlloc(4096, MEM_MOVABLE)) || !(buf = (char FAR *)MemLock(h))) { if (h) MemFree(h); sagz(33); return; }
     if (FileFindFirst(q, 0, &fd)) e = RD_ERR_NOTFOUND;
     else do {
-        short fi, fo; WORD r;
+        short fi, fo; WORD r; DWORD g = 0;
         scpy(s, q, sizeof s); *namez(s) = 0; scat(s, fd.name, sizeof s);
         scpy(d, z, sizeof d); if (ziel) anh(d, fd.name);
-        if (gleich(s, d)) { sagz(10); continue; }
+        if (gleich(s, d)) { sagz(10); aus = 1; continue; }
+        ger = geraet(namez(d));                   /* COPY X.TXT PRN: ins Geraet, da gibt es nichts zu ersetzen */
         if ((fi = FileOpen(s, FO_READ)) < 0) { e = LastError(); break; }
-        if ((fo = FileCreate(d, 0)) < 0) { e = LastError(); FileClose(fi); break; }
-        while ((r = FileRead(fi, buf, 4096)) != 0 && r != 0xFFFF) if (FileWrite(fo, buf, r) != r) { e = RD_ERR_FULL; break; }
-        if (r == 0xFFFF && !e) e = LastError() ? LastError() : RD_ERR_FULL;   /* Lesefehler: halbe Kopie weg */
-        FileClose(fi); FileClose(fo);
-        if (e) { FileDelete(d); break; }
+        a2 = FileAttr(d, 0, 0);
+        if (a2 != 0xFFFF && !(a2 & FA_DIR) && !test && !ger) {   /* vorhandene Datei nie ungefragt ersetzen */
+            WORD w; scpy(t, d, sizeof t); scat(t, StrGet(hi, 42), sizeof t); w = MsgBox(fe, t, StrGet(hi, 1), MB_YESNOCANCEL | MB_ASK);
+            if (w != ID_YES) { FileClose(fi); if (w == ID_NO) { aus = 1; continue; } sagz(40); break; }
+        }
+        if (ger) scpy(t, d, sizeof t);
+        if ((!ger && FileBeside(d, t)) || (fo = FileCreate(t, 0)) < 0) { e = LastError(); FileClose(fi); break; }   /* daneben, dann tauschen */
+        while ((r = FileRead(fi, buf, 4096)) != 0) { g += r; if (FileWrite(fo, buf, r) != r) { e = LastError(); break; } }
+        if (!r && (LastError() || g != fd.groesse)) e = LastError() ? LastError() : RD_ERR_DISK;   /* Lesefehler */
+        FileClose(fi); if (FileClose(fo) && !e) e = LastError();
+        if (ger) { if (e) break; }
+        else if (e || (e = FileReplace(t, d)) != 0) { FileDelete(t); break; }
         sag(fd.name); n++;
         if (!ziel) break;                         /* mehrere Quellen in eine Datei: nur die erste */
-    } while (!FileFindNext(&fd));
+    } while (!(e = FileFindNext(&fd)));
+    if (e == RD_ERR_NOTFOUND && (n || aus)) e = 0;   /* Ordner zu Ende; aus: schon gesagt oder abgelehnt */
     MemUnlock(h); MemFree(h);
     if (e) fehler(e);
     { char t[10]; sag2(zahl(n, t + 9), StrGet(hi, 16)); }
@@ -216,17 +231,22 @@ static void loeschen(char *a)
         scpy(s, q, sizeof s); *namez(s) = 0; scat(s, fd.name, sizeof s);
         if ((e = FileDelete(s)) != 0) break;
         n++;
-    } while (!FileFindNext(&fd));
+    } while (!(e = FileFindNext(&fd)));
     if (e && !(e == RD_ERR_NOTFOUND && n)) fehler(e);
 }
 static void typ(char *a)
 {
-    char q[80], z[VB]; BYTE b[256]; short f; WORD r, i, n = 0, w = cols < VB - 1 ? cols : VB - 1, zeilen = 0;
+    char q[80], z[VB]; BYTE b[256]; short f; WORD r, i, e = 0, n = 0, w = cols < VB - 1 ? cols : VB - 1, zeilen = 0;
     { char *x; zweiarg(a, &x); }
     if (!*a) { sagz(11); return; }
     voll(a, q);
     if ((f = FileOpen(q, FO_READ)) < 0) { fehler(LastError()); return; }
-    while ((r = FileRead(f, b, sizeof b)) != 0 && r != 0xFFFF && zeilen < 2000) {
+    while (zeilen < 2000) {
+        if (!(r = FileRead(f, b, sizeof b))) {
+            e = LastError();
+            if (!e) { long p = FileSeek(f, 0, FS_CUR); if (p < FileSeek(f, 0, FS_END)) e = RD_ERR_DISK; }   /* FreeDOS verschweigt den Lesefehler: Ende vor der Dateilaenge */
+            break;
+        }
         for (i = 0; i < r; i++) {
             BYTE c = b[i];
             if (c == 26) { r = 0; break; }
@@ -238,7 +258,7 @@ static void typ(char *a)
         if (!r) break;
     }
     if (n) { z[n] = 0; sag(z); }
-    FileClose(f);
+    FileClose(f); if (e) fehler(e);
 }
 static void vol(WORD lw)
 {
@@ -391,11 +411,11 @@ static void geschichte(BYTE hoch)
     if (hz) scpy(eb, hist[hz - 1], sizeof eb); else eb[0] = 0;
     el = ex = slen(eb); eo = 0;
 }
-static void taste(WORD k)
+static BYTE taste(WORD k)                         /* 0 = nicht verbraucht: F10, Alt+... an RD2 */
 {
     WORD i;
     switch (k) {
-    case K_ENTER: ausfuehren(); return;
+    case K_ENTER: ausfuehren(); return 1;
     case K_BACK: if (ex) { for (i = ex - 1; i < el - 1; i++) eb[i] = eb[i + 1]; el--; ex--; } break;
     case K_DEL: if (ex < el) { for (i = ex; i < el - 1; i++) eb[i] = eb[i + 1]; el--; } break;
     case K_LEFT: if (ex) ex--; break;
@@ -404,12 +424,12 @@ static void taste(WORD k)
     case K_END: ex = el; break;
     case K_UP: geschichte(1); break;
     case K_DOWN: geschichte(0); break;
-    case K_PGUP: zur += rows > 1 ? rows - 1 : 1; neu(); return;
-    case K_PGDN: zur = zur > rows - 1 ? zur - (rows > 1 ? rows - 1 : 1) : 0; neu(); return;
+    case K_PGUP: zur += rows > 1 ? rows - 1 : 1; neu(); return 1;
+    case K_PGDN: zur = zur > rows - 1 ? zur - (rows > 1 ? rows - 1 : 1) : 0; neu(); return 1;
     case K_ESC: el = ex = eo = 0; hz = 0; break;
-    default: return;
+    default: return 0;
     }
-    eingabe_neu();
+    eingabe_neu(); return 1;
 }
 static void zeichen(char c)
 {
@@ -426,7 +446,7 @@ static DWORD RDAPI proc(HWND w, WORD msg, WORD p1, DWORD p2)
     case M_PAINT: malen(); return 0;
     case M_SIZE: if (zh) groesse(); return 0;
     case M_SETFOCUS: case M_KILLFOCUS: eingabe_neu(); return 0;
-    case M_KEY: taste(p1); return 0;
+    case M_KEY: if (taste(p1)) return 0; break;
     case M_CHAR: if ((BYTE)p1 >= ' ' && !(HIWORD(p2) & (KS_CTRL | KS_ALT))) zeichen((char)p1); return 0;
     case M_BUTTONDOWN: SetFocus(w); return 0;
     case M_SCROLL:

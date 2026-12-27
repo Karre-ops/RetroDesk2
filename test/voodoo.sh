@@ -3,12 +3,13 @@
 # der Testtafel und der Retro-PC mit allen Effekten werden mit dem Software-Treiber im Umfang der Voodoo 1 verglichen (3DMaske 1F7, unter
 # Linux gezeichnet). Dazu 800x600, 2 MB Bildspeicher, Fenster, abgeschaltet, Monitor abgeben und holen, Absturz mit eingeschalteter Karte.
 cd "$(dirname "$0")/.."; F=0; T=obj/voo; S=src/rd3d; DBX=${DBX:-$HOME/emulatoren/dosbox-x-2026.12.01/dosbox-x.sh}
-[ -x "$DBX" ] || { echo "voodoo: ausgelassen, $DBX fehlt"; exit 0; }
+. test/gemein.inc
+[ -x "$DBX" ] || ausgelassen "$DBX fehlt"; dosmelden DOSBox-X
 pr() { if (eval "$2"); then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 python3 -c "import shutil,os; shutil.rmtree('$T', True); os.makedirs('$T/l')"
 gcc -O2 -DR3HOST -fno-strict-aliasing -w -Itest/rd3d -Iapps/tafel3d -I$S -o $T/thost -x c test/rd3d/thost.c $S/KERN.C $S/SOFT.C $S/LIB.C $S/MATHE.C -lm && $T/thost $T/l out/SYS8.FNT 1F7 || exit 1
 lauf() {   # $1 Name  $2 Argumente  $3 voodoo_card  $4 maxmem  $5 INI  $6 Sekunden  $7 Umgebung
-  R=$PWD/$T/$1; mkdir -p $R/RD2 $R/b; cp out/RD2.EXE out/*.MOD out/*.LNG out/VGA16.DRV out/S3.DRV out/VGAM.DRV out/SPEAKER.DRV out/*.FNT out/RD3D*.M32 out/*.3DT out/TAFEL3D.EXE out/CWSDPMI.EXE $R/RD2/
+  R=$PWD/$T/$1; mkdir -p $R/RD2 $R/b; cp out/RD2.EXE out/*.MOD out/*.LNG out/VGA16.DRV out/S3.DRV out/VGAM.DRV out/SPEAKER.DRV $(schriften) out/RD3D*.M32 out/*.3DT out/TAFEL3D.EXE out/CWSDPMI.EXE $R/RD2/
   printf "[System]\r\nGrafik=${G:-VGA16}\r\nProfil=KOMFORT\r\n$5" > $R/RD2/RD2.INI
   printf "[dosbox]\nmachine=svga_s3trio64\nvmemsize=4\nmemsize=16\n[cpu]\ncore=normal\ncputype=pentium\ncycles=fixed 100000\n[mixer]\nnosound=true\n[sdl]\noutput=surface\n[voodoo]\nvoodoo_card=${3:-software}\nvoodoo_maxmem=${4:-true}\n" > $R/c.conf
   (cd $R/b; env ${7:-A=1} SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -s KILL ${6:-90} "$DBX" -fastlaunch -nomenu -nogui -conf $R/c.conf -c "mount c $R" -c c: -c "cd \\RD2" -c "CWSDPMI.EXE -p" -c "RD2.EXE /D /NOMAUS TAFEL3D.EXE $2 > C:\\LOG.TXT" -c exit > $R/dosbox.txt 2>&1)

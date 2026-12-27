@@ -4,7 +4,10 @@
 # Doppelklick oeffnet den Ordner A:\ (RDMAUS: 1 QEMU-Einheit = 1 Pixel waagrecht, 0,5 senkrecht, also 3x der CTMOUSE-Weg aus desk3.sh).
 # Zur Ecke oben links in Schritten von 100 (die serielle QEMU-Maus kappt jede Bewegung auf 127).
 # Lauf 3 (grafik): Treiberzeiger in DOS-Programmen (ZTEST.COM aus test/dos, Modus 3, 6, 4, 13h, 12h, dann Funktion 10h).
-# Aufruf: test/rdmaus.sh [ps2|seriell|grafik]   (ohne Angabe alle drei, je ca. 40-60 s)
+# Lauf 4 (bios): waehrend der Zeiger im Modus 12h ueber das BIOS gezeichnet wird, ist der Interrupt quittiert und IF an (ZMESS.COM).
+# Lauf 5 (umstecken): PS/2-Radmaus zurueckgesetzt wie beim Umstecken: Bewegung und Rad gehen weiter.
+# Lauf 6 (suche): Suche an COM ohne Maus: Einstellungen von COM2 danach wie vorher, benutzte COM3 unberuehrt.
+# Aufruf: test/rdmaus.sh [ps2|seriell|grafik|bios|umstecken|suche]   (ohne Angabe alle, je ca. 20-60 s)
 cd "$(dirname "$0")/.."
 F=0
 diffpx() { python3 -c "
@@ -70,6 +73,39 @@ print(lit('obj/rdm_f10a.ppm'), lit('obj/rdm_f10b.ppm'))")
   else echo "FEHLER Funktion 10h: $r"; F=1; fi
   sleep 2; kill $QP 2>/dev/null; wait $QP 2>/dev/null
 }
-case "$1" in ps2) lauf ps2 "" "";; seriell) lauf seriell "/S2" "-serial msmouse";; grafik) grafik;;
-  *) lauf ps2 "" ""; lauf seriell "/S2" "-serial msmouse"; grafik;; esac
+mess() {   # $1 Lauf, $2 Befehle, $3 Meldung vor den Bewegungen (leer: keine), danach QEMU-Zusatz; Bewegungen: 40 Schritte zu 2, Rad 3 Rasten
+  local L=$1 b=$2 m=$3; shift 3; IMG=obj/rdm_$L.img; SER=obj/rdm_$L.txt; SOCK=/tmp/qmon_rdm_$L.sock
+  nasm -f bin -o obj/ZMESS.COM test/dos/ZMESS.ASM || exit 1
+  printf "@echo off\r\n$b\r\nA:\\\\FDAPM.COM POWEROFF\r\n" > obj/ae_rdmm.txt
+  NUR="RD2.EXE" bash tools/mkdisk.sh $IMG obj/ae_rdmm.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
+  mcopy -o -i $IMG out/RDMAUS.COM obj/ZMESS.COM ::/; rm -f $SER $SOCK; touch $SER
+  timeout 60 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a -serial file:$SER "$@" \
+    -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 & QP=$!
+  if [ -n "$m" ]; then
+    for i in $(seq 200); do grep -aq "$m" $SER && break; sleep 0.2; done; sleep 0.4
+    local a=(); for i in $(seq 40); do a+=("mouse_move 2 1" sleep0.02); done; QMON=$SOCK timeout 20 python3 test/qemu/qmon.py "${a[@]}" "mouse_move 0 0 -1" sleep0.1 "mouse_move 0 0 -1" sleep0.1 "mouse_move 0 0 -1" >/dev/null 2>&1
+  fi
+  wait $QP 2>/dev/null; tr -d '\r' < $SER | grep -a "^IF\|^BIOS\|^UM\|^COM[23]" > obj/rdm_${L}_aus.txt
+}
+pr() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; sed 's/^/       /' $3; F=1; fi; }
+bios() {
+  mess bios 'A:\\ZMESS.COM T\r\nA:\\RDMAUS.COM\r\nA:\\ZMESS.COM B' "BIOS bereit"; local A=obj/rdm_bios_aus.txt
+  set -- $(grep "BIOS n" $A | tr '=,' '  '); echo "       Punkte ueber das BIOS: $3, Interrupts offen am PIC: $5 $6, davon mit gesperrten Interrupts: $8"
+  pr "bios: Interrupts nach INT 10h wie vorher" "grep -q '^IF 1' $A" $A
+  pr "bios: Zeiger gezeichnet, Maus-Interrupt schon quittiert" "[ '${3:-0}' -gt 500 ] && [ $((${5:-99} & 0x1C | ${6:-99} & 0x10)) = 0 ]" $A
+  pr "bios: Uhr und Tastatur kommen beim Zeichnen dran" "[ '${8:-9999}' -lt $((${3:-0} / 5)) ]" $A
+}
+umstecken() {
+  mess umst 'A:\\RDMAUS.COM\r\nA:\\ZMESS.COM U' "UM bereit"; local A=obj/rdm_umst_aus.txt
+  pr "umstecken: Rad wieder erkannt" "grep -q '^UM bereit rad=1' $A" $A
+  pr "umstecken: Bewegung (80) und 3 Raststufen kommen an" "grep -q '^UM x=80 rad=3' $A" $A
+}
+suche() {
+  mess suche 'A:\\ZMESS.COM T1\r\nA:\\ZMESS.COM S\r\nA:\\ZMESS.COM R\r\nA:\\RDMAUS.COM\r\nA:\\ZMESS.COM R' "" -serial null -chardev null,id=s3 -device isa-serial,index=2,chardev=s3
+  local A=obj/rdm_suche_aus.txt
+  pr "suche: COM2 wie vorher eingestellt" "grep '^COM2 0 27 [0-9]* 12' $A | uniq -c | grep -q ' 2 COM2'" $A
+  pr "suche: benutzte COM3 unberuehrt" "[ \$(grep -c '^COM3 1 3 11 12' $A) = 2 ]" $A
+}
+case "$1" in bios|umstecken|suche) $1;; ps2) lauf ps2 "" "";; seriell) lauf seriell "/S2" "-serial msmouse";; grafik) grafik;;
+  *) lauf ps2 "" ""; lauf seriell "/S2" "-serial msmouse"; grafik; bios; umstecken; suche;; esac
 [ $F = 0 ] && echo "RDMAUS: alles ok"; exit $F

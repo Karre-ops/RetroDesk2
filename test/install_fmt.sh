@@ -11,7 +11,7 @@ waitscr() { for i in $(seq ${2:-30}); do T | grep -q "$1" && return 0; sleep 1; 
 waitser() { for i in $(seq ${3:-60}); do [ "$(tr -d '\r' < $SER | grep -c "$1")" -ge "${2:-1}" ] && return 0; sleep 1; done; return 1; }
 schritt() { if waitser "$1" ${3:-1} ${4:-90}; then echo "ok     $2"; return 0; else echo "FEHLER $2"; tr -d '\r' < $SER | tail -4; F=1; return 1; fi; }
 for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*) grep -qa "${S:-$SOCK}" $p/cmdline 2>/dev/null && kill ${p#/proc/} 2>/dev/null;; esac; done
-bash tools/mkset.sh >/dev/null 2>&1 || { echo "FEHLER mkset"; exit 1; }
+. test/gemein.inc; frisch satz
 for i in 1 2 3 4; do cp out/set/RD2_$i.IMG obj/ifmt$i.img; done
 HD=obj/ifmt_hd.img; bash tools/mkhd.sh $HD >/dev/null
 dd if=test/daten/mbr_rdfdisk.bin of=$HD conv=notrunc 2>/dev/null
@@ -46,7 +46,7 @@ mtype -i $P ::/CONFIG.SYS | tr -d '\r' | grep -q "^SHELL=C:.RD2.RD2.EXE" && ! mt
 rm -f $S
 timeout 100 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$HD,format=raw,if=ide,index=0 -boot c -monitor unix:$S,server,nowait >/dev/null 2>&1 &
 QP=$!; ok=0
-for i in $(seq 60); do sleep 1; Q "screendump obj/ifmt_c.ppm"; python3 -c "from PIL import Image; import sys; sys.exit(0 if Image.open('obj/ifmt_c.ppm').size==(640,480) else 1)" 2>/dev/null && { ok=1; break; }; done
+for i in $(seq 60); do sleep 1; Q "screendump obj/ifmt_c.ppm"; oberflaeche obj/ifmt_c.ppm && { ok=1; break; }; done
 [ $ok = 1 ] && echo "ok     startet von C: (FreeDOS-Kern) bis zur Oberflaeche" || { echo "FEHLER Start von C:"; F=1; }
 Q quit; wait $QP 2>/dev/null
 [ $F = 0 ] && echo "Installation mit Formatieren: alles ok" || echo "Installation mit Formatieren: FEHLER"

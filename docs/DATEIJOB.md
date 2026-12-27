@@ -66,6 +66,12 @@ Test: `test/datzip.sh`, `test/shellzip.sh`, `test/rdzip.sh`.
 
 ## Sicherheit
 - Das Alte verschwindet erst, wenn das Neue vollständig da ist. Beim Ersetzen entsteht zuerst `NAME.$$$`.
+  Der freie Name kommt von `FileBeside`: eine fremde Datei `NAME.$$$` bleibt.
+- Ein Lesefehler ist ein Fehler, kein Dateiende: Länge und `LastError` werden geprüft, auch beim Packen.
+- Dieselbe Datei unter zwei Namen (Laufwerk A: und B: ohne Diskettenwechsel, SUBST) wird erkannt und nicht verschoben. Einen Ordner,
+  der über SUBST in sich selbst liegt, erkennt RD2 nicht.
+- Gerätenamen (`AUX`, `NUL`, `PRN`, `CON`, `COM1` ...) im Archiv werden mit `_` davor ausgepackt.
+- Endet RD2 während eines Vorgangs, bricht der Vorgang ab.
 - Halbe Kopien werden gelöscht, beim Verschieben bleibt die Quelle dann stehen. Kopien behalten Datum und Attribute.
 - Startdateien, Dateien mit Attribut System und der RD2-Ordner fragen immer noch einmal nach, Nein ist vorgewählt.
 - Es läuft je Modul immer nur ein Vorgang, ein zweites Programm wartet.

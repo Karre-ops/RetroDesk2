@@ -1,4 +1,4 @@
-/* RD2K32.H - Treiberschnittstelle des DOS-freien RD2-Kerns, Fassung 1.1 (docs/KERN32.md)
+/* RD2K32.H - Treiberschnittstelle des DOS-freien RD2-Kerns, Fassung 1.2 (docs/KERN32.md)
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING
  *
  * Ein Treiber ist eine Datei NAME.K32: flacher 32-Bit-Code, laeuft im Kern (Ring 0), gebaut mit tools/rdkmod.py. Er liefert
@@ -6,20 +6,29 @@
  * und meldet dort seine Geraete an. Geladen wird er mit DEVICE=C:\RD2\TREIBER\NAME.K32 PARAMETER in CONFIG.SYS oder zur Laufzeit
  * ueber INT 2Fh AX=D703h. Unter DOS ist dieselbe Zeile harmlos: vorn steht ein DOS-Treiberkopf, der sich sofort wieder abmeldet.
  *
+ * ACHTUNG: ein Treiber laeuft in Ring 0 mit allen Rechten, ohne jeden Schutz. Ein falscher Zeiger oder ein DMA an die falsche Stelle zerstoert
+ * den Kern, fremde Programme oder Daten auf den Platten; eine Endlosschleife haelt den Rechner an. Der Kern prueft nur, ob die Datei ein
+ * Treiber ist, nicht, was er tut. Jede Warteschleife braucht deshalb eine Grenze.
+ *
  * Regeln: Interrupts sind im Kern gesperrt und bleiben es, ausser in warteauf() und luft() (dort laufen IRQs und andere Behandler weiter).
  * IRQ-Behandler quittieren das Geraet und merken sich etwas, das EOI gibt der Kern. Kein DOS, kein BIOS, keine Gleitkomma-
  * befehle. luft() und warteauf() kehren immer zurueck: endet das Programm waehrenddessen, holt der Kern das nach, sobald der Aufruf
- * des Treibers beendet ist. Fassung: hohes Byte unvertraeglich (ablehnen), niedriges nur Ergaenzungen am Ende; groesse pruefen. */
+ * des Treibers beendet ist. Fassung: hohes Byte unvertraeglich (ablehnen), niedriges nur Ergaenzungen am Ende: KD_HAT(d, dienst) prueft, ob
+ * der Kern einen Dienst schon kennt. */
 #ifndef RD2K32_H
 #define RD2K32_H
 #ifndef K_H
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned long u32;
 #endif
-#define KD_FASSUNG 0x0101                         /* 1.1: luft, wechsel, medium, lwleeren, dienst2f */
+#define KD_FASSUNG 0x0102                         /* 1.1: luft, wechsel, medium, lwleeren, dienst2f; 1.2: ende, takt */
+#define KD_HAT(d, dienst) ((d)->groesse >= (u32)(&((KDIENST *)0)->dienst + 1))
 #define KP_ISA   1                                /* puffer: unter 16 MB und in einer 64-KB-Seite (ISA-DMA) */
 #define KI_TEILEN 1                               /* irqan: Leitung darf geteilt sein (PCI) */
 typedef struct { u32 ort; u16 hst, ger; u32 klasse, irq, bar[6]; } KPCI;   /* ort: Bus << 8 | Geraet << 3 | Funktion */
 typedef int (__cdecl *KIRQ)(void *g);             /* 1 = war mein Geraet */
+#define KE_NEUSTART 1
+#define KE_AUS      2
+typedef void (__cdecl *KENDE)(void *g, u32 art); typedef void (__cdecl *KTAKT)(void *g);
 
 typedef struct {                                  /* Platte: Sektoren zu 512 Bytes */
     u32 groesse; void *g; char name[40]; u32 sektoren;
@@ -54,7 +63,7 @@ typedef struct {
     int  (__cdecl *irqan)(u32 irq, KIRQ f, void *g, u32 flags);        /* Nummer 1.., 0 = Leitung belegt */
     void (__cdecl *irqaus)(int nr);
     int  (__cdecl *dmaan)(u32 kanal, u32 bus, u32 n, u32 modus);       /* ISA-DMA; modus 48h Speicher -> Geraet, 44h zurueck */
-    u32  (__cdecl *dmaaus)(u32 kanal);            /* anhalten; wie viele Bytes noch fehlten */
+    u32  (__cdecl *dmaaus)(u32 kanal);            /* anhalten; wie viele Bytes noch fehlten, 0 = fertig */
     void (__cdecl *warte)(u32 us);                /* mindestens so lange, auch im IRQ */
     int  (__cdecl *warteauf)(volatile u32 *z, u32 ms);     /* bis *z != 0 (1) oder die Zeit um ist (0); nicht im IRQ */
     int  (__cdecl *pcisuche)(u32 hst, u32 ger, u32 nr, KPCI *g);       /* nr-tes Geraet, 0 = gefunden; hst FFFFh: ger = Klasse */
@@ -69,6 +78,12 @@ typedef struct {
     void (__cdecl *medium)(int lw);               /* Datentraeger neu, getauscht oder weg: alles Gepufferte verwerfen, offene Dateien ungueltig */
     int  (__cdecl *lwleeren)(int lw);             /* Gepuffertes des Kerns auf den Datentraeger schreiben (ohne leeren()); 0 = ok */
     int  (__cdecl *dienst2f)(u32 ah, void (__cdecl *f)(KREGS *r));     /* INT 2Fh mit diesem AH beantworten (C0h..FFh ausser D7h); 0 = ok. Nicht wiedereintrittsfaehig, der Kern weist Aufrufe von innen ab */
+    /* ab 1.2 */
+    int  (__cdecl *ende)(KENDE f, void *g);       /* f vor Neustart (KE_NEUSTART) und Ausschalten (KE_AUS) rufen, wenn der Kern alles geschrieben hat; 0 = ok. f haelt das
+                                                   * Geraet an (DMA, Interrupts) und wartet hoechstens Sekundenbruchteile. f kann mitten in luft() kommen, luft() wartet darin
+                                                   * ohne IRQs. Schaltet der Rechner doch nicht ab, geht es weiter: danach Fehler melden oder das Geraet neu einrichten */
+    int  (__cdecl *takt)(KTAKT f, void *g, u32 ms);        /* f etwa alle ms rufen (Raster 55 ms); 0 = ok; ms = 0: abmelden. Laeuft wie ein IRQ-Behandler: kurz, kein luft(),
+                                                   * auch waehrend der Treiber selbst in luft() wartet. Nach langer Sperre der Interrupts nur einmal */
 } KDIENST;
 
 /* Ports fuer Treiber (Open Watcom) */

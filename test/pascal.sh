@@ -2,16 +2,14 @@
 # Pascal auf RD2: sdk/RD2.PAS (tools/mkpas.py) und der Vorspann sdk/RD2PAS.ASM mit Turbo Pascal 5.5 (in DOSBox)
 # und Free Pascal i8086-msdos (Cross). PTEST (API, Befehlszeile, ParamStr, Heap, Exitcode 42) und PHALLO
 # (Fenster, Zeichnen, zwei Mausklicks, Esc, Exitcode = Klicks) laufen nacheinander in einem QEMU-Start. Ca. 70 s.
-# Werkzeuge (nicht im Repo): TP55=/tmp/tpw (TPC.EXE, TURBO.TPL; sonst von Embarcadero geladen), FPC8086=/opt/fpc8086.
+# Werkzeuge (nicht im Repo): TP55=/tmp/tpw (TPC.EXE, TURBO.TPL), FPC8086=/opt/fpc8086.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; braucht dosbox
 F=0; T=obj/pas; TP=${TP55:-/tmp/tpw}; FP=${FPC8086:-/opt/fpc8086}/lib/fpc/3.2.2
 export PATH=/opt/ow/binl64:/opt/ow/binl:$PATH WATCOM=/opt/ow
 python3 -c "import shutil; shutil.rmtree('$T', True)"; mkdir -p $T/tp $T/fp
 python3 tools/mkpas.py $T/RD2.PAS 2>/dev/null && nasm -f bin -o $T/RD2PAS.BIN sdk/RD2PAS.ASM || { echo "FEHLER Unit/Vorspann"; exit 1; }
-if [ ! -f $TP/TPC.EXE ]; then
-  mkdir -p $TP && curl -sL -o $TP/tp55.zip http://altd.embarcadero.com/download/museum/tp55.zip && \
-  python3 -c "import zipfile; z=zipfile.ZipFile('$TP/tp55.zip'); [open('$TP/'+n.split('/')[-1],'wb').write(z.read(n)) for n in ('Disk1/TPC.EXE','Disk1/TURBO.TPL')]"
-fi
+[ -f $TP/TPC.EXE ] && [ -f $TP/TURBO.TPL ] || ausgelassen "Turbo Pascal fehlt ($TP)"; [ -d $FP ] || ausgelassen "Free Pascal fehlt ($FP)"
 # Turbo Pascal 5.5 in DOSBox
 cp $TP/TPC.EXE $TP/TURBO.TPL $T/RD2.PAS apps/pascal/PTEST.PAS apps/pascal/PHALLO.PAS $T/tp/
 printf 'TPC /B PTEST.PAS > T1.TXT\r\nTPC /B PHALLO.PAS > T2.TXT\r\nexit\r\n' > $T/tp/T.BAT

@@ -6,6 +6,7 @@ typedef uint8_t BYTE; typedef uint16_t WORD; typedef uint32_t DWORD; typedef con
 #define FAR
 #define RDAPI
 #define RD_ERR_NOTSUP 8
+#define RD_ERR_BUSY 14
 #define short int16_t
 typedef struct { short x, y; WORD tasten; } JOYSTATE;
 typedef struct { WORD art, achsen; short x, y, ruder, schub; WORD hut, tasten, roh[4]; } JOYEX;

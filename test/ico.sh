@@ -4,6 +4,7 @@
 # 2. Paket mit NAME.ICO (mkrdp.py). 3. Programm mit eigenem farbigem Symbol im Dateimanager (VGA16, VGA s/w, CGA): als UHR.EXE geht es
 # vor FARBSYM.DAT, als FREMD.EXE ohne Eintrag dort. NOTIZ.EXE (Symbol s/w) behaelt die Farbe aus FARBSYM.DAT. Referenzen test/ref/ico_*.png.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; braucht dosbox
 W=obj/icot; F=0; IMG=obj/ico.img; SER=obj/ico_com1.txt; SOCK=/tmp/qmon_ico.sock
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 python3 -c "import shutil; shutil.rmtree('$W', True)"; mkdir -p $W/TYPEN $W/paket; cp out/{ICO2RDB,RDRC}.EXE $W/

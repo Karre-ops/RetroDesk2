@@ -3,6 +3,7 @@
 # DOS-wlink von Open Watcom zweimal gelinkt und mit RD32MOD fertiggestellt; TESTM32.M32 muss byte-gleich mit dem
 # Linux-Bau (out/TESTM32.M32) sein. Dazu: falsche Eingabe (kein Modulbild) wird gemeldet.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; braucht dosbox
 W=obj/rd32modt; F=0; O=out
 python3 -c "import shutil; shutil.rmtree('$W', True)"; mkdir -p $W
 cp $O/RD32MOD.EXE sdk/MKM32.BAT apps/test32/TESTM32.LNK apps/test32/TESTM32.EXP $O/RD32M0.OBJ $O/RD32LIB.OBJ $O/RD32API.OBJ $O/RD3D.LIB $O/RD32C.LIB $W/

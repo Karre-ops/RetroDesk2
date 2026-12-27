@@ -38,7 +38,7 @@ typedef struct DEV {
     BYTE frei, addr, speed, port, ttaddr, ttport, slot, tief; /* port: Port am Wurzelhub; tt*: naechster HS-Hub (Split) */
     HC *hc; struct DEV *eltern;
     WORD mps0, mpsin, mpsout; BYTE epin, epout, tin, tout;
-    BYTE hub, hports, msc, cfg, resf;             /* resf: Restangabe im CSW unbrauchbar */
+    BYTE hub, hports, msc, cfg, ifn, resf;        /* ifn: Nummer der Schnittstelle; resf: Restangabe im CSW unbrauchbar */
     DWORD route;                                  /* xHCI */
     BYTE *ring[3]; WORD ri[3]; BYTE rc[3];        /* xHCI: Ringe EP0, Bulk ein, Bulk aus */
     BYTE *ctx;                                    /* xHCI: Ausgabekontext (konventionell) */
@@ -54,7 +54,7 @@ typedef struct EINHEIT {                          /* Laufwerk */
 
 static HC hc[MAXHC]; static BYTE nhc;
 static DEV dev[MAXDEV];
-static EINHEIT ein[MAXU]; static BYTE nein = 2, erstlw, keinhc;
+static EINHEIT ein[MAXU]; BYTE nein = 2, erstlw; static BYTE keinhc;   /* nein, erstlw auch in USBHDR.ASM */
 static BYTE v86;                                  /* 1: Speicherregister ueber INT 15h AH=87h; modus() prueft es bei jedem Aufruf */
 static DWORD physbasis;                           /* physische Adresse von Offset 0 des Treibers */
 static BYTE *bb;                                  /* Zwischenpuffer BB Bytes */
@@ -156,11 +156,16 @@ static DWORD rdh(struct HC *h, WORD o);
 
 /* ---- Zeit: Port 61h Bit 4 wechselt alle 15,085 us (AT-Auffrischung). In QEMU kippt es bei jedem Lesen, aus 5 s
  * wurden 35 ms: eichen() vergleicht bei INIT mit dem BIOS-Takt, zf = Faktor (echte Rechner: 1) (16.12.2026) ---- */
-static WORD zf = 1;
+static WORD zf = 1; static BYTE p61steht;         /* Bit 4 kippt nicht: 64 Abfragen gelten als 15 us (je ab 0,25 us), eichen() gleicht schnellere aus */
 static void udelay(WORD us)
 {
-    DWORD n = (DWORD)(us / 15 + 1) * zf; BYTE a = inb(0x61) & 0x10, b;
-    while (n) { b = inb(0x61) & 0x10; if (b != a) { a = b; n--; } }
+    DWORD n = (DWORD)(us / 15 + 1) * zf; BYTE a = inb(0x61) & 0x10, b; WORD k = 0;
+    while (n) {
+        b = inb(0x61) & 0x10; k++;
+        if (b == a && k < (p61steht ? 64 : 4000)) continue;
+        if (b == a) p61steht = 1;
+        a = b; n--; k = 0;
+    }
 }
 static void mdelay(WORD ms) { while (ms--) udelay(1000); }
 
@@ -819,6 +824,11 @@ static int msc_an(DEV *d);
 static void hub_ports(DEV *h);
 static DEV *neu(void) { WORD i; for (i = 0; i < MAXDEV; i++) if (dev[i].frei) { DEV *d = &dev[i]; BYTE *r0 = d->ring[0], *r1 = d->ring[1], *r2 = d->ring[2]; DWORD cp = d->ctxp; nfill(d, 0, sizeof *d); d->ring[0] = r0; d->ring[1] = r1; d->ring[2] = r2; d->ctxp = cp; return d; } return 0; }
 static WORD w16(BYTE *p) { return p[0] | ((WORD)p[1] << 8); }
+static WORD paket(BYTE speed, WORD n)             /* Paketgroesse eines Bulk-Endpunkts: 0 oder mehr, als das Tempo erlaubt, meldet nur ein defektes Geraet */
+{
+    WORD m = speed == S_SS ? 1024 : speed == S_HS ? 512 : 64;
+    n &= 0x7FF; return n && n <= m ? n : m;
+}
 static void geraet(HC *h, BYTE speed, BYTE port, DEV *eltern, BYTE hport)
 {
     DEV *d = neu(); WORD tl, i; BYTE *p, ifc = 0, ifs = 0, ifp = 0, gut = 0;
@@ -837,7 +847,7 @@ static void geraet(HC *h, BYTE speed, BYTE port, DEV *eltern, BYTE hport)
     if (h->typ == T_XHCI) { if (xadresse(d) < 0) goto weg; mdelay(2); }
     dbg("Geraet Tempo", speed);
     if (ctrl(d, 0x80, 6, 0x100, 0, 8) < 8) { mdelay(100); if (ctrl(d, 0x80, 6, 0x100, 0, 8) < 8) goto weg; }   /* Geraetedeskriptor, erste 8 Bytes */
-    if (speed != S_SS && kb[7] >= 8 && kb[7] != d->mps0) { if (h->typ == T_XHCI) { if (xmps0(d, kb[7]) < 0) goto weg; } else d->mps0 = kb[7]; }
+    if (speed != S_SS && kb[7] >= 8 && kb[7] <= 64 && kb[7] != d->mps0) { if (h->typ == T_XHCI) { if (xmps0(d, kb[7]) < 0) goto weg; } else d->mps0 = kb[7]; }
     if (h->typ != T_XHCI) {
         BYTE a = ++h->naddr; if (a > 127) goto weg;
         if (ctrl(d, 0x00, 5, a, 0, 0) < 0) goto weg;
@@ -852,12 +862,12 @@ static void geraet(HC *h, BYTE speed, BYTE port, DEV *eltern, BYTE hport)
     for (p = kb, i = 0; i + 2 <= tl && p[0] >= 2 && i + p[0] <= tl; i += p[0], p += p[0]) {
         if (p[1] == 4) {                          /* Schnittstelle: nur die erste mit Alternative 0 */
             if (gut) break;
-            if (p[3] == 0) { ifc = p[5]; ifs = p[6]; ifp = p[7]; gut = 1; }
+            if (p[3] == 0) { d->ifn = p[2]; ifc = p[5]; ifs = p[6]; ifp = p[7]; gut = 1; }
             if (ifc == 9) d->hub = 1;
             if (ifc == 8 && (ifs == 6 || ifs == 2 || ifs == 5) && ifp == 0x50) d->msc = 1;
         } else if (p[1] == 5 && gut && (p[3] & 3) == 2) {   /* Bulk-Endpunkt */
-            if (p[2] & 0x80) { d->epin = p[2] & 15; d->mpsin = w16(p + 4) & 0x7FF; }
-            else { d->epout = p[2] & 15; d->mpsout = w16(p + 4) & 0x7FF; }
+            if (p[2] & 0x80) { d->epin = p[2] & 15; d->mpsin = paket(speed, w16(p + 4)); }
+            else { d->epout = p[2] & 15; d->mpsout = paket(speed, w16(p + 4)); }
         }
     }
     if (d->msc && (!d->epin || !d->epout)) d->msc = 0;
@@ -903,7 +913,7 @@ static WORD daten; static BYTE sns, asc, ascq;    /* letzter Befehl: uebertragen
 static int reset_rec(DEV *d)                      /* Bulk-Only Mass Storage Reset, beide Halts weg */
 {
     dbg("Reset Recovery", d->addr);
-    if (ctrl(d, 0x21, 0xFF, 0, 0, 0) != E_ZEIT) { halt_weg(d, 1); halt_weg(d, 0); }   /* antwortet gar nicht: nicht noch zweimal 5 s warten */
+    if (ctrl(d, 0x21, 0xFF, 0, d->ifn, 0) != E_ZEIT) { halt_weg(d, 1); halt_weg(d, 0); }   /* antwortet gar nicht: nicht noch zweimal 5 s warten */
     if (d->hc->typ == T_XHCI) xneu(d);
     return E_FEHL;
 }
@@ -986,7 +996,6 @@ static int msc_an(DEV *d)
     EINHEIT *u = frei_einheit(); BYTE c[12]; int r; WORD i, k;
     static const BYTE inq[6] = { 0x12, 0, 0, 0, 36, 0 }, anl[6] = { 0x1B, 0, 0, 0, 1, 0 };   /* INQUIRY, START STOP UNIT (anlaufen) */
     if (!u) return E_FEHL;
-    if (d->hc->typ == T_UHCI || d->hc->typ == T_OHCI) { if (!d->mpsin) d->mpsin = 64; if (!d->mpsout) d->mpsout = 64; }
     if (scsi(d, 0, inq, 6, 1, 36) != 0) { if (scsi(d, 0, inq, 6, 1, 36) != 0) return E_FEHL; }
     k = 0;
     for (i = 8; i < 32; i++) { BYTE z = bb[i]; if (z < ' ' || z > 126) z = ' '; if (z == ' ' && (k == 0 || u->name[k - 1] == ' ')) continue; u->name[k++] = z; if (k == 24) break; }

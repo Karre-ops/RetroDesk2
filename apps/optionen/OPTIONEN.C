@@ -28,7 +28,7 @@
 #define DLG(k)  ((WORD)((k) < 6 ? 11 + (k) : 18))
 #define CMAX    8192
 static HINST hi; static BYTE test, seite; static char ord[64], cs[80], home[66], ini[80];
-static HMEM hm; static char FAR *ein, FAR *aus, FAR *ae; static WORD nein, nae; static BYTE csneu, zugross;
+static HMEM hm; static char FAR *ein, FAR *aus, FAR *ae; static WORD nein; static BYTE csneu, zugross;
 static SYSINFO si;
 
 /* Werte aller Karten (0 = erste Auswahl), *0 = Stand beim Oeffnen */
@@ -61,7 +61,9 @@ static void scat(char *d, LPCSTR s, WORD n) { WORD l = slen(d); if (l < n) scpy(
 static BYTE gr(BYTE c) { return (BYTE)(c >= 'a' && c <= 'z' ? c - 32 : c); }
 static BYTE gleich(LPCSTR a, LPCSTR b) { while (*a && gr(*a) == gr(*b)) a++, b++; return *a == *b; }
 static void zahl(char *p, short v) { char r[6]; short n = 0; do r[n++] = (char)('0' + v % 10); while (v /= 10); while (n) *p++ = r[--n]; *p = 0; }
-static WORD setze(LPCSTR sec, LPCSTR k, short v) { char t[8]; zahl(t, v); return ProfileSetStr(ini, sec, k, t); }
+static BYTE inif;                                 /* RD2.INI liess sich nicht aendern (voll, Schreibschutz) */
+static WORD pset(LPCSTR f, LPCSTR sec, LPCSTR k, LPCSTR v) { WORD e = ProfileSetStr(f, sec, k, v); if (e) inif = 1; return e; }
+static WORD setze(LPCSTR sec, LPCSTR k, short v) { char t[8]; zahl(t, v); return pset(ini, sec, k, t); }
 static void en(HWND d, WORD id, BYTE an) { EnableWindow(DlgItem(d, id), an); }
 static HWND it(HWND d, WORD id) { return DlgItem(d, id); }
 static void ladd(HWND d, WORD id, LPCSTR s) { SendMessage(it(d, id), L_ADD, 0, (DWORD)s); }
@@ -81,7 +83,9 @@ static BYTE gibts(LPCSTR p) { short f = FileOpen(p, FO_READ); if (f < 0) return 
 static WORD lesen(LPCSTR n, char FAR *b)
 {
     short f; WORD r = 0;
-    if ((f = FileOpen(n, FO_READ)) >= 0) { r = FileRead(f, b, CMAX - 1); if (r == 0xFFFF) r = 0; else if (r == CMAX - 1) zugross = 1; FileClose(f); }
+    zugross = 0;                                  /* unlesbar oder zu gross: nie zurueckschreiben */
+    if ((f = FileOpen(n, FO_READ)) >= 0) { r = FileRead(f, b, CMAX - 1); if (LastError() || r == CMAX - 1) zugross = 1; FileClose(f); }
+    else if (LastError() != RD_ERR_NOTFOUND) zugross = 1;
     b[r] = 0; return r;
 }
 static const char FAR *sp(const char FAR *a) { while (*a == ' ' || *a == '\t') a++; return a; }
@@ -109,12 +113,14 @@ static BYTE inae(const char FAR *a)               /* INSTALL=-Programm steht auc
     for (s = e; s > a && s[-1] != '\\' && s[-1] != ':'; s--) ;
     while (s < e && *s != '.' && i < 8) n[i++] = (char)gr(*s++);
     n[i] = 0;
-    return i && suche(ae, nae, n) != 0;
+    if (i) for (a = ae; *a; a += zlen(a) + (a[zlen(a)] != 0)) if (!beginnt(sp(a), "REM") && suche(a, zlen(a), n)) return 1;
+    return 0;
 }
-static WORD put(WORD o, const char FAR *s, WORD n) { while (n-- && o < CMAX - 1) aus[o++] = *s++; return o; }
+static WORD put(WORD o, const char FAR *s, WORD n) { while (n--) { if (o >= CMAX - 1) { zugross = 1; break; } aus[o++] = *s++; } return o; }
 static void zurueck(WORD o)                       /* aus -> ein (naechste Aenderung baut darauf auf) */
 {
-    WORD i; for (i = 0; i < o; i++) ein[i] = aus[i];
+    WORD i; if (zugross) { csneu = 1; return; }
+    for (i = 0; i < o; i++) ein[i] = aus[i];
     ein[o] = 0; nein = o; csneu = 1;
 }
 /* Schalter der INSTALL=-Zeile von prog ersetzen: alles hinter "prog" bis Zeilenende wird " neu" (neu "" = nichts) */
@@ -152,7 +158,7 @@ static WORD schalten(BYTE soll)
     }
     if (soll && !neu) {                           /* keine RD-Zeile mehr da: neu anlegen wie RD2SETUP */
         if (o && aus[o - 1] != '\n') o = put(o, "\r\n", 2);
-        o = put(o, "SHELL=", 6); o = put(o, home, slen(home)); o = put(o, "RD2.EXE /P ", 10);
+        o = put(o, "SHELL=", 6); o = put(o, home, slen(home)); o = put(o, "RD2.EXE /P ", 11);
         o = put(o, home, slen(home)); o = put(o, "SHELL.EXE\r\n", 11);
     }
     if (!soll && !alt) { scpy(p, ord, sizeof p); scat(p, "COMMAND.COM", sizeof p); if (!gibts(p)) return 2; }
@@ -397,28 +403,28 @@ static BYTE neurd, neupc, gneu, rest = 15;
 static WORD speichern(void)
 {
     char t[8]; WORD e;
-    neurd = neupc = gneu = 0; csneu = 0;
+    neurd = neupc = gneu = 0; csneu = inif = 0; ProfileSave();   /* fremde Fehler von vorher zaehlen nicht */
     if ((gsel != gsel0 || prof != prof0) && !test &&   /* Grafik geaendert: Hinweis auf den Neustart, Abbrechen verwirft sie (30.10.2026) */
         MsgBox(GetActive(), StrGet(hi, 40), StrGet(hi, 1), MB_OKCANCEL | MB_INFO) != ID_OK) { gsel = gsel0; prof = prof0; }
     if (gsel != gsel0 || prof != prof0) {         /* alte Werte fuer "Behalten?" merken */
         char a[16];
-        ProfileGetStr(ini, "System", "Grafik", "AUTO", a, sizeof a); ProfileSetStr(ini, "System", "GrafikAlt", a);
-        ProfileGetStr(ini, "System", "Profil", "AUTO", a, sizeof a); ProfileSetStr(ini, "System", "ProfilAlt", a);
-        ProfileGetStr(ini, "System", "Modus", "", a, sizeof a); ProfileSetStr(ini, "System", "ModusAlt", a);
-        if (gsel && gz[gsel - 1].m) { modname(a, &km[gz[gsel - 1].m - 1]); ProfileSetStr(ini, "System", "Modus", a); if (gsel != gsel0) prof = 2; }   /* Kartentreiber: Farbe */
+        ProfileGetStr(ini, "System", "Grafik", "AUTO", a, sizeof a); pset(ini, "System", "GrafikAlt", a);
+        ProfileGetStr(ini, "System", "Profil", "AUTO", a, sizeof a); pset(ini, "System", "ProfilAlt", a);
+        ProfileGetStr(ini, "System", "Modus", "", a, sizeof a); pset(ini, "System", "ModusAlt", a);
+        if (gsel && gz[gsel - 1].m) { modname(a, &km[gz[gsel - 1].m - 1]); pset(ini, "System", "Modus", a); if (gsel != gsel0) prof = 2; }   /* Kartentreiber: Farbe */
         GfxSelect(gsel ? gl[gz[gsel - 1].g].typ : 0); gneu = 1;
-        ProfileSetStr(ini, "System", "Profil", prof == 1 ? "SCHNELL" : prof == 2 ? "KOMFORT" : "AUTO");
+        pset(ini, "System", "Profil", prof == 1 ? "SCHNELL" : prof == 2 ? "KOMFORT" : "AUTO");
     }
     if ((BYTE)(cgaf | deskf << 4) != farb0) { setze("Farben", "CGA", cgaf); setze("Farben", "Schreibtisch", deskf); neurd = 1; }   /* gilt nach dem Neustart von RD2 */
-    ProfileSetStr(ini, "System", "Sound", sndw[snd]);
-    if (sb < 5) ProfileSetStr(ini, "System", "SB", sbw[sb]);
+    pset(ini, "System", "Sound", sndw[snd]);
+    if (sb < 5) pset(ini, "System", "SB", sbw[sb]);
     if (snd != snd0 || sb != sb0) neurd = 1;
-    ProfileSetStr(ini, "System", "Systemklang", sysk ? "1" : "0");
+    pset(ini, "System", "Systemklang", sysk ? "1" : "0");
     setze("Maus", "Tempo", (short)(tempo + 1)); setze("Maus", "Doppelklick", dz[dk]); setze("Maus", "Tasten", tausch);
     if ((BYTE)(tempo | dk << 3 | tausch << 5) != mw0) neurd = 1;   /* Tempo, Doppelklick, Tasten liest RD2 beim Start */
     if (rdm && mhw != mhw0) {
         schalter("RDMAUS.COM", mschalter[mhw]);
-        if (mhw) ProfileSetStr(ini, "System", "MausHW", mhww[mhw]);
+        if (mhw) pset(ini, "System", "MausHW", mhww[mhw]);
         neupc = 1;
     }
     if (kbart != 2 && kbliste(0, tast, 0) > tast) {   /* Belegung: RDKEYB.COM <RD2>\PC10.KBD */
@@ -429,27 +435,30 @@ static WORD speichern(void)
         if (i) schalter("RDKEYB.COM", a);
         if ((i || tast != tast0) && (!kbm || !kbsetz(a))) neupc = 1;
         for (i = 0; kbn[i] && kbn[i] != '.'; i++) ; kbn[i] = 0;
-        ProfileSetStr(ini, "System", "Tastatur", kbn);
+        pset(ini, "System", "Tastatur", kbn);
     }
-    t[0] = (char)('0' + sart); t[1] = 0; ProfileSetStr(ini, "Schoner", "Art", t);
+    t[0] = (char)('0' + sart); t[1] = 0; pset(ini, "Schoner", "Art", t);
     setze("Schoner", "Zeit", zt[szeit]); if (szeit != szeit0) neurd = 1;
-    ProfileSetStr(ini, "Drucker", "Treiber", drvw[drv < 3 ? drv : 0]);
-    t[0] = (char)(dport == 0 ? '1' : dport == 1 ? '2' : '0'); t[1] = 0; ProfileSetStr(ini, "Drucker", "Port", t);
-    ProfileSetStr(ini, "Drucker", "Entwurf", dent ? "1" : "0");
+    pset(ini, "Drucker", "Treiber", drvw[drv < 3 ? drv : 0]);
+    t[0] = (char)(dport == 0 ? '1' : dport == 1 ? '2' : '0'); t[1] = 0; pset(ini, "Drucker", "Port", t);
+    pset(ini, "Drucker", "Entwurf", dent ? "1" : "0");
     if (xms != xms0) { setze("System", "XMS", xw[xms]); neurd = 1; }
     if (swap != swap0 || swmax != swmax0 || swfrei != swfrei0) {
         if (setze("System", "SwapMaxKB", (short)swmax) || setze("System", "SwapReserveKB", (short)swfrei) ||
-            ProfileSetStr(ini, "System", "Auslagern", swap ? "1" : "0")) return 71;
+            pset(ini, "System", "Auslagern", swap ? "1" : "0")) return 71;
         neurd = 1;
     }
+    if (zugross && start != start0) { start = start0; return 79; }
     if (start != start0 && (e = schalten(start)) != 0) { start = start0; return 3; }
     if (csneu) {
         if (test) { WORD i = 0, j; char p[80]; while (i < nein) { for (j = 0; i < nein && ein[i] != '\n' && j < 78; i++) if (ein[i] != '\r') p[j++] = ein[i];
                     p[j] = 0; i++; DbgPrint(p); } }   /* neue CONFIG.SYS Zeile fuer Zeile */
-        if (zugross || FileSaveSafe(cs, ein, nein)) return 2;   /* ueber 8 KB: nie gekuerzt zurueckschreiben */
+        if (zugross) return 79;                   /* nie gekuerzt zurueckschreiben */
+        if (FileSaveSafe(cs, ein, nein)) return 2;
         start0 = start;
     }
-    return 0;
+    if (ProfileSave()) inif = 1;                  /* erst hier zeigt sich ein Schreibfehler */
+    return inif ? 78 : 0;
 }
 static void starte(HWND d, LPCSTR n, LPCSTR a)    /* Programm aus dem RD2-Verzeichnis */
 {
@@ -487,7 +496,7 @@ static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
         return TRUE;
     }
     if (p1 >= ID_PRG && p1 < ID_PRG + 10) {
-        if (p1 == ID_PRG + 9) { char t[2]; t[0] = (char)('0' + lget(d, 181)); t[1] = 0; ProfileSetStr(ini, "Schoner", "Art", t); }   /* Vorschau: Art gilt sofort */
+        if (p1 == ID_PRG + 9) { char t[2]; t[0] = (char)('0' + lget(d, 181)); t[1] = 0; pset(ini, "Schoner", "Art", t); }   /* Vorschau: Art gilt sofort */
         starte(d, pexe[p1 - ID_PRG], p1 == ID_PRG + 9 ? "S" : p1 == ID_PRG + 7 ? "200" : ""); return TRUE;
     }
     if (p1 == ID_OK) {
@@ -533,11 +542,11 @@ static void neustart(void) { if (test) DbgPrint("OPTIONEN: RD2 startet neu"); Ru
 static void behalten(void)
 {
     char a[16];
-    if (DialogRun(hi, 17, 0, bproc, 0) == ID_YES) { ProfileSetStr(ini, "System", "GrafikAlt", ""); if (test) DbgPrint("OPTIONEN: Grafik behalten"); return; }
-    ProfileGetStr(ini, "System", "GrafikAlt", "AUTO", a, sizeof a); ProfileSetStr(ini, "System", "Grafik", a);
-    ProfileGetStr(ini, "System", "ProfilAlt", "AUTO", a, sizeof a); ProfileSetStr(ini, "System", "Profil", a);
-    ProfileGetStr(ini, "System", "ModusAlt", "", a, sizeof a); if (a[0]) ProfileSetStr(ini, "System", "Modus", a);
-    ProfileSetStr(ini, "System", "GrafikAlt", "");
+    if (DialogRun(hi, 17, 0, bproc, 0) == ID_YES) { pset(ini, "System", "GrafikAlt", ""); if (test) DbgPrint("OPTIONEN: Grafik behalten"); return; }
+    ProfileGetStr(ini, "System", "GrafikAlt", "AUTO", a, sizeof a); pset(ini, "System", "Grafik", a);
+    ProfileGetStr(ini, "System", "ProfilAlt", "AUTO", a, sizeof a); pset(ini, "System", "Profil", a);
+    ProfileGetStr(ini, "System", "ModusAlt", "", a, sizeof a); if (a[0]) pset(ini, "System", "Modus", a);
+    pset(ini, "System", "GrafikAlt", "");
     if (test) DbgPrint("OPTIONEN: alte Grafik");
     neustart();
 }
@@ -557,7 +566,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     }
     if (!(hm = MemAlloc(3L * CMAX, MEM_MOVABLE)) || !(ein = (char FAR *)MemLock(hm))) return 1;
     aus = ein + CMAX; ae = aus + CMAX;
-    scpy(cs, ord, sizeof cs); scat(cs, "AUTOEXEC.BAT", sizeof cs); nae = lesen(cs, ae); zugross = 0;   /* nur CONFIG.SYS zaehlt */
+    scpy(cs, ord, sizeof cs); scat(cs, "AUTOEXEC.BAT", sizeof cs); lesen(cs, ae);
     scpy(cs, ord, sizeof cs); scat(cs, "CONFIG.SYS", sizeof cs); nein = lesen(cs, ein);
     laden();
     if (test) DbgPrint(start ? "OPTIONEN: bereit, Start an" : "OPTIONEN: bereit, Start aus");

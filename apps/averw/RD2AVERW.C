@@ -212,7 +212,7 @@ static WORD laden(void)                           /* 0 = ok, sonst Text-Nr. */
     if ((f = FileOpen(arch, FO_READ)) < 0) return 20;
     g = FileSeek(f, 0, FS_END);
     p = g > 4096 ? g - 4096 : 0;
-    FileSeek(f, p, FS_SET); n = FileRead(f, io, 4096); if (n == 0xFFFF) n = 0;
+    FileSeek(f, p, FS_SET); n = FileRead(f, io, 4096);
     for (k = n >= 22 ? n - 22 + 1 : 0; k-- > 0; ) if (io[k] == 'P' && io[k + 1] == 'K' && io[k + 2] == 5 && io[k + 3] == 6) break;
     if (n < 22 || k == 0xFFFF) { FileClose(f); return 21; }
     ne = rw(io + k + 10);
@@ -223,7 +223,7 @@ static WORD laden(void)                           /* 0 = ok, sonst Text-Nr. */
         if (bn - bp < 46 + 255) {
             for (j = 0; bp + j < bn; j++) io[j] = io[bp + j];
             bn = (WORD)(bn - bp); bp = 0;
-            k = FileRead(f, io + bn, (WORD)(4096 - bn)); if (k != 0xFFFF) bn += k;
+            bn += FileRead(f, io + bn, (WORD)(4096 - bn));
         }
         if (bn - bp < 46 || rl(io + bp) != 0x02014B50UL) { FileClose(f); return 21; }
         if (nz >= MAXE) { FileClose(f); return 22; }
@@ -261,7 +261,7 @@ static WORD lies(void *u, BYTE FAR *b, WORD n)
     WORD r; (void)u;
     if ((DWORD)n > rest) n = (WORD)rest;
     if (!n) return 0;
-    r = FileRead(qf, b, n); if (r == 0xFFFF) r = 0;
+    r = FileRead(qf, b, n);
     rest -= r;
     return r;
 }
@@ -307,6 +307,7 @@ static BYTE zielpfad(char *p, WORD n, LPCSTR zn)  /* ziel + Name (8.3), Ordner a
         if (!zn[a]) return 0;
     }
 }
+#include "../../src/ctl/GERAET.H"
 /* Eintrag i entpacken: nach Datei p (p != 0) oder in den Speicher m (hoechstens mx Bytes). 0 = ok, sonst Text-Nr. */
 static WORD eine(WORD i, LPCSTR p, BYTE FAR *m, WORD mx)
 {
@@ -314,6 +315,7 @@ static WORD eine(WORD i, LPCSTR p, BYTE FAR *m, WORD mx)
     if (e->flags & 1) return 31;
     if (e->meth != 0 && e->meth != 8) return 32;
     zf = -1; mz = m; mmax = mx;
+    if (p) for (n = 0; p[n]; n++) if (p[n] == '\\' && geraet(p + n + 1)) return 34;   /* AUX.C ...: nie ins Geraet schreiben */
     if (p && (zf = FileCreate(p, 0)) < 0) return 34;
     FileSeek(qf, (long)e->off, FS_SET);
     if (FileRead(qf, io, 30) != 30 || rl(io) != 0x04034B50UL) r = ZE_DATEN;
@@ -381,10 +383,12 @@ static WORD kopieren(void)                        /* pfad\* nach nach\* (beide e
         } else {
             if ((a = FileOpen(pfad, FO_READ)) < 0) { r = 1; break; }
             if ((b = FileCreate(nach, 0)) < 0) { FileClose(a); r = 1; break; }
-            while ((n = FileRead(a, io, 4096)) != 0 && n != 0xFFFF) if (FileWrite(b, io, n) != n) { r = 1; break; }
+            while ((n = FileRead(a, io, 4096)) != 0) if (FileWrite(b, io, n) != n) { r = 1; break; }
+            if (!n && LastError()) r = 1;         /* Lesefehler ist kein Dateiende */
             FileClose(a); if (FileClose(b)) r = 1;
         }
     }
+    if (w && w != RD_ERR_NOTFOUND) r = 1;         /* Lesefehler im Ordner */
     pfad[l] = 0; nach[m] = 0;
     return r;
 }

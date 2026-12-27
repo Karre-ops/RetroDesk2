@@ -1,40 +1,51 @@
 /* XMS.C - XMS 3.0 fuer die V86-Aufgaben und die Speicherfunktionen von INT 15h (docs/KERN32.md)
  * Ein Handle ist immer am Stueck im physischen Speicher (wie bei HIMEM), deshalb gibt Lock die echte Adresse. */
 #include "K.H"
-#define NH 64                                     /* fuer XMS; dahinter NK Stuecke fuer DPMI-Bloecke */
-#define NK 128
-static struct { u8 da, lock, id; u16 eig; u32 p, n; } h[NH + NK + 1];   /* p, n in KB; eig: PSP, fuer das Aufraeumen nach einem Absturz */
+#define NH 64                                     /* fuer XMS; dahinter die Stuecke fuer DPMI-Bloecke und Treiber */
+static struct HAND { u8 da, lock; u16 id, nx, eig; u32 p, n; } *h;   /* p, n in KB; eig: PSP, fuer das Aufraeumen nach einem Absturz; nx: Kette nach Adressen ab h[0], 0 = Ende */
+static u32 nh;                                    /* letzter Eintrag */
 int ohnexms; static u32 b0, bn; static u8 hma, a20n = 1; static u16 hmaeig;
 
-void xms_init(void) { b0 = (xms0 + 4095) >> 12 << 2; bn = (xms0 + xmsn) >> 12 << 2; bn = bn > b0 ? bn - b0 : 0; }
+void xms_vor(u32 stueck) { nh = NH + stueck; h = (struct HAND *)kalloc((nh + 1) * sizeof *h); }
+static void ein(u32 i) { u32 v = 0; while (h[v].nx && h[h[v].nx].p < h[i].p) v = h[v].nx; h[i].nx = h[v].nx; h[v].nx = (u16)i; h[i].da = 1; }
+static void aus(u32 i) { u32 v = 0; while (h[v].nx && h[v].nx != i) v = h[v].nx; if (h[v].nx) h[v].nx = h[i].nx; h[i].da = 0; }
+void xms_init(void) { b0 = (xms0 + 4095) >> 12 << 2; bn = (xms0 + xmsn) >> 12 << 2; bn = bn > b0 ? bn - b0 : 0; hma_c5(); }
 
 static u32 luecke(u32 n, u32 *gr)                 /* erste Luecke mit n KB: Anfang + 1, 0 = keine; *gr = groesste */
 {
-    u32 a = b0, e, i, best = 0, erg = 0; int neu; n = (n + 3) & ~3UL;   /* immer ganze Seiten */
+    u32 a = b0, e, i = 0, best = 0, erg = 0; n = (n + 3) & ~3UL;   /* immer ganze Seiten */
     for (;;) {
-        e = b0 + bn; neu = 0;
-        for (i = 1; i <= NH + NK; i++) if (h[i].da && h[i].n && h[i].p >= a && h[i].p < e) { e = h[i].p; neu = i; }
+        do i = h[i].nx; while (i && !h[i].n);
+        e = i ? h[i].p : b0 + bn;
         if (e - a > best) best = e - a;
         if (!erg && e - a >= n) erg = a + 1;
-        if (!neu) break;
-        a = h[neu].p + ((h[neu].n + 3) & ~3UL);
+        if (!i) break;
+        a = h[i].p + ((h[i].n + 3) & ~3UL);
     }
     if (gr) *gr = best;
     return erg;
 }
-static u32 frei(void) { u32 i, s = bn; for (i = 1; i <= NH + NK; i++) if (h[i].da) s -= (h[i].n + 3) & ~3UL; return s; }
+static u32 frei(void) { u32 i, s = bn; for (i = h[0].nx; i; i = h[i].nx) s -= (h[i].n + 3) & ~3UL; return s; }
 u32 kb_frei(void) { return frei(); }
 u32 kb_alloc(u32 *k, int id)                      /* bis zu *k Seiten am Stueck; physische Adresse, 0 = nichts */
 {
     u32 i, g, a, n = *k * 4;
-    for (i = NH + 1; i <= NH + NK && h[i].da; i++) ;
-    if (i > NH + NK) return 0;
     a = luecke(n, &g); if (!a) { n = g; if (!n || !(a = luecke(n, 0))) return 0; }
-    h[i].da = 1; h[i].id = (u8)id; h[i].p = a - 1; h[i].n = n; *k = n >> 2; return (a - 1) << 10;
+    if (id > KB_TREIBER) for (i = h[0].nx; i; i = h[i].nx) if (h[i].id == id && h[i].p + h[i].n == a - 1) { h[i].n += n; *k = n >> 2; return (a - 1) << 10; }   /* ein DPMI-Block waechst: gleiches Stueck */
+    for (i = NH + 1; i <= nh && h[i].da; i++) ;
+    if (i > nh) return 0;
+    h[i].id = (u16)id; h[i].p = a - 1; h[i].n = n; ein(i); *k = n >> 2; return (a - 1) << 10;
 }
-void kb_free1(u32 p) { u32 i; for (i = NH + 1; i <= NH + NK; i++) if (h[i].da && h[i].p << 10 == p) h[i].da = 0; }
-void kb_id(int a, int n) { u32 i; for (i = NH + 1; i <= NH + NK; i++) if (h[i].da && h[i].id == a) h[i].id = (u8)n; }
-void kb_free(int id) { u32 i; for (i = NH + 1; i <= NH + NK; i++) if (h[i].da && h[i].id == id) h[i].da = 0; }
+u32 kb_kurz(int id, u32 p, u32 n)                 /* von hinten hoechstens n Seiten zurueck; p: physische Adresse der letzten Seite. Liefert, wie viele es waren */
+{
+    u32 i; p >>= 10; for (i = h[0].nx; i; i = h[i].nx) if (h[i].id == id && p >= h[i].p && p < h[i].p + h[i].n) {
+        if (n > h[i].n >> 2) n = h[i].n >> 2; if (!(h[i].n -= n << 2)) aus(i); return n; }
+    return n;
+}
+void kb_free1(u32 p) { u32 i; for (i = NH + 1; i <= nh; i++) if (h[i].da && h[i].p << 10 == p) aus(i); }
+void kb_id(int a, int n) { u32 i; for (i = NH + 1; i <= nh; i++) if (h[i].da && h[i].id == a) h[i].id = (u16)n; }
+void kb_free(int id) { u32 v, i; for (v = 0; (i = h[v].nx) != 0; ) if (i > NH && h[i].id == id) { h[v].nx = h[i].nx; h[i].da = 0; } else v = i; }
+void hma_c5(void) { u8 *p = (u8 *)0x1000C0UL; p[0] = 0xEA; W(p + 1) = S_C5 * 4; W(p + 3) = STUBS >> 4; }   /* CALL 5 im PSP fuehrt ueber F01D:FEF0 hierher, solange niemand die HMA benutzt */
 static u8 *adr(u16 hd, u32 off, u32 len, int *err, u8 ehd, u8 eof)
 {
     if (!hd) { u32 l = ((off >> 16) << 4) + (off & 0xFFFF); if (len > 0x110000UL - l) *err = eof; return (u8 *)l; }
@@ -58,7 +69,7 @@ void xms_ruf(FRAME *f)
     switch (AH(f)) {
     case 0x00: AX(f) = 0x0300; BX(f) = 0x0100; DX(f) = 1; return;
     case 0x01: if (hma) FEHL(0x91); hma = 1; hmaeig = dos_psp(); AX(f) = 1; return;
-    case 0x02: if (!hma) FEHL(0x93); hma = 0; AX(f) = 1; return;
+    case 0x02: if (!hma) FEHL(0x93); hma = 0; hma_c5(); AX(f) = 1; return;
     case 0x03: case 0x05: a20n++; AX(f) = 1; BL(f) = 0; return;   /* A20 bleibt immer an */
     case 0x04: case 0x06: if (a20n > 1) a20n--; AX(f) = 1; BL(f) = 0; return;
     case 0x07: AX(f) = 1; BL(f) = 0; return;
@@ -69,13 +80,13 @@ void xms_ruf(FRAME *f)
         for (i = 1; i <= NH && h[i].da; i++) ;
         if (i > NH) FEHL(0xA1);
         if (!(a = luecke(n, 0))) FEHL(0xA0);
-        h[i].da = 1; h[i].lock = 0; h[i].eig = dos_psp(); h[i].p = a - 1; h[i].n = n; DX(f) = (u16)i; AX(f) = 1; BL(f) = 0; return;
+        h[i].lock = 0; h[i].id = 0; h[i].eig = dos_psp(); h[i].p = a - 1; h[i].n = n; ein(i); DX(f) = (u16)i; AX(f) = 1; BL(f) = 0; return;
     case 0x0B: if ((e = verschieben(LIN(f->ds, f->esi))) != 0) FEHL(e); AX(f) = 1; BL(f) = 0; return;
     }
     if (AH(f) < 0x0A || (AH(f) > 0x0F && AH(f) != 0x8E && AH(f) != 0x8F)) FEHL(0x80);
     if (!hd || hd > NH || !h[hd].da) FEHL(0xA2);
     switch (AH(f)) {
-    case 0x0A: if (h[hd].lock) FEHL(0xAB); h[hd].da = 0; break;
+    case 0x0A: if (h[hd].lock) FEHL(0xAB); aus(hd); break;
     case 0x0C: if (h[hd].lock == 255) FEHL(0xAC); h[hd].lock++; a = h[hd].p << 10; DX(f) = (u16)(a >> 16); BX(f) = (u16)a; AX(f) = 1; return;
     case 0x0D: if (!h[hd].lock) FEHL(0xAA); h[hd].lock--; break;
     case 0x0E: case 0x8E: for (n = 0, i = 1; i <= NH; i++) if (!h[i].da) n++;
@@ -85,10 +96,10 @@ void xms_ruf(FRAME *f)
         if (h[hd].lock) FEHL(0xAB); if (n > bn) FEHL(0xA0);
         if (n > h[hd].n) {
             u32 alt = h[hd].p, an = h[hd].n;
-            for (g = b0 + bn, i = 1; i <= NH + NK; i++) if (h[i].da && h[i].n && h[i].p >= alt + an && h[i].p < g) g = h[i].p;
-            if (alt + n > g) {
+            for (g = b0 + bn, i = h[0].nx; i; i = h[i].nx) if (h[i].n && h[i].p >= alt + an) { g = h[i].p; break; }
+            if (!an || alt + n > g) {             /* ohne Inhalt: die Adresse kann laengst in einem anderen Block liegen */
                 if (!(a = luecke(n, 0))) FEHL(0xA0);
-                kcpy(P2V((a - 1) << 10), P2V(alt << 10), an << 10); h[hd].p = a - 1;
+                kcpy(P2V((a - 1) << 10), P2V(alt << 10), an << 10); aus(hd); h[hd].p = a - 1; ein(hd);
             }
         }
         h[hd].n = n; break;
@@ -98,7 +109,7 @@ void xms_ruf(FRAME *f)
 }
 void xms_weg(u16 p, int da)                       /* da 0: abgestuerztes Programm, alles zurueck; 1: ordentliches Ende, der Rest bleibt wie bei HIMEM belegt und gehoert niemandem mehr */
 {
-    u32 i; for (i = 1; i <= NH; i++) if (h[i].da && h[i].eig == p) { h[i].da = (u8)da; h[i].eig = 0; } if (hma && hmaeig == p) { hma = (u8)da; hmaeig = 0; }
+    u32 i; for (i = 1; i <= NH; i++) if (h[i].da && h[i].eig == p) { if (!da) aus(i); h[i].eig = 0; } if (hma && hmaeig == p) { hma = (u8)da; hmaeig = 0; if (!da) hma_c5(); }
 }
 static int drin(u32 a, u32 n)                     /* ganz unten oder ganz in einem Stueck, das ein Programm ueber XMS bekommen hat: der Rest gehoert Kern, Treibern und DPMI-Programmen */
 {

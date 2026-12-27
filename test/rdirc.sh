@@ -4,6 +4,7 @@
 # Nachricht, VERSION-Antwort; tippt "Hallo aus RD2", "/me tippt", "/msg bob Gruss", "/nick Karsten", Bild auf, Esc, Esc.
 # CGA: verbinden, Bild. Pruefung im Serverprotokoll und auf COM1, Bilder.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/rdirc.img; SER=obj/rdirc_com1.txt; SOCK=/tmp/qmon_rdirc.sock; HOSTLOG=obj/rdirc_host.txt
 cat > obj/ae_rdirc.txt <<'AE'
 @echo off
@@ -18,7 +19,7 @@ mcopy -o -i $IMG test/qemu/pkt/NE2000.COM ::/
 printf '[Netz]\r\nDHCP=1\r\n[IRC]\r\nServer=10.0.2.2\r\nPort=6667\r\nNick=RD2\r\nKanal=#retro\r\nKennwort=geheim\r\n' > obj/rdirc_ini.txt
 mcopy -o -i $IMG obj/rdirc_ini.txt ::/RD2/RD2.INI
 rm -f $SER $SOCK $HOSTLOG obj/rdirc?_*.ppm
-for p in /proc/[0-9]*; do case "$(tr '\0' ' ' < $p/cmdline 2>/dev/null)" in "python3 test/ircserver.py "*) kill ${p#/proc/} 2>/dev/null;; esac; done
+for p in /proc/[0-9]*; do case "$(tr '\0' ' ' < $p/cmdline 2>/dev/null)" in "python3 test/ircserver.py "*) [ "$(readlink $p/cwd)" = "$PWD" ] && kill ${p#/proc/} 2>/dev/null;; esac; done
 (python3 test/ircserver.py 6667 > $HOSTLOG 2>&1; python3 test/ircserver.py 6667 >> $HOSTLOG 2>&1) &
 HP=$!
 sleep 0.5
@@ -76,5 +77,4 @@ ok "QUIT beim Schliessen (2 Laeufe)" "[ \$(grep -c 'host: < QUIT :RetroDesk 2' <
 ok "Umlaute UTF-8 -> CP437" "python3 -c \"import sys; d=open('$SER','rb').read(); sys.exit(0 if b'sch\\x94n dass' in d and b'Gr\\x81\\xe1e' in d else 1)\""
 ok "ACTION und privat angezeigt" "grep -aq 'RDIRC: | \* alice winkt' <<< \"\$S\" && grep -aq 'RDIRC: | \*bob\* geheime Nachricht' <<< \"\$S\""
 ok "Speicher zurueck (2 Laeufe)" "[ \$(grep -c 'Speicher vollstaendig zurueck' <<< \"\$S\") -ge 2 ]"
-[ -f test/ref/rdirc1_vga.png ] && python3 test/bildvergleich.py obj/rdirc1_vga.ppm test/ref/rdirc1_vga.png obj/rdirc2_vga.ppm test/ref/rdirc2_vga.png obj/rdirc3_vga.ppm test/ref/rdirc3_vga.png obj/rdirc4_cga.ppm test/ref/rdirc4_cga.png
-exit 0
+python3 test/bildvergleich.py obj/rdirc1_vga.ppm test/ref/rdirc1_vga.png obj/rdirc2_vga.ppm test/ref/rdirc2_vga.png obj/rdirc3_vga.ppm test/ref/rdirc3_vga.png obj/rdirc4_cga.ppm test/ref/rdirc4_cga.png

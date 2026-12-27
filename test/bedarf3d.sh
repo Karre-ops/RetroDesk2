@@ -3,13 +3,14 @@
 # die Hardwareverwaltung zeigt (HWVERW.EXE b<Programm>) und dass man den 3D-Treiber dort waehlen kann. Stehen beide Karten im Rechner,
 # zeichnet Vollbild die Voodoo und das Fenster die ViRGE. DBX=Pfad, sonst ausgelassen.
 cd "$(dirname "$0")/.."; F=0; T=obj/b3d; DBX=${DBX:-$HOME/emulatoren/dosbox-x-2026.12.01/dosbox-x.sh}
-[ -x "$DBX" ] || { echo "bedarf3d: ausgelassen, $DBX fehlt"; exit 0; }
+. test/gemein.inc
+[ -x "$DBX" ] || ausgelassen "$DBX fehlt"; dosmelden DOSBox-X
 pr() { if (eval "$2"); then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 python3 -c "import shutil,os; shutil.rmtree('$T', True); os.makedirs('$T/p')"
 prg() { printf "BEDARF CPU 386 3D BESCHLEUNIGER $2\n" > $T/p/$1.rc; cp out/LEER.EXE $T/p/$1.EXE; python3 tools/rdrc.py $T/p/$1.rc $T/p/$1.res >/dev/null && python3 tools/rd2link.py $T/p/$1.EXE $1 --res $T/p/$1.res >/dev/null; }
 prg NUR ""; prg STEN "MIT STENCIL"; prg TEX "MIT ZWEITEXTUREN BUMP NEBEL"; prg FEN "MIT FENSTER"; prg VIEL "MIT STENCIL WUERFEL KANTENGLAETTUNG"
 lauf() {   # $1 Name  $2 Maschine  $3 voodoo_card  $4 INI  $5 fehlende Datei  dann Befehlszeilen fuer RD2.EXE
-  R=$PWD/$T/$1; M=$2; V=$3; I=$4; W=$5; shift 5; mkdir -p $R/RD2; cp out/RD2.EXE out/*.MOD out/*.LNG out/VGA16.DRV out/S3V.DRV out/VGAM.DRV out/SPEAKER.DRV out/*.FNT out/RD3D*.M32 out/*.3DT out/TAFEL3D.EXE out/HWVERW.EXE out/CWSDPMI.EXE $T/p/*.EXE $R/RD2/
+  R=$PWD/$T/$1; M=$2; V=$3; I=$4; W=$5; shift 5; mkdir -p $R/RD2; cp out/RD2.EXE out/*.MOD out/*.LNG out/VGA16.DRV out/S3V.DRV out/VGAM.DRV out/SPEAKER.DRV $(schriften) out/RD3D*.M32 out/*.3DT out/TAFEL3D.EXE out/HWVERW.EXE out/CWSDPMI.EXE $T/p/*.EXE $R/RD2/
   [ -n "$W" ] && rm -f $R/RD2/$W; printf "[System]\r\nProfil=KOMFORT\r\n$I" > $R/RD2/RD2.INI; { printf '@echo off\r\nCWSDPMI.EXE -p\r\n'; for a in "$@"; do printf 'echo == %s >> C:\\LOG.TXT\r\nRD2.EXE /D /NOMAUS %s >> C:\\LOG.TXT\r\n' "$a" "$a"; done; } > $R/RD2/L.BAT
   printf "[dosbox]\nmachine=$M\nvmemsize=4\nmemsize=16\n[cpu]\ncore=normal\ncputype=pentium\ncycles=fixed 100000\n[mixer]\nnosound=true\n[sdl]\noutput=surface\n[voodoo]\nvoodoo_card=$V\n" > $R/c.conf
   SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -s KILL 90 "$DBX" -fastlaunch -nomenu -nogui -conf $R/c.conf -c "mount c $R" -c c: -c "cd \\RD2" -c "call L.BAT" -c exit > $R/dosbox.txt 2>&1

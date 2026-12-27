@@ -6,6 +6,7 @@
 # A/V  Startart Schnell und Voll: bei Voll hat das Programm deutlich mehr XMS, RD2 startet danach neu
 # T  residentes Programm: RunDos meldet RD_ERR_RESIDENT (Shell bietet dann Startart Voll an)
 cd "$(dirname "$0")/.."
+. test/gemein.inc; braucht dosbox
 R=obj/dbxs; F=0
 chk() { if echo "$L" | grep -q "$1"; then echo "ok     $2"; else echo "FEHLER $2"; F=1; fi; }
 lauf() {   # $1 Buchstabe

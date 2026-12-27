@@ -4,6 +4,7 @@
 # KARTE=pkt (Vorgabe) wie bisher; isa, pci: Netztreiber NE2000.DRV von RD2 ohne Paketreiber (24.12.2026), falsch: ISA-Karte an anderer
 # Adresse, Start muss sauber scheitern. Ohne KARTE laufen alle gleichzeitig. k32: NE2000.K32 auf dem DOS-freien Kern, RDTCP ueber KNETZ.DRV (docs/KERN32.md).
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 if [ -z "$KARTE" ]; then
   for k in pkt isa pci falsch k32; do KARTE=$k bash test/netz.sh > obj/netz_$k.log 2>&1 & done; wait
   for k in pkt isa pci falsch k32; do echo "=== $k"; grep -E "^(ok|FEHLER|info)" obj/netz_$k.log; done
@@ -79,4 +80,3 @@ grep -q "Lauscher Antwort b'welt" $HOSTLOG && grep -A1 "angenommen, Text" <<< "$
 grep -A1 "NETTEST: Ende, Fehler" <<< "$S" | grep -q "00000000" && echo "ok     NETTEST ohne Fehler" || echo "FEHLER NETTEST meldet Fehler"
 grep -q "Speicher vollstaendig zurueck" <<< "$S" && echo "ok     Speicher zurueck" || echo "FEHLER Speicher"
 grep -A1 "NETTEST: Resolve Ergebnis" <<< "$S" | tail -1 | grep -q "00000000" && echo "info   DNS example.com aufgeloest" || echo "info   DNS example.com nicht aufgeloest (Internet?)"
-exit 0

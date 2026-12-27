@@ -13,6 +13,7 @@
 #include <string.h>
 #include "RD2DRV.H"
 #include "GDII.H"
+#include "RD2ORD.H"
 
 #define MAXBW   1024                              /* breiteste Bitmap/Zeile in Pixeln */
 #define RB      (MAXBW / 8 + 2)
@@ -406,19 +407,23 @@ static void crow(short y, short x, short w, const BYTE *buf, WORD rop, PKT fg, P
 
 static void line(short x0, short y0, short x1, short y1)
 {
-    short dx, dy, sx, sy, e, e2;
+    short dx, dy, sx, sy, e, dxh, dyh; BYTE u;
     WORD rop = cd->rop;
     if (y0 == y1) { hs(y0, x0, x1, 0, rop); return; }
     if (x0 == x1) { vs(x0, y0, y1, rop); return; }
+    if ((WORD)(x1 > x0 ? x1 - x0 : x0 - x1) > 20000 || (WORD)(y1 > y0 ? y1 - y0 : y0 - y1) > 20000) {   /* 16 Bit liefen ueber: halbieren */
+        dx = (short)((x0 >> 1) + (x1 >> 1)); dy = (short)((y0 >> 1) + (y1 >> 1));
+        line(x0, y0, dx, dy); line(dx, dy, x1, y1); return;
+    }
     dx = (short)(x1 > x0 ? x1 - x0 : x0 - x1); sx = (short)(x0 < x1 ? 1 : -1);
     dy = (short)(y1 > y0 ? y0 - y1 : y1 - y0); sy = (short)(y0 < y1 ? 1 : -1);
-    e = (short)(dx + dy);
+    e = (short)(dx + dy); dxh = (short)(dx >> 1); dyh = (short)((dy + 1) >> 1);
     for (;;) {
         px(x0, y0, penb, rop);
         if (x0 == x1 && y0 == y1) break;
-        e2 = (short)(2 * e);
-        if (e2 >= dy) { e = (short)(e + dy); x0 = (short)(x0 + sx); }
-        if (e2 <= dx) { e = (short)(e + dx); y0 = (short)(y0 + sy); }
+        u = (BYTE)(e <= dxh);                     /* 2 * e <= dx, 2 * e >= dy */
+        if (e >= dyh) { e = (short)(e + dy); x0 = (short)(x0 + sx); }
+        if (u) { e = (short)(e + dx); y0 = (short)(y0 + sy); }
     }
 }
 
@@ -642,6 +647,12 @@ static int b4blt(DCX *dd, short x, short y, short w, short h, DCX *sd, short sx,
     if (!b->typ || !(bh = (BMPH FAR *)MemLock(b->bmp))) return 0;
     if (bh->bpp == 1) { MemUnlock(b->bmp); return 0; }
     z = (BYTE FAR *)(bh + 1); bpr = bh->bpr;
+    if (sx < 0) { x -= sx; w += sx; sx = 0; }     /* nie neben die Bitmap greifen */
+    if (sy < 0) { y -= sy; h += sy; sy = 0; }
+    i = bh->w; o = bh->h; if (sd->typ) { i -= sx; o -= sy; }
+    if (w > (short)i) w = (short)i;
+    if (h > (short)o) h = (short)o;
+    if (w <= 0 || h <= 0) { MemUnlock(b->bmp); return 1; }
     if (!dd->typ) {                               /* Bitmap -> Schirm: je Clip-Rechteck ein put */
         if (sel(dd)) {
             for (i = 0; i < nec; i++) {
@@ -781,7 +792,8 @@ static char wahl[12], prof[10];                  /* wahl: laengster Name VESA102
 static WORD cgamod(void);
 static WORD probe(WORD i, GFXMODE *m, int setzen)
 {
-    GFXDRV FAR *t; FARPROC f; HMOD h;
+    GFXDRV FAR *t; FARPROC f; HMOD h; WORD k = kand[i].typ;
+    if (si.cpu < CPU_386 && (k == GFX_VESA || k == GFX_VESA800 || k == GFX_VESA1024 || k == GFX_KARTE)) return RD_ERR_NOTSUP;   /* mit 386-Befehlen uebersetzt */
     if (!(h = ModLoad(kand[i].drv + (setzen >> 1)))) return RD_ERR_NOTFOUND;   /* 2: fest gewaehlt, darf fragen */
     f = ModProc(h, 1);
     t = f ? (GFXDRV FAR *)((void FAR * (RDAPI *)(void))f)() : 0;
@@ -789,8 +801,8 @@ static WORD probe(WORD i, GFXMODE *m, int setzen)
     t->modes((GFXMODE FAR *)m, 1);
     if (m->bpp > 8) t->palette(0xFFFF, NFB, (const COLOR FAR *)fb);   /* Fassung 2: Lage der lebenden Farbnummern */
     if (!setzen) { t->h.done(); ModFree(h); return 0; }
-    t->setmode(kand[i].typ == GFX_CGA ? cgamod() : 0);
-    drv = t; drvmod = h; gfxtyp = kand[i].typ; kclip = 1;
+    if (t->setmode(k == GFX_CGA ? cgamod() : 0)) { t->textmode(); t->h.done(); ModFree(h); return RD_ERR_NOTSUP; }   /* dann die naechste Art */
+    drv = t; drvmod = h; gfxtyp = k; kclip = 1;
     gk.kopie = (BYTE)(!t->copy ? 0 : m->bpp == 1 || (m->flags & GD_KOPIE1) ? 1 : (m->flags & GD_KOPIE8) ? 8 : 0);   /* fuer RDUSER: Verschieben und Rollen kopieren */
     return 0;
 }
@@ -855,8 +867,10 @@ static WORD RDEXPORT i_gfx(WORD i, WORD was, void FAR *m)
  * Zeichensatz: Codepage 437. */
 #define MAXPF 4
 #define MAXLF 12
+extern FARPROC FAR *_rd2api;
+#define ENDE ((RDENDE FAR *)_rd2api[RDO_TASKENDE])
 typedef struct { BYTE used, refs; HMEM m; BYTE FAR *p; char datei[13]; } PFONT;   /* p: dauerhaft gesperrt */
-typedef struct { BYTE used, refs, pf; WORD stil; } LFONT;
+typedef struct { BYTE used, refs, pf, t; WORD stil, z; } LFONT;   /* t, z: Programm und Stand seines Zaehlers (RD2ORD.H) */
 static PFONT pfs[MAXPF];
 static LFONT lfs[MAXLF + 1];                       /* HFONT 1..MAXLF */
 static HFONT sysf;
@@ -901,8 +915,10 @@ static void pffree(WORD i)
     if (i && pfs[i - 1].used && !--pfs[i - 1].refs) { MemFree(pfs[i - 1].m); pfs[i - 1].used = 0; flast = 0; }
 }
 
+static void lfweg(WORD i) { pffree(lfs[i].pf); lfs[i].used = 0; flast = 0; }
 HFONT RDEXPORT g_FontLoad(LPCSTR name, WORD hoehe, WORD stil)
 {
+    BYTE t = (BYTE)TaskSelf();
     static char datei[80]; WORD k = 0, i, p; int punkt = 0; LPCSTR s;
     if (!name || !*name) name = "SYS";
     for (s = name; *s && k < 70; s++) { if (*s == '.') punkt = 1; datei[k++] = *s; }
@@ -913,19 +929,22 @@ HFONT RDEXPORT g_FontLoad(LPCSTR name, WORD hoehe, WORD stil)
         datei[k++] = '.'; datei[k++] = 'F'; datei[k++] = 'N'; datei[k++] = 'T';
     }
     datei[k] = 0;
+    for (i = 1; i <= MAXLF; i++)                  /* Schriften beendeter Programme freigeben */
+        if (lfs[i].used && i != sysf && lfs[i].z != ENDE->zahl[lfs[i].t]) lfweg(i);
     if (!(p = pfload(datei))) return 0;
     stil &= FS_BOLD | FS_ITALIC | FS_UNDER;
     for (i = 1; i <= MAXLF; i++)
-        if (lfs[i].used && lfs[i].pf == p && lfs[i].stil == stil) { pffree(p); lfs[i].refs++; return i; }
+        if (lfs[i].used && lfs[i].pf == p && lfs[i].stil == stil && (i == sysf || lfs[i].t == t)) { pffree(p); lfs[i].refs++; return i; }
     for (i = 1; i <= MAXLF && lfs[i].used; i++) ;
     if (i > MAXLF) { pffree(p); SetLastError(RD_ERR_FULL); return 0; }
     lfs[i].used = 1; lfs[i].refs = 1; lfs[i].pf = (BYTE)p; lfs[i].stil = stil;
+    lfs[i].t = t; lfs[i].z = ENDE->zahl[t];
     return i;
 }
 void RDEXPORT g_FontFree(HFONT f)
 {
     if (f < 1 || f > MAXLF || !lfs[f].used || f == sysf) return;
-    if (!--lfs[f].refs) { pffree(lfs[f].pf); lfs[f].used = 0; flast = 0; }
+    if (!--lfs[f].refs) lfweg(f);
 }
 static HFONT sysfont(void)
 {

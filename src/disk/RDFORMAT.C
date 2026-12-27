@@ -102,6 +102,7 @@ void rd_prozent(unsigned long p)
 #ifdef RDF_SPUR
         { char b[40]; b[0]='M'; zahl(b + 1, m.msg); scat(b, " w", 40); zahl(b + slen(b), (WORD)m.w); scat(b, " d", 40); zahl(b + slen(b), (WORD)pdlg); scat(b, " f", 40); zahl(b + slen(b), (WORD)GetFocus()); scat(b, " a", 40); zahl(b + slen(b), (WORD)GetActive()); if (m.msg != M_PAINT) DbgPrint(b); }
 #endif
+        if (m.msg == M_QUIT) { abbruch = 1; break; }   /* RD2 soll enden; bleibt in der Warteschlange */
         DispatchMessage(&m);                      /* Zeichnen, Abbruch-Knopf */
     }
     if (abbruch) Exit(3, 3);
@@ -394,6 +395,12 @@ static BOOL RDCALLBACK hproc(HWND d, WORD msg, WORD p1, DWORD p2)    /* Einstell
     return FALSE;
 }
 
+static BOOL belegt(void)                          /* offene Dateien auf dem Laufwerk: sie schrieben spaeter in das neue Dateisystem */
+{
+    RDD_OFFEN_F f = (RDD_OFFEN_F)ModProc(hm, RDD_OFFEN);
+    if (!f || !f((WORD)(doslw - 1))) return FALSE;
+    frage(42, lwbuch, MB_OK | MB_WARN); return TRUE;
+}
 static BOOL laeuft(const char *n)                 /* laeuft ein anderes Programm mit diesem Namen? */
 {
     TASKINFO ti; HTASK h, ich = TaskSelf(); WORD k;
@@ -442,7 +449,7 @@ short RDAPI RdMain(HINST i, LPCSTR cl, WORD show)
         }
         DbgPrint("RDFORMAT: bereit");
         if (DialogRun(inst, 12, 0, hproc, 0) != ID_OK) { ModFree(hm); return 1; }
-        if (ab386 && pt.disk && fs_soll != fs_ist) { umstellen(); ModFree(hm); return 1; }   /* kehrt nur zurueck, wenn es nicht geht */
+        if (ab386 && pt.disk && fs_soll != fs_ist) { if (!belegt()) umstellen(); ModFree(hm); return 1; }   /* kehrt nur zurueck, wenn es nicht geht */
     } else {
         t = biostyp(doslw - 1);
         if (!t) { DriveInfo(doslw, &di); t = di.format_kb > 360 ? 3 : 1; }
@@ -452,6 +459,7 @@ short RDAPI RdMain(HINST i, LPCSTR cl, WORD show)
         if (DialogRun(inst, 10, 0, fproc, 0) != ID_OK) { ModFree(hm); return 1; }
     }
 los:
+    if (belegt()) { ModFree(hm); return 1; }
     /* Befehlszeile fuer FreeDOS FORMAT */
     a_lw[0] = lwbuch[0]; a_lw[1] = ':'; a_lw[2] = 0;
     fd_argc = 0; fd_argv[fd_argc++] = "FORMAT"; fd_argv[fd_argc++] = a_lw;

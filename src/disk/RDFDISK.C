@@ -4,7 +4,8 @@
  * dieser Oberflaeche (fdglue.h). DOS- und BIOS-Aufrufe laufen ueber RDDISK.MOD (Positivliste).
  * Anlegen nach DOS-Regel: das erste DOS-Laufwerk wird primaer und aktiv, weitere werden logische Laufwerke
  * in einer erweiterten Partition. Erst "Schreiben" aendert die Platte; danach Neustart, dann RDFORMAT.
- * Das Laufwerk, auf dem RD2 liegt, laesst sich nicht loeschen. */
+ * Das Laufwerk, auf dem RD2 liegt, laesst sich nicht loeschen; erkannt wird es am Inhalt seines Startsektors,
+ * nicht am Buchstaben (der verschiebt sich beim Loeschen und haengt am DOS). */
 #include <dos.h>
 #include <conio.h>
 #include "RD2.H"
@@ -22,7 +23,8 @@
 
 static HINST inst; static HMOD hm; static RDD_INT_F dInt;
 static FG_TEIL teil[FG_MAX]; static int nteil, nplatten, platte;
-static char heim, txt[200];
+static char heim, txt[200]; static int heimp = -1; static DWORD heims;   /* Partition, von der RD2 laeuft: Platte, erster Sektor */
+#define DAHEIM(t) (heimp == platte && (t)->start == heims)
 
 static WORD slen(LPCSTR s) { WORD n = 0; while (s[n]) n++; return n; }
 static void scpy(LPSTR d, LPCSTR s, WORD max) { WORD i; for (i = 0; i + 1 < max && s[i]; i++) d[i] = s[i]; d[i] = 0; }
@@ -136,8 +138,8 @@ static void loeschen(HWND d, const FG_TEIL *t)
 {
     char a[3]; int i;
     a[0] = t->lw; a[1] = ':'; a[2] = 0;
-    if (t->art == FG_EXT) { for (i = 0; i < nteil; i++) if (teil[i].art == FG_LOG && teil[i].lw == heim) t = &teil[i]; }
-    if (heim && t->lw == heim) { a[0] = heim; frage(d, 20, a, MB_OK | MB_ERROR); return; }
+    if (t->art == FG_EXT) { for (i = 0; i < nteil; i++) if (teil[i].art == FG_LOG && DAHEIM(&teil[i])) t = &teil[i]; }
+    if (DAHEIM(t) || heim && heimp < 0 && t->art == FG_EXT && !t->dos) {   /* nicht gefunden: vielleicht in der unlesbaren Kette */ a[0] = heim; frage(d, 20, a, MB_OK | MB_ERROR); return; }
     if (t->art == FG_EXT) { if (frage(d, 12, 0, MB_YESNO | MB_WARN | MB_DEFNO) != ID_YES) return; }
     else if (frage(d, 11, t->lw ? a : "", MB_YESNO | MB_WARN | MB_DEFNO) != ID_YES) return;
     if (fg_loeschen(t)) fehler(d, 19);
@@ -152,7 +154,7 @@ static void neustart(void)                        /* DOS-Puffer schreiben, dann 
     { WORD i; for (i = 0; i < 0xFFFF; i++) ; }
     reset();                                      /* XT oder wenn der Controller nicht reagiert */
 }
-static void mbr_sichern(void)                     /* Audit 24.11.: Sektor 0 der Platte vor dem Schreiben nach RD2\\MBRn.BAK */
+static void mbr_sichern(int platte)                     /* Audit 24.11.: Sektor 0 der Platte vor dem Schreiben nach RD2\\MBRn.BAK */
 {
     union REGS r; struct SREGS s; static BYTE b[512]; SYSINFO si; char n[80]; WORD i;
     if (!heim && INIRAM[0] == INIRAM_DA) return;  /* Installation von Diskette: nichts auf die Diskette schreiben */
@@ -174,7 +176,7 @@ static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
         return FALSE;
     }
     if (msg != M_COMMAND) return FALSE;
-    if (p1 == ID_LISTE) { if (HIWORD(p2) == N_SELECT) knoepfe(d); return TRUE; }
+    if (p1 == ID_LISTE) { if (HIWORD(p2) == N_SELECT) { knoepfe(d); scpy(txt, "RDFDISK: Auswahl ", sizeof txt); zahl(txt + 17, s); DbgPrint(txt); } return TRUE; }
     if ((p1 == ID_P1 || p1 == ID_P2) && platte != (int)(p1 - ID_P1)) { platte = p1 - ID_P1; fuellen(d, 0); return TRUE; }
     if (s >= (WORD)nteil && (p1 == ID_NEU || p1 == ID_WEG || p1 == ID_AKTIV)) return TRUE;
     if (p1 == ID_NEU) {                           /* danach gleich den restlichen freien Platz waehlen */
@@ -188,7 +190,7 @@ static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
     if (p1 == ID_OK) {
         if (!fg_geaendert() || frage(d, 13, 0, MB_YESNO | MB_ASK) != ID_YES) return TRUE;
         DbgPrint("RDFDISK: schreiben");
-        mbr_sichern();
+        for (s = 0; s < 2; s++) if (fg_plattegeaendert(s)) mbr_sichern(s);
         if (fg_schreiben()) { fehler(d, 18); DialogEnd(d, ID_NO); return TRUE; }
         DbgPrint("RDFDISK: geschrieben");
         if (frage(d, 14, 0, MB_YESNO | MB_ASK) == ID_YES) neustart();   /* M14: DOS kennt die Partitionen erst danach */
@@ -203,6 +205,27 @@ static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
     return FALSE;
 }
 
+static void heim_suchen(void)                     /* Partition von RD2: gleicher Startsektor wie das Laufwerk, bei mehreren entscheidet der Buchstabe */
+{
+    static BYTE a[512], b[512]; static struct { DWORD s; WORD n; void FAR *p; } pk; union REGS r; struct SREGS s; WORD v, k; int i, gut = 0, g;
+    if (!heim) return;
+    for (v = 0; v < 3; v++) {                     /* INT 25h, mit Paket, FAT32 */
+        segread(&s); s.ds = FP_SEG((void FAR *)a); r.x.bx = FP_OFF((void FAR *)a); r.x.cx = 1; r.x.dx = 0; r.x.si = r.x.di = 0; r.x.ax = heim - 'A';
+        if (v) { pk.s = 0; pk.n = 1; pk.p = a; r.x.cx = 0xFFFF; r.x.bx = FP_OFF((void FAR *)&pk); s.ds = FP_SEG((void FAR *)&pk); }
+        if (v == 2) { r.x.ax = 0x7305; r.x.dx = heim - '@'; }
+        dInt(v == 2 ? 0x21 : 0x25, (union REGS FAR *)&r, (union REGS FAR *)&r, (struct SREGS FAR *)&s);
+        if (!r.x.cflag) break;
+    }
+    for (platte = 0; platte < nplatten; platte++) {
+        fg_platte(platte); nteil = fg_liste(teil);
+        for (i = 0; i < nteil; i++) if (teil[i].art == FG_PRI || teil[i].art == FG_LOG) {
+            g = teil[i].lw == heim;
+            if (v < 3 && !fg_sektor0(&teil[i], b)) { for (k = 0; k < 512 && a[k] == b[k]; k++) ; if (k == 512) g += 2; }
+            if (g > gut) { gut = g; heimp = platte; heims = teil[i].start; }
+        }
+    }
+    platte = 0;
+}
 static BOOL laeuft(const char *n)                 /* laeuft ein anderes Programm mit diesem Namen? */
 {
     TASKINFO ti; HTASK h, ich = TaskSelf(); WORD k;
@@ -225,6 +248,7 @@ short RDAPI RdMain(HINST i, LPCSTR cl, WORD show)
     if (fg_fehler) { zahl(a, (WORD)fg_fehler); frage(0, 17, a, MB_OK | MB_ERROR); ModFree(hm); return 1; }
     if (nplatten <= 0) { frage(0, 16, 0, MB_OK | MB_WARN); ModFree(hm); return 1; }
     if (nplatten > 2) nplatten = 2;
+    heim_suchen();
     DbgPrint("RDFDISK: bereit");
     e = DialogRun(inst, 10, 0, dproc, 0);
     ModFree(hm);

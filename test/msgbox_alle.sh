@@ -1,6 +1,7 @@
 #!/bin/bash
 # MsgBox MB_YESALLNOCANCEL (Ja fuer alle, 01.11.2026): Tab auf "Alle", Eingabe -> ID_ALLE (8)
-cd /app/conversations/6abeca1f8dde4e6407393f7a/retrodesk2
+cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/alle.img; SER=obj/alle_com1.txt; SOCK=/tmp/qmon_alle.sock
 printf '@echo off\nA:\\RD2\\RD2.EXE /NOMAUS /VGA A:\\RD2\\DLGTEST.EXE A\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_alle.txt
 bash tools/mkdisk.sh $IMG obj/ae_alle.txt >/dev/null || exit 1; rm -f $SER $SOCK; touch $SER

@@ -8,15 +8,10 @@
  *   RD2SETUP /AUTO    nur erkennen und speichern, ohne Rueckfrage (Tests, Stapeldateien)
  * Maus: heute nutzt RD2 den DOS-Treiber (INT 33h). Die Maus-Hardware wird trotzdem schon
  * erkannt und als MausHW= gespeichert, fuer den eigenen Treiber MAUS.DRV. */
-#include <stdio.h>
 #include <string.h>
-#include <stdlib.h>
 #include <dos.h>
 #include <conio.h>
-#include <direct.h>
-#include <process.h>
-#include <io.h>
-#include <fcntl.h>
+#include "SETLIB.H"
 #include "ORDNER.H"
 #include "INIRAM.H"
 
@@ -129,12 +124,12 @@ static int dsp_da(WORD b)                         /* DSP-Reset: 1 an b+6, kurz w
 }
 static void sb_erkennen(void)                     /* BLASTER=A220 I5 D1 ... oder Ports 220h..280h abfragen */
 {
-    const char *e = getenv("BLASTER"); WORD a = 0, irq = 5, dma = 1, b;
+    const char far *e = umgebung("BLASTER="); WORD a = 0, irq = 5, dma = 1, b;
     while (e && *e) {
         char c = (char)(*e & 0xDF); e++;
-        if (c == 'A') a = (WORD)strtoul(e, (char **)&e, 16);
-        else if (c == 'I') irq = (WORD)strtoul(e, (char **)&e, 10);
-        else if (c == 'D') dma = (WORD)strtoul(e, (char **)&e, 10);
+        if (c == 'A') a = zahl(&e, 16);
+        else if (c == 'I') irq = zahl(&e, 10);
+        else if (c == 'D') dma = zahl(&e, 10);
         else while (*e && *e != ' ') e++;
         while (*e == ' ') e++;
     }
@@ -363,7 +358,8 @@ static void erkennen(int i)                      /* -1 = alles */
 }
 
 /* ---- RD2.INI: Schluessel in [System] ersetzen oder anhaengen, Rest bleibt ------- */
-static char buf[6144], neu[6144];
+#define GR 16384                                  /* wie RD2.INI im Kern (PMAX); groessere Dateien nie anfassen */
+static char buf[GR + 1], neu[GR + 1];
 static int inst_grafisch;                         /* 1: RD2.INI in den Speicher statt auf die Diskette, der Kern startet dann INSTALL.EXE */
 static void maus_auswahl(void)                    /* gewaehlte Maus gilt fuer MausHW= und den RDMAUS-Schalter */
 {
@@ -375,14 +371,27 @@ static const char *d3zeile(void)                  /* PCI-Kennung nur, wenn die e
     if (d3_typ && p[P_3D].v == 0) sprintf(d3pci, "%04X:%04X", d3_v, d3_d); else d3pci[0] = 0;
     sprintf(d3z, "3DPCI=%s\r\n", d3pci); return d3z;
 }
+static void daneben(char *t, const char *d) { char *x; strcpy(t, d); x = strrchr(t, '.'); strcpy(x ? x : t + strlen(t), ".$$$"); }
+static int tausch(const char *t, const char *d)   /* fertige Datei t an die Stelle von d: das alte d geht erst danach weg */
+{
+    char a[80]; int da, at;
+    daneben(a, d); strcpy(a + strlen(a) - 1, "0");   /* .$$0 */
+    da = dosn(0x4300, d); at = da ? lr.x.cx : 0;
+    if (da) remove(a);
+    if ((at & 1) || (da && !umbenennen(d, a))) { remove(t); return 0; }   /* schreibgeschuetzt */
+    if (!umbenennen(t, d)) { if (da) umbenennen(a, d); remove(t); return 0; }
+    if (da) remove(a);
+    if (at & 6) { lr.x.ax = 0x4301; lr.x.cx = at; lr.x.dx = (unsigned)d; intdos(&lr, &lr); }
+    return 1;
+}
 static int sschreib(const char *d, size_t o)      /* neu[0..o) sicher schreiben: erst .$$$, dann umbenennen (Audit 24.11.) */
 {
-    char t[80]; FILE *f; size_t m; char *x;
-    strcpy(t, d); x = strrchr(t, '.'); strcpy(x ? x : t + strlen(t), ".$$$");
-    if ((f = fopen(t, "wb")) == NULL) return 0;
-    m = fwrite(neu, 1, o, f);
-    if (fclose(f) || m != o) { remove(t); return 0; }
-    remove(d); return rename(t, d) == 0;
+    char t[80]; int f, ok;
+    daneben(t, d);
+    if ((f = neue(t)) < 0) return 0;
+    ok = schreib(f, neu, o);
+    if (!zu(f) || !ok) { remove(t); return 0; }
+    return tausch(t, d);
 }
 static int uebergeben(const char *t, size_t o)   /* Text t dem Kern hinterlassen (INIRAM.H) */
 {
@@ -408,14 +417,14 @@ static int fortsetzen(void)                      /* RDFORMAT hat waehrend der In
 static size_t lesen(const char *d);
 static int ini_schreiben(const char *datei)
 {
-    size_t n, o = 0; char *z, *e; int insys = 0, sysda = 0; BYTE done[NP + 3]; WORD i;
+    size_t n, o = 0; char *z, *e; int insys = 0, sysda = 0, voll = 0; BYTE done[NP + 3]; WORD i;
     char zeile_[80];
     memset(done, 0, sizeof done);
     maus_auswahl();
     n = lesen(datei);
-    if (n == sizeof buf - 1) return -1;           /* zu gross oder Lesefehler: nicht kuerzen, nicht schreiben */
+    if (n >= GR) return -1;                       /* zu gross oder Lesefehler: nicht kuerzen, nicht schreiben */
     buf[n] = 0;
-    #define AUS(s) do { size_t l_ = strlen(s); if (o + l_ < sizeof neu) { memcpy(neu + o, s, l_); o += l_; } } while (0)
+    #define AUS(s) do { size_t l_ = strlen(s); if (o + l_ < GR) { memcpy(neu + o, s, l_); o += l_; } else voll = 1; } while (0)
     #define REST() do { for (i = 0; i < NP; i++) if (!done[i]) { sprintf(zeile_, "%s=%s\r\n", p[i].key, p[i].wert[p[i].v]); AUS(zeile_); done[i] = 1; } \
                         if (!done[NP]) { sprintf(zeile_, "MausHW=%s\r\n", mauswert); AUS(zeile_); done[NP] = 1; } \
                         if (!done[NP + 2]) { AUS(d3zeile()); done[NP + 2] = 1; } } while (0)
@@ -442,6 +451,7 @@ static int ini_schreiben(const char *datei)
     }
     if (insys) REST();
     if (!sysda) { if (o && neu[o - 1] != '\n') AUS("\r\n"); AUS("[System]\r\n"); REST(); }
+    if (voll) return -1;
     return inst_grafisch ? uebergeben(neu, o) : sschreib(datei, o);
 }
 static void ini_lesen(const char *datei)         /* vorhandene Werte uebernehmen */
@@ -460,13 +470,15 @@ static void ini_lesen(const char *datei)         /* vorhandene Werte uebernehmen
 /* ---- Installation -------------------------------------------------------------- */
 static int kopieren(const char *von, const char *nach)
 {
-    FILE *a, *b; size_t n; int ok = 1;
-    if ((a = fopen(von, "rb")) == NULL) return 0;
-    if ((b = fopen(nach, "wb")) == NULL) { fclose(a); return 0; }
-    while ((n = fread(buf, 1, sizeof buf, a)) > 0) if (fwrite(buf, 1, n, b) != n) { ok = 0; break; }
-    if (ferror(a)) ok = 0;                        /* Lesefehler: Sicherung ungueltig */
-    fclose(a); if (fclose(b)) ok = 0;
-    return ok;
+    int a, b, n, ok = 0; DWORD g, s = 0; char t[80];
+    if ((a = auf(von)) < 0) return 0;
+    g = ort(a, 0, 2); ort(a, 0, 0); daneben(t, nach);
+    if ((b = neue(t)) < 0) { zu(a); return 0; }
+    while ((n = lies(a, buf, GR)) > 0) if (!schreib(b, buf, n)) break; else s += n;
+    ok = !n && s == g;                            /* Laenge: ein Lesefehler sieht unter manchem DOS wie das Dateiende aus */
+    zu(a); if (!zu(b)) ok = 0;
+    if (!ok) { remove(t); return 0; }             /* die alte Fassung bleibt */
+    return tausch(t, nach);
 }
 static int eingabe(int x, int y, char *s, int max)
 {
@@ -486,15 +498,17 @@ static int gibts(const char *d) { unsigned a; return !_dos_getfileattr(d, &a) &&
  * samt CONFIG.SYS macht nur die grafische Installation. RD2 findet seine Dateien in beiden Faellen. */
 static BYTE flach;
 static char *zpfad(char *d, const char *ziel, const char *n) { sprintf(d, "%s%s%s", ziel, flach ? "" : od_n[od_nr(n)], n); return d; }
-static size_t lesen(const char *d)                /* ganze Datei nach buf, sizeof buf - 1 = zu gross */
+static size_t lesen(const char *d)                /* ganze Datei nach buf, GR = zu gross */
 {
-    FILE *f; size_t n = 0;
-    if ((f = fopen(d, "rb")) != NULL) { n = fread(buf, 1, sizeof buf - 1, f); if (ferror(f)) n = sizeof buf - 1; fclose(f); }
-    buf[n] = 0; return n;   /* Lesefehler wie zu gross: nichts zurueckschreiben */
+    int f, n = 0; size_t g = 0;
+    if ((f = auf(d)) >= 0) { g = ort(f, 0, 2) >= GR ? GR : (size_t)lr.x.ax; ort(f, 0, 0); n = lies(f, buf, GR); zu(f); if (n != (int)g) g = GR; }
+    else if (lr.x.ax != 2 && lr.x.ax != 3) g = GR;   /* da, aber nicht zu oeffnen */
+    n = (int)g; if (n == GR) n = 0;
+    buf[n] = 0; return g;   /* Lesefehler wie zu gross: nichts zurueckschreiben */
 }
 static int finden(const char *w, char *aus, char lw)   /* Programm mit vollem Pfad: direkt, im Wurzelverzeichnis, im PATH */
 {
-    static const char *ext[] = { "", ".COM", ".EXE" }; const char *pa = getenv("PATH"); char d[64]; int i, l, pf = strchr(w, '\\') || strchr(w, ':');
+    static const char *ext[] = { "", ".COM", ".EXE" }; const char far *pa = umgebung("PATH="); char d[64]; int i, l, pf = strchr(w, '\\') || strchr(w, ':');
     sprintf(d, "%c:", lw);
     for (;;) {
         for (i = 0; i < 3 && !(i && strchr(w, '.')) && strlen(d) + strlen(w) < 72; i++) {   /* aus[80] */
@@ -503,8 +517,8 @@ static int finden(const char *w, char *aus, char lw)   /* Programm mit vollem Pf
             if (gibts(aus)) { strupr(aus); return 1; }
         }
         if (pf || !pa || !*pa) return 0;
-        l = (int)strcspn(pa, ";"); if (l > 60) l = 60;
-        memcpy(d, pa, l); d[l] = 0; if (l && d[l - 1] == '\\') d[l - 1] = 0;
+        for (l = 0; l < 60 && pa[l] && pa[l] != ';'; l++) d[l] = pa[l];
+        d[l] = 0; if (l && d[l - 1] == '\\') d[l - 1] = 0;
         pa += l; if (*pa) pa++;
     }
 }
@@ -515,17 +529,28 @@ static const char *nicht[] = { "REM", "ECHO", "SET", "PATH", "PROMPT", "CLS", "G
 /* G21: RD2.EXE als Shell (SHELL= in CONFIG.SYS). Ohne CONFIG.SYS und AUTOEXEC.BAT (neues System) ohne Rueckfrage,
    sonst Sicherung CONFIG.RDA und Rueckfrage je Programmzeile der AUTOEXEC.BAT (wird als INSTALL= uebernommen).
    Rueckgabe: 1 geaendert (Sicherung CONFIG.RDA), 3 neu angelegt, 2 schon eingetragen, 0 Fehler, -1 Datei zu gross, -2 abgelehnt */
+static int drin(const char *s)                    /* steht s in neu (Grossbuchstaben), nicht nur hinter REM? */
+{
+    const char *q, *a;
+    for (q = neu; (q = strstr(q, s)) != 0; q++) {
+        for (a = q; a > neu && a[-1] != '\n'; a--) ;
+        while (*a == ' ' || *a == '\t') a++;
+        if (strncmp(a, "REM", 3) && *a != ';') return 1;
+    }
+    return 0;
+}
 static int shell_eintragen(const char *ziel, int y, int *verloren)
 {
     char cs[16], z[160], w[64], pf[80]; size_t n, o = 0, m; char *a, *e, *q; int alt, i, mausda = 0, kbda;
-    sprintf(cs, "%c:\\CONFIG.SYS", ziel[0]); sprintf(z, "%c:\\AUTOEXEC.BAT", ziel[0]);
+    strcpy(cs, "C:\\CONFIG.SYS"); strcpy(z, "C:\\AUTOEXEC.BAT");   /* gestartet wird immer von C:, auch wenn RD2 auf D: liegt */
     alt = gibts(cs) || gibts(z); *verloren = 0;
-    n = lesen(cs); if (n == sizeof buf - 1) return -1;
+    n = lesen(cs); if (n >= GR) return -1;
     strcpy(neu, buf); strupr(neu); kbda = strstr(neu, "KEYB") != 0; sprintf(z, "%sRD2.EXE", ziel);   /* Tastaturtreiber schon in CONFIG.SYS */
-    if (strstr(neu, z)) return 2;
+    if (drin(z)) return 2;
     if (alt && !janein(y, "RD2 als Shell in CONFIG.SYS eintragen (J/N)?")) return -2;
-    if (gibts(cs)) { sprintf(z, "%c:\\CONFIG.RDA", ziel[0]); if (!kopieren(cs, z) || lesen(cs) == sizeof buf - 1) return 0; }   /* Sicherung immer */
-    #define NEU(t) do { m = strlen(t); if (o + m >= sizeof neu) return -1; memcpy(neu + o, t, m); o += m; } while (0)
+    if (gibts(cs)) { strcpy(z, "C:\\CONFIG.RDA");
+        if (!(gibts(z) && strstr(neu, "RD2.EXE")) && (!kopieren(cs, z) || lesen(cs) >= GR)) return 0; }   /* Sicherung, aber nie die urspruengliche durch eine schon von RD2 geaenderte ersetzen */
+    #define NEU(t) do { m = strlen(t); if (o + m >= GR) return -1; memcpy(neu + o, t, m); o += m; } while (0)
     for (a = buf; *a; a = e) {                    /* alte SHELL=-Zeile bleibt als REM stehen */
         char c;
         for (e = a; *e && *e != '\n'; e++) ;
@@ -537,7 +562,7 @@ static int shell_eintragen(const char *ziel, int y, int *verloren)
     if (o && neu[o - 1] != '\n') NEU("\r\n");
     sprintf(z, "SHELL=%sRD2.EXE /P %sSHELL.EXE\r\n", ziel, ziel); NEU(z);   /* Startprogramm: ohne es meldet RD nur den Aufruf */
     if (alt) {                                    /* Programme aus AUTOEXEC.BAT uebernehmen? */
-        sprintf(z, "%c:\\AUTOEXEC.BAT", ziel[0]); n = lesen(z);
+        n = lesen("C:\\AUTOEXEC.BAT"); if (n >= GR) return -1;
         for (a = buf; *a; a = e) {
             for (e = a; *e && *e != '\n'; e++) ;
             q = a; if (*e) *e++ = 0;
@@ -553,7 +578,7 @@ static int shell_eintragen(const char *ziel, int y, int *verloren)
             for (i = 0; nicht[i] && stricmp(w, nicht[i]); i++) ;
             if (nicht[i]) { if (i == 3 || i == 2) *verloren = 1; continue; }   /* SET/PATH gelten ohne COMMAND.COM nicht */
             if (strstr(w, "RD2.EXE") || strstr(w, "RD.EXE") || strstr(w, "RD2SETUP")) continue;
-            if (!finden(w, pf, ziel[0])) continue;
+            if (!finden(w, pf, 'C')) continue;
             sprintf(z, "Uebernehmen (J/N)? %.58s", q);
             if (!janein(y, z)) continue;
             if (strstr(pf, "MOUSE")) mausda = 1;
@@ -589,7 +614,7 @@ static int ordner(const char *ziel)               /* G22: Ebene fuer Ebene anleg
     for (i = 3; ziel[i]; i++) if (ziel[i] == '\\') { memcpy(d, ziel, i); d[i] = 0; mkdir(d); }
     if (_dos_getfileattr(d, &a) || !(a & _A_SUBDIR)) return 0;
     sprintf(d, "%sRDUSER.MOD", ziel); flach = (BYTE)gibts(d);
-    sprintf(d, "%c:\\CONFIG.SYS", ziel[0]); lesen(d); strupr(buf);   /* nennt sie noch Startdateien am alten Platz: auch flach (abgebrochenes Update, RD2 von Hand geloescht) */
+    lesen("C:\\CONFIG.SYS"); strupr(buf);   /* nennt sie noch Startdateien am alten Platz: auch flach (abgebrochenes Update, RD2 von Hand geloescht) */
     for (i = 0; i < 3; i++) { sprintf(d, "%s%s", ziel, sf[i]); if (strstr(buf, d)) flach = 1; }
     for (i = 1; i < 5 && !flach; i++) { sprintf(d, "%s%s", ziel, od_n[i]); d[strlen(d) - 1] = 0; mkdir(d); }
     return 1;
@@ -610,17 +635,14 @@ static int hatsys(char lw)                        /* Platte hat schon ein System
 }
 static int startfaehig(char lw, int y, const char *k)   /* Variante A: leere Platte mit FreeDOS SYS startfaehig machen */
 {                                                 /* k: Zielordner mit KERNEL.SYS (von Diskette 1) und RDSYS.EXE (Diskette 3) */
-    char p[80], d[4]; int h, alt, e;
+    char p[80], z[80]; int e;
     if (hatsys(lw)) return 0;
     sprintf(p, "%sKERNEL.SYS", k);
     if (!gibts(p)) return 0;                      /* Diskette mit eigenem DOS (SYS A:): kein FreeDOS-Kern da */
     zpfad(p, k, "RDSYS.EXE"); if (!gibts(p)) return 0;
     if (!janein(y, "Festplatte startfaehig machen (FreeDOS-Kern) (J/N)?")) { zeile(y, "Festplatte nicht startfaehig gemacht."); return 0; }
     zeile(y, "Uebertrage FreeDOS-Kern ...");
-    d[0] = lw; d[1] = ':'; d[2] = 0;
-    fflush(stdout); alt = dup(1); h = open("NUL", O_WRONLY); if (h >= 0) { dup2(h, 1); close(h); }   /* SYS-Ausgaben nicht auf den Schirm */
-    e = spawnl(P_WAIT, p, "RDSYS", k, d, "/UPDATE", NULL);
-    if (alt >= 0) { dup2(alt, 1); close(alt); }
+    sprintf(z, " %s %c: /UPDATE", k, lw); e = starte(p, z);
     zeile(y, e == 0 ? "Festplatte ist startfaehig (FreeDOS-Kern)." : "FEHLER: Festplatte nicht startfaehig (SYS).");
     return e == 0 ? 1 : -1;
 }
@@ -631,12 +653,12 @@ static int zu_neu(const char *p)
     struct { char k[4]; unsigned long off; } t; struct { unsigned typ, nr, sp, fl; unsigned long off, len; } d;
     unsigned h[19], i;   /* RD2-Block: "RD2!", api, flags, stack, kb, name[16], ver, nexp, nres (h[16]), oexp, ores (h[18]) */ unsigned char b[3]; int f, r = 0;
     if (cpu < 5 && strstr(p, "CWSDPMI")) return 1;    /* DPMI-Host fuer DJGPP-Programme (PLAN_32BIT Schritt 3) erst ab 386 */
-    if ((f = open(p, O_RDONLY | O_BINARY)) < 0) return 0;
-    if (lseek(f, -16L, SEEK_END) >= 0 && read(f, &t, 8) == 8 && !_fmemcmp(t.k, "RD2!", 4) &&
-        lseek(f, (long)t.off, SEEK_SET) >= 0 && read(f, h, 38) == 38 && lseek(f, (long)(t.off + h[18]), SEEK_SET) >= 0)
-        for (i = 0; i < h[16] && read(f, &d, 16) == 16; i++)
-            if (d.typ == 10 && d.nr == 1) { if (lseek(f, (long)(t.off + d.off), SEEK_SET) >= 0 && read(f, b, 3) == 3 && b[2] > cpu) r = 1; break; }
-    close(f);
+    if ((f = auf(p)) < 0) return 0;
+    if (ort(f, -16L, 2) != 0xFFFFFFFFUL && lies(f, &t, 8) == 8 && !memcmp(t.k, "RD2!", 4) &&
+        (ort(f, t.off, 0), lies(f, h, 38)) == 38)
+        for (ort(f, t.off + h[18], 0), i = 0; i < h[16] && lies(f, &d, 16) == 16; i++)
+            if (d.typ == 10 && d.nr == 1) { ort(f, t.off + d.off, 0); if (lies(f, b, 3) == 3 && b[2] > cpu) r = 1; break; }
+    zu(f);
     return r;
 }
 static void alle(const char *ziel, int y, int *k, int *fehl)       /* alle RD2-Dateien aus quelle nach ziel */
@@ -655,6 +677,12 @@ static void alle(const char *ziel, int y, int *k, int *fehl)       /* alle RD2-D
         } while (!_dos_findnext(&ft));
     }
 }
+static int nochmal(int y, int fehl)               /* Kopierfehler melden, 1 = wiederholen */
+{
+    char z[80];
+    sprintf(z, "FEHLER: %d Dateien nicht kopiert. Enter = noch einmal, Esc = weiter", fehl); zeile(y, z);
+    return (taste() & 0xFF) != 27;
+}
 static void treiber(const char *ziel, int y, int gr);
 static void weitere(const char *ziel, int y)      /* SPEC 12: Disketten 2 (Programme), 3 (Netz), Treiber, ab 386 auch RD2 32 (Reihenfolge 22.12.2026) */
 {
@@ -672,8 +700,10 @@ static void weitere(const char *ziel, int y)      /* SPEC 12: Disketten 2 (Progr
             if (((t = taste()) & 0xFF) == 27) break;
         }
         if (!gibts(p)) continue;
-        k = fehl = 0; alle(ziel, y, &k, &fehl);
-        sprintf(z, "Diskette %s: %d Dateien kopiert%s.", nm[gr][d], k, fehl ? ", FEHLER" : ""); zeile(y, z);
+        do {
+            k = fehl = 0; alle(ziel, y, &k, &fehl);
+            if (!fehl) { sprintf(z, "Diskette %s: %d Dateien kopiert.", nm[gr][d], k); zeile(y, z); }
+        } while (fehl && nochmal(y, fehl));
     }
 }
 static void tpfad(char *v, const char *n)        /* Treiber: quelle\TREIBER\ (Festplattenordner), sonst X:\TREIBER\ (docs/HARDWARE.md) */
@@ -708,25 +738,25 @@ static void installieren(void)
     if (ziel[strlen(ziel) - 1] != '\\') strcat(ziel, "\\");
     if (!stricmp(ziel, quelle)) { zeile(y + 1, "Ziel ist das Quellverzeichnis."); return; }
     if (strlen(ziel) < 4 || !ordner(ziel)) { zeile(y + 1, "Zielordner kann nicht angelegt werden."); return; }
-    alle(ziel, y + 1, &k, &fehl);
+    do { k = fehl = 0; alle(ziel, y + 1, &k, &fehl); } while (fehl && nochmal(y + 1, fehl));
     sprintf(nach, "%sRD2.INI", ziel);
     if ((i = ini_schreiben(nach)) != 1) fehl++;
-    sprintf(z, "%d Dateien kopiert%s.", k, i < 0 ? ", RD2.INI ueber 6 KB: nicht geaendert" : fehl ? ", FEHLER" : "");
+    sprintf(z, "%d Dateien kopiert%s.", k, i < 0 ? ", RD2.INI nicht lesbar oder ueber 16 KB: nicht geaendert" : fehl ? ", FEHLER" : "");
     zeile(y + 1, z);
-    i = shell_eintragen(ziel, y + 2, &k);
-    zeile(y + 2, i == 2 ? "CONFIG.SYS: RD2 ist schon die Shell." : i == -2 ? "CONFIG.SYS bleibt unveraendert."
-               : i == -1 ? "CONFIG.SYS ueber 6 KB: nicht geaendert." : !i ? "CONFIG.SYS: FEHLER"
+    i = fehl ? -3 : shell_eintragen(ziel, y + 2, &k);   /* unvollstaendig: der Rechner muss mit der alten CONFIG.SYS starten koennen */
+    zeile(y + 2, i == -3 ? "CONFIG.SYS bleibt unveraendert, weil Dateien fehlen. Bitte noch einmal installieren." : i == 2 ? "CONFIG.SYS: RD2 ist schon die Shell." : i == -2 ? "CONFIG.SYS bleibt unveraendert."
+               : i == -1 ? "CONFIG.SYS nicht lesbar oder ueber 16 KB: nicht geaendert." : !i ? "CONFIG.SYS: FEHLER"
                : i == 1 ? "CONFIG.SYS: RD2 ist die Shell, alte Fassung: CONFIG.RDA." : "CONFIG.SYS angelegt, RD2 ist die Shell.");
     if (i == 1 && k) zeile(y + 3, "Hinweis: SET und PATH der AUTOEXEC.BAT gelten mit RD2 als Shell nicht.");
     sprintf(z, "%sKERNEL.SYS", ziel);            /* FreeDOS-Kern von Diskette 1 mitnehmen, RDSYS kommt mit Diskette 3 */
-    if ((ziel[0] & 0xDF) == 'C' && i != -2 && !hatsys('C')) {   /* 386-Medien: FAT16-Kern in RD2\K16, Startkern FAT32 nur fuer FAT32 (PLAN_FS 5) */
+    if ((ziel[0] & 0xDF) == 'C' && i != -2 && i != -3 && !hatsys('C')) {   /* 386-Medien: FAT16-Kern in RD2\K16, Startkern FAT32 nur fuer FAT32 (PLAN_FS 5) */
         sprintf(nach, "%c:\\RD2\\K16\\KERNEL.SYS", quelle[0]); if (!gibts(nach) || fat32c()) sprintf(nach, "%c:\\KERNEL.SYS", quelle[0]);
         if (!gibts(nach) || !kopieren(nach, z)) z[0] = 0; } else z[0] = 0;
     weitere(ziel, y + 5);
     if (z[0]) { startfaehig('C', y + 4, ziel); remove(z); }   /* G24: nur C: startet (aktive Partition der 1. Platte) */
     sprintf(nach, "%sRD2.INI", ziel);
     zpfad(z, ziel, "PAPIERK.EXE");           /* Papierkorb-Symbol auf den Schreibtisch (nur neue PROGRAMM.LST) */
-    if (gibts(z)) { FILE *f; sprintf(z, "%sPROGRAMM.LST", ziel); if (!gibts(z) && (f = fopen(z, "w")) != NULL) { fwrite(buf, 1, sprintf(buf, "[Papierk]\nDatei=%s\nSchreibtisch=1\n", zpfad(nach, ziel, "PAPIERK.EXE")), f); zpfad(z, ziel, "OPTIONEN.EXE"); if (gibts(z)) fwrite(buf, 1, sprintf(buf, "[Optionen]\nDatei=%s\nSchreibtisch=1\n", z), f); fclose(f); } }
+    if (gibts(z)) { int f; sprintf(z, "%sPROGRAMM.LST", ziel); if (!gibts(z) && (f = neue(z)) >= 0) { i = sprintf(buf, "[Papierk]\r\nDatei=%s\r\nSchreibtisch=1\r\n", zpfad(nach, ziel, "PAPIERK.EXE")); zpfad(z, ziel, "OPTIONEN.EXE"); if (gibts(z)) i += sprintf(buf + i, "[Optionen]\r\nDatei=%s\r\nSchreibtisch=1\r\n", z); schreib(f, buf, i); zu(f); } }
     sprintf(ini, "%sRD2.INI", ziel);
 }
 
@@ -759,11 +789,13 @@ static void zeigen(int sel, int erst)
     sprintf(z, " Einstellungen: %s", ini); zeile(17, z);
 }
 
-int main(int argc, char **argv)
+int haupt(void)                                   /* aus SETASM.ASM; hiesse es main, zoege der Compiler den Startcode der Bibliothek nach */
 {
-    int i, sel = 0, erst = 0, aut = 0, geaendert = 0; WORD k; char *s;
-    for (i = 1; i < argc; i++) { if (!stricmp(argv[i], "/ERST")) erst = 1; if (!stricmp(argv[i], "/ERSTW")) erst = 2; if (!stricmp(argv[i], "/AUTO")) aut = 1; }
-    strcpy(quelle, argv[0]); s = strrchr(quelle, '\\'); if (s) s[1] = 0; else quelle[0] = 0;
+    int i, sel = 0, erst = 0, aut = 0, geaendert = 0; WORD k; char *s; const char far *q = umgebung(0);
+    { char t[128]; _fmemcpy(t, MK_FP(_psp, 0x81), 127); t[*(BYTE far *)MK_FP(_psp, 0x80) & 127] = 0; strupr(t);
+      if (strstr(t, "/ERSTW")) erst = 2; else if (strstr(t, "/ERST")) erst = 1; if (strstr(t, "/AUTO")) aut = 1; }
+    for (i = 0; q && i < 79 && (quelle[i] = q[i]) != 0; i++) ;
+    s = strrchr(quelle, '\\'); if (s) s[1] = 0; else quelle[0] = 0;
     sprintf(ini, "%sRD2.INI", quelle);
     { char v[80]; sprintf(v, "%sVGA16.DRV", quelle); quelle_vga16 = (WORD)(_dos_findfirst(v, _A_NORMAL, (struct find_t *)buf) == 0);
       if (!quelle_vga16) { sprintf(v, "%sTREIBER\\VGA16.DRV", quelle); quelle_vga16 = (WORD)gibts(v); } }   /* gegliedert */
@@ -773,11 +805,12 @@ int main(int argc, char **argv)
     erkennen(-1);
     ini_lesen(ini);
     if (aut) {
-        i = ini_schreiben(ini);
-        printf("RD2SETUP: %s, Grafik=%s Profil=%s Maus=%s (%s) Sound=%s SB=%s XMS=%s Netz=%s -> %s %s\n", cpuname[cpu & 7],
+        k = ini_schreiben(ini) == 1;
+        i = sprintf(buf, "RD2SETUP: %s, Grafik=%s Profil=%s Maus=%s (%s) Sound=%s SB=%s XMS=%s Netz=%s -> %s %s\r\n", cpuname[cpu & 7],
                p[0].wert[p[0].v], p[1].wert[p[1].v], p[2].wert[p[2].v], mauswert, p[P_KLANG].wert[p[P_KLANG].v], p[P_SB].wert[p[P_SB].v], p[P_XMS].wert[p[P_XMS].v], p[P_NETZ].wert[p[P_NETZ].v],
-               ini, i ? "gespeichert" : "FEHLER");
-        return i ? 0 : 1;
+               ini, k ? "gespeichert" : "FEHLER: nicht gespeichert (Lesefehler, voll oder ueber 16 KB)");
+        schreib(1, buf, i);
+        return k ? 0 : 1;
     }
     cls();
     for (;;) {
@@ -789,14 +822,15 @@ int main(int argc, char **argv)
         else if (k == T_LINKS || k == T_BS) { p[sel].v = (BYTE)((p[sel].v + p[sel].n - 1) % p[sel].n); geaendert = 1; }
         else if ((k & 0xFF) == 'e' || (k & 0xFF) == 'E') { zeile(18, " erkenne ..."); erkennen(sel); zeile(18, ""); geaendert = 1; }
         else if ((k & 0xFF) == 'a' || (k & 0xFF) == 'A') { zeile(18, " erkenne alles ..."); erkennen(-1); zeile(18, ""); geaendert = 1; }
-        else if ((k & 0xFF) == 's' || (k & 0xFF) == 'S') { char g[90]; sprintf(g, ini_schreiben(ini) ? " Gespeichert in %s." : " FEHLER beim Speichern in %s.", ini); zeile(18, g); geaendert = 0; }
+        else if ((k & 0xFF) == 's' || (k & 0xFF) == 'S') { char g[90]; sprintf(g, (i = ini_schreiben(ini)) == 1 ? " Gespeichert in %s." : " FEHLER beim Speichern in %s.", ini); zeile(18, g); if (i == 1) geaendert = 0; }
         else if (((k & 0xFF) == 'i' || (k & 0xFF) == 'I') && erst && inst_da()) {   /* grafisch in RD2 (auch aus einem Festplattenordner, z. B. per FTP geladen) */
             inst_grafisch = 1;
-            ini_schreiben(ini); cls(); return 3;  /* der Kern startet die Shell mit /I; ohne Speicherblock: Einrichtung beim ersten Start von der Platte */
+            if (ini_schreiben(ini) < 0) { inst_grafisch = 0; zeile(18, " RD2.INI ist zu gross oder nicht lesbar."); continue; }
+            cls(); return 3;  /* der Kern startet die Shell mit /I; ohne Speicherblock: Einrichtung beim ersten Start von der Platte */
         }
         else if ((k & 0xFF) == 't' || (k & 0xFF) == 'T' || (k & 0xFF) == 'i' || (k & 0xFF) == 'I') { for (i = 18; i < 25; i++) zeile(i, ""); installieren(); }   /* Notweg: Text; auch I, wenn RD2SETUP von Hand unter DOS laeuft */
         else if (k == T_ESC) {
-            if (geaendert || erst) { zeile(18, " Auf Diskette speichern (J/N)?"); k = taste() & 0xFF; if (k == 'j' || k == 'J') ini_schreiben(ini); }
+            if (geaendert || erst) { zeile(18, " Auf Diskette speichern (J/N)?"); k = taste() & 0xFF; if ((k == 'j' || k == 'J') && ini_schreiben(ini) != 1) { zeile(18, " FEHLER: nicht gespeichert. Esc = trotzdem beenden"); if (taste() != T_ESC) continue; } }
             break;
         }
     }

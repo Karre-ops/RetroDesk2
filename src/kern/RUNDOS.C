@@ -90,7 +90,7 @@ WORD k_dosshell(void)
 static void tpleer(void) { *(WORD __far *)MK_FP(0x40, 0x1A) = *(WORD __far *)MK_FP(0x40, 0x1C); }   /* Tastaturpuffer leer */
 WORD RDK RunDos(LPCSTR prog, LPCSTR cmd, WORD flags)
 {
-    STUB __far *s; WORD seg, n, top, r = 0, neu = 0, a[2], psp, i, nj; BYTE __far *jft; static BYTE jsich[20]; static char bt[128];
+    STUB __far *s; WORD seg, n, top, r = 0, neu = 0, a[2], psp, i, nj; BYTE __far *jft; static BYTE jsich[35]; static char bt[128];
     profile_flush();
     for (n = 0; prog[n]; n++) ;                   /* .BAT (und alles fuer COMMAND): ueber COMMAND.COM /C (PLAN_DOS 2) */
     if (n > 4 && prog[n - 4] == '.' && (prog[n - 3] | 0x20) == 'b' && (prog[n - 2] | 0x20) == 'a' && (prog[n - 1] | 0x20) == 't') {
@@ -122,7 +122,7 @@ rein:
     k_pausen(0);                                  /* Klang still, Netz gibt den Paketreiber frei */
     if (k_gdipause) k_gdipause(0);
     jft = *(BYTE __far * __far *)MK_FP(psp, 0x34); nj = *(WORD __far *)MK_FP(psp, 0x32);   /* offene RD2-Dateien nicht vererben (FILES=) */
-    if (nj > 25) nj = 25;
+    if (nj > 40) nj = 40;                         /* file_api holt 40 Plaetze */
     for (i = 5; i < nj; i++) { jsich[i - 5] = jft[i]; jft[i] = 0xFF; }
     tpleer();
     rd_timer_off();

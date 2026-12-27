@@ -4,6 +4,7 @@
 #   1 Schreibtisch mit Laufwerk A:   2 Ordner A:\   3 Ordner A:\RD2\ (Symbole, Rollbalken)
 #   4 Menue "RD" (Alt+Leertaste)     5 Info          6 Rueckfrage Beenden
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/desk.img; SER=obj/desk_com1.txt; SOCK=/tmp/qmon_desk.sock
 cat > obj/ae_desk.txt <<'AE'
 @echo off
@@ -34,15 +35,19 @@ for n in 1 2; do
 done
 wait $QP
 tr -d '\r' < $SER | grep -E "SHELL|RD2: (Speicher|SPEICHER|alle|Fehler|Modul)"
-# desk5 (Info): CPU mit Takt und freier Speicher wechseln, dort die Referenz einsetzen
-python3 -c "
-from PIL import Image
-import os
-for k, z in (('cga', ((85, 101), (133, 165))), ('vga', ((126, 141), (174, 205)))):
-    p = 'obj/desk5_%s.ppm' % k; r = 'test/ref/desk5_%s.png' % k
-    if os.path.exists(p) and os.path.exists(r):
-        a = Image.open(p).convert('RGB'); b = Image.open(r).convert('RGB')
-        for y0, y1 in z: a.paste(b.crop((304, y0, 548, y1)), (304, y0))
-        a.save(p)"
-[ -f test/ref/desk1_cga.png ] && for k in cga vga; do for b in 1 2 3 4 5 6; do python3 test/bildvergleich.py obj/desk${b}_$k.ppm test/ref/desk${b}_$k.png; done; done
-exit 0
+# desk5 (Info): CPU mit Takt und Speicher wechseln mit Rechner, Bau und Kern: im Bild ausgeblendet, dafuer gelesen und auf Sinn geprueft
+python3 - <<'PY'
+import os, re, sys
+sys.path.insert(0, 'test')
+from bildtext import lies
+def kb(t):
+    m = re.fullmatch(r'\s*(\d+) (KB|MB)', t); return int(m[1]) * (1024 if m[2] == 'MB' else 1) if m else -1
+for k, h, y0 in (('cga', 8, 43), ('vga', 16, 125)):
+    p = 'obj/desk5_%s.ppm' % k
+    if not os.path.exists(p): print('FEHLER kein Bild ' + p); continue
+    cpu, fpu, ges, frei, unten = [lies(p, 308, y0 + i * h, 28) for i in range(5)]
+    g, f, u = kb(ges), kb(frei), kb(unten); t = '%s: CPU "%s", RAM %s, frei %s, unter 640 KB %s' % (k, cpu, ges.strip(), frei.strip(), unten.strip())
+    print(('ok     ' if re.fullmatch(r'[A-Z0-9][A-Za-z0-9 +/-]*, ca\. [1-9]\d* MHz', cpu) and 0 < u <= f <= g and u <= 640 else 'FEHLER ') + t)
+PY
+export BV_MASKE="desk5_vga:304,125,548,141;desk5_vga:304,157,548,205;desk5_cga:304,86,548,101;desk5_cga:304,118,548,165"
+for k in cga vga; do for b in 1 2 3 4 5 6; do python3 test/bildvergleich.py obj/desk${b}_$k.ppm test/ref/desk${b}_$k.png; done; done

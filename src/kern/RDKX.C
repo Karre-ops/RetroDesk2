@@ -16,6 +16,21 @@
 typedef struct { WORD typ, nr, lang, flags; DWORD off, len; } RESDIR;
 #pragma pack(pop)
 
+extern FARPROC FAR *_rd2api;
+/* Vorrat, der das Verwerfen dieses Moduls ueberlebt: Block gehoert RD2 (MEM_SYSTEM), Zeiger steht im Kern (RDENDE.kx).
+   Eintraege gelten, solange der Zaehler der Task (RDENDE.zahl) stimmt; endet sie, zaehlt der Kern ihn hoch. */
+typedef struct {
+    struct { BYTE FAR *p; WORD z, von, vz; } sc[RD_TASKS];   /* Texte je Programm; 0 = Systemtexte. von: wem der Block gehoert */
+    struct { HINST i; WORD id, cga, z; HBMP w, s; } ic[8];   /* Symbole */
+    WORD icn;
+} VORRAT;
+#define ENDE ((RDENDE FAR *)_rd2api[RDO_TASKENDE])
+static VORRAT FAR *vorrat(void)
+{
+    HMEM h;
+    if (!ENDE->kx && (h = MemAlloc(sizeof(VORRAT), MEM_MOVABLE | MEM_ZEROINIT)) != 0) { MemRealloc(h, 0, MEM_SYSTEM); ENDE->kx = MemLock(h); }
+    return (VORRAT FAR *)ENDE->kx;
+}
 static WORD lang;                                 /* 0 = noch nicht gelesen */
 static char pfad[80];
 static char sbuf[128];                            /* StrGet ohne Tabelle */
@@ -154,23 +169,12 @@ static short hopen(const char *name)
     return FileOpen(pfad, FO_READ | FO_DENYNONE);
 }
 /* ---- Texte --------------------------------------------------------------------- */
-/* Zwischenspeicher je Programm: Block = WORD inst, WORD blk-low, dann die Tabelle
-   (WORD anzahl, je Text WORD id, WORD offset ab Tabellenanfang, Texte mit 0). */
-#define NSC 6
-static struct { HINST i; HMEM h; BYTE FAR *p; } sc[NSC];
+/* Zwischenspeicher je Programm: WORD anzahl, je Text WORD id, WORD offset ab Tabellenanfang, Texte mit 0 */
 static BYTE FAR *stab(HINST i)
 {
-    WORD k, frei = NSC, len, tag; DWORD pos, blk; short f; HMEM h; BYTE FAR *p;
-    blk = i ? InstRes(i, 0, 0) : 0;
-    tag = i ? (WORD)blk ^ i : 0x4C4E;            /* nie 0: freigegebener Speicher sieht sonst gueltig aus */
-    for (k = 0; k < NSC; k++) {
-        if (sc[k].h && sc[k].i == i) {
-            if (((WORD FAR *)sc[k].p)[0] == i && ((WORD FAR *)sc[k].p)[1] == tag) return sc[k].p + 4;
-            sc[k].h = 0;                           /* Programm beendet, Block gehoert nicht mehr uns */
-        }
-        if (!sc[k].h && frei == NSC) frei = k;
-    }
-    if (frei == NSC) { frei = 0; MemFree(sc[0].h); sc[0].h = 0; }
+    WORD len, k = i ? TaskSelf() : 0; DWORD pos; short f; HMEM h; BYTE FAR *p; VORRAT FAR *v; WORD FAR *z = ENDE->zahl;
+    if (i >= RD_TASKS || (v = vorrat()) == 0) return 0;
+    if ((p = v->sc[i].p) != 0 && (!i || (v->sc[i].z == z[i] && v->sc[i].vz == z[v->sc[i].von]))) return p;
     if (i) {
         if ((f = rfind(i, RT_STRING, 1, &pos, &len)) < 0) return 0;
     } else {                                      /* Systemtexte: <home>\DE.LNG */
@@ -180,11 +184,11 @@ static BYTE FAR *stab(HINST i)
         if (pos < 6 || pos > 0xFFF0UL || (FileSeek(f, 0, 0), FileRead(f, kopf, 6)) != 6 || kopf[0] != 'R' || kopf[3] != '1') { FileClose(f); return 0; }
         len = (WORD)pos - 6; pos = 6;
     }
-    if (!(h = rload(f, pos, len, 4, 0))) return 0;   /* gehoert dem Programm: endet es, ist der Block weg */
+    if (!(h = rload(f, pos, len, 0, 0))) return 0;   /* gehoert dem Programm: endet es, ist der Block weg */
     p = (BYTE FAR *)MemLock(h);                   /* bleibt gesperrt: StrGet-Zeiger gelten weiter */
-    ((WORD FAR *)p)[0] = i; ((WORD FAR *)p)[1] = tag;
-    sc[frei].i = i; sc[frei].h = h; sc[frei].p = p;
-    return p + 4;
+    if (!i) MemRealloc(h, 0, MEM_SYSTEM);         /* Systemtexte fuer alle */
+    v->sc[i].p = p; v->sc[i].z = z[i]; v->sc[i].von = k; v->sc[i].vz = z[k];
+    return p;
 }
 static LPCSTR sfind(HINST i, WORD id)
 {
@@ -317,7 +321,6 @@ static HBMP RDEXPORT x_BmpLoadFile(LPCSTR name)
 }
 /* Symbole bleiben nach dem ersten Zeichnen geladen (8 Stueck, danach das aelteste weg). CGA-Fassung,
    wenn der Schirm hoechstens 200 Zeilen hat. */
-static struct { HINST i; WORD id, cga; HBMP w, s; } ic[8]; static WORD icn;
 /* Symbolsaetze im RD2-Verzeichnis: char name[8] (Programmdatei ohne Endung), WORD nr, WORD laenge, RDB1.
    FARBSYM.DAT: farbige Symbole der mitgelieferten Programme, nur bei buntem Schirm.
    APPS2SYM.DAT (Softwareverwaltung RD2AVERW, 08.12.2026): Symbole installierter Anwendungen, gilt auf jedem Schirm. */
@@ -358,35 +361,45 @@ static WORD symhol(HINST i, WORD id, WORD bpp, WORD cga, HBMP FAR *a, HBMP FAR *
 static WORD xkey, neg[8], negn;                   /* xkey: Pruefsumme des Pfads (Ablage), neg: ohne Symbol */
 static WORD RDEXPORT x_IconDraw(HDC dc, short x, short y, HINST i, WORD id)
 {
-    WORD k, cga = GetCaps(dc, CAPS_TEXTH) < 10, bpp = GetCaps(dc, CAPS_BPP);   /* TEXTH: gilt auch in einer Bitmap */ HDC s; COLOR alt; WORD FAR *bh, bw, bhh, fb;   /* fb: Bit pro Punkt des Bildes */
+    VORRAT FAR *v = vorrat(); WORD k, z = i < RD_TASKS ? ENDE->zahl[i] : 0, r = 0, cga = GetCaps(dc, CAPS_TEXTH) < 10, bpp = GetCaps(dc, CAPS_BPP);   /* TEXTH: gilt auch in einer Bitmap */ HDC s; COLOR alt; WORD FAR *bh, bw, bhh, fb;   /* fb: Bit pro Punkt des Bildes */
     WORD key = i == XFILE ? id ^ xkey : id;
+    HBMP w, m; BYTE FAR *l;
+    if (!v) return 0;
     for (k = 0; k < 8; k++)
-        if (ic[k].w && ic[k].i == i && ic[k].id == key && ic[k].cga == cga && MemSize(ic[k].w)) break;
+        if (v->ic[k].w && v->ic[k].i == i && v->ic[k].id == key && v->ic[k].cga == cga && v->ic[k].z == z && !((MemFlags(v->ic[k].w) | MemFlags(v->ic[k].s)) & 0x4000)) break;   /* 4000h: verworfen */
     if (k == 8) {
         if (i == XFILE) for (k = 0; k < 8; k++) if (neg[k] == key) return 0;
-        k = icn++ & 7;
-        if (ic[k].w) { BmpFree(ic[k].w); if (ic[k].s) BmpFree(ic[k].s); ic[k].w = 0; ic[k].s = 0; }
-        if (!symhol(i, id, bpp, cga, &ic[k].w, &ic[k].s)) { ic[k].w = 0; if (i == XFILE) neg[negn++ & 7] = key; return 0; }
-        ic[k].i = i; ic[k].id = key; ic[k].cga = cga;
+        for (k = 0; k < 8 && v->ic[k].w; k++) ;
+        if (k == 8) k = v->icn++ & 7;
+        if (v->ic[k].w) BmpFree(v->ic[k].w);
+        if (v->ic[k].s) BmpFree(v->ic[k].s);
+        v->ic[k].w = v->ic[k].s = 0;
+        if (!symhol(i, id, bpp, cga, &v->ic[k].w, &v->ic[k].s)) { v->ic[k].w = v->ic[k].s = 0; if (i == XFILE) neg[negn++ & 7] = key; return 0; }
+        MemRealloc(v->ic[k].w, 0, MEM_SYSTEM | MEM_DISCARDABLE); MemRealloc(v->ic[k].s, 0, MEM_SYSTEM | MEM_DISCARDABLE);   /* bei Speichermangel verwerfbar */
+        v->ic[k].i = i; v->ic[k].id = key; v->ic[k].cga = cga; v->ic[k].z = z;
     }
-    bh = (WORD FAR *)MemLock(ic[k].w); bw = bh[0]; bhh = bh[1]; fb = bh[2]; MemUnlock(ic[k].w);   /* Kopf: w, h, bpp, bpr */
+    w = v->ic[k].w; m = v->ic[k].s;
+    if (!(bh = (WORD FAR *)MemLock(w))) return 0;
+    l = (BYTE FAR *)MemLock(m);                   /* bleiben bis zum Ende des Zeichnens gesperrt */
+    bw = bh[0]; bhh = bh[1]; fb = bh[2];          /* Kopf: w, h, bpp, bpr */
     if (fb > 1 && (fb & BMP_MASKE)) {             /* farbig mit Maske im Bild: der Treiber setzt nur deckende Punkte */
-        if ((s = BmpDC(ic[k].w)) != 0) { BitBlt(dc, x, y, bw, bhh, s, 0, 0, ROP_COPY); DCFree(s); }
-        return 1;
-    }
-    if (fb > 1) {                                 /* farbig: zeichnet RDGDIX (Nr. 5), Bild im Geraeteformat + Maske */
+        if ((s = BmpDC(w)) != 0) { BitBlt(dc, x, y, bw, bhh, s, 0, 0, ROP_COPY); DCFree(s); }
+        r = 1;
+    } else if (fb > 1) {                                 /* farbig: zeichnet RDGDIX (Nr. 5), Bild im Geraeteformat + Maske */
         HMOD gx = ModLoad("RDGDIX.MOD"); FARPROC f;   /* je Aufruf laden und freigeben (wie RDPRN) */
-        if (!gx) return 0;
-        if ((f = ModProc(gx, 5)) != 0) ((void (RDAPI *)(HDC, short, short, HBMP, HBMP))f)(dc, x, y, ic[k].w, ic[k].s);
-        ModFree(gx);
-        return 1;
+        if (gx) {
+            if ((f = ModProc(gx, 5)) != 0) ((void (RDAPI *)(HDC, short, short, HBMP, HBMP))f)(dc, x, y, w, m);
+            ModFree(gx); r = 1;
+        }
+    } else {
+        alt = SetTextColor(dc, C_WHITE);
+        if ((s = BmpDC(w)) != 0) { BitBlt(dc, x, y, bw, bhh, s, 0, 0, ROP_MASK); DCFree(s); }
+        SetTextColor(dc, C_BLACK);
+        if ((s = BmpDC(m)) != 0) { BitBlt(dc, x, y, bw, bhh, s, 0, 0, ROP_MASK); DCFree(s); }
+        SetTextColor(dc, alt); r = 1;
     }
-    alt = SetTextColor(dc, C_WHITE);
-    if ((s = BmpDC(ic[k].w)) != 0) { BitBlt(dc, x, y, bw, bhh, s, 0, 0, ROP_MASK); DCFree(s); }
-    SetTextColor(dc, C_BLACK);
-    if ((s = BmpDC(ic[k].s)) != 0) { BitBlt(dc, x, y, bw, bhh, s, 0, 0, ROP_MASK); DCFree(s); }
-    SetTextColor(dc, alt);
-    return 1;
+    MemUnlock(w); if (l) MemUnlock(m);
+    return r;
 }
 
 /* Symbol id aus einer RD2-Programmdatei (Ordner, Schreibtisch); 0 = keins, dann zeichnet der Aufrufer sein eigenes */
@@ -460,7 +473,6 @@ static WORD RDEXPORT k_FileIcon(HDC dc, short x, short y, LPCSTR d, WORD attr, W
 }
 static void RDEXPORT k_ende(void) { }
 /* ---- Netz: erst beim ersten NetStart RDTCP.MOD laden; es traegt sich selbst in die API-Tabelle ein ---- */
-extern FARPROC FAR *_rd2api;
 static WORD RDEXPORT k_NetStart(HWND w)
 {
     FARPROC f = _rd2api[RDO_NetStart];

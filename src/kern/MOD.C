@@ -282,33 +282,35 @@ FARPROC RDK ModProc(HMOD m, WORD nr)
     return (FARPROC)(void __far *)thcode[i];
 }
 
+static RUECK rs0[6];                              /* der Kern selbst (Task 0) hat keinen TASKX und ruft nicht verschachtelt */
+#define RS(t) ((t)->xs ? TX(t)->rs : (RUECK __far *)rs0)
 /* aus modgate: Ziel liefern, Ruecksprung merken. Laeuft mit dem Stack des Aufrufers. */
 DWORD __cdecl mod_enter(WORD idx, WORD ip, WORD cs)
 {
-    TASK *t = &k_task[k_cur]; WORD m = th[idx].mod, nr = th[idx].nr; MODUL *x = &md[m];
-    /* ungueltig, Stapel voll, nicht nachladbar oder Funktion fehlt (Grund: RD /D, Modulliste) */
-    if (!m || !x->used || t->rsp >= 12 || (!x->loaded && reload(m)) || nr > x->nexp || !x->tab[nr - 1]) {
+    TASK *t = &k_task[k_cur]; RUECK __far *r; WORD m = th[idx].mod, nr = th[idx].nr; MODUL *x = &md[m];
+    /* ungueltig, Stapel voll, nicht nachladbar oder Funktion fehlt (Grund: RD /D, Modulliste): sagen, noch einmal, sonst Programm beenden */
+    while (!m || !x->used || t->rsp >= (k_cur ? RSMAX : 6) || (!x->loaded && reload(m)) || nr > x->nexp || !x->tab[nr - 1]) {
         k_out("Modulaufruf scheitert", 2);
-        TaskKill(k_cur, 0xFFFE);
+        if (!k_askdisk(FR_MODUL, t->name)) TaskKill(k_cur, 0xFFFE);
     }
-    t->rs[t->rsp].ip = ip; t->rs[t->rsp].cs = cs; t->rs[t->rsp].mod = m; t->rsp++;
+    r = RS(t) + t->rsp++; r->ip = ip; r->cs = cs; r->mod = (BYTE)m;
     x->lock++; x->stamp = ++k_stamp;
     return (DWORD)x->tab[nr - 1];
 }
 DWORD __cdecl mod_leave(void)
 {
-    TASK *t = &k_task[k_cur]; WORD m;
+    TASK *t = &k_task[k_cur]; RUECK __far *r; WORD m;
     if (!t->rsp) { k_out("mod_leave ohne mod_enter", 2); TaskKill(k_cur, 0xFFFD); }   /* Ruecksprungkette kaputt: Task beenden statt blind springen (Audit 24.11.) */
-    t->rsp--;
-    m = t->rs[t->rsp].mod;
+    r = RS(t) + --t->rsp;
+    m = r->mod;
     md[m].lock--;
     if (!md[m].refs) unload(m);                   /* ModFree waehrend des Aufrufs */
-    return ((DWORD)t->rs[t->rsp].cs << 16) | t->rs[t->rsp].ip;
+    return ((DWORD)r->cs << 16) | r->ip;
 }
 void mod_unwind(TASK *t)
 {
     WORD m;
-    while (t->rsp) { t->rsp--; m = t->rs[t->rsp].mod; md[m].lock--; if (!md[m].refs) unload(m); }
+    while (t->rsp) { t->rsp--; m = RS(t)[t->rsp].mod; md[m].lock--; if (!md[m].refs) unload(m); }
 }
 
 /* Systemmodul (RDGDI, spaeter RDUSER ...): Export k+2 wird API base+k, extra: Paare

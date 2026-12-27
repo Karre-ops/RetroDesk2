@@ -4,12 +4,12 @@
 # Erwartet: richtige Erkennung, Bewegung, Tasten B1 B2 B4 in dieser Reihenfolge, Funktion 5 zaehlt je Taste 1.
 # Aufruf: test/busmaus.sh [bus|inport|ps2]  (ohne Angabe alle drei, je ca. 50 s; wegen der 2,5-Minuten-Grenze einzeln aufrufen). Braucht: apt-get install bochs bochsbios vgabios
 cd "$(dirname "$0")/.."
-command -v bochs >/dev/null || { echo "busmaus: bochs fehlt (apt-get install bochs bochsbios vgabios)"; exit 1; }
+. test/gemein.inc; vorhanden bochs || ausgelassen "bochs fehlt (apt-get install bochs bochsbios vgabios)"
 F=0; mkdir -p obj
 nasm -f bin -o obj/MPROBE.COM test/dos/MPROBE.ASM || exit 1
 NUR="RDMAUS.COM" FMT=1440 bash tools/mkdisk.sh obj/bm.img test/bochs/ae_maus.txt >/dev/null || exit 1
 mcopy -o -i obj/bm.img obj/MPROBE.COM ::/
-stopp() { for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in bochs*) kill ${p#/proc/} 2>/dev/null;; esac; done; sleep 0.5; }
+stopp() { for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in bochs*) [ "$(readlink $p/cwd)" = "$PWD" ] && kill ${p#/proc/} 2>/dev/null;; esac; done; sleep 0.5; }   # nur eigene
 for T in ${1:-bus inport ps2}; do
   case $T in bus) E='Busmaus (Logitech';; inport) E='InPort-Busmaus';; ps2) E='PS/2-Maus';; esac
   stopp; rm -f obj/bm_com1.txt

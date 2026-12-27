@@ -18,4 +18,6 @@ for name, soll in (("5", (W, W, C)), ("6", (C, W, C)), ("7", (C, W, C)), ("a", (
     text = {"5": "DOS mit CursorBusy", "6": "DOS ohne CursorBusy", "7": "rechnet", "a": "holt Nachrichten ab", "b": "zeichnet dauernd", "8": "nur 250 ms", "9": "Programmstart"}[name]
     ist = [form(f"{name}_{t}") for t in ("frueh", "mitte", "ende")]; gut = all(s is None or s == i for s, i in zip(soll, ist)); F |= not gut
     print("ok    " if gut else "FEHLER", K, text + ":", ", ".join(ist))
+r = [form(f"c{i}") for i in range(1, 25)]; n = sum(x != C for x in r); F |= n > 0
+print("ok    " if not n else "FEHLER", K, f"zeichnet, bis die Sanduhr kommt: danach {n} von 24 Mal nicht der eigene Zeiger")
 sys.exit(F)

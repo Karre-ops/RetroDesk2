@@ -4,11 +4,12 @@
 # 32-Bit-Programm. Karten: Trio64 (alles im Chip), ViRGE (Figuren in Software), 928, Schreibtisch mit VGA16 oder ueber den Kartentreiber.
 # MODI="0 4 6" waehlt Modi (0..8: 640, 800, 1024 mit 8, 16, 32 Bit).
 cd "$(dirname "$0")/.."; F=0; DBX=${DBX:-dosbox-x}; MODI=${MODI:-0 1 3 4 6}
-command -v "$DBX" >/dev/null || { echo "voll2d: ausgelassen, dosbox-x fehlt"; exit 0; }
+. test/gemein.inc
+vorhanden "$DBX" || ausgelassen "dosbox-x fehlt"
 pr() { if (eval "$2"); then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 lauf() {   # $1 Name  $2 Befehl  $3 Beschleunigung  $4 Maschine  $5 Karte (- keine)  $6 Schreibtisch  $7 Programm  $8 B = Bild
   R=$PWD/obj/v2d/$1; rm -rf $R; mkdir -p $R/RD2 $R/f
-  cp out/RD2.EXE out/*.MOD out/*.DRV out/*.FNT out/VOLL2D.EXE out/VOLL2D32.EXE out/ZEILEN32.EXE out/CWSDPMI.EXE $R/RD2/
+  cp out/RD2.EXE out/*.MOD out/*.DRV $(schriften) out/VOLL2D.EXE out/VOLL2D32.EXE out/ZEILEN32.EXE out/CWSDPMI.EXE $R/RD2/
   { printf '[System]\r\nGrafik=%s\r\nProfil=KOMFORT\r\nBeschleunigung=%s\r\nModus=800x600x16\r\n' $6 $3; [ $5 = - ] || printf 'Karte=%s\r\n' $5; } > $R/RD2/RD2.INI
   printf '[dosbox]\nmachine=%s\nvmemsize=4\nmemsize=16\n[cpu]\ncore=normal\ncputype=486\ncycles=fixed 30000\n[mixer]\nnosound=true\n[sdl]\noutput=surface\n' $4 > $R/c.conf
   (cd $R/f; [ "$8" = B ] && export SDL_VIDEO_DUMMY_SAVE_FRAMES=1; SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -s KILL $([ "$8" = B ] && echo ${ZEIT:-25} || echo 60) "$DBX" -fastlaunch -nomenu -nogui -conf $R/c.conf -c "mount c $R" -c c: -c "cd \\RD2" \

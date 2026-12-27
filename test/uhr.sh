@@ -2,6 +2,7 @@
 # Punkt 4: Zubehoer Uhr (UHR.EXE T: feste Zeit 12:34:56) auf CGA und VGA, nur Tastatur.
 # Bild 1: Anzeige, dann Stellen (Eingabe) auf 08:15:00 / 01.02.1999 (DOS meldet Montag), Bild 2, Esc schliesst.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/uhr.img; SER=obj/uhr_com1.txt; SOCK=/tmp/qmon_uhr.sock
 cat > obj/ae_uhr.txt <<'AE'
 @echo off
@@ -31,5 +32,4 @@ done
 wait $QP
 tr -d '\r' < $SER | grep -A1 -E "UHR|RD2: (Speicher|SPEICHER|alle|Fehler)" | grep -v "^--"
 [ "$(tr -d '\r' < $SER | grep -A1 "UHR: gestellt" | grep -cE "^08:1[45] 01.02")" = 2 ] && echo "ok     Zeit in DOS gestellt (CGA, VGA)" || echo "FEHLER Zeit nicht in DOS"
-[ -f test/ref/uhr1_cga.png ] && python3 test/bildvergleich.py obj/uhr1_cga.ppm test/ref/uhr1_cga.png obj/uhr1_vga.ppm test/ref/uhr1_vga.png obj/uhr2_cga.ppm test/ref/uhr2_cga.png obj/uhr2_vga.ppm test/ref/uhr2_vga.png
-exit 0
+python3 test/bildvergleich.py obj/uhr1_cga.ppm test/ref/uhr1_cga.png obj/uhr1_vga.ppm test/ref/uhr1_vga.png obj/uhr2_cga.ppm test/ref/uhr2_cga.png obj/uhr2_vga.ppm test/ref/uhr2_vga.png

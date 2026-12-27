@@ -4,6 +4,7 @@
 
 ## Voraussetzungen
 - ATAPI-Laufwerk an IDE, ab 286. Gesucht wird an 1F0h, 170h, 1E8h und 168h, je Master und Slave. Das erste gefundene Laufwerk zählt.
+  An 1E8h und 168h schickt der Treiber erst Befehle, wenn sich die Register wie ein IDE-Anschluss verhalten: Dort kann eine andere Karte sitzen.
 - DOS 4 oder neuer. Geprüft ist nur der FreeDOS-Kern von RD2.
 - Nicht unterstützt: Laufwerke an Soundkarten mit eigenem Anschluss (Mitsumi, Sony, Panasonic), SCSI, USB, Laufwerke am Druckerport.
 
@@ -15,7 +16,7 @@
 | `/U` | entfernt den Treiber |
 
 - `INSTALL.EXE` und `RD2SETUP.EXE` tragen die Zeile ein, wenn ein Laufwerk da ist (`src/cd/CDDA.H`) und kein anderer CD-Treiber (MSCDEX, SHSUCDX) übernommen wurde.
-- Ohne Laufwerk bleibt nichts im Speicher. Mit Laufwerk sind es rund 19 KB, davon 6 KB Sektorpuffer.
+- Ohne Laufwerk bleibt nichts im Speicher. Mit Laufwerk sind es rund 17 KB, davon 6 KB Sektorpuffer.
 - Schreibversuche lehnt der Treiber mit „Zugriff verweigert“ ab.
 
 ## In RD2
@@ -32,12 +33,25 @@
 - `src/cd/CDHDR.ASM`: Start, Haken an INT 2Fh, eigener Stapel.
 - `src/cd/RDCD.C`: ATAPI ohne Interrupt (die Festplatte am selben Kabel behält ihren), ISO 9660, DOS-Netzlaufwerk (INT 2Fh AH=11h).
 - MSCDEX-Aufrufe (AH=15h): 00h bis 05h, 08h, 0Bh bis 10h. Fassung 2.23.
+- Der Gerätekopf ruft den Treiber über INT 2Fh. Daran erkennt `RDKERN.SYS`, dass der Anschluss vergeben ist, und schreibt so lange nicht auf die Festplatte am selben Kabel.
+- Arbeitet der Treiber schon (Aufruf aus einem Interrupt), weist er Aufträge mit Status 8102h („nicht bereit“) ab, 1508h mit Fehler 21.
 - Aufträge über 1510h oder direkt über den Gerätekopf: IOCTL lesen 0, 1, 4, 6 bis 12, 15; IOCTL schreiben 0 bis 3, 5; Sektoren lesen (2048 und 2352 Bytes), Spielen, Anhalten, Weiter.
 - Bekannte Lücke: Der Gerätekopf hängt nicht in der DOS-Kette. Programme, die `MSCD001` als Datei öffnen, finden ihn nicht.
 - Eigene Kennung: AX=D600h, BX=5244h.
 - Namen aus dem Hauptverzeichnis (Primary Volume Descriptor), auf 8.3 gekürzt. Joliet und Rock Ridge kommen mit den langen Dateinamen.
 
+## Fehler und CD-Wechsel
+- **Andere CD bei offener Datei:** Lesen und Weitersuchen enden mit Fehler 34 (falscher Datenträger). Liegt die erste CD wieder im Laufwerk, geht es weiter.
+  Der Treiber vergleicht dazu eine Prüfsumme über Beschreibungssektor und Anfang des Hauptverzeichnisses. Zwei CDs, die sich darin nicht unterscheiden
+  (gleicher Name, gleiche Zeiten, gleiche Dateigrößen), hält er für dieselbe.
+- **Dieselbe CD wieder eingelegt** oder Laufwerk nur zurückgesetzt: offene Dateien bleiben gültig.
+- **Laufwerk antwortet nicht:** Nach gut 15 s setzt der Treiber es zurück (nur das CD-Laufwerk, nicht die Festplatte am selben Kabel) und versucht es noch einmal.
+  Dann meldet er einen Fehler. Die Grenzen gelten auch um Mitternacht und bei stehendem BIOS-Takt.
+- **Beschädigte Verzeichnisse:** Ein unsinniger Eintrag gibt einen Lesefehler (30), eine zu große Längenangabe endet am ersten leeren Sektor.
+
 ## Geprüft (nur Emulator)
+- `test/cdfehler.sh` (QEMU): nachgebildetes Laufwerk mit unsinnigen Antworten, beschädigte CDs, CD-Wechsel bei offener Datei, Gerätekopf aus dem Zeitgeberinterrupt
+  und gleichzeitig mit Plattenzugriffen, Laufwerk an 1E8h, hängendes Laufwerk.
 - `test/cdrom.sh` (QEMU): DIR, TYPE, COPY, Suche in 200 Dateien, CD-Wechsel, leeres Laufwerk, CD und Festplatte am selben Kabel, MSCDEX-Aufrufe, Entfernen, Kopieren mit RD2, Auswerfen.
 - `test/cdmusik.sh` (DOSBox-X): alle Musikaufrufe, der CD-Spieler und ein 32-Bit-Programm (`CD32.EXE`), der ausgegebene Ton wird gemessen.
 - Nicht geprüft: Lautstärke (IOCTL 3), rohes Lesen mit 2352 Bytes, 1502h bis 1505h, 150Eh, 150Fh.

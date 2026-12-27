@@ -3,6 +3,7 @@
 # zurueck auf Datei, Pfeil links von Datei auf RD, Klick auf RD nach einem Menue.
 # Maus: QEMU mouse_button 1 = links, 2 = rechts. RDMAUS: 1 QEMU-Einheit = 1 Pixel waagrecht, 0,5 senkrecht (Wege unten = 3x die CTMOUSE-Werte); jeder Weg beginnt oben links (0,0).
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/mleiste.img; SER=obj/mleiste_com1.txt; SOCK=/tmp/qmon_mleiste.sock
 printf '@echo off\nA:\\RDMAUS.COM\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > obj/ae_mleiste.txt
 FMT=720 bash tools/mkdisk.sh $IMG obj/ae_mleiste.txt >/dev/null || exit 1
@@ -29,6 +30,5 @@ wait $QP
 tr -d '\r' < $SER | grep -E "RD2: (alle|Speicher voll|Fehler)"
 chk() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; ok=0; fi; }
 chk "Speicher zurueck"                    "tr -d '\r' < $SER | grep -q 'Speicher vollstaendig zurueck'"
-[ -f test/ref/mleiste1.png ] && { python3 test/bildvergleich.py obj/mleiste1.ppm test/ref/mleiste1.png obj/mleiste2.ppm test/ref/mleiste2.png obj/mleiste3.ppm test/ref/mleiste3.png obj/mleiste4.ppm test/ref/mleiste4.png || ok=0; }
+{ python3 test/bildvergleich.py obj/mleiste1.ppm test/ref/mleiste1.png obj/mleiste2.ppm test/ref/mleiste2.png obj/mleiste3.ppm test/ref/mleiste3.png obj/mleiste4.ppm test/ref/mleiste4.png || ok=0; }
 [ $ok = 1 ] && echo "Menueleiste mit RD: alles ok"
-exit 0

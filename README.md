@@ -50,7 +50,11 @@ bash tools/mkset.sh       # 360-KB-Diskettensatz -> out/set/
 bash tools/mkverteil.sh   # alle Verteilformen -> out/verteilung/
 bash test/schnell.sh      # Kurztest (Grafik, Desktop, Dialoge)
 bash test/voll.sh         # voller Testsatz, Ergebnis in obj/voll/ERGEBNIS.txt
+LISTE="desk uhr" bash test/voll.sh   # nur diese Tests; TEIL=1/2 und TEIL=2/2 teilen den Satz auf zwei Arbeitskopien auf
 ```
+
+Tests enden mit 0 (bestanden), 1 (Fehler) oder 77 (ausgelassen, weil ein Emulator oder Werkzeug fehlt). Bildreferenzen liegen in
+`test/ref/`; fehlt eine, ist das ein Fehler. `NEUREF=1` legt fehlende an, danach jedes Bild ansehen.
 
 Dokumentation: [Spezifikation](docs/SPEC.md), [Funktionsliste](docs/FUNKTIONEN.md), [SDK](docs/SDK.TXT)
 ([English](docs/SDK_EN.TXT)), [Hilfe-Format](docs/HILFE.md), [Softwareverwaltung und RDP-Pakete](docs/SOFTWAREVERWALTUNG.md),

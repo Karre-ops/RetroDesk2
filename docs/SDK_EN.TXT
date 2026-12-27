@@ -247,6 +247,10 @@ M_SOUNDDONE p1 = 2. The message arrives through the message loop, not from
 the interrupt. Make each half at least 1/10 s long (about 2 KB at 11025 Hz).
 On the Sound Blaster there is a tiny gap at the middle of the block because
 the driver restarts each chunk.
+When a program ends, its sound, music and mixer channels end too. Starting a
+DOS program (RunDos) ends all sound; M_SOUNDDONE arrives afterwards. On slow
+machines the speaker and Covox play only every 2nd, 4th or 8th value; if even
+that is too fast, SndSamplePlay returns RD_ERR_NOTSUP.
 
 
 5a. System timer (145.6 Hz)
@@ -319,6 +323,7 @@ band (or copy); just draw the same page again, RD2 sets the clipping.
 PJ_ENTWURF: low resolution (faster), PJ_QUER landscape. Coordinates are
 printer dots: compute sizes from dpi (1 cm = dpi_x * 10 / 254). Fonts scale
 with the resolution. Example: apps/test/PRNTEST.C.
+If a program ends without PrnClose, RD2 cancels its job.
 
 5e. Joystick
 ---------------------------------------------------------------
@@ -339,6 +344,10 @@ The first call searches and takes up to 0.2 s, later calls at most 1 ms
 (interrupts off), new values every 14 ms. JoyCalibrate(0) searches again.
 Calibration and four axes: JOYSTICK.EXE (Options > Input), RD2.INI
 [Joystick] A0=..A3=, Vier=1. RD2/32: same functions (RD32.MOD).
+While a sound plays on the speaker or Covox the timer runs too fast to
+measure: JoyRead and JoyReadEx then return the last position with current
+buttons, or RD_ERR_BUSY (14) if there is none yet. JoyCalibrate returns
+RD_ERR_BUSY; try again later.
 
 5f. FM sound (AdLib, OPL2/OPL3)
 ---------------------------------------------------------------
@@ -419,6 +428,10 @@ Programs check KernVersion() >= ... before using new features.
   2.5  JoyReadEx (0x131, section 5e); JoyRead in RD2/32 too.
   2.6  FileType, FileIcon (0x0A2-0x0A3), FileJob, DragFiles (0x107-0x108),
        TABELLE, BAUM, LEISTE, REGISTER, NO_SENDEN, see docs/SPEC.md.
+  2.7  TaskAllein (0x153): no other program runs until TaskAllein(FALSE)
+       or the end of the program (repairing a disk). ProfileSave (0x154):
+       ProfileSetStr only buffers changes, ProfileSave writes them;
+       0 = nothing lost since the last call.
 A program built for a newer API does not start on an older kernel
 (RD_ERR_VERSION).
 

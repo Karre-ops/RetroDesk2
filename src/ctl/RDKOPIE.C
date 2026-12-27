@@ -22,6 +22,8 @@
 #define E_DA     102
 #define E_NAME   103
 #define E_ORDNER 104
+#define E_GLEICH 105
+#define E_LISTE  106                              /* Eintrag im Muell nicht moeglich (nur intern) */
 #define NACH  900                                 /* ms, danach erscheint das Fortschrittsfenster */
 
 typedef struct {
@@ -30,6 +32,7 @@ typedef struct {
     WORD lq[TMAX], lz[TMAX], sk[TMAX]; FINDDATA f[TMAX];
     BYTE alle, ab, en;                            /* Ersetzen ohne Frage, Abbruch, englisch */
     WORD ueb, n, fertig;                                  /* mit Nein uebersprungen, bearbeitet */
+    BYTE ohne;                                    /* Muell geht nicht: Rest endgueltig loeschen */
     HWND dlg, txt, bar; WORD proz; DWORD t0, tz;
     HMEM hp; BYTE FAR *p; WORD pn;                /* Kopierpuffer, auch zum Lesen von PAPIERK.LST */
     WORD rn, rp;                                  /* gelesen, Stelle darin */
@@ -43,8 +46,8 @@ static JOB j; static HTASK belegt;                /* ein Vorgang zur Zeit, das n
 /* ---- Texte: nur im Speicher, solange das Modul da ist ---- */
 enum { X_TITEL, X_KOPIE, X_UM, X_WEG, X_MUELL, X_FMUELL, X_FWEG, X_STUECK, X_NAME, X_ORDNER, X_NACHK, X_NACHV, X_DA, X_SYS,
        X_TROTZ, X_ANLEG, X_ABBR,
-       X_NOMEM, X_FEHLT, X_DISK, X_NODISK, X_WPROT, X_VOLL, X_LANG, X_SELBST, X_GIBTS, X_FALSCH, X_ISTORD, X_SONST };
-static const char * const tx[2][X_SONST + 1] = { {
+       X_NOMEM, X_FEHLT, X_DISK, X_NODISK, X_WPROT, X_VOLL, X_LANG, X_SELBST, X_GIBTS, X_FALSCH, X_ISTORD, X_GLEICH, X_SONST, X_OHNE, X_ANZ };
+static const char * const tx[2][X_ANZ] = { {
     "Dateien", "Kopieren: ", "Verschieben: ", "L\x94schen: ", "M\x81ll: ",
     " in den M\x81ll legen?", " endg\x81ltig l\x94schen?", " Eintr\x84ge",
     "Neuer Name:", "Name des neuen Ordners:", "Kopieren nach:", "Verschieben nach:", "%s gibt es schon. Ersetzen?",
@@ -53,7 +56,8 @@ static const char * const tx[2][X_SONST + 1] = { {
     "Den Ordner %s gibt es nicht. Anlegen?", "Abbruch",
     "Zu wenig Speicher. Bitte andere Programme beenden.", "Datei oder Ordner nicht gefunden.", "Lese- oder Schreibfehler.", "Keine Diskette im Laufwerk.",
     "Zugriff verweigert oder schreibgesch\x81tzt.", "Der Datentr\x84ger ist voll.", "Der Pfad wird zu lang.", "Ein Ordner passt nicht in sich selbst.",
-    "Den Namen gibt es schon.", "Ung\x81ltiger Name (h\x94""chstens 8 Zeichen, Punkt, 3 Zeichen).", "Unter diesem Namen gibt es schon einen Ordner.", "Fehler."
+    "Den Namen gibt es schon.", "Ung\x81ltiger Name (h\x94""chstens 8 Zeichen, Punkt, 3 Zeichen).", "Unter diesem Namen gibt es schon einen Ordner.",
+    "Quelle und Ziel sind dieselbe Datei. Sie bleibt, wo sie ist.", "Fehler.", ": der M\x81ll ist nicht beschreibbar oder voll.\nEndg\x81ltig l\x94schen?"
   }, {
     "Files", "Copying: ", "Moving: ", "Deleting: ", "Trash: ",
     ": move to the trash?", ": delete for good?", " items",
@@ -63,7 +67,8 @@ static const char * const tx[2][X_SONST + 1] = { {
     "The folder %s does not exist. Create it?", "Cancel",
     "Not enough memory. Please close other programs.", "File or folder not found.", "Read or write error.", "No disk in the drive.",
     "Access denied or write-protected.", "The disk is full.", "The path gets too long.", "A folder does not fit into itself.",
-    "The name already exists.", "Invalid name (at most 8 characters, dot, 3 characters).", "A folder with this name already exists.", "Error."
+    "The name already exists.", "Invalid name (at most 8 characters, dot, 3 characters).", "A folder with this name already exists.",
+    "Source and target are the same file. It stays where it is.", "Error.", ": the trash is not writable or full.\nDelete for good?"
   } };
 static const char *txt(WORD i) { return tx[j.en][i]; }
 
@@ -100,7 +105,7 @@ static short frage(WORD art) { short r; CursorBusy(FALSE); r = MsgBox(oben(), j.
 static WORD fehler(const char *was, WORD e)    /* melden, liefert e */
 {
     WORD x = e == RD_ERR_NOMEM ? X_NOMEM : e == RD_ERR_NOTFOUND ? X_FEHLT : e == RD_ERR_DISK ? X_DISK : e == RD_ERR_NODISK ? X_NODISK : e == RD_ERR_WPROT ? X_WPROT :
-             e == RD_ERR_FULL ? X_VOLL : e >= E_LANG && e <= E_ORDNER ? X_LANG + e - E_LANG : X_SONST;
+             e == RD_ERR_FULL ? X_VOLL : e >= E_LANG && e <= E_GLEICH ? X_LANG + e - E_LANG : X_SONST;
     dbg("Fehler ", zahl(e));
     if (e == RD_ERR_ABORT || (j.fl & FJF_STILL)) return e;
     fmt("%s\n", was); dazu(txt(x)); frage(MB_OK | MB_ERROR);
@@ -140,6 +145,7 @@ static BYTE esc(void)
 {
     MSG m; BYTE d;
     while (!j.ab && PeekMessage(&m, 1)) {
+        if (m.msg == M_QUIT) { j.ab = 1; dbg("Abbruch (Ende)", ""); break; }   /* bleibt in der Warteschlange, das Programm bekommt es danach */
         if (!m.w) { if (j.mn < 4) j.m[j.mn++] = m; continue; }
         if (m.msg == M_KEY && m.p1 == K_ESC) { j.ab = 1; dbg("Abbruch (Esc)", ""); break; }
         d = (BYTE)(j.dlg && (m.w == j.dlg || GetParent(m.w) == j.dlg));
@@ -206,9 +212,15 @@ static WORD kopiere(char *ziel)           /* j.q -> ziel (neu); halbe Kopien ver
     if (e) FileDelete(ziel);
     return e;
 }
+static WORD tausche(const char *neu, const char *z, WORD alt)   /* neu an die Stelle von z (Attribute alt): das Alte verschwindet zuletzt */
+{
+    WORD e; FileAttr(z, 0, 1);
+    if ((e = FileReplace(neu, z)) != 0) FileAttr(z, alt & 7, 1);
+    return e;
+}
 static WORD datei(WORD attr, BYTE art)    /* j.q kopieren, verschieben oder loeschen */
 {
-    WORD alt, e, i; short a; BYTE um; char *z = j.z;
+    WORD alt, e; short a; BYTE um, mark = 0; char *z = j.z;
     if (weiter(j.art == FJ_TRASH ? X_MUELL : X_KOPIE + art)) return RD_ERR_ABORT;
     if (art == A_WEG) { if (attr & (FA_RDONLY | FA_HIDDEN | FA_SYSTEM)) FileAttr(j.q, 0, 1); return FileDelete(j.q); }
     if (gleich(j.q, j.z)) return 0;
@@ -221,25 +233,20 @@ static WORD datei(WORD attr, BYTE art)    /* j.q kopieren, verschieben oder loes
             if (a == ID_ALLE) j.alle = 1; else if (a == ID_NO) { j.ueb++; return 0; } else if (a != ID_YES) return RD_ERR_ABORT;
         }
         if (!sicher(j.z, alt)) { j.ueb++; return 0; }
-        kop(j.t, j.z); z = name(j.t); for (i = 0; z[i] && z[i] != '.'; i++) ;   /* Zwischendatei, die es noch nicht gibt */
-        scpy(z + i, ".$$$", 5); for (a = 0; a < 10 && da(j.t); a++) z[i + 3] = (char)('0' + a);
-        if (a == 10) return RD_ERR_FULL;
-        z = j.t;
+        if (!um) {
+            if (FileBeside(j.z, j.t)) return LastError();
+            z = j.t;
+            /* Zwei Buchstaben koennen dieselbe Datei meinen (ein Laufwerk fuer A: und B: ohne Diskettenwechsel, SUBST). Die Quelle
+               verliert solange ihr Archivbit; hat sie es vor dem Loeschen wieder, ist sie schon durch die Kopie ersetzt. */
+            if (art == A_UM && FileAttr(j.q, attr & 7, 1) != 0xFFFF && !(FileAttr(j.q, 0, 0) & FA_ARCH)) mark = 1;
+        }
     }
-    if (um) {
-        if (alt != 0xFFFF) { FileAttr(j.z, 0, 1); if ((e = FileRename(j.z, j.t)) != 0) { FileAttr(j.z, alt & 7, 1); return e; } }
-        e = FileRename(j.q, j.z);
-        if (alt != 0xFFFF) { if (e) { FileRename(j.t, j.z); FileAttr(j.z, alt & 7, 1); } else FileDelete(j.t); }
-        return e;
-    }
-    if ((e = kopiere(z)) != 0) return e;       /* beim Ersetzen steht das alte Ziel noch */
-    if (alt != 0xFFFF) {
-        FileAttr(j.z, 0, 1);
-        if ((e = FileDelete(j.z)) != 0) { FileDelete(j.t); FileAttr(j.z, alt & 7, 1); return e; }
-        if ((e = FileRename(j.t, j.z)) != 0) return e;
-    }
+    if (um) return alt != 0xFFFF ? tausche(j.q, j.z, alt) : FileRename(j.q, j.z);
+    if ((e = kopiere(z)) == 0 && alt != 0xFFFF && (e = tausche(j.t, j.z, alt)) != 0) FileDelete(j.t);   /* beim Ersetzen steht das alte Ziel noch */
+    if (mark && (e || (FileAttr(j.q, 0, 0) & FA_ARCH))) { FileAttr(j.q, attr & (7 | FA_ARCH), 1); return e ? e : E_GLEICH; }
+    if (e) return e;
     if ((attr & FA_RDONLY) && !DriveInfo((WORD)((j.q[0] - '@') | DI_NURTYP), &j.di) && j.di.typ == DT_CDROM) attr &= ~FA_RDONLY;   /* von der CD: Kopie beschreibbar (22.12.2026) */
-    if (attr & (FA_RDONLY | FA_HIDDEN | FA_SYSTEM)) FileAttr(j.z, attr & 7, 1);
+    if (attr & (FA_RDONLY | FA_HIDDEN | FA_SYSTEM)) FileAttr(j.z, attr & 7 | FA_ARCH, 1);
     if (art == A_UM) { if (attr & (FA_RDONLY | FA_HIDDEN | FA_SYSTEM)) FileAttr(j.q, 0, 1); e = FileDelete(j.q); }
     return e;
 }
@@ -334,26 +341,26 @@ static void aufraeumen(void)                    /* PAPIERK.LST: Zeilen weg, dere
     while (!e && zeile(a, s, sizeof j.s)) {
         for (i = 0; s[i] && s[i] != '|' && i < 12; i++) ;
         kop(p, j.pk); an(p, "\\"); w = slen(p); scpy(p + w, s, i + 1);
-        if (s[i] != '|' || !da(p)) continue;
+        if (s[i] != '|' || (!da(p) && LastError() == RD_ERR_NOTFOUND)) continue;   /* bei Lesefehler bleibt die Zeile */
         i = slen(s); k++; if (FileWrite(b, s, i) != i || FileWrite(b, "\r\n", 2) != 2) e = 1;
     }
     if (!e && LastError() && LastError() != RD_ERR_NOTFOUND) e = 1;   /* unvollstaendig gelesen: alte Liste behalten */
     FileClose(a); if (FileClose(b)) e = 1;
     if (e) { FileDelete(n); return; }
     if (!k) { FileDelete(n); FileDelete(l); return; }
-    if (!FileDelete(l)) FileRename(n, l);
+    tausche(n, l, 0);
 }
 static WORD papier(WORD attr)             /* j.q in den Muell */
 {
     char *s = j.s; short f; WORD n, e; long p;
-    if (!da(j.pk) && (e = DirMake(j.pk)) != 0) return e;
-    kop(j.z, j.pk); haenge(j.z, name(j.q)); if (!frei(j.z)) return RD_ERR_FULL;
+    if (!da(j.pk) && DirMake(j.pk)) return E_LISTE;
+    kop(j.z, j.pk); haenge(j.z, name(j.q)); if (!frei(j.z)) return E_LISTE;
     lst(j.l); scpy(s, name(j.z), 13); n = slen(s); s[n++] = '|'; kop(s + n, j.q); n += slen(s + n); s[n++] = '\r'; s[n++] = '\n';
-    if ((f = FileOpen(j.l, FO_RW)) < 0 && (f = FileCreate(j.l, 0)) < 0) return LastError();
+    if ((f = FileOpen(j.l, FO_RW)) < 0 && (f = FileCreate(j.l, 0)) < 0) return E_LISTE;
     p = FileSeek(f, 0, FS_END); e = FileWrite(f, s, n) != n ? RD_ERR_FULL : 0;   /* erst der Eintrag, dann verschieben */
     if (e && p >= 0) { FileSeek(f, p, FS_SET); FileWrite(f, s, 0); }   /* halbe Zeile wieder abschneiden */
     if (FileClose(f) && !e) e = RD_ERR_DISK;
-    if (e) return e;
+    if (e) return E_LISTE;
     kop(j.s, j.z); e = baum(attr, A_UM);
     if (e) { if (attr & FA_DIR) DirRemove(j.s); aufraeumen(); }   /* leerer Ordner und Eintrag wieder weg; Umgezogenes bleibt auffindbar */
     return e;
@@ -469,7 +476,12 @@ static WORD arbeite(LPCSTR namen, WORD attr)
     for (n = namen; *n && !e; n = folgt(n)) {
         if (!quelle(n)) e = E_LANG;
         else if ((at = FileAttr(j.q, 0, 0)) == 0xFFFF) e = LastError() == RD_ERR_NODISK ? RD_ERR_NODISK : RD_ERR_NOTFOUND;
-        else if (j.art == FJ_TRASH) e = papier(at);
+        else if (j.art == FJ_TRASH && !j.ohne) {
+            if ((e = papier(at)) == E_LISTE) {    /* z. B. Platte voll: sonst liesse sich gerade dann nichts loeschen */
+                quelle(n); e = LastError() == RD_ERR_WPROT ? RD_ERR_WPROT : RD_ERR_FULL;
+                if (!(j.fl & FJF_STILL)) { fmt("%s", j.q); dazu(txt(X_OHNE)); if (frage(MB_YESNO | MB_WARN | MB_DEFNO) == ID_YES) { j.ohne = 1; e = baum(at, A_WEG); } else e = RD_ERR_ABORT; }
+            }
+        } else if (j.art == FJ_TRASH) e = baum(at, A_WEG);
         else if (j.art == FJ_RESTORE) e = zurueck();
         else if (j.art == FJ_ATTR) { if (FileAttr(j.q, attr & (FA_RDONLY | FA_HIDDEN | FA_SYSTEM | FA_ARCH), 1) == 0xFFFF) e = LastError(); }
         else if (j.art == FJ_DELETE) e = baum(at, A_WEG);
@@ -497,7 +509,7 @@ static BYTE warten(void)                          /* bis der Vorgang eines ander
         if (!belegt || !k) return 1;              /* frei, oder jenes Programm wurde beendet */
         if (k == TaskSelf()) { SetLastError(RD_ERR_BUSY); return 0; }
         while (PeekMessage(&m, 1)) {
-            if (m.msg == M_KEY && m.p1 == K_ESC) { SetLastError(RD_ERR_ABORT); return 0; }
+            if (m.msg == M_QUIT || (m.msg == M_KEY && m.p1 == K_ESC)) { SetLastError(RD_ERR_ABORT); return 0; }
             if (m.msg == M_PAINT || m.msg == M_ERASEBKGND || m.msg == M_TIMER) DispatchMessage(&m);
         }
         TaskYield();

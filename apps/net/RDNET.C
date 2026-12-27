@@ -170,10 +170,13 @@ static BYTE unser(const char FAR *a, char *zeile)   /* INSTALL=-Zeile eines Pake
     if (zeile) { for (i = 0; a[i] && a[i] != '\r' && a[i] != '\n' && i < 99; i++) zeile[i] = a[i]; zeile[i] = 0; }
     return 1;
 }
+static BYTE cfgf;
 static WORD lesen(LPCSTR n, char FAR *b)
 {
     short f; WORD r = 0;
-    if ((f = FileOpen(n, FO_READ)) >= 0) { r = FileRead(f, b, CMAX - 1); if (r == 0xFFFF) r = 0; FileClose(f); }
+    cfgf = 0;                                     /* unlesbar oder zu gross: nie zurueckschreiben */
+    if ((f = FileOpen(n, FO_READ)) >= 0) { r = FileRead(f, b, CMAX - 1); if (LastError() || r == CMAX - 1) cfgf = 1; FileClose(f); }
+    else if (LastError() != RD_ERR_NOTFOUND) cfgf = 1;
     b[r] = 0; return r;
 }
 static WORD cfg_schreiben(void)                   /* 0 ok, 1 Fehler; nur wenn sich die Zeile aendert */
@@ -188,8 +191,10 @@ static WORD cfg_schreiben(void)                   /* 0 ok, 1 Fehler; nur wenn si
         l = zlen(a);
         if (unser(a, 0)) continue;
         for (i = 0; i < l && o < CMAX - 120; i++) aus[o++] = a[i];
+        if (i < l) cfgf = 1;
         if (a[l]) aus[o++] = '\n';
     }
+    if (cfgf) { MemUnlock(hm); return 1; }
     if (neu[0]) {
         if (o && aus[o - 1] != '\n') { aus[o++] = '\r'; aus[o++] = '\n'; }
         for (i = 0; i < 8; i++) aus[o++] = "INSTALL="[i];

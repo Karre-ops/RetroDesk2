@@ -4,6 +4,7 @@
 # Rueckgabe 42. Dazu ein DJGPP-Programm (DTOU.EXE aus djdev205) mit dem beigelegten DPMI-Host CWSDPMI.EXE.
 # DOSBox 386, 16 MB, XMS. Danach prueft DOSTEST: Daten unveraendert, Grafik, zurueck im RD2-Programm.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; braucht dosbox
 R=obj/dbx32; F=0; T=obj/t32; X=tools/dos32
 mkdir -p $T; ( cd $T && export WATCOM=/opt/ow PATH=/opt/ow/binl64:/opt/ow/binl:/opt/ow/binw:$PATH INCLUDE=/opt/ow/h
   for s in "dos4g 4G" "dos32a 32A" "pmodew PMW" "causeway CW"; do set -- $s; wcl386 -zq -cc -bt=dos -l=$1 -ox -fe=D32_$2.EXE ../../apps/test32/D32TEST.C >/dev/null 2>&1 || echo "FEHLER Bau D32_$2"; done )

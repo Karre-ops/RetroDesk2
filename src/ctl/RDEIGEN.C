@@ -19,7 +19,7 @@
 #define ID_SART 51                                /* 51..53 */
 typedef struct { WORD o; char n[13]; BYTE attr; WORD dat, zeit; DWORD gr; } TREFF;   /* o = Stelle des Ordners in ho */
 typedef struct {
-    FILEJOB FAR *a; HWND d; BYTE en, ab, voll, such;
+    FILEJOB FAR *a; HWND d; BYTE en, ab, voll, such, lf;
     char p[PL + 16]; WORD l[TMAX]; FINDDATA f[TMAX];
     DWORD by; WORD dat, ord;                      /* gezaehlt: Bytes, Dateien, Ordner */
     char mu[14], me[4]; BYTE teil, jede;          /* Muster: Name, Endung; teil = Wort irgendwo im Namen, jede = Endung egal */
@@ -33,14 +33,14 @@ typedef struct {
 
 enum { X_EIG, X_SUCH, X_NAME, X_ORT, X_TYP, X_GROSS, X_INHALT, X_GEAEND, X_DAT, X_ORD, X_BYTES, X_EINTR, X_MIT, X_OK, X_ABBR, X_ATTR,
        X_A1, X_A2, X_A3, X_A4, X_START, X_S1, X_S2, X_S3, X_LW, X_GES, X_BEL, X_FREI, X_NICHTB, X_FEHLT,
-       X_MUST, X_AB, X_SUCHEN, X_OEFFNEN, X_ZU, X_LAUF, X_TREFF, X_VOLL, X_STOPP, X_KEINORD, X_NOMEM, X_HINW, X_SP1, X_SP2, X_SP3, X_SP4,
+       X_MUST, X_AB, X_SUCHEN, X_OEFFNEN, X_ZU, X_LAUF, X_TREFF, X_VOLL, X_STOPP, X_LESEF, X_KEINORD, X_NOMEM, X_HINW, X_SP1, X_SP2, X_SP3, X_SP4,
        X_T0, X_T1, X_T2, X_T3, X_T4, X_T5, X_T6, X_T7, X_T8, X_T9, X_ANZ };
 static const char * const tx[2][X_ANZ] = { {
     "Eigenschaften", "Dateien suchen", "Name: ", "Ort: ", "Typ: ", "Gr\x94\xE1""e: ", "Inhalt: ", "Ge\x84ndert: ", " Dateien, ", " Ordner, ", " Bytes", " Eintr\x84ge",
     ", \x94""ffnet ", "OK", "Abbruch", "Attribute", "&Schreibgesch\x81tzt", "&Versteckt", "S&ystem", "&Archiv",
     "Startart (DOS-Programm)", "Au&tomatisch", "S&chnell (RD2 wartet im Hintergrund)", "A&llein (RD2 beendet sich, Neustart)",
     "Laufwerk ", "\nGesamt: ", "\nBelegt: ", "\nFrei: ", " ist nicht bereit.", "Datei oder Ordner nicht gefunden.",
-    "&Name:", "&In:", "&Suchen", "\x99&ffnen", "Schlie\xE1""en", "Suche in ", " Treffer in ", "  (mehr passen nicht)", "  (abgebrochen)", "Den Ordner gibt es nicht: ",
+    "&Name:", "&In:", "&Suchen", "\x99&ffnen", "Schlie\xE1""en", "Suche in ", " Treffer in ", "  (mehr passen nicht)", "  (abgebrochen)", "  (Lesefehler, unvollst\x84ndig)", "Den Ordner gibt es nicht: ",
     "Zu wenig Speicher oder RDLISTE.MOD fehlt.", "Muster wie *.TXT oder ein Teil des Namens", "Name", "Ordner", "Gr\x94\xE1""e", "Datum",
     "Datei", "Ordner", "DOS-Programm", "RD2-Programm", "Text", "Bild", "Archiv", "Klang", "Hilfe", "Systemdatei"
   }, {
@@ -48,7 +48,7 @@ static const char * const tx[2][X_ANZ] = { {
     ", opens ", "OK", "Cancel", "Attributes", "&Read-only", "&Hidden", "S&ystem", "&Archive",
     "Start mode (DOS program)", "Au&tomatic", "&Fast (RD2 waits in the background)", "A&lone (RD2 exits, then restarts)",
     "Drive ", "\nTotal: ", "\nUsed: ", "\nFree: ", " is not ready.", "File or folder not found.",
-    "&Name:", "&In:", "&Search", "&Open", "Close", "Searching ", " matches in ", "  (no room for more)", "  (cancelled)", "No such folder: ",
+    "&Name:", "&In:", "&Search", "&Open", "Close", "Searching ", " matches in ", "  (no room for more)", "  (cancelled)", "  (read error, incomplete)", "No such folder: ",
     "Not enough memory, or RDLISTE.MOD is missing.", "Pattern like *.TXT or part of the name", "Name", "Folder", "Size", "Date",
     "File", "Folder", "DOS program", "RD2 program", "Text", "Picture", "Archive", "Sound", "Help", "System file"
   } };
@@ -82,6 +82,7 @@ static BYTE esc(ZU *z)   /* 1 = abbrechen; Tasten und Maus verfallen solange, Ze
 {
     MSG m;
     while (!z->ab && PeekMessage(&m, 1)) {
+        if (m.msg == M_QUIT) { z->ab = 1; break; }   /* bleibt in der Warteschlange */
         if (!m.w) { if (z->mn < 4) z->m[z->mn++] = m; continue; }
         if (m.msg == M_KEY && m.p1 == K_ESC) { z->ab = 1; break; }
         if ((m.msg & 0xFF00) == (M_KEY & 0xFF00) || m.msg == M_COMMAND || m.msg == M_CLOSE || (m.msg >= M_MOUSEMOVE && m.msg <= M_DBLCLK)) continue;
@@ -96,7 +97,7 @@ static void lauf(ZU *z)                           /* alles unter z->p (mit \ am 
     WORD d = 0, r; FINDDATA *f;
     z->l[0] = slen(z->p); r = erst(z, 0);
     for (;;) {
-        if (r) { if (!d) return; d--; }
+        if (r) { if (r != RD_ERR_NOTFOUND) z->lf = 1; if (!d) return; d--; }
         else {
             f = &z->f[d]; z->p[z->l[d]] = 0;
             if (f->name[0] != '.' && !(f->attr & FA_LABEL)) {
@@ -197,7 +198,7 @@ static WORD eigen(ZU *z, HWND w)
     scpy(z->z[1], T(X_ORT), PL + 16); scat(z->z[1], z->a->ordner, PL + 16);
     i = 2;
     if (z->nz == 1) { scpy(z->z[2], T(X_TYP), PL); if (ordner) scat(z->z[2], T(X_T1), PL); else typ(z, z->z[2], PL); i = 3; }
-    scpy(z->z[i], T(ordner || z->nz > 1 ? X_INHALT : X_GROSS), PL); if (z->ab) scat(z->z[i], "> ", PL);
+    scpy(z->z[i], T(ordner || z->nz > 1 ? X_INHALT : X_GROSS), PL); if (z->ab || z->lf) scat(z->z[i], "> ", PL);
     if (ordner || z->nz > 1) { zcat(z->z[i], z->dat, PL); scat(z->z[i], T(X_DAT), PL); zcat(z->z[i], z->ord, PL); scat(z->z[i], T(X_ORD), PL); }
     zcat(z->z[i], z->by, PL); scat(z->z[i], T(X_BYTES), PL); i++;
     if (z->nz == 1) { scpy(z->z[4], T(X_GEAEND), PL); datum(z->z[4] + slen(z->z[4]), fd.datum, fd.zeit, 1); }
@@ -283,10 +284,10 @@ static void suche(ZU *z)
     if (l < 3 || z->pf[1] != ':' || (l > 3 ? (i = FileAttr(z->p, 0, 0)) == 0xFFFF || !(i & FA_DIR) : 0)) {
         scpy(z->b, T(X_KEINORD), sizeof z->b); scat(z->b, z->pf, sizeof z->b); MsgBox(z->d, z->b, T(X_SUCH), MB_OK | MB_WARN); SetFocus(DlgItem(z->d, ID_ORT)); return;
     }
-    SendMessage(t, TA_ANZAHL, 0, 0xFFFF); z->n = z->ou = z->lo = 0; z->ab = z->voll = 0; z->such = 1; z->t0 = TickCount() - 500;
+    SendMessage(t, TA_ANZAHL, 0, 0xFFFF); z->n = z->ou = z->lo = 0; z->ab = z->voll = z->lf = 0; z->such = 1; z->t0 = TickCount() - 500;
     scpy(z->p, z->pf, PL); CursorBusy(TRUE); lauf(z); CursorBusy(FALSE); z->such = 0;
     z->b[0] = 0; zcat(z->b, z->n, sizeof z->b); scat(z->b, T(X_TREFF), sizeof z->b); scat(z->b, z->pf, sizeof z->b);
-    if (z->voll) scat(z->b, T(X_VOLL), sizeof z->b); else if (z->ab) scat(z->b, T(X_STOPP), sizeof z->b);
+    if (z->voll) scat(z->b, T(X_VOLL), sizeof z->b); else if (z->ab) scat(z->b, T(X_STOPP), sizeof z->b); else if (z->lf) scat(z->b, T(X_LESEF), sizeof z->b);
     z->ab = z->voll = 0; DlgSetText(z->d, ID_STAT, z->b); dbg("Suche ", z->b);
     SendMessage(t, TA_ANZAHL, z->n, z->n ? 0 : 0xFFFF); EnableWindow(DlgItem(z->d, ID_AUF), z->n != 0); SetFocus(z->n ? t : DlgItem(z->d, ID_MUST));
 }

@@ -33,7 +33,7 @@ for m in ${1:-schnell langsam}; do
     && waitn "DATEI: Auftrag fertig" 1 && { sleep 5; T s ctrl-c alt-right; } && waitn "DATEI: Ordner /" 2 && { sleep 3; T ctrl-v; } && waitn "DATEI: Auftrag fertig" 2 && { sleep 5; T alt-x; } && waitn "Speicher" 1
   for i in $(seq 60); do kill -0 $QP 2>/dev/null || break; sleep 0.5; done; kill $QP $HP 2>/dev/null; wait $QP $HP 2>/dev/null
   grep ZEIT $HOST | sed "s/host: ZEIT/$m:/"; tr -d '\r' < $SER | grep -E "RDTCP: (empfangen|gesendet|verworfen|wiederholt)" | sed 's/0x//' | while read a b c; do printf '%s %s; ' $b $((16#$c)); done; echo
-  mcopy -n -i $HD@@32256 ::/T1/LADEN.BIN $W/geladen_$m.bin 2>/dev/null; cmp -s $W/geladen_$m.bin $W/root/LADEN.BIN || { echo "FEHLER $m: geladene Datei weicht ab"; F=1; }
-  cmp -s $W/SENDEN.BIN $W/root/SENDEN.BIN || { echo "FEHLER $m: gesendete Datei weicht ab"; F=1; }
+  mcopy -n -i $HD@@32256 ::/T1/LADEN.BIN $W/geladen_$m.bin 2>/dev/null; cmp -s $W/geladen_$m.bin $W/root/LADEN.BIN && echo "ok     $m: geladene Datei gleich" || { echo "FEHLER $m: geladene Datei weicht ab"; F=1; }
+  cmp -s $W/SENDEN.BIN $W/root/SENDEN.BIN && echo "ok     $m: gesendete Datei gleich" || { echo "FEHLER $m: gesendete Datei weicht ab"; F=1; }
 done
 exit $F

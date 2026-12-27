@@ -29,6 +29,8 @@ static WORD pit(void) { WORD l; outp(0x43, 0); l = inp(0x40); return l | ((WORD)
 
 #define SEIT(t)  ((WORD)(((t) - pit()) & 0x1FFF)) /* PIT-Schritte seit t, hoechstens 8191 (3,4 ms); Modus 3 zaehlt in Zweierschritten */
 #define US(n)    ((WORD)((n) * 2386UL / 1000))    /* Mikrosekunden in PIT-Schritten */
+/* Zu jeder Zeitgrenze gehoert eine Grenze der Durchlaeufe: spielt ein Klang ueber Lautsprecher oder Covox, laeuft Kanal 0 mit
+ * der Abtastrate, und SEIT erreicht seinen Wert nie (der Rechner stand bei gesperrten Interrupts). */
 #define ZEITMAX 7000                              /* ca. 2,9 ms */
 #define NPAK    200                               /* laengstes Paket: Kennung des 3D Pro, 160 */
 #define FEHLMAX 16                                /* so viele schlechte Pakete hintereinander: neu erkennen */
@@ -78,10 +80,18 @@ static short paket(short n, short id, WORD kal)
 }
 static void pause(WORD ms)                        /* wartet mindestens ms, Interrupts an */
 {
-    WORD t = pit(), d; DWORD s = 0;
-    while (s < ms * 2386UL) { d = SEIT(t); t = (WORD)(t - d); s += d; }
+    WORD t = pit(), d, g = 0; DWORD s = 0;
+    while (s < ms * 2386UL && --g) { if ((d = SEIT(t)) != 0) g = 0; t = (WORD)(t - d); s += d; }
 }
-static void warte(WORD schritte) { WORD t = pit(); while (SEIT(t) < schritte) ; }
+static void warte(WORD schritte) { WORD t = pit(), g = 0; while (SEIT(t) < schritte && --g) ; }
+static BYTE klang(void)                           /* Kanal 0 gehoert gerade einem Klang (Teiler 54 bis 596, sonst 8192)? */
+{
+    WORD v, w = 0xFFFF, g = 0; BYTE r = 0;
+    _disable();
+    while ((v = pit()) <= 600 && r < 2 && --g) { if (v > w) r++; w = v; }   /* unten angekommen: springt er auf 8192 oder (zweimal) nur ein Stueck hoch? */
+    _enable();
+    return (BYTE)(r > 1);
+}
 static WORD umr(WORD us)                          /* Mikrosekunden -> Durchlaeufe */
 {
     DWORD n = (DWORD)us * 477 / jtmp;             /* 200 Durchlaeufe dauern jtmp PIT-Schritte zu 0,419 us */
@@ -101,12 +111,12 @@ static BYTE schnell(void)                         /* Rechner schnell genug? Wart
 }
 static BYTE umschalten(void)                      /* 3D Pro aus der Analog-Nachbildung holen; 0 = Achse 0 faellt nie: nichts da */
 {
-    static const WORD w[3] = { US(140), US(865), US(440) }; WORD k, t;
+    static const WORD w[3] = { US(140), US(865), US(440) }; WORD k, t, g;
     rd2_jdiag[6]++;
     _disable();
     for (k = 0; k < 3; k++) {
-        START(); t = pit();
-        while ((LIES() & 1) && SEIT(t) < ZEITMAX) ;
+        START(); t = pit(); g = 0;
+        while ((LIES() & 1) && SEIT(t) < ZEITMAX && --g) ;
         if (LIES() & 1) { _enable(); return 0; }
         warte(w[k]);
     }
@@ -209,7 +219,7 @@ static WORD mi[4], mn[4], mx[4]; static BYTE kal[4], gelesen, vier;
 
 static BYTE messen(BYTE maske, WORD FAR *a)          /* a[0..3] in PIT-Schritten (0 = fehlt); Rueckgabe Tasten 0..3 */
 {
-    BYTE offen = maske, b, w, k; WORD t0, z = 0;
+    BYTE offen = maske, b, w, k; WORD t0, z = 0, g = 0;
     for (z = 0; z < 2000 && (LIES() & maske); z++) ;   /* vorige Messung abklingen lassen */
     a[0] = a[1] = a[2] = a[3] = 0;
     _disable();
@@ -220,7 +230,7 @@ static BYTE messen(BYTE maske, WORD FAR *a)          /* a[0..3] in PIT-Schritten
             for (k = 0; k < 4; k++) if (w & (1 << k)) a[k] = z ? z : 1;
             offen &= b;
         }
-    } while (offen && z < ZEITMAX);
+    } while (offen && z < ZEITMAX && --g);
     _enable();
     return (BYTE)((~LIES() >> 4) & 15);
 }
@@ -252,12 +262,21 @@ static short wert(WORD k, WORD v)                 /* -1000..1000 */
     if (r > -40 && r < 40) r = 0;                 /* tote Zone um die Mitte */
     return (short)r;
 }
+static JOYEX la[2];                               /* letzte Werte (analog), gelten weiter, solange ein Klang den Zeitgeber hat */
+static WORD belegt(void) { SetLastError(RD_ERR_BUSY); return RD_ERR_BUSY; }
 static WORD fehlt(void) { SetLastError(RD_ERR_NOTSUP); return RD_ERR_NOTSUP; }
 
 WORD RDAPI JoyReadEx(WORD nr, JOYEX FAR *je)
 {
     WORD a[4], k; BYTE t, b;
     if (nr > 1) return fehlt();
+    if (klang()) {                                /* nicht messbar: letzte Lage, Tasten frisch; noch nie gemessen: belegt */
+        if (erk && art != JA_ANALOG) { if (nr) return fehlt(); if (!jd.art) return belegt(); if (je) *je = jd; return 0; }
+        if (!la[nr].art) return belegt();
+        t = (BYTE)((~LIES() >> 4) & 15); la[nr].tasten = (WORD)(vier ? t : (t >> (nr ? 2 : 0)) & 3);
+        if (je) *je = la[nr];
+        return 0;
+    }
     if (!erk) erkennen();
     if (art != JA_ANALOG) {
         if (nr || !digital()) return fehlt();     /* ein SideWinder belegt den ganzen Anschluss */
@@ -267,7 +286,7 @@ WORD RDAPI JoyReadEx(WORD nr, JOYEX FAR *je)
     if (!gelesen) rd2_jini();
     b = (BYTE)(nr ? 2 : 0);
     t = messen((BYTE)(vier && !nr ? 15 : 3 << b), a);
-    if (!a[b] || !a[b + 1] || (vier && nr)) return fehlt();
+    if (!a[b] || !a[b + 1] || (vier && nr)) { la[nr].art = 0; return fehlt(); }
     if (!je) return 0;
     for (k = 0; k < 4; k++) je->roh[k] = 0;
     je->art = JA_ANALOG; je->achsen = JX_X | JX_Y; je->ruder = je->schub = 0; je->hut = 0;
@@ -277,6 +296,7 @@ WORD RDAPI JoyReadEx(WORD nr, JOYEX FAR *je)
         if (a[2]) { je->achsen |= JX_RUDER; je->roh[2] = a[2]; je->ruder = wert(2, a[2]); }
         if (a[3]) { je->achsen |= JX_SCHUB; je->roh[3] = a[3]; je->schub = (short)((wert(3, a[3]) + 1000) / 2); }
     }
+    la[nr] = *je;
     return 0;
 }
 WORD RDAPI JoyRead(WORD nr, JOYSTATE FAR *js)
@@ -290,6 +310,7 @@ WORD RDAPI JoyCalibrate(WORD nr)
 {
     WORD a[4], k, b = nr ? 2 : 0; 
     if (nr > 1) return fehlt();
+    if (klang()) return belegt();
     if (!nr) erkennen();                          /* auch: anderer Joystick angesteckt */
     else if (!erk) erkennen();
     if (art != JA_ANALOG) return nr ? fehlt() : 0;   /* digital: kalibriert sich selbst */

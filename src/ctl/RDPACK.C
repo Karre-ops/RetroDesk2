@@ -3,7 +3,8 @@
  * Es arbeitet immer nur ein Vorgang (Zustand in den Daten des Moduls), ein zweites Programm wartet, wie in RDKOPIE.
  * Entpacken liest das Inhaltsverzeichnis satzweise, beliebig viele Eintraege. Packen haelt es als Rohdaten im Speicher (hoechstens
  * CDMAX Bytes), fremde Zusatzfelder bleiben also erhalten. Beim Entpacken verschwindet das Alte erst, wenn das Neue vollstaendig da
- * ist. Beim Hinzufuegen ist vor jeder Datei sicher, dass das Verzeichnis danach noch auf den Datentraeger passt. */
+ * ist. Beim Hinzufuegen ist vor jeder Datei sicher, dass das Verzeichnis danach noch auf den Datentraeger passt; Neues kommt hinter
+ * das alte Verzeichnis, das bis zum Schliessen der Datei gueltig bleibt (Stromausfall). */
 /* SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2.H"
 #include "ZK.H"
@@ -41,7 +42,8 @@ static struct {
     HWND dlg, txt, bar; WORD proz, n, fertig, fehl; DWORD t0, tz, ges, ist;
     HMEM hio, hcd, hb[4]; BYTE FAR *io; WORD cdn, cdg; /* Packen: cdn Bytes im Verzeichnis, cdg Blockgroesse */
     DWORD cdoff; WORD anz;                        /* Archiv: Ort des Verzeichnisses, Eintraege */
-    short af, f; DWORD rest, crc, out, apos; BYTE gross;
+    short af, f; DWORD rest, crc, out, apos; BYTE gross; WORD lf;   /* lf: Lesefehler (FileRead liefert dann 0 wie am Dateiende) */
+    WORD hs[256], hn; BYTE umb;                   /* Entpacken: Pruefsummen der geschriebenen Namen; umb: Name dafuer auf 8.3 gekuerzt */
     DRIVEINFO di; DWORD g0;                       /* Packen: freier Platz und Groesse des Archivs am Anfang */
     EINTR e; FINDDATA fd[TMAX]; WORD lp[TMAX], lz[TMAX];
     MSG m[4]; BYTE mn;
@@ -63,7 +65,7 @@ static void wl(BYTE FAR *p, DWORD v) { *(DWORD FAR *)p = v; }
 static char *zahl(WORD v) { char *d = j.z8 + 7; *d = 0; do *--d = (char)('0' + v % 10); while (v /= 10); return d; }
 static void fmt(const char *t, const char *a) { char *d = j.b, *e = d + sizeof j.b - 1; for (; *t && d < e; t++) if (t[0] == '%' && t[1] == 's') { const char *s = a; while (*s && d < e) *d++ = *s++; t++; } else *d++ = *t; *d = 0; }
 static void dbg(const char *a, const char *b) { static char t[NL + 30]; scpy(t, "PACK: ", sizeof t); an(t, a, sizeof t); an(t, b, sizeof t); DbgPrint(t); }
-static WORD lesen(short f, BYTE FAR *b, WORD n) { WORD r = FileRead(f, b, n); return r == 0xFFFF ? 0 : r; }
+static WORD lesen(short f, BYTE FAR *b, WORD n) { WORD r = FileRead(f, b, n); if (!r && LastError()) j.lf = LastError(); return r; }
 static WORD le(void) { WORD e = LastError(); return e ? e : RD_ERR_DISK; }
 
 /* ---- Fragen, Fortschritt, Abbruch (wie RDKOPIE) ---- */
@@ -93,6 +95,7 @@ static BYTE esc(void)                             /* 1 = abbrechen; Tasten, Maus
 {
     MSG m; BYTE d;
     while (!zk_abbruch && PeekMessage(&m, 1)) {
+        if (m.msg == M_QUIT) { zk_abbruch = 1; break; }   /* bleibt in der Warteschlange, das Programm bekommt es danach */
         if (!m.w) { if (j.mn < 4) j.m[j.mn++] = m; continue; }
         if (m.msg == M_KEY && m.p1 == K_ESC) { zk_abbruch = 1; break; }
         d = (BYTE)(j.dlg && (m.w == j.dlg || GetParent(m.w) == j.dlg));
@@ -134,12 +137,15 @@ static void stempel(WORD h, WORD zeit, WORD dat)  /* INT 21h 5701h */
 /* ---- Archiv ---- */
 static WORD kopf(void)                            /* Ende-Satz suchen; 0 = ok */
 {
-    long g = FileSeek(j.af, 0, FS_END), p = g > PUF ? g - PUF : 0; WORD n, k; DWORD cg;
+    long g = FileSeek(j.af, 0, FS_END), p = g; WORD n, k; DWORD cg;
     j.cdoff = 0; j.anz = 0; j.cdn = 0;
     if (!g) return 0;                             /* leere Datei: neues Archiv */
-    FileSeek(j.af, p, FS_SET); n = lesen(j.af, j.io, PUF);
-    for (k = n >= 22 ? n - 21 : 0; k-- > 0; ) if (j.io[k] == 'P' && rl(j.io + k) == 0x06054B50UL) break;
-    if (n < 22 || k == 0xFFFF) return E_KEINZIP;
+    do {                                          /* von hinten, der Kommentar dahinter darf 64 KB lang sein */
+        p = p > PUF - 22 ? p - (PUF - 22) : 0;
+        FileSeek(j.af, p, FS_SET); n = lesen(j.af, j.io, PUF); if (j.lf) return j.lf;
+        for (k = n >= 22 ? n - 21 : 0; k-- > 0; ) if (j.io[k] == 'P' && rl(j.io + k) == 0x06054B50UL && p + k + 22 + rw(j.io + k + 20) <= g) break;
+    } while (k == 0xFFFF && p && g - p < 65557L);
+    if (k == 0xFFFF) return E_KEINZIP;
     j.anz = rw(j.io + k + 10); cg = rl(j.io + k + 12); j.cdoff = rl(j.io + k + 16);
     if (j.cdoff + cg > (DWORD)g) return E_KEINZIP;
     if (j.art == FJ_ZIP) { if (cg > CDMAX) return E_VIELE; j.cdn = (WORD)cg; }
@@ -149,6 +155,7 @@ static WORD satz(DWORD *pos)                      /* Eintrag des Verzeichnisses 
 {
     BYTE FAR *h = j.io; WORD n, i, l;
     FileSeek(j.af, (long)*pos, FS_SET); n = lesen(j.af, h, 46 + NL);
+    if (j.lf) return j.lf;
     if (n < 46 || rl(h) != 0x02014B50UL) return E_KEINZIP;
     j.e.flags = rw(h + 8); j.e.meth = rw(h + 10); j.e.zeit = rw(h + 12); j.e.dat = rw(h + 14); j.e.crc = rl(h + 16); j.e.cs = rl(h + 20); j.e.us = rl(h + 24); j.e.off = rl(h + 42);
     l = rw(h + 28); for (i = 0; i < l && i < NL - 1 && 46 + i < n; i++) j.e.n[i] = (char)h[46 + i];
@@ -167,6 +174,7 @@ static WORD lies(void *u, BYTE FAR *b, WORD n)
 }
 static WORD schreib(void *u, const BYTE FAR *b, WORD n) { (void)u; j.crc = CrcRechne(j.crc, b, n); j.out += n; return j.f < 0 || FileWrite(j.f, b, n) == n ? n : 0; }
 static BYTE erlaubt(char c) { const char *s = "-_!#$%&@~"; if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || (BYTE)c >= 128) return 1; while (*s) if (*s++ == c) return 1; return 0; }
+#include "GERAET.H"
 static WORD dosteil(char *d, const char *s, WORD l)   /* ein Namensteil -> 8.3; liefert die Laenge, 0 = "." oder ".." */
 {
     WORD i, k = 0, p = l, m = 0;
@@ -176,12 +184,33 @@ static WORD dosteil(char *d, const char *s, WORD l)   /* ein Namensteil -> 8.3; 
     for (i = k; i < p && m < 8; i++) d[m++] = erlaubt(gr(s[i])) ? gr(s[i]) : '_';
     if (!m) d[m++] = '_';
     if (p + 1 < l) { d[m++] = '.'; for (k = 0, i = p + 1; i < l && k < 3; i++, k++) d[m++] = erlaubt(gr(s[i])) ? gr(s[i]) : '_'; }
-    d[m] = 0; return m;
+    d[m] = 0;
+    if (geraet(d)) {                              /* _AUX.C, der Stamm hat hoechstens 6 Zeichen */
+        for (i = ++m; i; i--) d[i] = d[i - 1];
+        d[0] = '_';
+    }
+    for (i = 0; i < l && gr(s[i]) == d[i]; i++) ;
+    if (i < l || d[i]) j.umb = 1;
+    return m;
+}
+static WORD psum(void) { const char *s = j.p; WORD h = 5381; while (*s) h = h * 33 + (BYTE)*s++; return h; }
+static BYTE schon(void) { WORD h = psum(), i; for (i = 0; i < j.hn && i < 256; i++) if (j.hs[i] == h) return 1; return 0; }
+static BYTE anders(void)                          /* LANGERNAME1 und LANGERNAME2 werden beide LANGERNA: der zweite heisst LANGER~1 */
+{
+    static char e[5]; char *q = name(j.p), *z; WORD i, l, k;
+    for (l = 0; q[l] && q[l] != '.'; l++) ;
+    scpy(e, q + l, sizeof e);
+    for (i = 1; i < 1000; i++) {
+        z = zahl(i); k = 7 - slen(z); if (k > l) k = l;
+        q[k] = '~'; scpy(q + k + 1, z, 5); an(q, e, 13);
+        if (FileAttr(j.p, 0, 0) == 0xFFFF) return 1;
+    }
+    return 0;
 }
 static WORD zielpfad(void)                        /* j.p = Ziel + Name, Ordner anlegen; j.p leer = nur ein Ordner */
 {
     const char *s = j.e.n; static char d[16]; WORD l, at;
-    scpy(j.p, j.ziel, PL);                        /* endet mit \ */
+    scpy(j.p, j.ziel, PL); j.umb = 0;             /* endet mit \ */
     for (;;) {
         for (l = 0; s[l] && s[l] != '/' && s[l] != '\\'; l++) ;
         if (l && dosteil(d, s, l)) {
@@ -197,14 +226,15 @@ static WORD zielpfad(void)                        /* j.p = Ziel + Name, Ordner a
 }
 static WORD eine(void)                            /* j.e auspacken oder pruefen; 0 = ok */
 {
-    WORD r, alt = 0xFFFF, n, i; char *q;
+    WORD r, alt = 0xFFFF, n;
     if ((j.e.flags & 1) || (j.e.meth && j.e.meth != 8)) return E_ART;
-    j.f = -1; j.t[0] = 0;
+    j.f = -1; j.t[0] = 0; j.lf = 0;
     if (!(j.fl & FJF_PRUEF)) {
         if (j.e.kurz) return E_LANG;
         if ((r = zielpfad()) != 0) return r;
         if (!j.p[0]) return 0;
-        if ((alt = FileAttr(j.p, 0, 0)) != 0xFFFF) {
+        if ((alt = FileAttr(j.p, 0, 0)) != 0xFFFF && j.umb && schon()) { if (!anders()) return RD_ERR_FULL; alt = 0xFFFF; }   /* in diesem Vorgang schon geschrieben */
+        if (alt != 0xFFFF) {
             if (alt & FA_DIR) return RD_ERR_WPROT;
             if (gleich(j.p, j.arch)) return RD_ERR_WPROT;   /* das Archiv ersetzt sich nicht selbst */
             if (!j.alle || (alt & FA_SYSTEM)) {       /* Systemdateien fragen immer */
@@ -215,25 +245,26 @@ static WORD eine(void)                            /* j.e auspacken oder pruefen;
         }
         scpy(j.t, j.p, PL);
         if (alt != 0xFFFF) {                      /* erst daneben schreiben */
-            q = name(j.t); for (i = 0; q[i] && q[i] != '.'; i++) ;
-            scpy(q + i, ".$$$", 5); for (n = 0; n < 10 && FileAttr(j.t, 0, 0) != 0xFFFF; n++) q[i + 3] = (char)('0' + n);
-            if (n == 10) return RD_ERR_FULL;
+            if (FileBeside(j.p, j.t)) return le();
         }
     }
     FileSeek(j.af, (long)j.e.off, FS_SET);
-    if (FileRead(j.af, j.io, 30) != 30 || rl(j.io) != 0x04034B50UL) return E_KEINZIP;
+    if (lesen(j.af, j.io, 30) != 30 || rl(j.io) != 0x04034B50UL) return j.lf ? j.lf : E_KEINZIP;
     FileSeek(j.af, (long)(j.e.off + 30 + rw(j.io + 26) + rw(j.io + 28)), FS_SET);
     if (j.t[0] && (j.f = FileCreate(j.t, 0)) < 0) return le();
     j.rest = j.e.cs; j.crc = 0xFFFFFFFFUL; j.out = 0; SetLastError(0); r = 0;
     if (!j.e.meth) { while ((n = lies(0, j.io, PUF)) != 0) if (schreib(0, j.io, n) != n) { r = ZE_SCHREIB; break; } else if (zk_abbruch) break; }
     else { BYTE FAR *fe = (BYTE FAR *)MemLock(j.hb[0]), FAR *ei = (BYTE FAR *)MemLock(j.hb[1]); r = fe && ei ? Inflate(lies, schreib, 0, fe, ei, 2048) : ZE_DATEN; MemUnlock(j.hb[0]); MemUnlock(j.hb[1]); }
-    if (zk_abbruch) r = RD_ERR_ABORT; else if (r == ZE_SCHREIB) r = LastError() ? LastError() : RD_ERR_FULL;
+    if (zk_abbruch) r = RD_ERR_ABORT; else if (j.lf) r = j.lf; else if (r == ZE_SCHREIB) r = LastError() ? LastError() : RD_ERR_FULL;
     else if (r || (j.crc ^ 0xFFFFFFFFUL) != j.e.crc || j.out != j.e.us) r = E_KAPUTT;
     if (j.f >= 0) {
         if (!r) stempel(j.f, j.e.zeit, j.e.dat);
         if (FileClose(j.f) && !r) r = le();
-        if (!r && alt != 0xFFFF) { FileAttr(j.p, 0, 1); if ((r = FileDelete(j.p)) == 0) r = FileRename(j.t, j.p); }
-        if (r) FileDelete(j.t);
+        if (!r && alt != 0xFFFF) {                /* das Alte verschwindet zuletzt */
+            FileAttr(j.p, 0, 1);
+            if ((r = FileReplace(j.t, j.p)) != 0) FileAttr(j.p, alt & 7, 1);
+        }
+        if (r) FileDelete(j.t); else j.hs[j.hn++ & 255] = psum();
     }
     if (!r) j.n++, dbg(j.fl & FJF_PRUEF ? "ok " : "entpackt ", j.fl & FJF_PRUEF ? j.e.n : j.p);
     return r;
@@ -315,7 +346,7 @@ static WORD eindatei(const FINDDATA *fd)          /* j.p als j.zn ab j.apos; 0 =
     FileSeek(j.af, (long)j.apos, FS_SET); for (i = 0; i < 30; i++) j.io[i] = 0;
     wl(j.io, 0x04034B50UL); ww(j.io + 4, 20); ww(j.io + 8, 8); ww(j.io + 10, fd->zeit); ww(j.io + 12, fd->datum); ww(j.io + 26, l);
     for (i = 0; i < l; i++) j.io[30 + i] = (BYTE)j.zn[i];
-    ds = j.apos + 30 + l; SetLastError(0);
+    ds = j.apos + 30 + l; j.lf = 0; SetLastError(0);
     if (FileWrite(j.af, j.io, (WORD)(30 + l)) != (WORD)(30 + l)) { FileClose(j.f); return RD_ERR_FULL; }
     j.crc = 0xFFFFFFFFUL; j.rest = j.out = 0; j.gross = 0;
     {   BYTE FAR *b0 = (BYTE FAR *)MemLock(j.hb[0]), FAR *b3 = (BYTE FAR *)MemLock(j.hb[3]); WORD FAR *b1 = (WORD FAR *)MemLock(j.hb[1]), FAR *b2 = (WORD FAR *)MemLock(j.hb[2]);
@@ -326,6 +357,7 @@ static WORD eindatei(const FINDDATA *fd)          /* j.p als j.zn ab j.apos; 0 =
     }
     FileClose(j.f);
     if (zk_abbruch) return RD_ERR_ABORT;
+    if (!r && (j.lf || j.rest != fd->groesse)) { fehler(j.p, j.lf ? j.lf : RD_ERR_DISK); j.fehl++; return 0; }   /* nicht ganz gelesen: kommt nicht ins Archiv, weiter mit der naechsten */
     if (r) return r == ZE_SCHREIB ? RD_ERR_FULL : RD_ERR_DISK;
     FileSeek(j.af, (long)(j.apos + 8), FS_SET); ww(j.io, meth); FileWrite(j.af, j.io, 2);
     FileSeek(j.af, (long)(j.apos + 14), FS_SET); wl(j.io, j.crc ^ 0xFFFFFFFFUL); wl(j.io + 4, j.out); wl(j.io + 8, j.rest); if (FileWrite(j.af, j.io, 12) != 12) return RD_ERR_FULL;
@@ -351,7 +383,7 @@ static WORD baum(BYTE zaehlen)                    /* Ordner j.p samt Inhalt, Nam
             an(j.p, "\\*.*", PL); r = FileFindFirst(j.p, FA_DIR | FA_HIDDEN | FA_SYSTEM | FA_RDONLY | FA_ARCH, f); neu = 0;
         }
         j.p[j.lp[d]] = 0; j.zn[j.lz[d]] = 0;
-        if (r) { if (!d) return 0; d--; }
+        if (r) { if (r != RD_ERR_NOTFOUND) return r; if (!d) return 0; d--; }   /* Lesefehler: nicht fuer leer halten */
         else if (f->name[0] != '.' && !(f->attr & FA_LABEL)) {
             an(j.p, "\\", PL); an(j.p, f->name, PL); an(j.zn, "/", NL); an(j.zn, f->name, NL);
             if (f->attr & FA_DIR) { if (++d >= TMAX) return E_LANG; neu = 1; continue; }
@@ -397,13 +429,14 @@ static WORD packen(LPCSTR nam)
     if (!(j.hcd = MemAlloc(j.cdg, MEM_MOVABLE)) || !(c = (BYTE FAR *)MemLock(j.hcd))) return fehler(j.arch, RD_ERR_NOMEM);
     if (j.cdn) { FileSeek(j.af, (long)j.cdoff, FS_SET); i = lesen(j.af, c, j.cdn); } else i = 0;
     MemUnlock(j.hcd); if (i != j.cdn || (i && j.anz == 0)) return fehler(j.arch, E_KEINZIP);
-    j.apos = j.cdoff; j.t0 = TickCount();
+    j.apos = neu ? 0 : j.g0; j.t0 = TickCount();   /* hinter das alte Verzeichnis: bis zum Schliessen steht im Ordner die alte Laenge */
     e = alles(nam, 0);
     if (e && e != RD_ERR_ABORT) fehler(j.p, e);
     if (neu && (!j.n || e)) {                     /* abgebrochen oder voll: kein halbes Archiv liegen lassen */
-        j.n = 0; FileClose(j.af); j.af = -1; FileDelete(j.arch); return e ? e : RD_ERR_NOTFOUND; }
-    /* Verzeichnis immer neu schreiben, auch nach Abbruch: was bis dahin gepackt ist, bleibt brauchbar, und das Alte sowieso */
-    if ((c = (BYTE FAR *)MemLock(j.hcd)) == 0) e2 = RD_ERR_NOMEM;
+        j.n = 0; FileClose(j.af); j.af = -1; FileDelete(j.arch); return e ? e : j.lf ? j.lf : RD_ERR_NOTFOUND; }
+    /* Verzeichnis neu schreiben, auch nach Abbruch: was bis dahin gepackt ist, bleibt brauchbar. Nichts gepackt: nur wieder abschneiden */
+    if (!j.n) { FileSeek(j.af, (long)j.g0, FS_SET); FileWrite(j.af, j.io, 0); }
+    else if ((c = (BYTE FAR *)MemLock(j.hcd)) == 0) e2 = RD_ERR_NOMEM;
     else {
         FileSeek(j.af, (long)j.apos, FS_SET); if (FileWrite(j.af, c, j.cdn) != j.cdn) e2 = RD_ERR_FULL; MemUnlock(j.hcd);
         for (i = 0; i < 22; i++) j.io[i] = 0;
@@ -411,6 +444,9 @@ static WORD packen(LPCSTR nam)
         if (FileWrite(j.af, j.io, 22) != 22) e2 = RD_ERR_FULL;
         FileWrite(j.af, j.io, 0);                 /* DOS: Laenge 0 schneidet die Datei hier ab */
     }
+    if (e2 && !neu) { FileSeek(j.af, (long)j.g0, FS_SET); FileWrite(j.af, j.io, 0); j.n = 0; }   /* Verzeichnis passt nicht: das alte Archiv, wie es war */
+    if (FileClose(j.af) && !e2) e2 = le();
+    j.af = -1;
     if (e2 && !e) e = fehler(j.arch, e2);
     return e;
 }
@@ -428,7 +464,7 @@ static BYTE warten(void)                          /* bis der Vorgang eines ander
         if (!belegt || !k) return 1;
         if (k == TaskSelf()) { SetLastError(RD_ERR_BUSY); return 0; }
         while (PeekMessage(&m, 1)) {
-            if (m.msg == M_KEY && m.p1 == K_ESC) { SetLastError(RD_ERR_ABORT); return 0; }
+            if (m.msg == M_QUIT || (m.msg == M_KEY && m.p1 == K_ESC)) { SetLastError(RD_ERR_ABORT); return 0; }
             if (m.msg == M_PAINT || m.msg == M_ERASEBKGND || m.msg == M_TIMER) DispatchMessage(&m);
         }
         TaskYield();

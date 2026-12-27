@@ -38,4 +38,5 @@ c=300; o=c*3//2; v=(f1[o]|(f1[o+1]<<8)); v = v>>4 if c&1 else v&0xFFF
 sys.exit(0 if f1==f2 and v==0 else 1)
 PY
 [ "$(mtype -i $DSK ::/SPIELE/RD2.EXE | md5sum)" = "$md5a" ] && echo "ok     Dateien unversehrt" || { echo "FEHLER Datei veraendert"; F=1; }
+python3 test/dpruef.py || F=1   # beschaedigte Dateisysteme: tiefe Ordner, Kreise, Lesefehler, FAT32, offene Dateien
 [ $F = 0 ] && echo "Datentraeger pruefen: alles ok"; exit $F

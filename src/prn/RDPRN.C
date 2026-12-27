@@ -13,6 +13,9 @@
 #include <conio.h>
 #include <i86.h>
 #include "RD2DRV.H"
+#include "RD2ORD.H"
+extern FARPROC FAR *_rd2api;
+#define ENDE ((RDENDE FAR *)_rd2api[RDO_TASKENDE])
 #pragma intrinsic(inp, outp)
 
 #define BANDZ 48                                  /* Vielfaches der Bandhoehe aller Treiber (8, 24) */
@@ -33,7 +36,7 @@ static HWND wbes;
 static short datei = -1, y0, hoehe;
 static WORD bpr, bz, kopie, kopien, port, lpt, fehler, fbpr, kn, kk;   /* fbpr: ganze Zeile; kn Kacheln, kk aktuelle */
 static HMEM hb;                                   /* kn > 1: ganzes Band (fbpr x bz), aus den Kacheln zusammengesetzt */
-static BYTE weiss;
+static BYTE weiss, stumm; static HTASK besitzer;  /* stumm: Programm ist weg, nicht fragen, kaum warten */
 static char ini[80], dname[80];
 
 static WORD slen(const char *s) { WORD n = 0; while (s[n]) n++; return n; }
@@ -48,7 +51,6 @@ static void heim(char *d, const char *datei_)    /* RD2-Ordner + Dateiname */
 }
 
 /* ---- Ausgabe -------------------------------------------------------------- */
-static DWORD ticks(void) { return *(DWORD volatile FAR *)MK_FP(0x40, 0x6C); }
 static WORD nichtbereit(void)                     /* Rueckfrage; 0 = nochmal versuchen */
 {
     char t[6] = "LPT1"; t[3] = (char)('0' + port);
@@ -57,11 +59,16 @@ static WORD nichtbereit(void)                     /* Rueckfrage; 0 = nochmal ver
 }
 static WORD lptbyte(BYTE b)
 {
-    DWORD t0 = ticks(); BYTE s;
+    DWORD t0 = TickCount(), t; BYTE s;             /* nicht der BIOS-Takt: er springt um Mitternacht */
     for (;;) {
         s = (BYTE)inp(lpt + 1);
         if ((s & 0x80) && !(s & 0x20) && (s & 0x08)) break;      /* bereit, Papier da, kein Fehler */
-        if (ticks() - t0 > 36) { if (nichtbereit()) return fehler; t0 = ticks(); }   /* 2 s */
+        t = TickCount() - t0;                     /* nur beschaeftigt (Seitenvorschub): 20 s; Papier, Fehler, aus: 2 s */
+        if (t > (stumm ? 500 : (s & 0x28) == 0x08 ? 20000U : 2000)) {
+            if (stumm) return fehler = RD_ERR_ABORT;
+            if (nichtbereit()) return fehler;
+            t0 = TickCount();
+        } else if (t > 60 && !stumm) TaskYield(); /* andere Programme laufen weiter */
     }
     outp(lpt, b); outp(lpt + 2, 0x0D); outp(lpt + 2, 0x0C);       /* Daten, Strobe */
     return 0;
@@ -154,34 +161,51 @@ static WORD ausband(void)
 static void schluss(BOOL abbruch)
 {
     if (!dv) return;
+    if (stumm && datei >= 0) fehler = RD_ERR_ABORT;
     dv->close(abbruch);                           /* nach einem Ausgabefehler sendet aus() nichts mehr */
     if (pdc) DCFree(pdc);
     if (bmp) BmpFree(bmp);
     if (hb) MemFree(hb);
-    if (datei >= 0) FileClose(datei);
+    if (datei >= 0 && FileClose(datei) && !fehler) fehler = RD_ERR_DISK;
     dv->h.done(); ModFree(dm);
     dv = 0; pdc = 0; bmp = 0; hb = 0; datei = -1; dm = 0;
+}
+
+static void frei(void)                            /* Auftrag zu Ende: RDPRN darf gehen */
+{
+    HMOD s = selbst;
+    ENDE->f[2] = 0; besitzer = 0; selbst = 0;
+    if (s) ModFree(s);                            /* RDKX bzw. das Sprungstueck haelt beim Aufruf noch einen Verweis */
+}
+static void RDEXPORT p_TaskEnde(WORD t)           /* Kern: Programm t ist zu Ende (vor dem Freigeben seiner Bloecke) */
+{
+    if (!besitzer || t != besitzer) return;
+    stumm = 1;
+    if (dv) schluss(TRUE); else if (dm) { ModFree(dm); dm = 0; }   /* sonst: im Druckdialog beendet */
+    stumm = 0; frei();
 }
 
 /* ---- API ------------------------------------------------------------------- */
 static HDC RDEXPORT p_PrnOpen(HWND owner, PRNJOB FAR *job)
 {
     char n[14]; FARPROC f; PRNDRV FAR *t; DWAHL w; WORD e;
-    if (dv) { SetLastError(RD_ERR_BUSY); return 0; }
+    if (dv || besitzer) { SetLastError(RD_ERR_BUSY); return 0; }
     if (!job || job->groesse < sizeof(PRNJOB)) { SetLastError(RD_ERR_HANDLE); return 0; }
+    if (!(selbst = ModLoad("RDPRN.MOD"))) return 0;   /* bleibt geladen bis PrnClose, PrnAbort oder Programmende */
+    besitzer = TaskSelf(); ENDE->f[2] = (void (__far __pascal *)(WORD))ModProc(selbst, 7);
     heim(ini, "RD2.INI");
     ProfileGetStr(ini, "Drucker", "Treiber", "EPSON9", n, 9); scat(n, ".DRV", sizeof n);
     w.port = (WORD)ProfileGetInt(ini, "Drucker", "Port", 1); if (w.port > 3) w.port = 1;
     w.ent = ProfileGetInt(ini, "Drucker", "Entwurf", 0) != 0;
     w.kopien = job->kopien ? job->kopien : 1;
-    if (!(dm = ModLoad(n))) { MsgBox(owner, StrGet(0, 26), n, MB_OK | MB_ERROR); return 0; }
+    if (!(dm = ModLoad(n))) { MsgBox(owner, StrGet(0, 26), n, MB_OK | MB_ERROR); frei(); return 0; }
     f = ModProc(dm, 1); t = f ? (PRNDRV FAR *)((void FAR * (RDAPI *)(void))f)() : 0;
     if (!t || t->h.typ != DRV_PRN || t->h.groesse < sizeof(PRNDRV) || t->h.init(0)) {
-        ModFree(dm); dm = 0; MsgBox(owner, StrGet(0, 26), n, MB_OK | MB_ERROR); SetLastError(RD_ERR_NOTSUP); return 0;
+        ModFree(dm); dm = 0; MsgBox(owner, StrGet(0, 26), n, MB_OK | MB_ERROR); frei(); SetLastError(RD_ERR_NOTSUP); return 0;
     }
     if (job->flags & PJ_DIALOG) {
         char tn[17]; WORD i; for (i = 0; i < 16 && t->h.name[i]; i++) tn[i] = t->h.name[i]; tn[i] = 0;
-        if (dialog(owner, &w, tn) != ID_OK) { t->h.done(); ModFree(dm); dm = 0; SetLastError(RD_ERR_ABORT); return 0; }
+        if (dialog(owner, &w, tn) != ID_OK) { t->h.done(); ModFree(dm); dm = 0; frei(); SetLastError(RD_ERR_ABORT); return 0; }
         { char z[4]; z[0] = (char)('0' + w.port); z[1] = 0; ProfileSetStr(ini, "Drucker", "Port", z);
           z[0] = (char)('0' + w.ent); ProfileSetStr(ini, "Drucker", "Entwurf", z); }
         job->kopien = w.kopien;
@@ -207,12 +231,11 @@ static HDC RDEXPORT p_PrnOpen(HWND owner, PRNJOB FAR *job)
     Pixel(pdc, 0, 0, C_WHITE);                    /* welches Bit ist weiss? */
     { BMPH_ FAR *b = (BMPH_ FAR *)MemLock(bmp); weiss = (*(BYTE FAR *)(b + 1) & 0x80) ? 0xFF : 0; MemUnlock(bmp); }
     neu();
-    selbst = ModLoad("RDPRN.MOD");                /* bleibt geladen bis PrnClose/PrnAbort */
     return pdc;
 weg2:
-    schluss(TRUE); SetLastError(e); return 0;
+    schluss(TRUE); frei(); SetLastError(e); return 0;
 weg:
-    t->h.done(); ModFree(dm); dm = 0; SetLastError(e); return 0;
+    t->h.done(); ModFree(dm); dm = 0; frei(); SetLastError(e); return 0;
 }
 static WORD RDEXPORT p_PrnPage(HDC dc, void FAR *x)   /* x: RDKX ruft alle Exporte mit zwei Parametern */
 {
@@ -234,19 +257,17 @@ static WORD RDEXPORT p_PrnClose(HDC dc, void FAR *x)
     WORD e;
     (void)x;
     if (!dv || dc != pdc) return RD_ERR_HANDLE;
-    e = fehler; schluss(FALSE);
-    if (selbst) { HMOD s = selbst; selbst = 0; ModFree(s); }   /* RDKX haelt beim Aufruf noch einen Verweis */
+    schluss(FALSE); e = fehler; frei();
     return e;
 }
 static WORD RDEXPORT p_PrnAbort(HDC dc, void FAR *x)
 {
     (void)x;
     if (!dv || dc != pdc) return RD_ERR_HANDLE;
-    schluss(TRUE);
-    if (selbst) { HMOD s = selbst; selbst = 0; ModFree(s); }
+    schluss(TRUE); frei();
     return 0;
 }
-static void RDEXPORT p_Ende(void) { schluss(TRUE); selbst = 0; }   /* RD endet mit offenem Auftrag */
+static void RDEXPORT p_Ende(void) { schluss(TRUE); ENDE->f[2] = 0; besitzer = 0; selbst = 0; }   /* RD endet mit offenem Auftrag */
 
 /* ---- HelpShow (API 0x2D3, Nr. 6): startet HILFE.EXE aus dem RD2-Ordner mit "datei thema" und kehrt sofort zurueck.
  * Liegt hier, weil RDKX keinen Platz fuer ein eigenes Lademodul hatte (27.10.2026). ---- */
@@ -269,6 +290,6 @@ static WORD RDEXPORT h_Show(HWND w, HARG FAR *a)
     c[k] = 0;
     return TaskExec(p, c, SW_SHOW) != 0;
 }
-static struct { WORD n; FARPROC f[6]; } ext = { 6, {
-    (FARPROC)p_Ende, (FARPROC)p_PrnOpen, (FARPROC)p_PrnPage, (FARPROC)p_PrnClose, (FARPROC)p_PrnAbort, (FARPROC)h_Show } };
+static struct { WORD n; FARPROC f[7]; } ext = { 7, {
+    (FARPROC)p_Ende, (FARPROC)p_PrnOpen, (FARPROC)p_PrnPage, (FARPROC)p_PrnClose, (FARPROC)p_PrnAbort, (FARPROC)h_Show, (FARPROC)p_TaskEnde } };
 void FAR * RDAPI RdModInit(void) { return &ext; }

@@ -6,7 +6,7 @@ F=0; S=/tmp/qmon_satz.sock; export QMON=$S
 Q() { timeout 10 python3 test/qemu/qmon.py "$@" >/dev/null 2>&1; }
 T() { timeout 10 python3 test/qemu/qmon.py text 2>/dev/null; }
 waitscr() { for i in $(seq ${2:-30}); do T | grep -q "$1" && return 0; sleep 1; done; return 1; }
-bash tools/mkset.sh >/dev/null 2>&1 || { echo "FEHLER mkset"; exit 1; }
+. test/gemein.inc; frisch satz
 for i in 1 2 3; do cp out/set/RD2_$i.IMG obj/satz$i.img; done
 HD=obj/satz_hd.img; bash tools/mkhd.sh $HD >/dev/null
 dd if=test/daten/mbr_rdfdisk.bin of=$HD conv=notrunc 2>/dev/null   # Startcode des MBR wie von RDFDISK geschrieben (mkhd legt nur die Tabelle an)
@@ -36,7 +36,7 @@ rm -f $S
 timeout 120 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$HD,format=raw,if=ide,index=0 -boot c \
   -monitor unix:$S,server,nowait >/dev/null 2>&1 &
 QP=$!; ok=0
-for i in $(seq 60); do sleep 1; Q "screendump obj/satz_c.ppm"; python3 -c "from PIL import Image; import sys; sys.exit(0 if Image.open('obj/satz_c.ppm').size==(640,480) else 1)" 2>/dev/null && { ok=1; break; }; done
+for i in $(seq 60); do sleep 1; Q "screendump obj/satz_c.ppm"; oberflaeche obj/satz_c.ppm && { ok=1; break; }; done
 T | grep -q "Bad or missing" && ok=0
 [ $ok = 1 ] && { echo "ok     startet ohne Diskette von C: bis zur Oberflaeche"; python3 -c "from PIL import Image; Image.open('obj/satz_c.ppm').save('obj/satz_c.png')"; } || { echo "FEHLER Start von C:"; T | grep -v "^ *$" | tail -4; F=1; }
 Q quit; wait $QP 2>/dev/null

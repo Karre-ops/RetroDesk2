@@ -2,8 +2,9 @@
 # RDZIP: 1 /X entpackt ein Python-ZIP (Deflate + gespeichert, Unterordner, langer Name -> 8.3), 2 /P prueft,
 # 3 /A packt einen Ordner in ein neues Archiv (Python prueft CRC und Inhalt), 4 Liste ansehen (Bild), Esc.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/rdzip.img; SER=obj/rdzip_com1.txt; SOCK=/tmp/qmon_rdzip.sock
-pkill -f qmon_rdzip 2>/dev/null; pkill -f "file=$IMG" 2>/dev/null
+for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*) grep -qa "$SOCK" $p/cmdline 2>/dev/null && kill ${p#/proc/} 2>/dev/null;; esac; done
 cat > obj/ae_rdzip.txt <<'AE'
 @echo off
 A:\RD2\RD2.EXE /NOMAUS /VGA A:\RD2\RDZIP.EXE T /X A:\TEST.ZIP A:\AUS
@@ -67,5 +68,4 @@ try:
     n = zipfile.ZipFile(d + '/neu/TEXT.ZIP'); pr('/N (Shell: Auswahl packen) TEXT.ZIP ' + ' '.join(n.namelist()), n.testzip() is None and sorted(n.namelist()) == ['NULL.DAT', 'TEXT.TXT'] and n.read('TEXT.TXT') == open(d + '/QUELLE/TEXT.TXT', 'rb').read())
 except Exception as e: pr('TEXT.ZIP lesbar: %s' % e, False)
 PY
-[ -f obj/rdzip1_vga.ppm ] && python3 -c "from PIL import Image; Image.open('obj/rdzip1_vga.ppm').save('obj/rdzip1_vga.png')"
-exit 0
+python3 test/bildvergleich.py obj/rdzip1_vga.ppm test/ref/rdzip1_vga.png

@@ -2,7 +2,7 @@
 # T3 Treiberfassung 2 (21.12.2026): RDFB.MOD mit Kartentreiber BOCHS.DRV (QEMU std-VGA, Bochs-VBE), 8 Bit.
 # Lauf 1 Grafik=VESA (VESA.DRV, 640x480), Lauf 2 Grafik=KARTE Karte=BOCHS.DRV: Bilder 1..4 muessen Punkt fuer Punkt
 # gleich sein (Uhr ausgenommen). Lauf 3 und 4: Modus=800x600x8 und 1024x768x8, Groesse des Bilds pruefen.
-# T4: Lauf 5 und 6 in 640x480x16 und x32: 32 Bit gegen Vergleichsbilder (NEUREF=1 erneuert sie), 16 Bit gegen 32 Bit.
+# T4: Lauf 5 und 6 in 640x480x16 und x32: 32 Bit gegen Vergleichsbilder (NEUREF=1 legt fehlende an), 16 Bit gegen 32 Bit.
 # Lauf 7: 1024x768x32, Groesse.
 cd "$(dirname "$0")/.."
 IMG=obj/karte.img; SER=obj/karte_com1.txt; SOCK=/tmp/qmon_karte.sock; F=0
@@ -64,7 +64,7 @@ for i in (1, 2, 3, 4):
     if not (os.path.exists(a) and os.path.exists(b)): print('FEHLER Bild %d in 16/32 Bit fehlt' % i); f = 1; continue
     A, B = lade(a), lade(b)
     for im in (A, B): im.paste((0, 0, 0), (A.size[0] - 120, 0, A.size[0], 22))
-    if os.environ.get('NEUREF'): A.save(r)
+    if os.environ.get('NEUREF') == '1' and not os.path.exists(r): A.save(r); print('NEU    Referenz %s angelegt, bitte ansehen' % r)
     if not os.path.exists(r): print('FEHLER %s fehlt' % r); f = 1
     else:
         d = ImageChops.difference(A, lade(r)).getbbox()

@@ -726,9 +726,9 @@ static void vrinit(void)
     outp(0x3BF, 3);                               /* Seite 1 einblenden */
     { BYTE x = *b; a[0] = 0x5A; a[1] = 0xA5; if (a[0] == 0x5A && a[1] == 0xA5 && *b == x) vrende = 0x7FFF; }   /* 64 KB da, kein Spiegel */
 #elif defined(EGAM)
-    vrende = (egamem() & 0xFF) == 3 ? 0xFFFF : 0;
+    vrende = (egamem() & 0xFF) == 3 ? 0xFFFE : 0;                 /* nicht FFFFh: Ende eines Blocks + 1 muss in ein WORD passen */
 #else
-    vrende = 0xFFFF;
+    vrende = 0xFFFE;                              /* nicht FFFFh: Ende eines Blocks + 1 muss in ein WORD passen */
 #endif
     _fmemset(vs, 0, sizeof vs);
 }

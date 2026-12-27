@@ -329,7 +329,7 @@ int main(int c, char **v)
             and ax, 0FFFBh
             out dx, ax
             mov p1, ax }
-          for (i = 0; i < 20; i++) e = d7(0xD703, "A:\\TESTB.K32 FEHLER", 0, 0); d7(0xD701, info, 0, 0); b = *(u32 *)(info + 4); k2 = *(u32 *)(info + 8);
+          for (i = 0; i < 20; i++) e = d7(0xD703, "A:\\TESTF.K32 FEHLER", 0, 0); d7(0xD701, info, 0, 0); b = *(u32 *)(info + 4); k2 = *(u32 *)(info + 8);
           _asm { mov eax, 80000904h
             mov dx, 0CF8h
             out dx, eax

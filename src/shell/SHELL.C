@@ -217,7 +217,7 @@ static void sortwahl(BYTE a)                      /* alle Ordnerfenster neu ordn
 }
 static WORD einlesen(ORDNER *o)                   /* 0 = gelesen, sonst Fehler (z. B. keine Diskette) */
 {
-    FINDDATA f; EINTRAG FAR *e; short n = 0, pass; WORD r = 0, x;
+    FINDDATA f; EINTRAG FAR *e; short n = 0, pass; WORD r = 0, x; BYTE mehr = 0;
     CursorBusy(TRUE);
     if (!o->h) o->h = MemAlloc((DWORD)MAXE * sizeof(EINTRAG), MEM_MOVABLE);
     if (o->h && (e = (EINTRAG FAR *)MemLock(o->h)) != 0) {
@@ -226,17 +226,20 @@ static WORD einlesen(ORDNER *o)                   /* 0 = gelesen, sonst Fehler (
             if ((x = FileFindFirst(buf, (WORD)(FA_DIR | (verst ? FA_HIDDEN | FA_SYSTEM : 0)), &f)) != 0) { if (x != RD_ERR_NOTFOUND) r = x; }
             else do {
                 if ((f.attr & FA_LABEL) || (f.name[0] == '.' && !f.name[1])) continue;
-                if (((f.attr & FA_DIR) != 0) != (pass == 0) || n >= MAXE) continue;
+                if (((f.attr & FA_DIR) != 0) != (pass == 0)) continue;
+                if (n >= MAXE) { mehr = 1; continue; }
                 { short i; for (i = 0; i < 13; i++) e[n].name[i] = f.name[i]; }
                 e[n].mark = 0; e[n].dat = f.datum; e[n].gr = f.groesse; e[n++].attr = f.attr;
-            } while (!FileFindNext(&f));
+            } while (!(x = FileFindNext(&f)) || (x != RD_ERR_NOTFOUND && (r = x, 0)));
         sortieren(e, n);
         if (n) { DbgPrint(e[0].name); DbgPrint(e[n - 1].name); }   /* test/liste.sh: Sortierung */
         MemUnlock(o->h);
     }
     o->n = n; o->sel = n ? 0 : -1; o->oben = 0;
     CursorBusy(FALSE);
-    SetWindowText(o->w, o->pfad);
+    buf[0] = 0; if (mehr || (r && n)) scpy(buf, StrGet(inst, mehr ? 52 : 53), sizeof buf);   /* Liste unvollstaendig: vorn im Titel sagen (er hat 31 Zeichen) */
+    scat(buf, o->pfad, sizeof buf);
+    SetWindowText(o->w, buf);
     rollen(o);
     InvalidateRect(o->w, 0, TRUE);
     { char t[8]; zahl(t, n); fmt(buf, "SHELL: Ordner %s %s", o->pfad, t); DbgPrint(buf); }
@@ -264,9 +267,18 @@ static WORD bedarf(LPCSTR p)                      /* BEDARF der Programmdatei (A
     fmt(buf, StrGet(inst, 41), p, l); MsgBox(0, buf, "RD", MB_OK | MB_WARN);
     return m;
 }
-static void starten(LPCSTR p)
+static BYTE darf(LPCSTR p)                        /* RD2 endet fuer p ganz: laufen andere Programme, vorher fragen */
 {
-    BYTE dos, art = 0;
+    TASKINFO ti; HTASK k, me = TaskSelf(); WORD n = 0;
+    for (k = TaskFirst(&ti); k; k = TaskNext(k, &ti)) if (k != me) n++;
+    if (!n) return 1;
+    fmt(buf, StrGet(inst, 51), p, ""); dbg("Frage: allein starten");
+    return (BYTE)(MsgBox(0, buf, "RD", MB_YESNO | MB_ASK) == ID_YES);
+}
+static void starten1(LPCSTR p0)
+{
+    static char p[80]; BYTE dos, art = 0; WORD r = 0xFFFF;
+    scpy(p, p0, sizeof p);                        /* p0 kann buf sein, fmt ueberschreibt buf */
     dbg("Start"); DbgPrint(p);
     {   char n[80], c[84]; WORD l = slen(p);   /* RDSETUP.LST im Paketordner: Paket entfernen (PLAN_32BIT) */
         if (l >= 11 && gleichi(p + l - 11, "RDSETUP.LST") && werkzeug(n, "RDSETUP.EXE")) { scpy(c, "/D ", sizeof c); scat(c, p, sizeof c); if (TaskExec(n, c, SW_SHOW)) return; } }
@@ -294,8 +306,12 @@ static void starten(LPCSTR p)
         for (i = 0; p[i]; i++) if (p[i] == '\\' || p[i] == ':') k = i + 1;
         for (i = 0; !w[0] && i < sizeof tsr - 1; i += slen(tsr + i) + 1) if (gleichi(p + k, tsr + i)) art = 2;
     }
-    if (!dos || (RunDos(p, "", art == 2 ? RD_DOS_VOLL : RD_DOS_KEEP) == 0xFFFF &&   /* 0xFFFF = Fehler; zurueck nur mit */
-        (LastError() != RD_ERR_NOTSUP || RunDos(p, "", 0) == 0xFFFF))) {   /* XMS/Platte, sonst Neustart */
+    if (dos) {                                     /* 0xFFFF = Fehler; zurueck nur mit XMS/Platte, sonst Neustart */
+        if (art == 2 && !darf(p)) goto ende;
+        r = RunDos(p, "", art == 2 ? RD_DOS_VOLL : RD_DOS_KEEP);
+        if (r == 0xFFFF && LastError() == RD_ERR_NOTSUP) { if (!darf(p)) goto ende; r = RunDos(p, "", 0); }
+    }
+    if (r == 0xFFFF) {
         char t[8];                                /* Speichermangel mit freiem Speicher melden (Checkliste 1) */
         WORD f = LastError();
         zahl(t, MemAvail(MEMA_KONV) >> 10);
@@ -303,14 +319,20 @@ static void starten(LPCSTR p)
         dbgh("Startfehler", f);
         if (f == RD_ERR_NOMEM) dbg("zu wenig Speicher");
         MsgBox(0, buf, "RD", MB_OK | MB_ERROR);
-    } else if (dos && !art && LastError() == RD_ERR_RESIDENT) {   /* wollte resident bleiben: kuenftig Startart Voll? */
-        char n[80]; static char sp[80];
-        scpy(sp, p, sizeof sp); p = sp;           /* p kann buf sein (Aufrufer), fmt ueberschreibt buf */
+    } else if (!art && LastError() == RD_ERR_RESIDENT) {   /* wollte resident bleiben: kuenftig Startart Voll? */
+        char n[80];
         fmt(buf, StrGet(inst, 50), p, "");
         dbg("resident");
         if (MsgBox(0, buf, "RD", MB_YESNO | MB_ASK) == ID_YES) { werkzeug(n, "RD2.INI"); ProfileSetStr(n, "Startart", p, "Voll"); }
     }
+ende:
     if (dos && altdir[0]) DirChange(altdir);         /* RD2 wieder im alten Ordner */
+}
+static void starten(LPCSTR p)                     /* waehrend einer Rueckfrage bleibt der Schreibtisch bedienbar: keinen zweiten Start hinein */
+{
+    static BYTE an;
+    if (an) { dbg("Start laeuft schon"); return; }
+    an = 1; starten1(p); an = 0;
 }
 static void oeffnen(ORDNER *o)
 {
@@ -539,14 +561,14 @@ static void prgladen(void)                        /* PROGRAMM.LST lesen, Menue P
     werkzeug(p, "PROGRAMM.LST");
     if ((f = FileOpen(p, 0)) >= 0) {
         if ((h = MemAlloc(4096, MEM_MOVABLE)) != 0 && (b = (char FAR *)MemLock(h)) != 0) {
-            n = FileRead(f, b, 4095); if (n == 0xFFFF) n = 0;
+            n = FileRead(f, b, 4095);
             for (i = 0; i <= n && nprg < MAXP; ) {
                 while (i < n && (b[i] == ' ' || b[i] == '\t')) i++;
                 if (i >= n || b[i] == '[') {                       /* Abschnitt zu Ende: uebernehmen */
                     if (sec[0] && prg[nprg][0]) { scpy(prgn[nprg], sec, 9); if (ds) psy[nps++] = nprg; nprg++; }
                     if (i >= n) break;
                     for (k = 0, i++; i < n && b[i] != ']' && b[i] != '\r' && b[i] != '\n'; i++) if (k < 8) sec[k++] = b[i];
-                    sec[k] = 0; prg[nprg][0] = 0; ds = 0;
+                    sec[k] = 0; if (nprg == MAXP) break; prg[nprg][0] = 0; ds = 0;
                 } else if (sec[0] && schl(b + i, n - i, "Datei=")) {
                     for (k = 0, i += 6; i < n && b[i] != '\r' && b[i] != '\n' && b[i] != ' ' && b[i] != ';'; i++) if (k < 67) prg[nprg][k++] = b[i];
                     prg[nprg][k] = 0;
@@ -786,7 +808,7 @@ static void sta_lesen(void)
     werkzeug(p, "RD2.STA");
     if ((f = FileOpen(p, 0)) < 0) return;
     n = FileRead(f, &z, sizeof z); FileClose(f);
-    if (n == 0xFFFF || n < 10 || z.kopf[0] != 'R' || z.kopf[1] != 'D' || z.kopf[2] != 'S' || z.kopf[3] != '1' || z.ver != 1 || z.n > MAXO || n < 10 + z.n * sizeof(STAO)) return;   /* unbekannt: ignorieren */
+    if (n < 10 || z.kopf[0] != 'R' || z.kopf[1] != 'D' || z.kopf[2] != 'S' || z.kopf[3] != '1' || z.ver != 1 || z.n > MAXO || n < 10 + z.n * sizeof(STAO)) return;   /* unbekannt: ignorieren */
     if (z.liste & 0x10) klang0 = 0;
     liste = (BYTE)(z.liste & 1); verst = (BYTE)(z.liste >> 1 & 1); sortart = (BYTE)(z.liste >> 2 & 3); if (z.lsel < nlw) lsel = z.lsel;
     MenuCheck(mord, CM_SYMB, !liste); MenuCheck(mord, CM_LISTE, liste); MenuCheck(mord, CM_VERST, verst); { short k; for (k = 0; k < 4; k++) MenuCheck(mord, CM_SORT + k, k == sortart); }

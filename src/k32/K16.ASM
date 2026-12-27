@@ -24,16 +24,26 @@ start:  cli
         mov  ss, dx
         mov  sp, 0FFF0h
         sti
-        pushf                           ; 386? Bits 12-14 muessen setzbar sein
+        mov  si, t_cpu                  ; bis hierher und in "aus" nur Befehle des 8088: auf ihm stehen die Flagbits 12 bis 15 fest auf 1,
+        pushf                           ; beim 286 sind sie im Realmodus 0, ab dem 386 lassen sich 12 bis 14 setzen und loeschen
         pop  ax
+        and  ax, 0FFFh
+        push ax
+        popf
+        pushf
+        pop  ax
+        and  ax, 0F000h
+        cmp  ax, 0F000h
+        je   zualt
         or   ax, 7000h
         push ax
         popf
         pushf
         pop  ax
         and  ax, 7000h
-        mov  si, t_cpu
-        jz   aus
+        jnz  neu
+zualt:  jmp  aus                        ; kein bedingter Sprung ueber mehr als 127 Bytes: 0F ist auf dem 8088 POP CS
+neu:    sti
         smsw ax
         test al, 1
         mov  si, t_v86
@@ -93,7 +103,9 @@ e801b:  or   eax, eax
         jmp  short sp_ok
 e88:    mov  ah, 88h
         int  15h
-        movzx eax, ax
+        jnc  e88a                       ; das BIOS kennt die Funktion nicht: kein Speicher ueber 1 MB
+        xor  ax, ax
+e88a:   movzx eax, ax
         mov  [i_ext], eax
 sp_ok:  mov  si, t_mem
         cmp  dword [i_ext], 2048

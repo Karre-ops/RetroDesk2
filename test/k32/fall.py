@@ -120,10 +120,10 @@ for auftrag in sys.argv[2:]:
         stick(f'{T}/A.img', 'A'); d, w, _ = rechner(T, 'P', ['-device', HC[c] + ',id=u', '-drive', f'if=none,id=dA,file={T}/A.img,format=raw'],
                                                     {'HOST: AN A': [(0, 'device_add usb-storage,bus=u.0,drive=dA,id=sA')], 'JETZT': [(1500, 'device_del sA')]})
         ok(vor + 'Abziehen faellt ohne Pause auf', w.get('Schleife Fehler', 0) != 0 and w['Takte'] < 60, f"nach {w.get('Takte')} Takten, {w.get('Aufrufe')} Aufrufe")
-    elif fall == 'mitten':                        # der Stick geht, waehrend eine Uebertragung laeuft: der Treiber darf nicht bis zur Zeitgrenze (5 s, 91 Takte) warten
+    elif fall == 'mitten':                        # der Stick geht, waehrend eine Uebertragung laeuft: der Treiber darf nicht bis zur Zeitgrenze (5 s, 91 Takte) warten; hinter einem Hub hoechstens eine Zeitgrenze, nicht fuer jeden Versuch eine
         stick(f'{T}/A.img', 'A'); open(f'{T}/g', 'wb').write(MUSTER * 128); lauf('mcopy', '-i', f'{T}/A.img', f'{T}/g', '::/GROSS.BIN')
         d, w, _ = rechner(T, 'L', usb(T, c, 'A'), {'HOST: BREMSE': [(0, 'block_set_io_throttle dA 0 4096 0 0 0 0')], 'JETZT': [(1500, 'device_del sA')]})
-        ok(vor + 'Abziehen mitten in einer Uebertragung faellt sofort auf', w.get('Oeffnen') == 0 and w.get('Lesen Fehler', 0) != 0 and w['Takte'] < 45 and '\nENDE' in d and 'K32: HALT' not in d and 'K32: ABSTURZ' not in d, f"nach {w.get('Takte')} Takten, {w.get('Bloecke')} Bloecke, Fehler {w.get('Lesen Fehler')}")
+        ok(vor + 'Abziehen mitten in einer Uebertragung faellt ' + ('nach einer Zeitgrenze' if c in HUB else 'sofort') + ' auf', w.get('Oeffnen') == 0 and w.get('Lesen Fehler', 0) != 0 and w['Takte'] < (160 if c in HUB else 45) and '\nENDE' in d and 'K32: HALT' not in d and 'K32: ABSTURZ' not in d, f"nach {w.get('Takte')} Takten, {w.get('Bloecke')} Bloecke, Fehler {w.get('Lesen Fehler')}")
     elif fall == 'bfrage':                        # dasselbe mit einer Diskette in B:
         for i in 'AB':
             f = f'{T}/f{i}.img'; os.path.exists(f) and os.unlink(f); lauf('mformat', '-C', '-f', '1440', '-i', f, '::'); open(f'{T}/h', 'w').write(i); lauf('mcopy', '-i', f, f'{T}/h', f'::/HALLO{i}.TXT')

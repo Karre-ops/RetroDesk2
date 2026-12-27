@@ -2,6 +2,7 @@
 # Phase 4: Fenstertest WINTEST auf CGA und VGA mono (QEMU), Bildschirmfotos nach obj/win_*.ppm,
 # Vergleich mit test/ref/win_*.png (python3 test/bildvergleich.py). Hercules: test/win_hgc.sh (DOSBox).
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/win.img; SER=obj/win_com1.txt; SOCK=/tmp/qmon_win.sock
 cat > obj/ae_win.txt <<'AE'
 @echo off
@@ -21,4 +22,4 @@ waitn "WINTEST: bild" 1 && sleep 0.5 && Q "screendump obj/win_cga.ppm" "pmemsave
 waitn "WINTEST: bild" 2 && sleep 0.5 && Q "screendump obj/win_vga.ppm"
 wait $QP
 tr -d '\r' < $SER | grep -E "WINTEST|-> |RD2: (Speicher|SPEICHER|alle|Fehler)"
-[ -f test/ref/win_cga.png ] && python3 test/bildvergleich.py obj/win_cga.ppm test/ref/win_cga.png obj/win_vga.ppm test/ref/win_vga.png
+python3 test/bildvergleich.py obj/win_cga.ppm test/ref/win_cga.png obj/win_vga.ppm test/ref/win_vga.png

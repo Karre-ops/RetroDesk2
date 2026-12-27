@@ -2,11 +2,11 @@
 # Notausgang (31.10.2026, Karsten): Umschalttaste beim Start von RD2 als Shell -> COMMAND.COM statt RD2, EXIT startet RD2.
 # Braucht obj/satz_hd.img aus test/satz.sh, setzt das aktuelle RD2.EXE und FreeCOM als C:\COMMAND.COM ein.
 cd "$(dirname "$0")/.."
-F=0; S=/tmp/qmon_nta.sock; export QMON=$S
+. test/gemein.inc; F=0; S=/tmp/qmon_nta.sock; export QMON=$S
 Q() { timeout 10 python3 test/qemu/qmon.py "$@" >/dev/null 2>&1; }
 T() { timeout 10 python3 test/qemu/qmon.py text 2>/dev/null; }
-gfx() { for i in $(seq ${1:-60}); do sleep 1; Q "screendump obj/nta.ppm"; python3 -c "from PIL import Image; import sys; sys.exit(0 if Image.open('obj/nta.ppm').size==(640,480) else 1)" 2>/dev/null && return 0; done; return 1; }
-[ -f obj/satz_hd.img ] || { echo "FEHLER obj/satz_hd.img fehlt (erst test/satz.sh)"; exit 1; }
+gfx() { for i in $(seq ${1:-60}); do sleep 1; Q "screendump obj/nta.ppm"; oberflaeche obj/nta.ppm && return 0; done; return 1; }
+vorher obj/satz_hd.img satz
 HD=obj/nta_hd.img; cp obj/satz_hd.img $HD; P=$HD@@32256
 mcopy -o -i $P out/RD2.EXE ::/RD2/RD2.EXE
 mcopy -i test/qemu/boot.img ::/FREEDOS/BIN/COMMAND.COM /tmp/nta_cmd.com && mcopy -o -i $P /tmp/nta_cmd.com ::/COMMAND.COM

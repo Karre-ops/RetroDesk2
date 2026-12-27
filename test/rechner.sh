@@ -2,6 +2,7 @@
 # Punkt 4: Zubehoer Rechner (RECHNER.EXE T), Tastatur und Maus. Der Rechenkern selbst: test/rechner_kern.sh (am PC).
 # VGA: 12+30= -> 42, Bild; Entf, 2 W -> 1,414213562; 7/0= -> Fehler; Klick auf 9, W -> 3.  CGA: 1,5*4= -> 6, Bild.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 IMG=obj/rechner.img; SER=obj/rechner_com1.txt; SOCK=/tmp/qmon_rechner.sock
 cat > obj/ae_rechner.txt <<'AE'
 @echo off
@@ -43,5 +44,4 @@ lauf() {
 lauf
 wait $QP
 tr -d '\r' < $SER | grep -E "RD2: (Speicher vollstaendig|SPEICHER|Fehler)"
-[ -f test/ref/rechner1_vga.png ] && python3 test/bildvergleich.py obj/rechner1_vga.ppm test/ref/rechner1_vga.png obj/rechner2_cga.ppm test/ref/rechner2_cga.png
-exit 0
+python3 test/bildvergleich.py obj/rechner1_vga.ppm test/ref/rechner1_vga.png obj/rechner2_cga.ppm test/ref/rechner2_cga.png

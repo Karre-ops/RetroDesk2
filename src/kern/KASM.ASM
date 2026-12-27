@@ -20,20 +20,18 @@ _rd_killreq dw 0
 _k_crit     dw 0
 _k_critdrv  dw 0
 _rd_gateptr dd modgate
-old24       dd 0
 tdiv        dw 0
-old8        dd 0
-old23       dd 0
 mslt        dd 0FFFFFFFFh            ; ms_now: letzter Takt
 mslm        dd 0                     ; ms_now: Millisekunden dazu
 _DATA ends
 _BSS segment word public 'BSS'
+extrn _k_task:word, _k_cur:word
 _BSS ends
 
 _TEXT segment word public 'CODE'
 assume cs:_TEXT, ds:DGROUP
 extrn _task_tick:near, _mod_enter:near, _mod_leave:near
-extrn _takt_isr:near
+extrn _takt_isr:near, _k_einlegen:near
 
 ; ---------------------------------------------------------------------------
 ; short rd_enter(WORD cs, WORD ip, void far *api, WORD hinst, WORD show, char far *cmd)
@@ -311,62 +309,45 @@ public _rd_timer_on
 _rd_timer_on proc near
     push bp
     mov  bp, sp
+    push si
     push es
+    cld
     cmp  byte ptr cs:vgem, 0         ; Vektoren nur beim ersten Mal merken: nach RunDos stuenden sonst die des DOS-Programms hier (Audit 24.11.)
     jne  ton_v
     mov  byte ptr cs:vgem, 1
-    mov  ax, 3508h
+    mov  si, offset vtab
+ton_g:
+    mov  al, cs:[si]
+    mov  ah, 35h
     int  21h
-    mov  word ptr old8, bx
-    mov  word ptr old8+2, es
-    mov  ax, 3515h
-    int  21h
-    mov  word ptr cs:old15, bx
-    mov  word ptr cs:old15+2, es
+    mov  cs:[si+3], bx
+    mov  cs:[si+5], es
+    add  si, 7
+    cmp  si, offset vende
+    jb   ton_g
     mov  ah, 0C0h                    ; ruft das BIOS beim Tastendruck INT 15h/4Fh? (AT-Merkmal Byte 5 Bit 4)
     stc
     int  15h
-    jc   ton_x
+    jc   ton_v
     test byte ptr es:[bx+5], 10h
-    jz   ton_x
+    jz   ton_v
     mov  byte ptr cs:mit4f, 1
-ton_x:
-    mov  ax, 3523h
-    int  21h
-    mov  word ptr old23, bx
-    mov  word ptr old23+2, es
-    mov  ax, 3524h
-    int  21h
-    mov  word ptr old24, bx
-    mov  word ptr old24+2, es
-    mov  ax, 3509h
-    int  21h
-    mov  word ptr cs:old9, bx
-    mov  word ptr cs:old9+2, es
 ton_v:
     push ds
     push cs
     pop  ds
-    cmp  byte ptr cs:mit4f, 0
-    je   ton_n15
-    mov  dx, offset int15
-    mov  ax, 2515h
+    call verst
+ton_s:
+    mov  dx, [si+1]
+    mov  al, [si]
+    mov  ah, 25h
+    cli                              ; INT 8 ist der letzte: bis der Takt umgestellt ist, kommt keiner
     int  21h
-ton_n15:
-    mov  dx, offset int23
-    mov  ax, 2523h                   ; Strg+C waehrend RD2 laeuft: ignorieren
-    int  21h
-    mov  dx, offset int24
-    mov  ax, 2524h                   ; kritische Fehler: immer "Fail", der Kern fragt selbst
-    int  21h
-    mov  dx, offset int9
-    mov  ax, 2509h
-    int  21h
-    mov  dx, offset int8
-    mov  ax, 2508h
-    cli
-    int  21h
+    add  si, 7
+    cmp  si, offset vende
+    jb   ton_s
     pop  ds
+    cli
     mov  al, 36h
     out  43h, al
     mov  ax, [bp+4]
@@ -375,12 +356,14 @@ ton_n15:
     out  40h, al
     sti
     pop  es
+    pop  si
     pop  bp
     ret
 _rd_timer_on endp
 
 public _rd_timer_off
 _rd_timer_off proc near
+    push si
     cli
     mov  al, 36h
     out  43h, al
@@ -388,39 +371,48 @@ _rd_timer_off proc near
     out  40h, al
     out  40h, al
     push ds
-    lds  dx, old8
-    mov  ax, 2508h
+    call verst
+toff_s:
+    lds  dx, cs:[si+3]
+    mov  al, cs:[si]
+    mov  ah, 25h
     int  21h
+    cli
+    add  si, 7
+    cmp  si, offset vende
+    jb   toff_s
     pop  ds
-    push ds
-    lds  dx, old23
-    mov  ax, 2523h
-    int  21h
-    pop  ds
-    push ds
-    lds  dx, old24
-    mov  ax, 2524h
-    int  21h
-    pop  ds
-    push ds
-    lds  dx, cs:old9
-    mov  ax, 2509h
-    int  21h
-    pop  ds
-    cmp  byte ptr cs:mit4f, 0
-    je   toff_x
-    push ds
-    lds  dx, cs:old15
-    mov  ax, 2515h
-    int  21h
-    pop  ds
-toff_x:
     sti
+    pop  si
     ret
 _rd_timer_off endp
 
-old9  dd 0
+verst:                               ; SI = erster Eintrag; INT 15h nur, wenn das BIOS dort Tasten meldet
+    mov  si, offset vtab
+    cmp  byte ptr cs:mit4f, 0
+    jne  verst_x
+    add  si, 7
+verst_x:
+    ret
+
+; umgebogene Vektoren: Nummer, eigener Behandler, vorheriger Inhalt
+vtab  db 15h
+      dw offset int15
 old15 dd 0
+      db 23h                         ; Strg+C waehrend RD2 laeuft: ignorieren
+      dw offset int23, 0, 0
+      db 24h                         ; kritische Fehler: immer "Fail", der Kern fragt selbst
+      dw offset int24, 0, 0
+      db 2Fh
+      dw offset int2f
+old2f dd 0
+      db 9
+      dw offset int9
+old9  dd 0
+      db 8
+      dw offset int8
+old8  dd 0
+vende label byte
 vgem  db 0                           ; Vektoren gemerkt
 mit4f db 0                           ; BIOS meldet Scancodes ueber INT 15h/4Fh: Port 60h im INT 9 nicht lesen
 
@@ -495,6 +487,47 @@ int24:
     pop  ds
     mov  al, 3
     iret
+
+; INT 2Fh AX=4A00h: DOS will die Diskette fuer Laufwerk DH (ein Diskettenlaufwerk fuer A: und B:). Selbst fragen statt Text im Bild:
+; CX = FFFFh gefragt; fuer den DOS-freien Kern dazu BX = 5244h, AX = 1 Eingabe, 0 Esc. Kein DOS-Aufruf hier, der Taskwechsel ruht (InDOS).
+; Der Kasten braucht rund 400 Bytes Stapel, DOS hat nur 384: laeuft ein Programm, ist der Stapel des ruhenden Kerns (Task 0) frei.
+int2f:
+    cmp  ax, 4A00h
+    jne  i2f_w
+    push ds
+    push es
+    push dx
+    mov  bx, DGROUP
+    mov  ds, bx
+    mov  al, dh                      ; AH = 4Ah: der C-Teil nimmt AL
+    mov  bx, ss
+    mov  cx, sp
+    cli
+    cmp  _k_cur, 0
+    je   i2f_s
+    mov  ss, word ptr _k_task+2
+    mov  sp, word ptr _k_task+4
+i2f_s:
+    sti
+    cld
+    push bx
+    push cx
+    push ax
+    call _k_einlegen
+    pop  bx
+    pop  bx
+    pop  cx
+    cli
+    mov  ss, cx
+    mov  sp, bx
+    mov  bx, 5244h
+    mov  cx, 0FFFFh
+    pop  dx
+    pop  es
+    pop  ds
+    iret
+i2f_w:
+    jmp  dword ptr cs:old2f
 
 ; INT 9: Strg+Alt+Rueckschritt merken, dann alter Tastaturhandler. Port 60h nur lesen, wenn Strg+Alt gedrueckt
 ; sind: emulierte 8042 (QEMU) geben beim Lesen schon das naechste Byte (E0 xx) heraus, das BIOS saehe sonst
@@ -601,7 +634,7 @@ i8_kt:
     test tdiv, 7
     jnz  i8_eoi
     pushf
-    call dword ptr old8              ; BIOS-Uhr, Diskettenmotor, EOI
+    call dword ptr cs:old8            ; BIOS-Uhr, Diskettenmotor, EOI
     jmp  short i8_chk
 i8_eoi:
     mov  al, 20h

@@ -25,6 +25,8 @@ TEXTE
   24 "RetroDesk 2 ist installiert. Diskette herausnehmen (falls eingelegt). Jetzt neu starten? RD2 startet dann von der Festplatte."
   25 "ACHTUNG: Festplatte C: formatieren? ALLE Daten auf C: gehen verloren (auch DOS, Programme und Treiber). Danach wird RD2 mit dem FreeDOS-Kern installiert."
   26 "C: wurde nicht formatiert. Die Installation ist abgebrochen."
+  27 "%s l„át sich nicht kopieren. Noch einmal versuchen?"
+  28 "Es fehlen Dateien. CONFIG.SYS und Startf„higkeit bleiben, wie sie waren. Bitte noch einmal installieren."
 ENDE
 DIALOG 10 "RetroDesk 2 installieren" 0 0 260 156
   STATIC   "&Ziel auf der Festplatte:" -1 8 6 200 10
@@ -65,6 +67,8 @@ TEXTE
   24 "RetroDesk 2 is installed. Remove the disk (if any). Restart now? RD2 then starts from the hard disk."
   25 "WARNING: Format hard disk C:? ALL data on C: is lost (including DOS, programs and drivers). RD2 is then installed with the FreeDOS kernel."
   26 "C: was not formatted. The installation is cancelled."
+  27 "Cannot copy %s. Try again?"
+  28 "Files are missing. CONFIG.SYS and booting stay as they were. Please install again."
 ENDE
 DIALOG 10 "Install RetroDesk 2" 0 0 260 156
   STATIC   "&Target on the hard disk:" -1 8 6 200 10

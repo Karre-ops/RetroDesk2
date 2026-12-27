@@ -10,6 +10,7 @@
  * kann einen Rest hinterlassen, wie beim Verschieben eines Fensters. */
 /* SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2.H"
+#include "RD2ORD.H"
 
 #define OFFEN 0xFFFF                              /* Antwort steht noch aus */
 #define GB 44                                     /* groesstes Bild: Symbol 32, zweiter Rahmen versetzt */
@@ -22,6 +23,9 @@ typedef struct { WORD w, h, bpp, bpr; } BMPH;     /* Kopf einer Bitmap (RDGDI.C)
 static ZIEHEN FAR *z; static const ZIEHEN FAR *q; static HWND ziel, fang;
 static short W, H, gb, gh, mx, my, gx, gy, sx, sy;   /* Schirm, Bild, Maus, Bild auf dem Schirm, Start */
 static BYTE stufe, form, an, hell; static WORD art, zahl_; static HTASK belegt;
+extern FARPROC FAR *_rd2api;
+#define ENDE ((RDENDE FAR *)_rd2api[RDO_TASKENDE])
+static WORD bzahl; static HMEM block;             /* Stand des Zaehlers von belegt, sein Fragenblock */
 static HWND hw; static RECT hr;
 static HDC ds; static HBMP bs, bm, bh, bu; static HDC ss, sm, sh, su;   /* Schirm; Symbol, Maske, Hintergrund, Arbeitsbild */
 static MSG mg[NNACH], spaet; static BYTE nm, hat;   /* zurueckgestellt; spaet: Maus oder Taste, die waehrend einer Frage kam */
@@ -265,9 +269,10 @@ WORD RDEXPORT z_DragFiles(HWND w, ZIEHEN FAR *a)
 {
     static SYSINFO si; static MSG m; static char ini[84]; HMEM h, hd; WORD i, k, ruhe = 0, r = 0; BYTE ende = 0, frisch = 1; LPCSTR p; char FAR *o; DWORD t = 0;
     if (!a || a->groesse < sizeof(ZIEHEN) || !a->liste || !a->liste[slen(a->liste) + 1]) { SetLastError(RD_ERR_HANDLE); return 0; }
+    if (belegt && ENDE->zahl[belegt] != bzahl) { MemFree(block); belegt = 0; bs = bm = bh = bu = 0; ss = sm = sh = su = 0; }   /* Programm beim Ziehen beendet */
     if (belegt) { SetLastError(RD_ERR_ABORT); return 0; }
     if (!(h = MemAlloc(sizeof(ZIEHEN), MEM_MOVABLE | MEM_SHARE)) || !(z = (ZIEHEN FAR *)MemLock(h))) { if (h) MemFree(h); SetLastError(RD_ERR_NOMEM); return 0; }
-    belegt = TaskSelf(); q = a; *z = *a; z->quelle = w; z->antwort = ZI_NEIN; nm = hat = an = hell = form = 0; art = 0;
+    belegt = TaskSelf(); bzahl = ENDE->zahl[belegt]; block = h; q = a; *z = *a; z->quelle = w; z->antwort = ZI_NEIN; nm = hat = an = hell = form = 0; art = 0;
     KernInfo(&si); for (i = 0; si.home[i] && i < 66; i++) ini[i] = si.home[i]; if (i && ini[i - 1] != '\\') ini[i++] = '\\'; for (p = "RD2.INI"; (ini[i] = *p) != 0; p++) i++;
     i = ProfileGetInt(ini, "System", "Ziehen", -1); stufe = (BYTE)(i <= 3 ? i : si.cpu >= CPU_386 ? 3 : si.cpu >= CPU_286 ? 2 : 1);
     for (zahl_ = 0, p = a->liste + slen(a->liste) + 1; *p; p += slen(p) + 1) zahl_++;

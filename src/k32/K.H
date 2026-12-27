@@ -20,6 +20,9 @@ typedef struct {                                  /* Stapel nach ENTRY.ASM isr *
 #define F_ZF 0x40
 #define F_TF 0x100
 #define F_IF 0x200
+#define F_DF 0x400
+#define F_RF 0x10000UL
+#define F_STAT 0xCD5                              /* CF PF AF ZF SF DF OF: was ein Aufrufer hin- und zurueckreicht */
 #define F_VM 0x20000UL
 #define AX(f) (*(u16 *)&(f)->eax)
 #define BX(f) (*(u16 *)&(f)->ebx)
@@ -50,10 +53,15 @@ typedef struct {                                  /* Stapel nach ENTRY.ASM isr *
 #define BOUNCE  0x2E20                            /* 8 KB Plattenpuffer, ueberschreitet keine 64-KB-Grenze */
 #define MCB0    0x5F1
 #define DPBB    0x760                             /* DPB fuer 1Fh und 32h, 61 Bytes */
+#define GERK    0x7A0                             /* Geraetekopf fuer INT 24h, 19 Bytes */
+#define DPBL    0x930                             /* DPB-Kette fuer 52h: 11 Stueck zu 61 Bytes */
+#define SFTB1   (SDAB + 0x320)                    /* bei DOS liegen dort seine Stapel */
 #define PSTUBS  0x800                             /* HLT fuer den Schutzmodus, DPMI.C P_xxx */
 #define CBSTUB  0xC00                             /* 16 x HLT: Rueckrufe aus dem V86-Modus (0303h) */
 #define ENDCODE 0xC20                             /* INT 21h nach dem Ende eines DPMI-Programms */
+#define SFTB2   0xC30                             /* 3 Dateieintraege fuer die Liste der Listen, die ersten 19 liegen in SFTB1 */
 #define ENDSTK  0xD00
+#define NLSB    0xE00                             /* 416 Bytes Tabellen fuer 65h */
 
 /* BIOS-Nummern der Laufwerke: 0, 1 Disketten, 80h.. Platten, ab E0h Wechsellaufwerke der Kerntreiber (KWECHSEL), FFh kein Laufwerk */
 #define WBIOS   0xE0
@@ -62,7 +70,7 @@ typedef struct {                                  /* Stapel nach ENTRY.ASM isr *
 #define WL(b)   ((b) >= WBIOS && (b) < WBIOS + MAXW)
 #define TAUSCH(b) ((b) < 0x80 || WL(b))           /* der Datentraeger kann wechseln */
 
-enum { S_RET, S_20, S_21, S_25, S_26, S_27, S_28, S_29, S_2F, S_15, S_13, S_XMS, S_19, S_IRET, S_NEXT, S_LAND, S_DPMI, S_R2P, S_RMSAVE, S_13R, S_2FR, S_STURZ, S_REST, S_ZAHL };   /* Stubs */
+enum { S_RET, S_20, S_21, S_25, S_26, S_27, S_28, S_29, S_2F, S_15, S_13, S_XMS, S_19, S_IRET, S_NEXT, S_LAND, S_DPMI, S_R2P, S_RMSAVE, S_13R, S_2FR, S_STURZ, S_REST, S_23R, S_24, S_24R, S_1B, S_C5, S_ZAHL };   /* Stubs, hoechstens 32: ab 680h folgt der XMS-Einsprung */
 
 /* ENTRY.ASM */
 extern void k_pgon(u32 cr3, void *idtr); extern void v86_go(FRAME *f); extern void v86_exit(void); extern void k_idle(void); extern void k_ret(FRAME *f);
@@ -99,11 +107,12 @@ extern u32 xms0, xmsn;                            /* physischer Bereich fuer XMS
 extern u32 ramende; extern int k_fpu, k_halt; extern u8 k_zu;             /* Ende des Hauptspeichers, physisch; Koprozessor vorhanden; k_halt: panik() laeuft; k_zu: bios_rw() schreibt nicht mehr, 2: nur noch auf Platten mit Treiber */
 /* V86.C */
 void v86_init(void); void v86_int(u8 nr, FRAME *r); void fclr(FRAME *r); void trap(FRAME *f); void v86_wait(void); void v86_luft(void); int v86_stufe(void); void v86_sammeln(int tief); void v86_sichern(void);   /* faellige Schreibabschnitte, wenn es gerade geht; alles, bevor der Rechner steht */
-typedef struct { u16 psp; u8 stufe, tief, indos, krit, i13, i24; int eigen, wechsel, ohnel, fest; u32 esp0, go, pmsp; } EBENE;   /* Kernebene, auf der ein Programm gestartet wurde oder ein Treiber wartet */
+typedef struct { u16 psp; u8 stufe, tief, indos, krit, i13; int eigen, wechsel, ohnel, fest; u32 esp0, go, pmsp; } EBENE;   /* Kernebene, auf der ein Programm gestartet wurde oder ein Treiber wartet */
 void k_ebene(EBENE *e); int k_tiefer(const EBENE *e); void k_basis(FRAME *f, const EBENE *e);
-extern int v86_fest; extern const EBENE *fest_; extern u8 in24;   /* > 0: das Dateisystem braucht den Aufruf, ein Programmende darin wartet; Ebene des innersten solchen Aufrufs */
+extern int v86_fest; extern const EBENE *fest_;   /* > 0: das Dateisystem braucht den Aufruf, ein Programmende darin wartet; Ebene des innersten solchen Aufrufs */
 void v86_unten(void); void v86_stand(u8 m1, u8 m2); void v86_text(void); void v86_not(void);   /* Einspruenge anlegen; PIC, Zeitgeber, Tastatur auf bekannten Stand; Textmodus ueber das BIOS, auch aus panik(); not: Vektoren und PIC fuer das letzte Speichern */
 void k_abbruch(const EBENE *e);                   /* alles oberhalb eines wartenden Treibers verwerfen und dort weiter; kehrt nicht zurueck */
+int v86_fremdirq(u32 vektor); int v86_0f(FRAME *f, u8 *p, int a32); extern void k_trap(FRAME *f);   /* ein Programm hat den PIC umgestellt: IRQ, der auf dem Vektor ankam, oder -1; 0F-Befehl nachbilden: Laenge, 0 = unbekannt; k_trap: als waere der Interrupt in f gerade gekommen */
 void v86_ruf(u16 cs, u16 ip, FRAME *r, int mitfl, u8 *kop, u32 n);   /* mitfl: Ruecksprung mit IRET; kop: n Worte auf den Stapel */
 void setcf(FRAME *f, int an);                     /* CF im gestapelten Flagwort des Aufrufers */
 extern u16 bioscs[256], biosip[256]; extern u8 im2f; extern u32 irq0;   /* ein CD-Dienst laeuft; Zeitgeberinterrupts */
@@ -112,6 +121,7 @@ int bios_rw(int bios, u32 lba, u32 n, void *buf, int wr);   /* 0 = ok, sonst BIO
 int bios_geo(int bios, u32 *spt, u32 *heads);
 extern int d_wechsel;                             /* > 0: Fehler 6 (Wechsel) still wiederholen */
 extern int d_eigen;                               /* > 0: der Kern ist mitten in einem Plattenzugriff */
+u8 irqvek(int i);                                 /* Vektor von IRQ i im V86-Modus */
 extern u8 i13da;                                  /* ein INT 13h ist im BIOS und noch nicht zurueck (V86.C) */
 void k_int13(FRAME *r); int d_erwartet(FRAME *f); /* INT 13h des Kerns; ist der eingetroffene Aufruf dieser? */
 /* FAT.C */
@@ -119,11 +129,11 @@ void k_int13(FRAME *r); int d_erwartet(FRAME *f); /* INT 13h des Kerns; ist der 
 typedef struct {
     u8 da, bios, ft, wechsel; u32 lba0, nsec, spt, heads, spc, fat0, fatsz, nfat, root0, rootn, rootcl, data0, ncl, frei, such, infos;
     u32 ab, nass, nassd, seit, letzt; u8 befreit, nurles, alt, lfehl, sfehl; /* Schreibabschnitte, siehe FAT.C; seit, letzt: Takt der aeltesten und der juengsten Aenderung; nurles: nach einem endgueltigen Schreibfehler; alt: fremdes Schreiben, vor dem naechsten Aufruf neu einlesen; lfehl: Leeren gescheitert, noch zu melden; sfehl: Schreibfehler, den noch kein Programm erfahren hat */
-    u32 serial, zeit, offen; char label[12]; u8 media; char cwd[68]; u32 pn; u8 pt, prf; u32 gen, summe, msek;   /* prf: Datentraeger vor dem naechsten Zugriff vergleichen; gen: zaehlt Wechsel; summe: Bootsektor; pn, pt: Partition (Sektoren, Typ); Diskette: pt = BIOS-Laufwerksart; msek: Sektoren des Wechseldatentraegers */
+    u32 serial, zeit, offen; char label[12]; u8 media; char cwd[68]; u32 pn; u8 pt, prf, ordw; u32 gen, summe, msek;   /* prf: Datentraeger vor dem naechsten Zugriff vergleichen; ordw: danach den aktuellen Ordner pruefen; gen: zaehlt Wechsel; summe: Bootsektor; pn, pt: Partition (Sektoren, Typ); Diskette: pt = BIOS-Laufwerksart; msek: Sektoren des Wechseldatentraegers */
 } DRV;
 extern DRV drv[MAXDRV]; extern int ndrv, bootdrv;
 typedef struct { u32 lba; u16 off; u32 start, size; u8 attr; u16 zeit, datum; u8 name[11]; } DENT;   /* gefundener Eintrag */
-typedef struct { u8 ref, art, drv, attr, mode, neu, lose, wart;   /* neu: 1 geaendert, 2 dazu Zeit gesetzt, 3 Aenderung nach Schreibfehler verloren; lose: kein Eintrag nennt die Kette; wart: eingetragen, aber noch nicht dauerhaft */
+typedef struct { u8 ref, art, drv, attr, mode, neu, lose, wart, port, fcb, lang;   /* port: Nummer des Anschlusses (art 3, 4); fcb: ueber einen FCB geoeffnet; lang: hinter dem Dateiende koennen nach einem Fehler Cluster haengen; neu: 1 geaendert, 2 dazu Zeit gesetzt, 3 Aenderung nach Schreibfehler verloren; lose: kein Eintrag nennt die Kette; wart: eingetragen, aber noch nicht dauerhaft */
     u16 zeit, datum; u32 lba; u16 off; u32 start, size, pos, cl, cli, gen; u8 name[11]; } SFT;   /* art 0 Datei, 1 CON, 2 NUL, 3 AUX, 4 PRN, 5 Netzlaufwerk */
 #define MAXSFT 128
 extern SFT sft[MAXSFT];
@@ -137,13 +147,15 @@ int fat_next(int d, u32 cl, u32 *pos, const u8 *muster, u8 attr, DENT *e);   /* 
 int fat_open(const char *voll, SFT *s); int fat_neu(const char *voll, u8 attr, SFT *s, int nurneu);
 int fat_read(SFT *s, u8 *b, u32 n, u32 *got); int fat_write(SFT *s, const u8 *b, u32 n, u32 *got); int fat_close(SFT *s);
 int fat_del(const char *voll); int fat_ren(const char *a, const char *b); int fat_mk(const char *voll); int fat_rm(const char *voll);
-int fat_attr(const char *voll, int neu); u32 fat_frei(int d); int fat_flush(int d); /* alle Aenderungen dauerhaft auf die Platte */ void fat_weg(int d); void fat_fcb(const char *n, u8 *fcb);
+int fat_attr(const char *voll, int neu); void fat_sah(int d, const DENT *t, int such); u32 fat_frei(int d); int fat_hat(int d); /* offene Dateien? */ int fat_flush(int d); /* alle Aenderungen dauerhaft auf die Platte */ void fat_weg(int d); void fat_fcb(const char *n, u8 *fcb);
 void fat_bios13(int bios, int art);               /* fremder INT-13h-Zugriff: 1 schreibt (Zwischenspeicher verwerfen), 2 liest (koennte einen Wechsel verbraucht haben) */
-int fat_wechsel(int bios);                        /* andere Diskette? 0 dieselbe, 1 andere (alles verworfen), < 0 BIOS-Fehler */
+int fat_wechsel(int bios);                        /* andere Diskette? 0 dieselbe, 1 andere (alles verworfen), 2 die des anderen Buchstabens, < 0 BIOS-Fehler */
+extern u8 phantom, falschd; int fat_einlw(void); void fat_phantom(int d); void fat_stumm(u16 psp); int fat_waehl(int d);   /* ein Diskettenlaufwerk: Buchstabe, dessen Diskette gilt; 440Fh; Programmende; vor rohen Zugriffen fragen */
+extern int fat_strich, fat_halb; u8 fat_gross(u8 c); int fat_name(int d, const u8 *n, int art);   /* siehe FAT.C */
 extern u32 fat_wart; int fat_reif(void); void fat_faellig(int nurtreiber); void fat_ende(void); int fat_cache(int d); void fat_leerfehl(int bios, int e);   /* Festplatten sammeln: Bit je Laufwerk mit noch nicht Dauerhaftem; ist etwas faellig?; Faelliges schreiben; vor dem Ausschalten alles; nur den Schreibcache leeren */
 /* DOS.C */
-extern u8 aktlw; extern int letztlw; int lw_da(int d);   /* Laufwerk vorhanden, auch Netz und CD */ int lw_neu(int bios, int lw); void lw_weg(int d); int dos_next(FRAME *f); void landruf(FRAME *f);
-void dos_init(void); void dos_start(void); void int21(FRAME *f); void int2f(FRAME *f); void int20(FRAME *f); void int27(FRAME *f);
+extern u8 aktlw; extern int letztlw; int lw_da(int d);   /* Laufwerk vorhanden, auch Netz und CD */ void lw_wurzel(int d); int dos_lwfrage(int d, const char *text, int nochmal);   /* Aufforderung zum Diskettenwechsel */ int lw_neu(int bios, int lw); void lw_weg(int d); int dos_next(FRAME *f); void landruf(FRAME *f);
+void dos_init(void); void dos_start(void); void int21(FRAME *f); void int2f(FRAME *f); void int20(FRAME *f); void int27(FRAME *f); void dos_23(FRAME *f); void dos_24(FRAME *f); void dos_c5(FRAME *f); u32 dos_par(u16 seg);   /* Absaetze eines Blocks */ extern u8 pause;   /* Strg+Pause gedrueckt */
 void int2526(FRAME *f, int wr); u32 k_datum(void); u32 k_zeit(void);   /* DOS-Formate */
 int dos_hol(u16 par, u16 *seg, u16 *gr); int dos_frei(u16 seg); int dos_gr(u16 seg, u16 par, u16 *gr); u16 dos_psp(void); const EBENE *dos_ebene(u16 psp);
 extern u8 dos_raeumt;                             /* ein abgestuerztes Programm wird gerade beendet */
@@ -152,17 +164,18 @@ void dos_spaeter(u16 psp, u8 code, u8 art, u16 bleibt); void dos_faellig(FRAME *
 /* GERPAR.C */
 void dpb_bau(int d, u8 *p); int ioctl_blk(int d, u8 fkt, int fat32, u8 *p);
 /* DPMI.C */
-void dpmi_vor(void); void dpmi_init(void); void dpmi_melden(FRAME *f); void dpmi_start(FRAME *f); void dpmi_weg(u16 psp); void dpmi_ende(FRAME *f, u16 ax); void dpmi_trap(FRAME *f); void dpmi_pruef(FRAME *f);
+void dpmi_vor(u32 stueck); u16 dpmi_psp(void); u16 dpmi_env(u16 psp); void dpmi_em(FRAME *f); void dpmi_ldt(void); int dpmi_wacht(FRAME *f); int dpmi_istint(FRAME *f);   /* laufendes DPMI-Programm; dessen Umgebung (im PSP steht ein Selektor); vor dem Wechsel zu f; 1 = Haltepunkt aus 0B00h, erledigt */ void dpmi_init(void); void dpmi_melden(FRAME *f); void dpmi_start(FRAME *f); void dpmi_weg(u16 psp); void dpmi_ende(FRAME *f, u16 ax); void dpmi_trap(FRAME *f); void dpmi_pruef(FRAME *f);
 void dpmi_roh(FRAME *f); void dpmi_cb(FRAME *f, u32 i); int dpmi_irq(FRAME *f, u8 n); int dpmi_tief(u32 *sp); void dpmi_stand(FRAME *f); void dpmi_setz(int tief, u32 sp);
 u32 dpmi_abbild(u32 phys, u32 n); int dpmi_abbildweg(int n);   /* fuer Treiber; weg: alle ab der n-ten aufgeben, < 0: nur zaehlen */
 /* KDRV.C */
 void kdrv_init(void); int kdrv_irq(int irq); int kdrv_platte(int bios); int kdrv_rw(int bios, u32 lba, u32 n, void *b, int wr); int kdrv_13(FRAME *f); int kdrv_leeren(int bios);
+extern u8 pruefpuf[4096]; int kdrv_belegt(int bios);   /* ein Plattentreiber wartet gerade mitten in einem Befehl */ void kdrv_ende(u32 art);   /* Treibern Neustart (1) oder Ausschalten (2) ankuendigen */
 int kdrv_lade(const char *zeile); int kdrv_api(FRAME *f, u8 *si, u8 *di); u32 k_cpu(void); u32 kprot(u32 ab, u8 *z, u32 n);
 int kdrv_wbereit(int bios, u32 *n); int kdrv_wrw(int bios, u32 lba, u32 n, void *b, int wr); int kdrv_wleeren(int bios); int kdrv_wmeld(int bios);   /* Wechsellaufwerke; BIOS-Fehlercodes */
 int kdrv_2f(FRAME *f, u8 *dx, u8 *si, u8 *di, int cf); int kdrv_2fda(int ah); const EBENE *kdrv_wartet(const EBENE *e); u32 kdrv_stand(void); int kdrv_geladen(const char *name);   /* api, 2f: neues CF; wartet: innerste Ebene oberhalb von e, auf der ein Treiber oder das Dateisystem wartet; stand: DMA fremder Kanaele aus, liefert die IRQs der Treiber */
-#define KB_TREIBER 250
+#define KB_TREIBER 250                            /* darunter Treiber im Start, darueber DPMI-Bloecke */
 void kb_free1(u32 phys);
 /* XMS.C */
 u32 kb_alloc(u32 *seiten, int id); void kb_free(int id); void kb_id(int alt, int neu); u32 kb_frei(void);   /* Seiten aus dem XMS-Vorrat; *seiten: gewuenscht -> bekommen */
-void xms_weg(u16 psp, int da); void xms_init(void); void xms_ruf(FRAME *f); int int15(FRAME *f);   /* 1 = erledigt */
+void xms_weg(u16 psp, int da); void xms_vor(u32 stueck); void xms_init(void); u32 kb_kurz(int id, u32 p, u32 n); void hma_c5(void); void xms_ruf(FRAME *f); int int15(FRAME *f);   /* 1 = erledigt */
 #endif

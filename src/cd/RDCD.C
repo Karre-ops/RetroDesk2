@@ -17,7 +17,7 @@ typedef unsigned char BYTE; typedef unsigned short WORD; typedef unsigned long D
 typedef struct { WORD es, ds, di, si, bp, bx, dx, cx, ax, ip, cs, fl; } REGS_;
 typedef struct { char pfad[67]; WORD fl; void FAR *dpb; WORD w1, w2, w3, wurzel; BYTE net; void FAR *ifs; WORD w4; } CDS;   /* DOS 4+: 88 Bytes */
 typedef struct { WORD n, modus; BYTE attr; WORD fl; void FAR *dcb; WORD start, zeit, datum; DWORD gr, pos; WORD rel; DWORD lba; BYTE nr; char name[11]; } SFT;
-typedef struct { BYTE lw; char muster[11]; BYTE attr; WORD sek, lbal, lbah, off; } SDB;           /* Suchstand, 21 Bytes; ab sek von uns belegt */
+typedef struct { BYTE lw; char muster[11]; BYTE attr; WORD sek, lbal; BYTE lbah, cd; WORD off; } SDB;   /* Suchstand, 21 Bytes; ab sek von uns belegt; cd: cdnr */
 typedef struct { char name[11]; BYTE attr, frei[10]; WORD zeit, datum, start; DWORD gr; } EINTRAG;   /* wie ein FAT-Verzeichniseintrag */
 #pragma pack()
 
@@ -28,19 +28,30 @@ void insw_(WORD port, void FAR *z, WORD n);
 #pragma aux insw_ = ".186" "cld" "rep insw" parm [dx] [es di] [cx] modify [di cx];
 void outsw_(WORD port, void *q, WORD n);
 #pragma aux outsw_ = ".186" "cld" "rep outsw" parm [dx] [si] [cx] modify [si cx];
+static WORD zeit; static BYTE haengt;              /* in warten() verstrichene Takte; Laufwerk blieb nach einem Zeitfehler belegt */
 static void kurz(void) { inp(st); inp(st); inp(st); inp(st); }   /* 400 ns */
 static BYTE warten(BYTE maske, BYTE soll, WORD takte)   /* bis Status & maske == soll; 0 = ok, 1 = Zeit um */
 {
-    WORD t = TAKT; BYTE s;
-    for (;;) { s = (BYTE)inp(st); if ((s & maske) == soll) return 0; if ((WORD)(TAKT - t) > takte) return 1; }
+    WORD t = TAKT, n = 0; DWORD z = 0;             /* Wechsel zaehlen: um Mitternacht faengt der BIOS-Takt bei 0 an */
+    for (;;) {
+        if ((inp(st) & maske) == soll) return 0;
+        if (TAKT != t || ++z == 0x40000UL) { t = TAKT; z = 0; zeit++; if (++n > takte) return 1; }   /* steht er (Aufruf in einem Interrupt), zaehlen die Abfragen */
+    }
+}
+#define PAUSE(n) warten(0, 1, n)                   /* n bis n + 1 Takte */
+static BYTE ruecksetzen(void)                      /* ATAPI-Ruecksetzen: nur unser Laufwerk, nicht die Festplatte am selben Kabel. 0 = frei */
+{
+    outp(io + 6, 0xA0 | sl); kurz(); outp(io + 7, 8); kurz();
+    return haengt = warten(0x80, 0, 90);
 }
 /* Paketbefehl; Daten nach z (hoechstens n Bytes). 0 = ok, 1 = Fehler (Sense abfragen), 2 = keine Antwort. Ohne IRQ (nIEN), danach wieder an:
    an derselben Leitung haengt oft die Festplatte, deren BIOS den Interrupt braucht */
 static DWORD da;                                   /* wirklich uebertragene Bytes */
 static BYTE paket(BYTE *cdb, void FAR *z, DWORD n, WORD takte)
 {
-    WORD k, w; BYTE s, r = 2; BYTE FAR *p = z;
+    WORD k, w; BYTE s, r = 2, ueber = 0; BYTE FAR *p = z;
     da = 0;
+    if (haengt && ruecksetzen()) return 2;
     if (warten(0x80, 0, 36)) return 2;
     outp(io + 6, 0xA0 | sl); kurz();
     outp(st, 0x0A);
@@ -52,13 +63,18 @@ static BYTE paket(BYTE *cdb, void FAR *z, DWORD n, WORD takte)
         if (warten(0x80, 0, takte)) goto aus;
         s = (BYTE)inp(io + 7);
         if (!(s & 8)) { r = (BYTE)(s & 1); break; }
-        k = inp(io + 4) | (WORD)inp(io + 5) << 8; w = (k + 1) >> 1;
-        if (!(inp(io + 2) & 2)) { outsw_(io, (void *)FP_OFF(p), w); p += k; }   /* zum Laufwerk (nur aus dem eigenen Segment) */
-        else if (da + k <= n) { insw_(io, p, w); p = (BYTE FAR *)MK_FP(FP_SEG(p) + (k >> 4), FP_OFF(p) + (k & 15)); da += k; }
-        else for (; w; w--) { WORD v = inpw(io); if (da + 2 <= n) { *(WORD FAR *)p = v; p += 2; da += 2; } }
+        k = inp(io + 4) | (WORD)inp(io + 5) << 8;
+        if (!k || (da >= n && ++ueber > 32)) goto aus;   /* unsinnig: ohne Bytes oder ohne Ende */
+        if (!(inp(io + 2) & 2)) { outsw_(io, (void *)FP_OFF(p), (k + 1) >> 1); p += k; da += k; }   /* zum Laufwerk (nur aus dem eigenen Segment) */
+        else if (!(k & 1) && da + k <= n) { insw_(io, p, k >> 1); p = (BYTE FAR *)MK_FP(FP_SEG(p) + (k >> 4), FP_OFF(p) + (k & 15)); da += k; }
+        else while (k) {                           /* byteweise: ungerade Zahl oder mehr als verlangt */
+            w = inpw(io); if (da < n) { *p++ = (BYTE)w; da++; }
+            if (--k) { k--; if (da < n) { *p++ = (BYTE)(w >> 8); da++; } }
+        }
         kurz();
     }
 aus:
+    if (r == 2) ruecksetzen();                     /* sonst bleiben Laufwerk und Anschluss belegt */
     outp(st, 0x08);
     return r;
 }
@@ -66,8 +82,9 @@ static BYTE cb[12];                                /* Paket, das senden() schick
 static BYTE senden(void FAR *z, DWORD n, WORD takte)   /* cb schicken, bei Fehler Sense holen */
 {
     static BYTE c[12]; BYTE r = paket(cb, z, n, takte); DWORD d = da;
+    memset(sinn, 0, sizeof sinn);
     if (r != 1) return r;
-    memset(sinn, 0, sizeof sinn); memset(c, 0, 12); c[0] = 3; c[4] = 18; paket(c, sinn, 18, 36); da = d;
+    memset(c, 0, 12); c[0] = 3; c[4] = 18; paket(c, sinn, 18, 36); da = d;
     return 1;
 }
 static BYTE befehl(BYTE op, DWORD lba, WORD anz, void FAR *z, DWORD n, WORD takte)   /* 10-Byte-Befehle */
@@ -78,61 +95,74 @@ static BYTE befehl(BYTE op, DWORD lba, WORD anz, void FAR *z, DWORD n, WORD takt
 }
 static BYTE bereit(void)                           /* 0 = CD da; wartet auf das Anlaufen (gut 15 s), meldet Wechsel in neu */
 {
-    WORD t = TAKT, w; BYTE r, leer = 0;
-    for (;;) {
+    BYTE r, leer = 0;
+    for (zeit = 0; zeit <= 280; ) {
         if (!(r = befehl(0, 0, 0, 0, 0, 90))) return 0;
-        if (r == 2) { neu = gew = 1; return 1; }         /* keine Antwort */
+        if (r == 2) break;                               /* keine Antwort */
+        if ((sinn[2] & 15) == 6) { neu = gew = 1; zeit++; continue; }   /* gewechselt oder zurueckgesetzt */
         if ((sinn[2] & 15) == 2 && sinn[12] == 0x3A) {   /* keine CD: kurz nach dem Einlegen melden manche Laufwerke das noch einmal */
             neu = gew = 1; if (++leer == 4) return 1;
-            for (w = TAKT; (WORD)(TAKT - w) < 3; ) ;
+            PAUSE(2); continue;
         }
-        if ((sinn[2] & 15) == 6) neu = gew = 1;          /* gewechselt oder zurueckgesetzt */
-        if ((WORD)(TAKT - t) > 280) return 1;
+        PAUSE(0);
     }
+    if (r == 2) neu = gew = 1;
+    return 1;
 }
 static BYTE lesen(DWORD lba, WORD n, void FAR *z)  /* n Sektoren zu 2048; 0 = ok */
 {
-    BYTE i;
+    BYTE i, r, stumm = 0;
     for (i = 0; i < 4; i++) {
-        if (!befehl(0x28, lba, n, z, (DWORD)n << 11, 280) && da == (DWORD)n << 11) return 0;
+        if (!(r = befehl(0x28, lba, n, z, (DWORD)n << 11, 280)) && da == (DWORD)n << 11) return 0;
+        if (r == 2 && stumm++) return 1;           /* zweimal keine Antwort: nicht noch laenger warten */
         if ((sinn[2] & 15) == 6 || (sinn[2] & 15) == 2) { if (bereit()) return 1; if (neu) return 1; }
     }
     return 1;
 }
+#define NP 3
+static BYTE puf[NP][2048];                         /* Sektorpuffer; suche() nimmt den ersten fuer die Angaben des Laufwerks */
 static BYTE suche(void)                            /* erstes ATAPI-CD-Laufwerk; IDENTIFY PACKET DEVICE stoert Festplatten nicht */
 {
-    static const WORD p[4][2] = { { 0x1F0, 0x3F6 }, { 0x170, 0x376 }, { 0x1E8, 0x3EE }, { 0x168, 0x36E } }; static WORD id[256]; BYTE i, k, ok = 0;
+    static const WORD p[4][2] = { { 0x1F0, 0x3F6 }, { 0x170, 0x376 }, { 0x1E8, 0x3EE }, { 0x168, 0x36E } }; WORD *id = (WORD *)puf[0]; BYTE i, k, alt, m, ok = 0;
     for (i = 0; i < 4 && !ok; i++) for (k = 0; k < 2 && !ok; k++) {
         io = p[i][0]; st = p[i][1]; sl = (BYTE)(k << 4);
         if (inp(io + 7) == 0xFF) continue;         /* niemand an diesen Ports */
+        if (i > 1 && ((inp(io + 7) ^ inp(st)) & 0xFD)) continue;   /* 3. und 4. Anschluss: beide Statusregister gleich, sonst ist es eine andere Karte */
         if (warten(0x80, 0, 36)) continue;
-        outp(io + 6, 0xA0 | sl); kurz();
-        if (inp(st) == 0xFF || warten(0x80, 0, 9)) continue;
-        outp(st, 0x0A); outp(io + 7, 0xA1); kurz();
-        if (inp(st) && !warten(0x80, 0, 9) && (inp(st) & 9) == 8) {
-            insw_(io, id, 256); ok = (BYTE)((id[0] & 0xDF00) == 0x8500);   /* Paketgeraet, Art 5 = CD-ROM */
+        if (i > 1) {                               /* merkt sich die Laufwerkswahl nicht: kein IDE */
+            alt = (BYTE)inp(io + 6); outp(io + 6, 0xB0 ^ sl); kurz(); m = (BYTE)inp(io + 6); outp(io + 6, 0xA0 | sl); kurz();
+            if (!((m ^ inp(io + 6)) & 0x10)) { outp(io + 6, alt); continue; }
         }
-        inp(io + 7); outp(st, 0x08);
+        outp(io + 6, 0xA0 | sl); kurz();
+        if (inp(st) != 0xFF && !warten(0x80, 0, 9)) {
+            outp(st, 0x0A); outp(io + 7, 0xA1); kurz();
+            if (inp(st) && !warten(0x80, 0, 9) && (inp(st) & 9) == 8) {
+                insw_(io, id, 256); ok = (BYTE)((id[0] & 0xDF00) == 0x8500);   /* Paketgeraet, Art 5 = CD-ROM */
+            }
+            inp(io + 7); outp(st, 0x08);
+        }
         if (!ok) { outp(io + 6, 0xA0); kurz(); }   /* Festplatte wieder vorwaehlen */
     }
     return ok;
 }
 
 /* ---- Sektorpuffer und ISO 9660 ------------------------------------------------------------------------------------- */
-#define NP 3
-static BYTE puf[NP][2048]; static DWORD pl[NP]; static WORD alter[NP], uhr;
+static DWORD pl[NP]; static WORD alter[NP], uhr;
 static DWORD wlba, wgr, vol; static char label_[11]; static BYTE gut;   /* Wurzel, Groesse der CD in Sektoren; gut: CD gelesen */
+static WORD cdnr;                                  /* Pruefsumme der CD, steht in jeder offenen Datei */
 static BYTE *sektor(DWORD lba)                     /* 0 = Lesefehler */
 {
     BYTE i, k = 0;
+    if (lba == 0xFFFFFFFFUL) return 0;             /* so sind leere Puffer gekennzeichnet */
     for (i = 0; i < NP; i++) { if (pl[i] == lba) { alter[i] = ++uhr; return puf[i]; } if (alter[i] < alter[k]) k = i; }
     pl[k] = 0xFFFFFFFFUL;
     if (lesen(lba, 1, puf[k])) return 0;
     pl[k] = lba; alter[k] = ++uhr; return puf[k];
 }
+static DWORD summe(const BYTE *p, DWORD k) { WORD i; for (i = 0; i < 2048; i++) k = (k << 5 | k >> 27) ^ p[i]; return k; }
 static BYTE pvd(void)                              /* Beschreibung der CD lesen; 0 = ok, sonst DOS-Fehler */
 {
-    BYTE *p, i;
+    BYTE *p, i; DWORD k;
     for (i = 0; i < NP; i++) pl[i] = 0xFFFFFFFFUL;
     for (i = 16; i < 32; i++) {
         if (!(p = sektor(i))) return 30;
@@ -142,6 +172,8 @@ static BYTE pvd(void)                              /* Beschreibung der CD lesen;
     if (i == 32) return 13;
     vol = *(DWORD *)(p + 80); wlba = *(DWORD *)(p + 158); wgr = *(DWORD *)(p + 166); memcpy(label_, p + 40, 11);
     for (i = 0; i < 11; i++) if (label_[i] < ' ') label_[i] = ' ';
+    k = summe(p, 0); if ((p = sektor(wlba)) != 0) k = summe(p, k);   /* mit Datum und Hauptverzeichnis: dieselbe CD wieder eingelegt? */
+    cdnr = (WORD)(k >> 16) ^ (WORD)k;
     return 0;
 }
 static BYTE medium(void)                           /* CD bereit und bekannt; sonst DOS-Fehler */
@@ -178,15 +210,17 @@ static void satz(const BYTE *p)                    /* Verzeichnissatz -> fu */
     if (p[32] == 1 && p[33] < 2) { memset(fu.name, ' ', 11); fu.name[0] = '.'; if (p[33]) fu.name[1] = '.'; }
     else name11(p + 33, p[32], fu.name);
 }
-/* naechster Satz ab sek/off im Verzeichnis lba (Laenge gr); 0 = fu gefuellt, 18 = Ende, 30 = Lesefehler */
+/* naechster Satz ab sek/off im Verzeichnis lba (Laenge gr); 0 = fu gefuellt, 18 = Ende, 30 = Lesefehler oder beschaedigter Satz */
 static BYTE weiter(DWORD lba, DWORD gr, WORD FAR *sek, WORD FAR *off)
 {
     BYTE *p;
     for (;;) {
-        if ((DWORD)*sek << 11 >= gr) return 18;
+        if ((DWORD)*sek << 11 >= gr || *sek == 0xFFFF) return 18;
         if (!(p = sektor(lba + *sek))) return 30;
-        if (*off >= 2014 || !p[*off]) { ++*sek; *off = 0; continue; }   /* Saetze gehen nie ueber Sektorgrenzen */
-        p += *off; *off += p[0];
+        if (!*off && !p[0]) return 18;             /* jeder Sektor beginnt mit einem Satz: die Laenge des Verzeichnisses stimmt nicht */
+        if (*off > 2014 || !p[*off]) { ++*sek; *off = 0; continue; }   /* Saetze gehen nie ueber Sektorgrenzen */
+        p += *off; if (p[0] < 34 || !p[32] || p[32] > p[0] - 33 || *off + p[0] > 2048) return 30;
+        *off += p[0];
         if (p[25] & 4) continue;                   /* zugehoerige Datei (Apple) */
         satz(p); return 0;
     }
@@ -222,7 +256,7 @@ static BYTE FAR *sda; static CDS FAR *cds;
 #define OMODE (*(sda + 0x24E))
 static void sftauf(SFT FAR *f)
 {
-    f->modus = (f->modus & 0x8000) | (OMODE & 0x70); f->attr = fu.attr; f->fl = 0x8040 | lw; f->dcb = 0; f->start = 0; f->zeit = fu.zeit; f->datum = fu.datum;
+    f->modus = (f->modus & 0x8000) | (OMODE & 0x70); f->attr = fu.attr; f->fl = 0x8040 | lw; f->dcb = 0; f->start = cdnr; f->zeit = fu.zeit; f->datum = fu.datum;
     f->gr = fu.gr; f->pos = 0; f->rel = 0; f->lba = fu.lba; f->nr = 0; _fmemcpy(f->name, fu.name, 11);
 }
 static BYTE oeffnen(SFT FAR *f, BYTE modus)
@@ -234,21 +268,21 @@ static BYTE oeffnen(SFT FAR *f, BYTE modus)
 }
 static BYTE lies(SFT FAR *f, WORD FAR *cx)         /* 1108: CX Bytes ab f->pos in die DTA */
 {
-    WORD rest = *cx, n, o; BYTE FAR *z = DTA, *p; DWORD lba;
+    WORD rest = *cx, n, o; BYTE FAR *z = DTA, *p, e, k = 0; DWORD lba;
     *cx = 0;
     if (f->pos >= f->gr) return 0;
     if (rest > f->gr - f->pos) rest = (WORD)(f->gr - f->pos);
-    if (medium()) return 21;
     while (rest) {
+        if ((!*cx || neu) && medium()) return 21;
+        if (f->start != cdnr) return 34;           /* andere CD eingelegt */
         lba = f->lba + (f->pos >> 11); o = (WORD)f->pos & 2047;
         if (!o && rest >= 2048) {                  /* ganze Sektoren gleich ans Ziel, am Stueck */
-            n = rest >> 11; if (lesen(lba, n, z)) return 30;
-            n <<= 11;
+            n = rest >> 11; e = lesen(lba, n, z); n <<= 11;
         } else {
             n = 2048 - o; if (n > rest) n = rest;
-            if (!(p = sektor(lba))) return 30;
-            _fmemcpy(z, p + o, n);
+            if (!(e = (BYTE)!(p = sektor(lba)))) _fmemcpy(z, p + o, n);
         }
+        if (e) { if (neu && k++ < 4) continue; return 30; }   /* Wechsel gemeldet: CD vergleichen, dann noch einmal */
         z = (BYTE FAR *)MK_FP(FP_SEG(z) + (n >> 4), FP_OFF(z) + (n & 15)); f->pos += n; *cx += n; rest -= n;
     }
     return 0;
@@ -257,6 +291,7 @@ static BYTE suchen(void)                           /* ab dem Stand in SUCH; fuel
 {
     SDB FAR *s = SUCH; EINTRAG FAR *g = GEFU; DWORD a = s->lbal | (DWORD)s->lbah << 16, gr; BYTE *p, e;
     if ((s->attr & 8) && s->sek == 0xFFFF) return 18;
+    if (s->cd != (BYTE)cdnr) return 34;            /* andere CD eingelegt */
     if (!(p = sektor(a))) return 30;
     gr = *(DWORD *)(p + 10);                       /* erster Satz ist "." mit der Laenge des Verzeichnisses */
     while (!(e = weiter(a, gr, &s->sek, &s->off))) {
@@ -272,7 +307,8 @@ static BYTE erste(void)
     SDB FAR *s = SUCH; EINTRAG FAR *g = GEFU; BYTE e = aufloesen(FN1, 1);
     if (e) return e;
     if (!(fu.attr & 0x10)) return 3;
-    s->lw = (BYTE)(0x80 | lw); _fmemcpy(s->muster, MUSTER, 11); s->attr = SATTR; s->lbal = (WORD)fu.lba; s->lbah = (WORD)(fu.lba >> 16); s->sek = s->off = 0;
+    if (fu.lba >> 24) return 30;                   /* ueber 32 GB: beschaedigt */
+    s->lw = (BYTE)(0x80 | lw); _fmemcpy(s->muster, MUSTER, 11); s->attr = SATTR; s->lbal = (WORD)fu.lba; s->lbah = (BYTE)(fu.lba >> 16); s->cd = (BYTE)cdnr; s->sek = s->off = 0;
     if (SATTR == 8) {                              /* nur der Name der CD */
         _fmemset(g, 0, sizeof *g); _fmemcpy(g->name, label_, 11); g->attr = 8; s->sek = 0xFFFF;
         return (BYTE)(label_[0] == ' ' ? 18 : 0);
@@ -379,12 +415,11 @@ static void ausfuehren(BYTE FAR *q)
     if (spielt && !halt && sub() != 0x11) spielt = 0;
     *(WORD FAR *)(q + 3) = e | 0x0100 | (spielt && !halt ? 0x0200 : 0);
 }
-static union REGS x;
 #define EIGEN 0x5244                               /* "RD" */
 WORD haken(REGS_ FAR *r)
 {
     BYTE f = (BYTE)r->ax, e = 0; SFT FAR *s = (SFT FAR *)MK_FP(r->es, r->di);
-    if (r->ax >> 8 == 0xD6) { if (f || r->bx != EIGEN) return 0; r->ax = 0x00FF; r->bx = 0x4452; r->cx = FP_SEG((void FAR *)&x); r->dx = lw; return 1; }
+    if (r->ax >> 8 == 0xD6) { if (f || r->bx != EIGEN) return 0; r->ax = 0x00FF; r->bx = 0x4452; r->cx = FP_SEG((void FAR *)kopf); r->dx = lw; return 1; }
     if (r->ax >> 8 == 0x15) {
         switch (f) {
         case 0x00: r->bx = 1; r->cx = lw; return 1;
@@ -417,7 +452,7 @@ WORD haken(REGS_ FAR *r)
     case 0x06: if (s->n) s->n--; break;                                                                            /* Close */
     case 0x07: case 0x0A: case 0x0B: case 0x20: break;                                                             /* Commit, Sperren */
     case 0x08: e = lies(s, &r->cx); break;
-    case 0x0C: if (!(e = medium())) { WORD k = 1; while (vol / k > 65535UL) k <<= 1; r->ax = k; r->bx = (WORD)(vol / k); r->cx = 2048; r->dx = 0; } break;
+    case 0x0C: if (!(e = medium())) { WORD k = 1; while (vol / k > 65535UL && k < 0x8000) k <<= 1; r->ax = k; r->bx = (WORD)(vol / k); r->cx = 2048; r->dx = 0; } break;
     case 0x0F: if (!(e = aufloesen(FN1, 0))) { r->ax = fu.attr; r->bx = (WORD)(fu.gr >> 16); r->di = (WORD)fu.gr; r->cx = fu.zeit; r->dx = fu.datum; } if (e) break; r->fl &= ~1; return 1;
     case 0x16: e = oeffnen(s, OMODE); break;
     case 0x2E: if ((sda[0x2DD] & 15) != 1 && !((sda[0x2DD] & 15) == 0)) { e = 5; break; }                           /* erweitertes Oeffnen: nur vorhandene */
@@ -434,49 +469,46 @@ WORD haken(REGS_ FAR *r)
 
 /* ---- Laden --------------------------------------------------------------------------------------------------------------- */
 extern DWORD alt2f; extern BYTE ende[]; extern void int2f(void);
-static struct SREGS sr;
-static void aus(const char *t) { x.h.ah = 9; x.x.dx = (WORD)t; intdos(&x, &x); }
-static WORD d21(WORD ax, WORD bx, WORD dx) { x.x.ax = ax; x.x.bx = bx; x.x.dx = dx; segread(&sr); intdosx(&x, &x, &sr); return x.x.ax; }
-BYTE alt_cpu(void);                                /* 8088/8086: PUSH SP legt den schon verringerten Wert ab */
-#pragma aux alt_cpu = "push sp" "pop ax" "sub ax,sp" "or al,ah" value [al] modify [ax];
+extern struct { WORD ax, bx, cx, dx, si, ds, es; } rg; extern void ruf(BYTE nr);   /* CDHDR.ASM: Interrupt nr mit den Registern aus rg (die C-Bibliothek braucht dafuer 700 Bytes mehr) */
+#define EIGSEG FP_SEG((void FAR *)kopf)
+static WORD dos(WORD ax, WORD bx, WORD dx, WORD ds, WORD es) { rg.ax = ax; rg.bx = bx; rg.dx = dx; rg.ds = ds; rg.es = es; ruf(0x21); return rg.ax; }
+static void aus(const char *t) { dos(0x0900, 0, (WORD)t, EIGSEG, 0); }
+static BYTE FAR *listen(void) { dos(0x5200, 0, 0, EIGSEG, 0); return (BYTE FAR *)MK_FP(rg.es, rg.bx); }   /* List of Lists */
 void main(void)
 {
-    BYTE FAR *psp = (BYTE FAR *)MK_FP(FP_SEG((void FAR *)&x), 0), FAR *lol; BYTE n = psp[0x80], i, wl = 0xFF, weg = 0, max; static char m[] = "RDCD: CD-Laufwerk ?:  $"; WORD v;
+    BYTE FAR *psp = (BYTE FAR *)MK_FP(EIGSEG, 0), FAR *lol; BYTE n = psp[0x80], i, wl = 0xFF, weg = 0, max; static char m[] = "RDCD: CD-Laufwerk ?:  $"; WORD v;
     for (i = 1; i <= n; i++) if (psp[0x80 + i] == '/') {
         BYTE c = (BYTE)(psp[0x81 + i] & 0xDF);
         if (c == 'L' && psp[0x82 + i] == ':') wl = (BYTE)((psp[0x83 + i] & 0xDF) - 'A');
         if (c == 'U') weg = 1;
     }
-    segread(&sr);
-    x.x.ax = 0xD600; x.x.bx = EIGEN; x.x.cx = 0; int86(0x2F, &x, &x);
-    if (x.h.al == 0xFF && x.x.bx == 0x4452) {      /* schon geladen */
-        WORD seg = x.x.cx; BYTE l = (BYTE)x.x.dx;
+    rg.ax = 0xD600; rg.bx = EIGEN; rg.cx = 0; rg.ds = rg.es = EIGSEG; ruf(0x2F);
+    if ((BYTE)rg.ax == 0xFF && rg.bx == 0x4452) {      /* schon geladen */
+        WORD seg = rg.cx; BYTE l = (BYTE)rg.dx; DWORD a;
         if (!weg) { aus("RDCD ist schon geladen.\r\n$"); return; }
-        x.x.ax = 0x352F; intdosx(&x, &x, &sr);
-        if (sr.es != seg) { aus("RDCD: spaeter geladene Programme zuerst entfernen.\r\n$"); return; }
-        segread(&sr); x.h.ah = 0x52; intdosx(&x, &x, &sr); lol = (BYTE FAR *)MK_FP(sr.es, x.x.bx);
+        dos(0x352F, 0, 0, EIGSEG, 0);
+        if (rg.es != seg) { aus("RDCD: spaeter geladene Programme zuerst entfernen.\r\n$"); return; }
+        lol = listen();
         cds = *(CDS FAR * FAR *)(lol + 0x16) + l; cds->fl = 0;
-        { DWORD a = *(DWORD FAR *)MK_FP(seg, (WORD)&alt2f); struct SREGS q; segread(&q); q.ds = (WORD)(a >> 16); x.x.ax = 0x252F; x.x.dx = (WORD)a; intdosx(&x, &x, &q); }
-        { struct SREGS q; segread(&q); q.es = seg; x.h.ah = 0x49; intdosx(&x, &x, &q); }
+        a = *(DWORD FAR *)MK_FP(seg, (WORD)&alt2f); dos(0x252F, 0, (WORD)a, (WORD)(a >> 16), 0);
+        dos(0x4900, 0, 0, EIGSEG, seg);
         aus("RDCD entfernt.\r\n$"); return;
     }
     if (weg) { aus("RDCD ist nicht geladen.\r\n$"); return; }
-    d21(0x3000, 0, 0); v = x.x.ax;
-    if ((v & 0xFF) < 4) { aus("RDCD braucht DOS 4 oder neuer.\r\n$"); return; }
-    if (alt_cpu()) { aus("RDCD braucht mindestens einen 286.\r\n$"); return; }
+    if ((BYTE)dos(0x3000, 0, 0, EIGSEG, 0) < 4) { aus("RDCD braucht DOS 4 oder neuer.\r\n$"); return; }
     if (!suche()) { aus("RDCD: kein CD-Laufwerk an den IDE-Anschluessen.\r\n$"); return; }
     neu = gew = 1;
-    segread(&sr); x.h.ah = 0x52; intdosx(&x, &x, &sr); lol = (BYTE FAR *)MK_FP(sr.es, x.x.bx);
+    lol = listen();
     cds = *(CDS FAR * FAR *)(lol + 0x16); max = lol[0x21];
     if (wl != 0xFF) { if (wl < 2 || wl >= max || cds[wl].fl & 0xC000) { aus("RDCD: Laufwerksbuchstabe belegt oder ueber LASTDRIVE.\r\n$"); return; } }
     else { for (wl = 2; wl < max && (cds[wl].fl & 0xC000); wl++) ; if (wl >= max) { aus("RDCD: kein freier Laufwerksbuchstabe (LASTDRIVE).\r\n$"); return; } }
     lw = wl; cds += wl;
-    segread(&sr); x.x.ax = 0x5D06; intdosx(&x, &x, &sr); sda = (BYTE FAR *)MK_FP(sr.ds, x.x.si);
+    dos(0x5D06, 0, 0, EIGSEG, 0); sda = (BYTE FAR *)MK_FP(rg.ds, rg.si);
     _fmemset(cds, 0, sizeof(CDS)); cds->pfad[0] = (char)('A' + lw); cds->pfad[1] = ':'; cds->pfad[2] = '\\'; cds->fl = 0xC000; cds->wurzel = 2; cds->net = 0x80;
     kopf[20] = (BYTE)(lw + 1);
-    segread(&sr); x.x.ax = 0x352F; intdosx(&x, &x, &sr); alt2f = (DWORD)sr.es << 16 | x.x.bx;
-    segread(&sr); x.x.ax = 0x252F; x.x.dx = (WORD)int2f; intdosx(&x, &x, &sr);
+    dos(0x352F, 0, 0, EIGSEG, 0); alt2f = (DWORD)rg.es << 16 | rg.bx;
+    dos(0x252F, 0, (WORD)int2f, EIGSEG, 0);
     m[18] = (char)('A' + lw); aus(m); aus("\r\n$");
-    { struct SREGS q; segread(&q); q.es = *(WORD FAR *)(psp + 0x2C); *(WORD FAR *)(psp + 0x2C) = 0; x.h.ah = 0x49; intdosx(&x, &x, &q); }   /* Umgebung frei */
-    x.x.ax = 0x3100; x.x.dx = ((WORD)ende + 15) >> 4; intdos(&x, &x);
+    v = *(WORD FAR *)(psp + 0x2C); *(WORD FAR *)(psp + 0x2C) = 0; dos(0x4900, 0, 0, EIGSEG, v);   /* Umgebung frei */
+    dos(0x3100, 0, ((WORD)ende + 15) >> 4, EIGSEG, 0);
 }

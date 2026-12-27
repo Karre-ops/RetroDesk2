@@ -4,8 +4,8 @@
 # 2) CDSPIEL.EXE T in RD2. 3) CD32.EXE: dasselbe aus 32 Bit. Jedes Mal wird der wirklich ausgegebene Ton geprueft. QEMU kann keine Musik von der CD.
 cd "$(dirname "$0")/.."; F=0; T=$PWD/obj/cdm
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
-command -v dosbox-x >/dev/null || { echo "FEHLER dosbox-x fehlt"; exit 1; }
 export WATCOM=${WATCOM:-/opt/ow}; export PATH=$WATCOM/binl64:$WATCOM/binl:$PATH:/usr/sbin INCLUDE=$WATCOM/h
+. test/gemein.inc; braucht dosbox-x wcc
 python3 -c "import shutil,os; shutil.rmtree('$T', True); os.makedirs('$T')"
 wcc -0 -ms -os -s -zq -w3 -bt=dos -fo=$T/cdmusik.obj test/dos/CDMUSIK.C >/dev/null && wlink option quiet system dos name $T/CDMUSIK.EXE file $T/cdmusik.obj || exit 1
 python3 - $T <<'PY'

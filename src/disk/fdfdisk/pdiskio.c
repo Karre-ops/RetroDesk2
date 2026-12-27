@@ -310,6 +310,10 @@ int Determine_Drive_Letters( void )
 }
 
 
+/* RD2: Platten hinter den MAX_DISKS verwalteten, deren primaere FAT-Partition
+   vor den logischen Laufwerken einen Buchstaben bekommt */
+int weitere_platten = 0;
+
 void dla_msdos( int *cl )
 {
    int current_letter = *cl;
@@ -353,6 +357,8 @@ void dla_msdos( int *cl )
          }
       }
    }
+
+   current_letter += weitere_platten; /* RD2 */
 
    /* Next assign drive letters to applicable extended partitions... */
    for ( index = 0; index < MAX_DISKS; index++ ) {
@@ -923,6 +929,7 @@ int Read_Partition_Tables( void )
 
       /* remove link-only EMBRs with no logical partition in it */
       Normalize_Log_Table( pDrive );
+      pDrive->part_values_changed = FALSE; /* RD2: nur gelesen */
    }
 
    flags.more_than_one_drive = flags.maximum_drive_number > 0x80;
@@ -1317,9 +1324,8 @@ int Write_Partition_Tables( void )
 
       error_code = 0;
 
-      if ( ( pDrive->part_values_changed != TRUE &&
-             flags.partitions_have_changed != TRUE ) ||
-           !pDrive->usable ) {
+      /* RD2: nur Platten schreiben, an denen etwas geaendert wurde (vorher alle, sobald eine geaendert war) */
+      if ( pDrive->part_values_changed != TRUE || !pDrive->usable ) {
          continue; /* nothing done, continue with next drive */
       }
 

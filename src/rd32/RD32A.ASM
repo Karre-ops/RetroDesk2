@@ -453,7 +453,7 @@ s_genug:
     xor  ax, ax
     mov  cx, 2
     int  31h
-    jc   s_err
+    jc   s_frei
     mov  word ptr g_d, ax
     mov  ax, 0003h
     int  31h
@@ -465,13 +465,30 @@ s_genug:
     mov  dword ptr _g_lim, 0FFFFFFFFh
     call s_desc
     pop  dword ptr _g_lim
-    jc   s_err
+    jc   s_sfrei
     mov  bx, word ptr g_d+2
     mov  al, 92h                      ; Daten, schreibbar: Grenze _g_lim (Speicherschutz: Bildende)
     call s_desc
     mov  dword ptr _g_lim, 0FFFFFFFFh
-    jc   s_err
-    jmp  s_ok
+    jnc  s_ok
+s_sfrei:                              ; Fehler: Selektoren und Block wieder hergeben
+    push ax
+    mov  bx, word ptr g_d
+    mov  ax, 0001h
+    int  31h
+    mov  bx, word ptr g_d+2
+    mov  ax, 0001h
+    int  31h
+    pop  ax
+s_frei:
+    push ax
+    mov  dword ptr _g_lim, 0FFFFFFFFh
+    mov  di, word ptr g_c
+    mov  si, word ptr g_c+2
+    mov  ax, 0502h
+    int  31h
+    pop  ax
+    jmp  s_err
 s_copy:                               ; g_a Quelle, g_b Ziel (linear), g_c Bytes
     push es
     push ds

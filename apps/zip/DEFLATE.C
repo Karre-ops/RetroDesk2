@@ -17,7 +17,7 @@ static WORD on; static DWORD ausn; static BYTE fehler;
 static WORD bb; static BYTE bc;
 static WORD fl[286], fd[30], fc[19];
 static BYTE ll[320], lc[19];
-static WORD cl[286], cd[30], cc[19];             /* Codes (Bits umgedreht) */
+static WORD cl[288], cd[30], cc[19];             /* Codes (Bits umgedreht) */
 static WORD ns;
 
 static void obyte(BYTE b)

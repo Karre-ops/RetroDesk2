@@ -4,8 +4,8 @@ segment _TEXT use32 public align=16 class=CODE
 segment _DATA use32 public align=16 class=DATA
 segment _BSS use32 public align=16 class=BSS
 group DGROUP _DATA _BSS
-extern kmain_, trap_, _edata, _end
-global _kstapel, kstart, _tss, k_pgon_, v86_go_, v86_exit_, _go_esp, _isrtab, k_idle_, k_ret_, _gdt
+extern kmain_, trap_, doppelt_, _edata, _end
+global _kstapel, kstart, _tss, k_pgon_, v86_go_, v86_exit_, _go_esp, _isrtab, k_idle_, k_ret_, _gdt, dfein_, k_trap_, k_msr_, _msr_f, _msr_e
 
 segment _TEXT
 ..start:
@@ -152,6 +152,26 @@ v86_exit_:
         pop  edx
         pop  ecx
         pop  ebx
+        ret
+dfein_: mov  eax, esp                   ; Vektor 8 ueber das Task-Gate, siehe doppelt()
+        call doppelt_
+k_trap_:
+        mov  esp, eax                   ; void k_trap(FRAME *f): als waere der Interrupt in f gerade gekommen
+        call trap_
+        jmp  isr_raus
+; int k_msr(u32 nr, u32 *wert): RDMSR; 0 = gibt es nicht, dann fuehrt trap() von _msr_f nach _msr_e
+k_msr_: push ecx
+        push ebx
+        mov  ecx, eax
+        mov  ebx, edx
+_msr_f: db   0Fh, 32h
+        mov  [ebx], eax
+        mov  [ebx+4], edx
+        mov  eax, 1
+        jmp  short msr_r
+_msr_e: xor  eax, eax
+msr_r:  pop  ebx
+        pop  ecx
         ret
 k_idle_: sti                            ; wartet auf den naechsten Interrupt, danach wieder gesperrt
         hlt

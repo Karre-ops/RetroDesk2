@@ -6,13 +6,14 @@
 #  dpmi:    TAKT32.EXE ohne CWSDPMI (DPMI-Host im Kern)      klein: 2 MB Speicher: Meldung statt Absturz
 #  Ohne FALL laufen alle Faelle gleichzeitig. Die uebrigen Tests laufen mit KERN32=1 (tools/mkdisk.sh) auf demselben Kern.
 cd "$(dirname "$0")/.."
+. test/gemein.inc; gezaehlt "$@"
 ALLE="ata16 ata32 bios16 dpmi klein a20"
 if [ -z "$FALL" ]; then
   for f in $ALLE; do FALL=$f bash test/k32.sh > obj/k32_$f.log 2>&1 & done; wait
   for f in $ALLE; do echo "=== $f"; grep -E "^(ok|FEHLER|info)" obj/k32_$f.log; done
   for f in $ALLE; do grep -q "^ok" obj/k32_$f.log || { echo "FEHLER $f ohne Ergebnis"; exit 1; }; grep -q "^FEHLER" obj/k32_$f.log && exit 1; done; echo "k32: alles ok"; exit 0
 fi
-export KERN32=1; K=$FALL; IMG=obj/k32_$K.img; SER=obj/k32_${K}_com1.txt; HD=obj/k32_${K}_hd.img; AE=obj/ae_k32_$K.txt
+export KERN32=1 SYSK=1; K=$FALL; IMG=obj/k32_$K.img; SER=obj/k32_${K}_com1.txt; HD=obj/k32_${K}_hd.img; AE=obj/ae_k32_$K.txt
 SYS="$(awk '$4=="S"{print $1}' tools/budget.txt | grep -v "RD2SETUP\|INSTALL" | tr '\n' ' ')"
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; fi; }
 starte() { rm -f $SER; timeout ${ZEIT:-100} qemu-system-i386 -cpu pentium -m ${MB:-16} -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 "$@" -boot a -serial file:$SER >/dev/null 2>&1; S=$(tr -d '\r' < $SER); }
@@ -23,7 +24,7 @@ a20)
   wcl -q -bt=dos -ms -os -3 -w3 -fo=obj/k32_a20/USBFALL.OBJ -fe=obj/k32_a20/USBFALL.EXE test/k32/USBFALL.C && python3 test/k32/fall.py obj/k32_a20 a20_1 a20_2 a20_3 a20_4 || echo "FEHLER a20";;
 klein)
   echo "@echo off" > $AE; FMT=1440 NUR="$SYS" bash tools/mkdisk.sh $IMG $AE >/dev/null || exit 1; rm -f $IMG.sock
-  timeout 20 qemu-system-i386 -m 2 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a -monitor unix:$IMG.sock,server,nowait >/dev/null 2>&1 &
+  HUELLE_MB=0 timeout 20 qemu-system-i386 -m 2 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a -monitor unix:$IMG.sock,server,nowait >/dev/null 2>&1 &
   for i in $(seq 15); do sleep 1; T=$(QMON=$IMG.sock timeout 5 python3 test/qemu/qmon.py text 2>/dev/null); grep -q "RD2: Dieser Kern braucht" <<< "$T" && break; done
   ok "2 MB: Meldung des Kerns auf dem Bildschirm" 'grep -q "RD2: Dieser Kern braucht" <<< "$T"'; grep "RD2: Dieser Kern braucht" <<< "$T" | sed 's/^/info   /'
   QMON=$IMG.sock timeout 5 python3 test/qemu/qmon.py quit >/dev/null 2>&1; wait;;
@@ -70,4 +71,3 @@ AE2
   dd if=$HD of=$HD.fs bs=32256 skip=1 conv=sparse 2>/dev/null; fsck.fat -n $HD.fs > obj/k32_$K.fsck 2>&1; R=$?; ok "fsck.fat ohne Befund" '[ $R = 0 ]'; [ $R = 0 ] || sed 's/^/info   /' obj/k32_$K.fsck
   rm -f $HD.fs;;
 esac
-exit 0

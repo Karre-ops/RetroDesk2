@@ -44,6 +44,8 @@ static WORD leitung(void)                         /* Echtzeituhr, IRQ 8, 1024 je
     d->irqaus(h2);                                 /* doppelt: ohne Wirkung */
     return e;
 }
+static void (__interrupt __far *alt3)(void);
+static void __interrupt __far kette(void) { z1++; alt3(); }   /* spaeter eingehaengtes Programm, reicht weiter */
 static WORD sturm(void)                           /* niemand meldet sich: nach 1000 Mal wird die Leitung gesperrt */
 {
     WORD i, e = 0; BYTE m = (BYTE)inp(0x21), n;
@@ -54,7 +56,24 @@ static WORD sturm(void)                           /* niemand meldet sich: nach 1
     if (inp(0x21) & 8) e = 4;
     _asm { int 0Bh }
     n = (BYTE)inp(0x21); if (!(n & 8) || z3 != 1000) e = 5;
+    if (!(h2 = d->irqan(3, nie, 0, RDI_TEILEN))) e = 7; else if (inp(0x21) & 8) e = 8;   /* neue Anmeldung oeffnet die Leitung wieder */
+    for (i = 0; i < 999; i++) { _asm { int 0Bh } }
+    if (inp(0x21) & 8) e = 9;
+    { void (__interrupt __far * __far *v)(void) = (void (__interrupt __far * __far *)(void))MK_FP(0, 0x0B * 4);
+      _disable(); alt3 = *v; *v = kette; _enable(); for (i = 0; i < 1100; i++) { _asm { int 0Bh } } if (inp(0x21) & 8) e = 10; _disable(); *v = alt3; _enable(); }
+    d->irqaus(h2);
     d->irqaus(h1); if ((BYTE)inp(0x21) != m) e = 6;
+    {   /* abmelden, waehrend sich noch jemand dahinter eingehaengt hat: sein Vektor bleibt, die Kette geht weiter, danach alles wie vorher */
+        void (__interrupt __far * __far *v)(void) = (void (__interrupt __far * __far *)(void))MK_FP(0, 0x0B * 4); void (__interrupt __far *alt)(void) = *v;
+        z1 = 0; if (!(h1 = d->irqan(3, nie, 0, 0))) return 11;
+        _disable(); alt3 = *v; *v = kette; _enable();
+        d->irqaus(h1);
+        if (*v != kette) e = 12; else { _asm { int 0Bh } if (z1 != 1) e = 13; }
+        if (d->irqan(3, nie, 0, 0)) e = 14;        /* die Leitung hat noch jemand */
+        _disable(); *v = alt3; _enable();
+        if (!(h1 = d->irqan(3, nie, 0, 0))) e = 15; else d->irqaus(h1);
+        if (*v != alt || (BYTE)inp(0x21) != m) e = 16;
+    }
     return e;
 }
 static WORD zeit(void)

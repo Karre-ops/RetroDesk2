@@ -16,6 +16,8 @@ for ln, line in enumerate(open(p, encoding="latin-1"), 1):
     if n in nums: print(f"{ln}: Nummer 0x{n:03X} doppelt ({nums[n]}, {name})"); err += 1
     if name in names: print(f"{ln}: Name {name} doppelt"); err += 1
     nums[n] = name; names[name] = n; rows.append((n, ret, name, args, grp[0][2] if grp else "?"))
+for m in re.finditer(r"RDO_(\w+) = (0x[0-9A-Fa-f]+)", open(os.path.join(os.path.dirname(p), "RD2ORD.H"), encoding="latin-1").read()):   # Plaetze fuer Datenzeiger
+    if m[1] != "MAX" and int(m[2], 16) in nums: print(f"RD2ORD.H: {m[2]} (RDO_{m[1]}) ist auch {nums[int(m[2], 16)]}"); err += 1
 if "--list" in sys.argv:
     for n, ret, name, args, g in rows: print(f"| 0x{n:03X} | {g} | `{ret} {name}({args})` |")
 print(f"{len(rows)} Funktionen, {err} Fehler")

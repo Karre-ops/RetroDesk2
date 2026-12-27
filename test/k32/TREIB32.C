@@ -1,0 +1,128 @@
+/* TREIB32.C - Testprogramm zu test/treiber32.sh: Treiberschicht des Kerns. Ergebnisse auf COM1. Aufruf mit einem Buchstaben, siehe main(). GPL v2 oder spaeter. */
+#include <dos.h>
+#include <conio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <fcntl.h>
+typedef unsigned char u8; typedef unsigned short u16; typedef unsigned long u32;
+static union REGS r; static struct SREGS s; static u8 buf[32768], bild[1600]; static char o[160]; static u8 __far *indos;
+#define TAKT (*(volatile u32 __far *)MK_FP(0x40, 0x6C))
+static void aus(const char *z) { for (; *z; z++) { while (!(inp(0x3FD) & 0x20)) ; outp(0x3F8, *z); } }
+static void ok(const char *t, int g) { aus(g ? "ok     " : "FEHLER "); aus(t); aus("\r\n"); }
+static void okz(const char *t, int g, u32 a, u32 b) { sprintf(o, "%s (%lu, %lu)", t, a, b); ok(o, g); }
+static void wert(const char *t, long v) { sprintf(o, "%s = %ld\r\n", t, v); aus(o); }
+static u16 de(u8 al) { r.x.ax = 0xDE00 | al; int86(0x2F, &r, &r); return r.x.ax; }
+static u16 d7(u8 al, const void *ds, void *es, u16 bx, u16 cx) { segread(&s); s.es = s.ds; r.x.ax = 0xD700 | al; r.x.bx = bx; r.x.cx = cx; r.x.si = FP_OFF(ds); r.x.di = FP_OFF(es); int86x(0x2F, &r, &r, &s); return r.x.ax; }
+static void pause(u16 t) { u32 a = TAKT; while (TAKT - a < t) ; }
+static u16 rtc(u8 x) { u8 v; do { outp(0x70, 10); } while (inp(0x71) & 0x80); outp(0x70, x); v = (u8)inp(0x71); return (u16)((v >> 4) * 10 + (v & 15)); }
+static u32 sek(void) { return rtc(4) * 3600UL + rtc(2) * 60 + rtc(0); }
+static void taste(void) { while (kbhit()) getch(); getch(); }
+
+/* ---- a: Vertrag ---- */
+static volatile u16 n3;
+static void __interrupt __far isr3(void) { n3++; outp(0x20, 0x20); }
+static void irq3(u16 n) { while (n--) { outp(0x2F9, 2); outp(0x2F9, 0); } }   /* COM2 meldet "Sender leer" */
+static void api(void)
+{
+    u16 a, b, e; u32 v, n; void (__interrupt __far *alt)(void); static u8 info[32]; int h;
+    ok("Testtreiber da", de(0) == 0x5445); a = r.x.bx; b = r.x.cx; pause(182); de(0); a = r.x.bx - a; b = r.x.cx - b;
+    okz("Zeitgeberdienst: 55 ms und 1 s in 10 s", a >= 175 && a <= 190 && b >= 8 && b <= 10, a, b);
+    ok("Zeitgeberdienst abgemeldet", !de(5)); de(0); b = r.x.cx; pause(40); de(0); ok("er ruft nicht mehr, der andere weiter", r.x.cx == b && r.x.bx > a);
+    d7(1, "", info, 0, 0); v = *(u32 *)(info + 4); e = de(1); okz("ISA-Puffer bis 64 KB, keine 64-KB-Grenze darin", !e, e, 0); e = de(2); okz("DMA nie begonnen: ganze Laenge fehlt, auch bei 64 KB", !e, e, 0);
+    d7(1, "", info, 0, 0); n = *(u32 *)(info + 4); okz("Speicher wieder frei", v == n, v, n);
+    outp(0x2FB, 3); outp(0x2FC, 8); outp(0x2F9, 0); ok("Leitung 3 angemeldet", de(3) != 0); irq3(1100); de(0); a = r.x.dx; okz("niemand quittiert: nach 1000 gesperrt", a == 1000 && inp(0x21) & 8, a, inp(0x21));
+    alt = _dos_getvect(0x0B); _dos_setvect(0x0B, isr3); outp(0x21, inp(0x21) & ~8); pause(2); a = n3; irq3(10); okz("spaeter eingehaengtes Programm bekommt seine Interrupts", a <= 1 && n3 - a == 10, n3 - a, a);   /* einer kann seit dem Sperren im Interruptbaustein stehen */
+    outp(0x21, inp(0x21) | 8); _dos_setvect(0x0B, alt); de(4);
+    e = d7(3, "A:\\TESTE.K32", info, 0, 0); okz("zweites Laden abgelehnt", r.x.cflag && e == 5, e, 0);
+    ++*indos; e = d7(3, "A:\\K0.K32", info, 0, 0); --*indos; okz("Laden, waehrend DOS beschaeftigt ist, abgelehnt", r.x.cflag && e == 21, e, 0);
+    for (h = 1; h <= 6; h++) { sprintf(o, "A:\\K%d.K32", h); e = d7(3, o, info, 0, 0); sprintf(o, "beschaedigte Treiberdatei %d abgelehnt", h); { static char t[60]; strcpy(t, o); okz(t, r.x.cflag && e == 11, e, 0); } }
+    e = d7(3, "A:\\K0.K32", info, 0, 0); okz("dieselbe Datei unbeschaedigt: gestartet, INT 2Fh belegt", r.x.cflag && e == 31, e, 0);
+}
+/* ---- v: Pruefen (INT 13h 04h, 44h, 440Dh/0862h); Sektor 5000 ist defekt ---- */
+static u16 spt, koepfe;
+static u16 i13(u8 ah, u32 lba, u8 n, void *p) { u16 z = (u16)(lba / spt / koepfe); segread(&s); s.es = s.ds; r.h.ah = ah; r.h.al = n; r.x.bx = FP_OFF(p); r.h.dl = 0x80; r.h.dh = (u8)(lba / spt % koepfe); r.h.ch = (u8)z; r.h.cl = (u8)(lba % spt + 1 | z >> 2 & 0xC0); int86x(0x13, &r, &r, &s); return r.x.cflag ? r.h.ah : 0; }
+static u16 i13e(u8 ah, u32 lba, u16 n) { static struct { u16 g, n; void __far *p; u32 l, h; } k; k.g = 16; k.n = n; k.p = buf; k.l = lba; k.h = 0; segread(&s); r.h.ah = ah; r.h.dl = 0x80; r.x.si = FP_OFF(&k); int86x(0x13, &r, &r, &s); return r.x.cflag ? r.h.ah : 0; }
+static u16 spur(u32 lba) { static u8 p[16]; p[0] = 0; *(u16 *)(p + 1) = (u16)(lba / spt % koepfe); *(u16 *)(p + 3) = (u16)(lba / spt / koepfe); segread(&s); r.x.ax = 0x440D; r.x.bx = 3; r.x.cx = 0x0862; r.x.dx = FP_OFF(p); intdosx(&r, &r, &s); return r.x.cflag ? r.x.ax : 0; }
+static void pruef(int bios)
+{
+    u16 a, b, c; int i; r.h.ah = 8; r.h.dl = 0x80; int86(0x13, &r, &r); spt = r.h.cl & 63; koepfe = r.h.dh + 1; memset(buf, 0xA5, sizeof buf);
+    if (!bios) {   /* SeaBIOS selbst liest bei 04h und 44h nicht */
+    a = i13(4, 4999 / spt * spt, (u8)spt, buf); b = i13(4, 2000 / spt * spt, (u8)spt, buf); okz("INT 13h 04h: defekter Sektor gemeldet, heile Spur gut", a && !b, a, b);
+    a = i13e(0x44, 4990, 20); b = i13e(0x44, 4980, 20); okz("INT 13h 44h: ebenso", a && !b, a, b); for (i = c = 0; i < 1024; i++) if (buf[i] != 0xA5) c++; ok("Puffer des Aufrufers unberuehrt", !c); }
+    a = spur(5000); b = spur(2000); okz("440Dh/0862h: defekte Spur Fehler 23, heile gut", a == 23 && !b, a, b);
+}
+/* ---- h: Platte antwortet lange oder gar nicht mehr ---- */
+static volatile u16 ruf, belegt, durch; static void (__interrupt __far *alt1c)(void); static u8 wbuf[512];
+static void __interrupt __far neu1c(void)         /* residentes Programm, das mitten im Warten auf die Platte zugreift */
+{
+    static u8 drin; if (!drin && *indos && ++ruf % 9 == 8) { drin = 1;
+        _asm { push es
+            push ds
+            pop es
+            mov ax, 0201h
+            mov bx, offset wbuf
+            mov cx, 1
+            mov dx, 80h
+            int 13h
+            jnc gut
+            inc belegt
+            jmp short ende
+            gut: inc durch
+            ende: pop es }
+        drin = 0; }
+    _chain_intr(alt1c);
+}
+static void entf(void)                            /* k: Strg+Alt+Entf, waehrend der Kern Gesammeltes auf eine langsame Platte schreibt */
+{
+    int h, i; unsigned k, e; static char n[] = "C:\\NEU\\Q0.DAT"; memset(buf, 0x5A, 1000); r.h.ah = 0x39; r.x.dx = FP_OFF("C:\\NEU"); intdos(&r, &r); bdos(0x0D, 0, 0); aus("HOST: BREMSE\r\n"); taste();
+    for (e = i = 0; i < 8 && !e; i++) { n[8] = (char)('0' + i); e = _dos_creat(n, 0, &h); if (!e) { e = _dos_write(h, buf, 1000, &k); if (!e) e = _dos_close(h); } }
+    wert("schreiben", e); aus("HOST: ENTF\r\n"); for (;;) ;
+}
+static int liesalles(u32 *n) { int h; unsigned k, i, e; *n = 0; if ((e = _dos_open("C:\\GROSS.BIN", 0, &h)) != 0) return e; while ((e = _dos_read(h, buf, 16384, &k)) == 0 && k) { for (i = 0; i < k; i++) if (buf[i] != (u8)((*n + i) * 7 + (*n + i >> 8))) { _dos_close(h); return 99; } *n += k; } _dos_close(h); return e; }
+static void haenger(void)
+{
+    int h; unsigned k, e; u32 t, z, n; if (_dos_open("C:\\GROSS.BIN", 0, &h)) { ok("oeffnen", 0); return; }
+    alt1c = _dos_getvect(0x1C); _dos_setvect(0x1C, neu1c); aus("HOST: BREMSE\r\n"); taste(); ruf = belegt = durch = 0; z = sek(); t = TAKT;
+    e = _dos_read(h, buf, 16384, &k); if (!e) e = _dos_read(h, buf, 16384, &k); t = TAKT - t; z = sek() - z; _dos_setvect(0x1C, alt1c);
+    wert("Fehler", e); wert("Sekunden", z); wert("Takte", t); wert("abgewiesen", belegt); wert("durchgelassen", durch); _dos_close(h);
+    aus("HOST: LOS\r\n"); taste(); e = liesalles(&n); wert("danach lesen", e); wert("Bytes", n);
+    memset(buf, 0x5A, 20000); e = _dos_creat("C:\\NEU.BIN", 0, &h); if (!e) { e = _dos_write(h, buf, 20000, &k); if (!e) e = _dos_close(h); } bdos(0x0D, 0, 0); wert("danach schreiben", e);
+}
+/* ---- n: Netz ueber D710h bis D712h: ARP-Frage nach 10.0.2.2, vorher ein langer Rahmen voller AAh ---- */
+static void netz(void)
+{
+    static u8 mac[6]; static const u8 f[] = { 8, 6, 0, 1, 8, 0, 6, 4, 0, 1 }; u16 i, n, e; u32 t; e = d7(0x10, "", mac, 0, 0); okz("Karte da", !e, e, 0); if (e) return;
+    memset(buf, 0xAA, 1024); e = d7(0x11, buf, mac, 0, 1024); okz("langer Rahmen gesendet", !e, e, 0); pause(4);
+    memset(buf, 0, 600); memset(buf, 0xFF, 6); memcpy(buf + 6, mac, 6); memcpy(buf + 12, f, 10); memcpy(buf + 22, mac, 6); buf[28] = 10; buf[30] = 2; buf[31] = 15; buf[38] = 10; buf[40] = 2; buf[41] = 2; memset(buf + 42, 0x55, 100);
+    e = d7(0x11, buf, mac, 0, 42); for (t = TAKT, n = 0; !n && TAKT - t < 60; ) n = d7(0x12, "", bild, 0, 1514); okz("ARP-Antwort kommt an", !e && n >= 42 && bild[12] == 8 && bild[13] == 6 && bild[21] == 2 && bild[28] == 10, e, n);
+    (void)i;
+}
+static void __interrupt __far neustart1c(void) { static u16 n; if (++n == 3) { aus("\r\nJETZT\r\n"); _asm { int 19h } } _chain_intr(alt1c); }
+int main(int c, char **v)
+{
+    char a = c > 1 ? v[1][0] : 'a', b = c > 1 ? v[1][1] : 0; u32 n; u16 e; r.h.ah = 0x34; intdosx(&r, &r, &s); segread(&s); { u16 sg, of; _asm { mov ah, 34h
+        int 21h
+        mov sg, es
+        mov of, bx } indos = (u8 __far *)MK_FP(sg, of); }
+    aus("TREIB32 START\r\n");
+    switch (a) {
+    case 'a': api(); break;
+    case 'v': pruef(b == 'b'); break;
+    case 'h': haenger(); break;
+    case 'l': e = liesalles(&n); okz("berichtigte Lesefehler: Datei vollstaendig und richtig", !e && n == 300000UL, e, n); break;
+    case 'n': netz(); break;
+    case 'k': entf(); break;
+    case 'w': alt1c = _dos_getvect(0x1C); _dos_setvect(0x1C, neustart1c); r.x.ax = 0xD501; int86(0x2F, &r, &r); _dos_setvect(0x1C, alt1c); aus("Suche zu kurz\r\n"); break;   /* Neustart mitten in der Suche */
+    case 'u': r.x.ax = 0xD501; int86(0x2F, &r, &r); wert("Sticks", r.h.al); b = '1';   /* und weiter */
+    case 'e': aus("JETZT\r\n");
+        switch (b) {
+        case '1': _asm { int 19h } break;
+        case '2': outp(0x64, 0xFE); break;
+        case '3': outp(0x92, inp(0x92) | 1); break;
+        case '4': case '5': r.x.ax = 0x5301; r.x.bx = 0; int86(0x15, &r, &r); r.x.ax = 0x530E; r.x.bx = 0; r.x.cx = 0x0102; int86(0x15, &r, &r); r.x.ax = 0x5307; r.x.bx = 1; r.x.cx = b == '4' ? 3 : 1; int86(0x15, &r, &r); break;
+        }
+        pause(20); if (b == '5') { *(volatile u16 __far *)MK_FP(0x40, 0x72) = 0; aus("weiter\r\n"); }
+    }
+    aus("TREIB32 ENDE\r\n"); outp(0xF4, 0); return 0;
+}

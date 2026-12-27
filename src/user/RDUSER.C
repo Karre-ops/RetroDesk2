@@ -494,6 +494,7 @@ static void weg(WORD i, int melden)               /* samt Kindern, ohne Neuzeich
     if (foc == i) foc = 0;
     if (dsk == i) dsk = 0, trayq = 0;
     unlink(i); w_[i].used = 0; w_[i].child = 0;
+    { SV *s; for (s = sv; s < sv + 2; s++) if (s->w == (BYTE)i) { BmpFree(s->b); s->w = 0; } }   /* Programm endet mit offenem Dialog: gemerkten Hintergrund austragen */
     { WORD k; for (k = 0; k < NSB; k++) if (sbt[k].w == (BYTE)i) sbt[k].w = 0; }
 }
 static void neuaktiv(void)
@@ -1198,11 +1199,6 @@ static WORD klapp(WORD i, BYTE FAR *q, short x, short y, int bar, int *weiter, i
             k = sel;
             if (m.p1 == K_ESC) break;
             if (m.p1 == K_ENTER) { if (sel >= 0) id = ((WORD FAR *)it[sel])[1]; break; }
-            if (m.p1 < 0x100) {                   /* Buchstabe: Eintrag mit & */
-                char c = (char)(m.p1 >= 'a' && m.p1 <= 'z' ? m.p1 - 32 : m.p1);
-                for (k = 0; k < n && !(WAEHLBAR(k) && mkey(MTEXT(it[k])) == c); k++) ;
-                if (k < n) { id = ((WORD FAR *)it[k])[1]; break; }
-            }
             if (m.p1 == K_DOWN || m.p1 == K_UP) {
                 for (s2 = 0; s2 < n; s2++) {
                     k = m.p1 == K_DOWN ? (k + 1) % n : (k <= 0 ? n - 1 : k - 1);
@@ -1215,6 +1211,10 @@ static WORD klapp(WORD i, BYTE FAR *q, short x, short y, int bar, int *weiter, i
                 if (k < 0) k = -4; else if (k >= bn) k = -5;   /* aus der Reihe: links -4, rechts -5 (menulauf, MenuPopup) */
                 if (k != bar) { *weiter = k; break; }
             }
+        } else if (m.msg == M_CHAR) {             /* Buchstabe: Eintrag mit &. Nicht schon bei M_KEY, sonst tippte das Zeichen ins Programm */
+            char c = (char)(m.p1 >= 'a' && m.p1 <= 'z' ? m.p1 - 32 : m.p1);
+            for (k = 0; k < n && !(WAEHLBAR(k) && mkey(MTEXT(it[k])) == c); k++) ;
+            if (k < n) { id = ((WORD FAR *)it[k])[1]; break; }
         } else if (m.msg == M_PAINT) { WORD j = idx(m.w); if (j) w_[j].flags &= ~F_PAINTQ; }   /* spaeter */
         else if (m.msg == M_QUIT) { PostQuit(m.p1); break; }
         else u_DispatchMessage(&m);
@@ -1258,7 +1258,7 @@ static void menulauf(WORD i, int bar, int maus)   /* Menueleiste des Fensters i,
     if (!hm || moffen) return;
     mbx(i);
     if (!bn) return;
-    moffen = 1;
+    moffen = (BYTE)TaskSelf();                    /* wer: endet das Programm im Menue, gibt u_hook die Sperre frei */
     while (bar >= 0 && bar < bn) {
         if (!(p = mlock(hm))) { moffen = 0; return; }
         sendi(i, M_MENUOPEN, (WORD)bar, hm);
@@ -1357,7 +1357,9 @@ static int zform(BYTE k)                          /* 1 = geaendert */
 static void zjetzt(void)                          /* aus einem API-Aufruf: gleich neu zeigen */
 {
     WORD f;
-    if (zform(zwo(mpx, mpy))) { f = cli_(); gk->zeig(0); sti_(f); }
+    f = cli_();                                   /* auch die Frage nach der Form: dazwischen schaltet der Zeitgeber die Sanduhr */
+    if (zform(zwo(mpx, mpy))) gk->zeig(0);
+    sti_(f);
 }
 void RDEXPORT u_CursorSet(HINST inst, WORD id)
 {
@@ -1390,17 +1392,24 @@ void RDEXPORT u_CursorPos(POINT FAR *p) { if (p) { p->x = mpx; p->y = mpy; } }
    auf Eingabe oder Esc (mitten in einem Kernaufruf, ohne Nachrichtenschleife). */
 static RECT fr;                                   /* Kasten, fr.r = 0: keiner */
 static WORD spr;                                  /* Sprache, beim ersten Fenster gemerkt (RDKX kann gerade fehlen) */
-static char ft[52]; static WORD fn;                 /* "Bitte Diskette " + Name (11) + Rest: 52 */
+static char ft[60]; static WORD fn;                 /* "Bitte Diskette " + Name (11) + Rest: 52; Programm (15) + Meldung */
 static void fput(LPCSTR s) { while (s && *s && fn < sizeof ft - 1) ft[fn++] = *s++; ft[fn] = 0; }
 static DWORD frage(WORD lw, WORD an, LPCSTR l)
 {
     HDC d; short b, w; WORD en = spr == RD_LANG_EN; LPCSTR z2 = en ? "Enter = OK    Esc = Cancel" : "Eingabe = OK    Esc = Abbruch";
     if (!an) { if (fr.r) { RECT r = fr; fr.r = 0; aufdecken(&r); } return 0; }
     if (!sw || !(d = gdc(0))) return 0;
-    fn = 0; fput(en ? "Please insert disk " : "Bitte Diskette ");
-    if (l && *l) { fput(l); fput(" "); }
-    fput(en ? "in drive A:." : "in Laufwerk A: einlegen.");
-    ft[fn - (en ? 3 : 12)] = (char)('A' + lw);
+    fn = 0;
+    if (lw == 0x100) {                            /* FR_MODUL, FR_INI im Kern */
+        fput(l); fput(en ? ": cannot load module." : ": Modul nicht ladbar.");
+        z2 = en ? "Enter = Retry    Esc = End program" : "Eingabe = Nochmal    Esc = Programm beenden";
+    } else if (lw > 0x100) { fput(l); fput(en ? " not saved (write protected, full?)" : " nicht gespeichert (Schreibschutz, voll?)"); }
+    else {
+        fput(en ? "Please insert disk " : "Bitte Diskette ");
+        if (l && *l) { fput(l); fput(" "); }
+        fput(en ? "in drive A:." : "in Laufwerk A: einlegen.");
+        ft[fn - (en ? 3 : 12)] = (char)('A' + lw);
+    }
     b = TextWidth(d, ft, -1); w = TextWidth(d, z2, -1); if (w > b) b = w;
     b += 32;
     fr.l = (short)((sw - b) / 2); fr.r = fr.l + b; fr.t = (short)((sh - 3 * th) / 2); fr.b = fr.t + 3 * th;
@@ -1453,6 +1462,7 @@ DWORD RDEXPORT u_hook(WORD art, HWND h, WORD msg, WORD p1, DWORD p2)
         for (j = 0; j < MAXCL; j++) if (kl[j].task == (BYTE)h && !kl[j].intern) kl[j].name[0] = 0;
         for (j = 0; j < MAXM; j++) if (mt[j].h && mt[j].task == (BYTE)h) mt[j].h = 0;   /* Speicher gibt der Kern frei */
         { DCX FAR *x = dcs; for (j = 1; j <= MAXDC; j++, x++) if (x->used && x->owner == (HTASK)h) fdc(j); }   /* liegengebliebene DCs */
+        if (moffen == (BYTE)h) { moffen = 0; allesneu(); }   /* im offenen Menue beendet */
         if (n && !w_[act].used) neuaktiv();
         if (h < 16) { tz[h] = 0; if (zeigt == (BYTE)h) zeigt = 0; }
         zjetzt();
@@ -1475,7 +1485,7 @@ DWORD RDEXPORT u_hook(WORD art, HWND h, WORD msg, WORD p1, DWORD p2)
         m->w = hw(i); return w_[i].task;
     }
     x = m->pt.x; y = m->pt.y;
-    mpx = x; mpy = y; zform(zwo(x, y));           /* Form wechselt mit der naechsten Bewegung */
+    mpx = x; mpy = y; n = cli_(); zform(zwo(x, y)); sti_(n);   /* Form wechselt mit der naechsten Bewegung */
     i = cap;
     if (!i) {
         if (y < mh) {                             /* Menueleiste: gehoert dem aktiven Fenster */
