@@ -305,6 +305,9 @@ kn('treiber-nur', {**QT, 'RDKERN.SYS': g300, 'RDKERN.ALT': neu, 'TRB/ATA.K32': A
 # Die Oberflaeche fragt DOS einmal und haengt dann: nicht bestanden, gleich bei welchem Uhrtakt sie begann. Kurz vor Mitternacht ebenso
 HAENG = bytes.fromhex('b430cd21fbebfe')
 for i in range(4): fall('probe-takt%d' % i, {'RDKERN.SYS': neu, 'RDKERN.ALT': ALTN, 'RDKERN.TST': TST(b'1'), 'HAENG.COM': HAENG, 'CONFIG.SYS': b'SHELL=\\HAENG.COM\r\nRDKERN=COM1\r\n'}, [S], nicht=['bestaetigt'], art='16', warte=7 + i * 0.05, nach=tst(b'2'))
+# Einrichtung und Schreibtisch warten ohne DOS: mit HLT, auf eine Taste im BIOS (INT 16h/00h) oder fragend (01h). Das besteht
+for n, h in ('hlt', 'fb f4 ebfd'), ('taste', 'b400 cd16 ebfa'), ('frage', 'b401 cd16 ebfa'):
+    for a in '16', '32': fall('probe-leer-%s-%s' % (n, a), {'RDKERN.SYS': neu, 'RDKERN.ALT': ALTN, 'RDKERN.TST': TST(b'1'), 'LEER.COM': bytes.fromhex(h.replace(' ', '')), 'CONFIG.SYS': b'SHELL=\\LEER.COM\r\nRDKERN=COM1\r\n'}, [S, 'bestaetigt'], art=a, warte=18, nach=tst(None))
 # NACHT.COM: Uhr auf 2 s vor Mitternacht, 4 s lang DOS fragen, dann haengen
 NACHT = bytes.fromhex('b401 b91800 ba8c00 cd1a 31c08ed8 bb4900 8b0e6c04 b419 cd21 3b0e6c04 74f6 4b 75ef ebfe'.replace(' ', ''))
 fall('probe-nacht', {'RDKERN.SYS': neu, 'RDKERN.ALT': ALTN, 'RDKERN.TST': TST(b'1'), 'NACHT.COM': NACHT, 'CONFIG.SYS': b'SHELL=\\NACHT.COM\r\nRDKERN=COM1\r\n'}, [S], nicht=['bestaetigt'], art='16', warte=14, nach=tst(b'2'))

@@ -1054,16 +1054,21 @@ static void geraetezeile(char *z)                 /* DEVICE=NAME.K32: Kerntreibe
 }
 static u32 probet, probei; static u8 probean;     /* Takt und Zahl der Zeitgeber-Interrupts beim Start der Oberflaeche; verbleibende Versuche, 0 = noch nicht gestartet */
 /* Der Lader hat diesen Kern auf Probe gestartet (docs/KERN32.md): Ruft die Oberflaeche nach 10 s noch DOS, hat er bestanden. Der Vermerk faellt weg,
- * sonst naehme der Lader beim naechsten Mal den vorigen Kern. Zwei Uhren: Die BIOS-Uhr kann jemand stellen, den Zeitgeber ein Programm schneller laufen lassen.
+ * sonst naehme der Lader beim naechsten Mal den vorigen Kern. Als Lebenszeichen gelten auch HLT und Fragen nach Taste oder Maus: Einrichtung und
+ * Schreibtisch warten ohne DOS (V86.C). Zwei Uhren: Die BIOS-Uhr kann jemand stellen, den Zeitgeber ein Programm schneller laufen lassen.
  * Laeuft auch mitten in einem DOS-Aufruf (v86_wait): dessen Angaben fuer INT 24h bleiben */
+int dos_bewaehrt(void)
+{
+    u32 n = *(volatile u32 *)0x46C, t = n - probet; if (n < probet) t += 0x1800B0;   /* Mitternacht */
+    return ki.wahl & 0x200 && probean && t >= 182 && irq0 - probei >= 182;
+}
 void dos_probe(void)
 {
-    static char z[] = "C:\\RDKERN.TST"; int e, l = letztlw, h = fat_halb; u8 g = gerfehl, d = falschd; u32 n = *(volatile u32 *)0x46C, t = n - probet;
-    if (n < probet) t += 0x1800B0;                /* Mitternacht */
-    if (!(ki.wahl & 0x200) || !probean || t < 182 || irq0 - probei < 182 || !v86_frei()) return;
-    z[0] = (char)('A' + bootdrv); e = fat_del(z); letztlw = l; fat_halb = h; gerfehl = g; falschd = d;
+    static char z[] = "C:\\RDKERN.TST"; int e, l = letztlw, h = fat_halb; u8 g = gerfehl, d = falschd;
+    if (!dos_bewaehrt() || !v86_frei()) return;
+    z[0] = (char)('A' + bootdrv); ++*(u8 *)INDOS; e = fat_del(z); --*(u8 *)INDOS; letztlw = l; fat_halb = h; gerfehl = g; falschd = d;
     if (!e || e == 2 || !--probean) { ki.wahl &= ~0x200UL; kprintf("K32: neuer Kern bestaetigt%s\n", e && e != 2 ? ", Vermerk bleibt" : ""); }
-    else { probet = n; probei = irq0; }           /* in 10 s noch einmal */
+    else { probet = *(volatile u32 *)0x46C; probei = irq0; }           /* in 10 s noch einmal */
 }
 int dos_next(FRAME *f)                            /* 0: hierher gesprungen, waehrend ein Programm laeuft */
 {

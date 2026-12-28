@@ -7,7 +7,7 @@
 u16 bioscs[256], biosip[256];
 static u32 offen;                                 /* waehrend des Kerns eingetroffene IRQs, Bit = Nummer */
 static FRAME *rueck[VSTUFEN]; static int stufe; int v86_fest; const EBENE *fest_;
-u8 im2f; static u8 lint;                          /* CD-Dienste (INT 2Fh AH=15h) laufen gerade: RDCD spricht selbst mit dem Anschluss; lint: letzter Softwareinterrupt des Programms */
+u8 im2f; static u8 lint, lebt;                          /* CD-Dienste (INT 2Fh AH=15h) laufen gerade: RDCD spricht selbst mit dem Anschluss; lint: letzter Softwareinterrupt des Programms; lebt: die Probe ist bestanden (DOS.C, dos_probe) */
 u32 irq0;                                         /* Zeitgeberinterrupts seit dem Start: laufen weiter, auch wenn ein Programm die Uhr des BIOS anhaelt */
 u8 i13da;                                         /* ein INT 13h ist im BIOS und noch nicht zurueck */
 static u32 basesp0, basgo;                        /* unterste Ebene: tss.esp0 und go_esp */
@@ -102,12 +102,12 @@ void v86_sammeln(int tief)                        /* tief: so hoch darf InDOS st
 }
 static void takt(FRAME *f)                        /* IRQ 0 oder 1 wartet auf Zustellung an das Programm f: so kommt auch dran, wer nur rechnet */
 {
-    u32 o; if (!frei_(0) || inarbeit() & ~offen) return; /* in einem Behandler des Programms: spaeter */
-    ++*(u8 *)INDOS; fat_faellig(1); --*(u8 *)INDOS;
-    if (!fat_reif() || f->fl & F_VM && (u16)f->cs >= 0xC000 && lint != 0x16 || stufe >= VSTUFEN - 2) return;   /* im BIOS nur beim Warten auf eine Taste */
+    u32 o; if (!ruhig(0) || !fat_reif() && !lebt || inarbeit() & ~offen) return; /* in einem Behandler des Programms: spaeter */
+    if (fat_reif()) { ++*(u8 *)INDOS; fat_faellig(1); --*(u8 *)INDOS; }
+    if (!fat_reif() && !lebt || f->fl & F_VM && (u16)f->cs >= 0xC000 && lint != 0x16 || stufe >= VSTUFEN - 2) return;   /* im BIOS nur beim Warten auf eine Taste */
     if (offen & ~3UL) return;                     /* der Takt bekommt sein EOI hier, sonst erreichte das BIOS kein Platteninterrupt. Zugestellt wird er danach auf dem
                                                    * gewoehnlichen Weg: ein Behandler, der die Aufgabe wechselt, darf nicht geschachtelt im Kern laufen */
-    o = offen; offen = 0; eoi(0); if (o & 2) eoi(1); v86_sammeln(0); offen |= o;
+    o = offen; offen = 0; eoi(0); if (o & 2) eoi(1); v86_sammeln(0); if (lebt) { dos_probe(); lebt = 0; } offen |= o;
 }
 void v86_sichern(void)                            /* Neustart, Ausschalten, Halt */
 {
@@ -226,11 +226,12 @@ da_: n = *p & 1 ? gross ? 4 : 2 : 1;
     switch (*p) {
     case 0xCD: *(u16 *)&f->eip += (u16)(p + 2 - a); if ((p[1] == 0x1C || p[1] == 0x23 || p[1] == 0x24) && dpmi_irq(f, p[1])) return 1;
         if (f->fl & F_IF && p[1] != 0x1C && !(p[1] == 0x15 && (AH(f) & 0xFE) == 0x90)) lint = p[1];
+        if (ki.wahl & 0x200 && (p[1] == 0x16 || p[1] == 0x28 || p[1] == 0x2F || p[1] == 0x33)) lebt = (u8)dos_bewaehrt();   /* wartet die Oberflaeche ohne DOS, raeumt der naechste Takt den Vermerk weg */
         if (p[1] == 0x2F && AH(f) == 0x15) { push(f, (u16)f->fl); push(f, (u16)f->cs); push(f, (u16)f->eip); f->cs = STUBS >> 4; f->eip = S_2FR * 4; im2f++; }   /* kommt ueber S_2FR zurueck */
         springe(f, p[1]); return 1;
     case 0xF4:
         if (!(f->fl & F_IF)) { if (fat_wart && !d_eigen && !i13da && !kdrv_wartet(0)) v86_sichern(); k_idle(); return 1; }   /* CLI und HLT: der Rechner steht, wie ohne Kern. Kein IRQ gilt als zugestellt */
-        *(u16 *)&f->eip += (u16)(p + 1 - a); if (!offen) k_idle(); return 2;
+        *(u16 *)&f->eip += (u16)(p + 1 - a); if (ki.wahl & 0x200) lebt = (u8)dos_bewaehrt(); if (!offen) k_idle(); return 2;
     case 0xE4: case 0xE5: case 0xE6: case 0xE7: port(p[1], n, *p & 2, (u8 *)&f->eax); f->eip += p + 2 - a; return 2;
     case 0xEC: case 0xED: case 0xEE: case 0xEF: port(DX(f), n, *p & 2, (u8 *)&f->eax); f->eip += p + 1 - a; return 2;
     case 0x6C: case 0x6D: case 0x6E: case 0x6F:   /* INS, OUTS */
@@ -295,7 +296,7 @@ void trap(FRAME *f)
     } else if (f->cs & 3) dpmi_trap(f);
     else panik(v == 14 ? "Seitenfehler im Kern" : "Ausnahme im Kern", f);
     if (prog) dos_faellig(f);
-    if (offen & 3 && fat_wart && prog && f->fl & F_IF) { takt(f); dos_faellig(f); }   /* das Leeren kann ein Absturz beendet haben */
+    if (offen & 3 && (fat_wart || lebt) && prog && f->fl & F_IF) { takt(f); dos_faellig(f); }   /* das Leeren kann ein Absturz beendet haben */
     while (offen && prog && (f->fl & F_IF)) {
         u8 n; for (i = 0; !(offen >> i & 1); i++) ;
         offen &= ~(1UL << i); n = irqvek(i);

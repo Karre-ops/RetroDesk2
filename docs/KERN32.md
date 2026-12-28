@@ -29,7 +29,7 @@ nebeneinander.
 - Fehlt `RDKERN.SYS`, ist er beschädigt (Länge, CRC-32) oder nicht lesbar, meldet das der Lader, wartet 3 Sekunden oder auf eine Taste und startet
   `RDKERN.ALT`, danach `FDKERN.SYS`. Mit weniger als 3 MB startet gleich `FDKERN.SYS`. Welcher Kern aus welchem Grund lief, steht im Kernprotokoll („Lader:“).
 - **Neuer Kern auf Probe:** `KERNNEU` legt `RDKERN.TST` an, wenn es einen Kern zum Ausweichen gibt. Vor dem ersten Start des neuen Kerns trägt der
-  Lader darin „versucht“ ein. Ruft die Oberfläche (oder `COMMAND.COM`) nach 10 Sekunden noch DOS auf, löscht der Kern die Datei: bestanden (geht das Löschen nicht, versucht er es bis zu fünfmal). Liegt sie beim nächsten Start noch da,
+  Lader darin „versucht“ ein. Ruft die Oberfläche (oder `COMMAND.COM`) nach 10 Sekunden noch DOS auf oder wartet sie auf Taste, Maus oder Zeitgeber (HLT), löscht der Kern die Datei: bestanden (geht das Löschen nicht, versucht er es bis zu fünfmal). Liegt sie beim nächsten Start noch da,
   meldet der Lader „kam beim letzten Start nicht bis zum Ende“ und nimmt `RDKERN.ALT`, sonst `FDKERN.SYS`, bis ein neuer Kern aufgespielt wird oder `RDKERN.SYS` nach
   Wahl mit F8 besteht. Wer in den ersten 10 Sekunden ausschaltet, bekommt darum beim nächsten Mal den vorigen Kern. Ein Kern, der erst später hängt, fällt nicht auf: F8.
 - Er liest FAT12, FAT16 und FAT32 mit 512-Byte-Sektoren über INT 13h, nimmt bei einem Lesefehler die zweite FAT und schreibt nur
