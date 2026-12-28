@@ -416,8 +416,34 @@ svc_pm:
     je   s_zero
     cmp  ax, 5
     je   s_wort
+    cmp  ax, 6
+    je   s_vorrat
     mov  ax, 0FFFFh
     jmp  s_err
+s_vorrat:                             ; -> g_b freie KB, ohne den Rest, den s_alloc stehen laesst
+    push es
+    push ds
+    pop  es
+    xor  edi, edi
+    mov  di, offset g_info
+    mov  dword ptr g_info+14h, 0
+    mov  ax, 0500h
+    int  31h
+    pop  es
+    jc   s_err
+    mov  eax, dword ptr g_info+14h
+    cmp  eax, 0FFFFFFFFh              ; Host nennt keine Seiten: groesster Block in Bytes
+    jne  sv_1
+    mov  eax, dword ptr g_info
+    shr  eax, 12
+sv_1:
+    sub  eax, 64
+    jnc  sv_2
+    xor  eax, eax
+sv_2:
+    shl  eax, 2
+    mov  g_b, eax
+    jmp  s_ok
 s_alloc:                              ; g_a Groesse -> g_b linear, g_c Handle, g_d Selektoren (Code, Daten)
     push es                           ; erst pruefen, ob genug echter Speicher frei ist: CWSDPMI -s- legt sonst an
     push ds                           ; und das Programm haengt beim ersten Beruehren der Seiten (29.11.2026)

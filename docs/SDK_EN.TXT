@@ -468,6 +468,9 @@ starting and says what is missing; in the "RD2 programs" menu a program is
 greyed out when anything but memory is missing (memory counts at start).
 BedarfCheck(file) returns the same check as a BD_* mask, 0 = fits or no
 BEDARF. Programs without BEDARF run everywhere as before.
+XMS for 32-bit programs (*.EXE with a 32-bit image): if free XMS is too small,
+free memory held by the DPMI host counts as well. The host takes over the XMS
+once the first 32-bit program runs; kb_xms in SysInfo does not show that.
 
 Packages: RDSETUP and SETUP.INF (API 2.3)
 -----------------------------------------

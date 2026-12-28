@@ -298,5 +298,11 @@ static void RDEXPORT ende(void)                   /* Ende von RD2 (k_modrest): b
 {
     if (bereit == 1) { dpmi_leave(); bereit = 0; while (nhost) dosfrei(host[--nhost]); DbgPrint("RD32: beim DPMI-Host abgemeldet"); }
 }
-static struct { WORD n; FARPROC f[2]; } ext = { 2, { (FARPROC)ende, (FARPROC)run32 } };
+static WORD RDEXPORT frei32(void)                 /* Export 3 fuer BedarfCheck: KB frei beim DPMI-Host, 0 = keiner (28.12.2026) */
+{
+    if (!dpmi()) return 0;
+    svc_call(6);
+    return g.err ? 0 : g.b > 0xFFFF ? 0xFFFF : (WORD)g.b;
+}
+static struct { WORD n; FARPROC f[3]; } ext = { 3, { (FARPROC)ende, (FARPROC)run32, (FARPROC)frei32 } };
 void FAR * RDAPI RdModInit(void) { return &ext; }

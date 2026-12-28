@@ -6,19 +6,25 @@
 #include "RD2DRV.H"
 
 typedef struct { WORD typ, nr, lang, flags; DWORD off, len; } RESDIR;
-static short bfind(LPCSTR p, DWORD FAR *pos, WORD FAR *len)   /* FAR: Modul laeuft mit dem Stack des Aufrufers (-zu) */   /* BEDARF-Ressource im RD2-Block am Dateiende */
+#define RT_CODE32 11                         /* wie src/rd32/RD32.C */
+static DWORD bpos; static WORD blen;               /* bfind: BEDARF-Ressource */
+static BYTE c32;                                  /* bfind: Programm hat ein 32-Bit-Bild */
+static short bfind(LPCSTR p)    /* BEDARF-Ressource im RD2-Block am Dateiende */
 {
     static struct { char k[4]; DWORD off; } t;
     static struct { char sig[4]; WORD api, flags, stack, kb; char name[16]; WORD ver, nexp, nres, oexp, ores; } rb;
     static RESDIR d; WORD k; short f;
+    blen = 0; c32 = 0;
     if ((f = FileOpen(p, FO_READ | FO_DENYNONE)) < 0) return -1;
     if (FileSeek(f, -16L, 2) < 0 || FileRead(f, &t, 8) != 8 || t.k[0] != 'R' || t.k[1] != 'D' || t.k[2] != '2' || t.k[3] != '!') goto weg;
     if (FileSeek(f, (long)t.off, 0) < 0 || FileRead(f, &rb, sizeof rb) != sizeof rb) goto weg;
     if (FileSeek(f, (long)(t.off + rb.ores), 0) < 0) goto weg;
     for (k = 0; k < rb.nres; k++) {
         if (FileRead(f, &d, sizeof d) != sizeof d) break;
-        if (d.typ == RT_BEDARF && d.nr == 1 && d.len < 0x100) { *pos = t.off + d.off; *len = (WORD)d.len; return f; }
+        if (d.typ == RT_BEDARF && d.nr == 1 && d.len < 0x100) { bpos = t.off + d.off; blen = (WORD)d.len; }
+        if (d.typ == RT_CODE32) c32 = 1;
     }
+    if (blen) return f;
 weg:
     FileClose(f);
     return -1;
@@ -96,14 +102,20 @@ static WORD farbstufe(WORD g)
     if (g == GFX_CGA4 || g == GFX_EGA4 || g == GFX_VGA4) return 1;
     return 0;
 }
+static WORD xms32(void)                           /* 32-Bit-Programme: frei beim DPMI-Host, der das XMS an sich zieht (28.12.2026) */
+{
+    HMOD m = ModLoad("?RD32.MOD"); WORD kb = 0; FARPROC p;
+    if (m) { if ((p = ModProc(m, 3)) != 0) kb = ((WORD (FAR __pascal *)(void))p)(); ModFree(m); }
+    return kb;
+}
 static WORD RDEXPORT k_BedarfCheck(LPCSTR datei)
 {
-    static RDBEDARF b; static RDSYSDATA s; static HWKARTE3D k3; DWORD pos; WORD len, i, m = 0; short f;
+    static RDBEDARF b; static RDSYSDATA s; static HWKARTE3D k3; WORD len, i, m = 0; short f;
     if (!datei) return 0;
-    if ((f = bfind(datei, &pos, &len)) < 0) return 0;     /* kein BEDARF: laeuft ueberall */
+    if ((f = bfind(datei)) < 0) return 0;     /* kein BEDARF: laeuft ueberall */
     for (i = 0; i < sizeof b; i++) ((BYTE *)&b)[i] = 0;
-    if (len > sizeof b) len = sizeof b;
-    if (FileSeek(f, (long)pos, 0) < 0 || FileRead(f, &b, len) != len) len = 0;
+    if ((len = blen) > sizeof b) len = sizeof b;
+    if (FileSeek(f, (long)bpos, 0) < 0 || FileRead(f, &b, len) != len) len = 0;
     FileClose(f);
     if (!len || b.version != 1) return 0;
     s.groesse = sizeof s; k_SysInfo(&s);
@@ -111,7 +123,7 @@ static WORD RDEXPORT k_BedarfCheck(LPCSTR datei)
     if (b.fpu && !s.fpu) m |= BD_FPU;
     if (farbstufe(s.grafik) < b.farben) m |= BD_FARBEN;
     if (s.kb_frei < b.kb_ram) m |= BD_RAM;
-    if (s.kb_xms < b.kb_xms) m |= BD_XMS;
+    if (s.kb_xms < b.kb_xms && !(c32 && s.cpu >= CPU_386 && xms32() >= b.kb_xms)) m |= BD_XMS;
     if ((s.sound & b.klang) != b.klang) m |= BD_KLANG;
     if (b.netz && !s.netz) m |= BD_NETZ;
     if (b.d3 && (s.cpu < CPU_386 || (b.d3 == 2 && !karte3d(b.mit, &k3)))) m |= BD_3D | (WORD)b.mit << 8;   /* Software-3D ab 386 */

@@ -5,7 +5,20 @@
 short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
 {
     static RDSYSDATA d; WORD e;
-    (void)inst; (void)cmd; (void)show;
+    (void)inst; (void)show;
+    if (cmd[0] == 'X') {                          /* test/bedarfxms.sh: vor, waehrend und nach einem 32-Bit-Programm */
+        static const char *const n[] = { "A:\\RD2\\XG.EXE", "A:\\RD2\\XZ.EXE", "A:\\RD2\\X16.EXE" }; WORD i, k; DWORD t;
+        for (k = 0; k < 3; k++) {
+            for (i = 0; i < 3; i++) { DbgPrint(n[i]); DbgHex("SYSTEST: Bedarf", BedarfCheck(n[i])); }
+            if (k < 2) { if (!TaskExec("A:\\RD2\\XG.EXE", "", SW_SHOW)) DbgPrint("SYSTEST: Start scheitert"); for (t = TickCount(); TickCount() - t < 8000; ) TaskYield(); }
+        }
+        DbgPrint("SYSTEST: Ende"); return 0;
+    }
+    if (cmd[0] == 'V') {                          /* test/schoner.sh: Shell, dann ein Vollbild-Programm */
+        DWORD t;
+        TaskExec("A:\\RD2\\SHELL.EXE", "", SW_SHOW); for (t = TickCount(); TickCount() - t < 5000; ) TaskYield();
+        TaskExec("A:\\RD2\\VOLL32.EXE", "", SW_SHOW); return 0;
+    }
     d.groesse = 2;                                /* zu klein: muss abgelehnt werden */
     if (SysInfo(&d) == 0) { DbgPrint("SYSTEST: zu kleine Groesse angenommen -> FEHLER"); return 1; }
     d.groesse = sizeof d;

@@ -464,6 +464,9 @@ und meldet, was fehlt; im Menue "RD2-Programme" steht ein Programm grau, wenn
 etwas ausser dem Speicher fehlt (der zaehlt erst beim Start).
 BedarfCheck(datei) liefert dieselbe Pruefung als BD_*-Maske, 0 = passt oder
 kein BEDARF. Programme ohne BEDARF laufen wie bisher ueberall.
+XMS bei 32-Bit-Programmen (*.EXE mit 32-Bit-Bild): reicht das freie XMS nicht,
+zaehlt auch der freie Speicher beim DPMI-Host. Der nimmt das XMS an sich,
+sobald das erste 32-Bit-Programm laeuft; kb_xms in SysInfo zeigt das nicht.
 
 Pakete: RDSETUP und SETUP.INF (API 2.3)
 ---------------------------------------

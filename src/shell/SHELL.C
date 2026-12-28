@@ -982,7 +982,7 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
     case M_PAINT:
         d = BeginPaint(w, &ps); GetClientRect(w, &r);
         SetBrush(d, dvorn, PAT_GRAY50); SetBkColor(d, dhint); FillRect(d, &ps.neu);   /* nur der ungueltige Teil */
-        for (i = 0; i < nlw + nps; i++) { lwfeld(i, &r); if (r.r > ps.neu.l && r.l < ps.neu.r && r.b > ps.neu.t && r.t < ps.neu.b) lwmal(d, i); }
+        for (i = 0; i < nlw + nps; i++) { lwfeld(i, &r); if (r.r + 24 > ps.neu.l && r.l - 24 < ps.neu.r && r.b > ps.neu.t && r.t < ps.neu.b) lwmal(d, i); }   /* Beschriftung ist breiter als das Feld */
         EndPaint(w, &ps); return 0;
     case M_BUTTONDOWN: case M_DBLCLK:
         if ((i = lwbei((short)LOWORD(p2), (short)HIWORD(p2))) >= 0) {

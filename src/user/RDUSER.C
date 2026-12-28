@@ -1534,14 +1534,24 @@ DWORD RDEXPORT u_hook(WORD art, HWND h, WORD msg, WORD p1, DWORD p2)
     m->w = hw(i);
     return w_[i].task;
 }
+static DWORD (FAR __pascal *idle0)(void); static DWORD vollt;
+static DWORD RDEXPORT u_idle(void)                /* InputIdle: ein sichtbares Vollbild zaehlt als Eingabe, sonst kaeme der Schoner ins Spiel (28.12.2026) */
+{
+    DWORD i = idle0(), t = TickCount();
+    if (vw && !vweg) vollt = t;
+    t -= vollt;
+    return t < i ? t : i;
+}
 void RDEXPORT u_init(void FAR *d, void FAR *k, void FAR *g, void FAR *p)
 {
     dcs = (DCX FAR *)d; gk = (GK FAR *)k; pfeil0 = gk->zb; gdc = (HDC (FAR __pascal *)(HWND))g; gpause = (void (FAR __pascal *)(WORD))p;
     w_[0].used = 1; w_[0].vis = 1;
+    *(void FAR * FAR *)&idle0 = _rd2api[0x01E]; _rd2api[0x01E] = (void FAR *)u_idle;
 }
 static void RDEXPORT u_ende(void)                 /* Systemklassen mit inst 0x8000|Modul: Modul freigeben (RDCTLX) */
 {
     KLASSE *k;
+    _rd2api[0x01E] = *(void FAR * FAR *)&idle0;
     for (k = kl; k < kl + MAXCL; k++) if ((short)k->inst < 0 && k->task == 0xFF) ModFree(k->inst & 0x7FFF);
 }
 static int schirm_(void)                           /* erst beim ersten Fenster: Grafik an, Schreibtisch */
