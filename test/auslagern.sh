@@ -4,9 +4,8 @@
 # (RD2.SWP), 8086 von Diskette A: (kein Auslagern, sauberes RD_ERR_NOMEM), C: mit Auslagern=0 in RD2.INI.
 cd "$(dirname "$0")/.."
 . test/gemein.inc; braucht dosbox
-R=obj/dbxa; F=0
-for lauf in "386 true c ja" "8086 false c ja" "8086 false a nein" "8086 false c aus"; do
-  set -- $lauf
+lauf() {   # $1 CPU  $2 XMS  $3 Laufwerk  $4 Auslagern
+  local R=obj/dbxa_$1$3$4 F=0 L M
   python3 -c "import shutil; shutil.rmtree('$R', True)"; mkdir -p $R/RD2
   cp out/RD2.EXE out/*.MOD out/*.DRV $(schriften) out/*.LNG out/RDSWAP.BIN out/AUSLTEST.EXE $R/RD2/
   [ $4 = aus ] && printf '[System]\r\nAuslagern=0\r\n' > $R/RD2/RD2.INI || printf '[System]\r\nGrafik=VGAM\r\n' > $R/RD2/RD2.INI
@@ -27,9 +26,14 @@ for lauf in "386 true c ja" "8086 false c ja" "8086 false a nein" "8086 false c 
   chk "AUSLTEST: als verworfen gemeldet 0x00000000" "kein Block als verworfen gemeldet"
   chk "AUSLTEST: Abweichungen 0x00000000" "alle Inhalte richtig"
   chk "AUSLTEST: Abweichungen rueckwaerts 0x00000000" "auch rueckwaerts richtig"
+  chk "AUSLTEST: gemischte Groessen, Abweichungen 0x00000000" "verschieden grosse Bloecke: alle Inhalte richtig"
   chk "AUSLTEST: frei am Ende gleich 0x00000001" "freier Speicher wie am Anfang"
   chk "AUSLTEST: fertig" "Test zu Ende"
   chk "Speicher vollstaendig zurueck" "Speicher vollstaendig zurueck"
   [ -f $R/RD2/RD2.SWP ] && { echo "FEHLER RD2.SWP liegt noch da"; F=1; }
-done
-exit $F
+  return $F
+}
+n=0; F=0; mkdir -p obj/ausl; P=()
+for l in "386 true c ja" "8086 false c ja" "8086 false a nein" "8086 false c aus"; do lauf $l > obj/ausl/$n.txt 2>&1 & P+=($!); n=$((n + 1)); done   # gleichzeitig
+for p in ${P[@]}; do wait $p || F=1; done
+cat obj/ausl/[0-3].txt; exit $F

@@ -24,7 +24,8 @@ typedef struct { WORD b, n, h, home, stamp; } SWI;               /* MEM.C mem_sw
 #define NS       32                               /* Plaetze */
 #define CH       0x0800                           /* Paragraphen je Dateizugriff (32 KB) */
 
-static struct { BYTE art; WORD xh, paras; DWORD off; } sl[NS];   /* art 0 frei, 1 XMS, 2 Datei, 3 Dateiluecke */
+static struct { BYTE art; WORD xh, paras, n; DWORD off; } sl[NS];   /* art 0 frei, 1 XMS, 2 Datei, 3 Dateiluecke; paras = Platz in der Datei,
+   n = Block. Ein kleiner Block in einer grossen Luecke: nur n lesen, sonst wird der Block dahinter ueberschrieben (28.12.2026) */
 static BLK FAR *blk; static WORD FAR *nblk; static HND FAR *hnd;
 static DWORD xent;                                /* XMS-Einsprung, 0 = keiner */
 static WORD fh = 0xFFFF, platte; static DWORD fend;
@@ -136,7 +137,7 @@ static DWORD aus(void)
     sl[s].art = 2;
 weg:
     SWERR(MEMERR_NONE);
-    if (sl[s].art == 1) sl[s].paras = p;
+    sl[s].n = p;
     h = b->h;
     hnd[h].seg = 0; hnd[h].flags |= HA; hnd[h].stamp = s + 1;
     b->flags = B_FREE; b->h = 0; b->owner = 0;
@@ -147,7 +148,7 @@ static DWORD ein(WORD seg, WORD n)
     WORD i = n - 1; int ok;
     SWERR(MEMERR_DISK);
     if (n < 1 || n > NS || (sl[i].art != 1 && sl[i].art != 2)) return 0;
-    ok = sl[i].art == 1 ? xmove(sl[i].xh, 0, 0, (DWORD)seg << 16, sl[i].paras) : datei(0x3F, seg, sl[i].off, sl[i].paras);
+    ok = sl[i].art == 1 ? xmove(sl[i].xh, 0, 0, (DWORD)seg << 16, sl[i].n) : datei(0x3F, seg, sl[i].off, sl[i].n);
     if (ok) { frei(i); SWERR(MEMERR_NONE); }
     return ok;
 }
@@ -157,7 +158,7 @@ static DWORD RDEXPORT Sw(WORD art, WORD seg, WORD n)
     if (art == 1) return ein(seg, n);
     if (art == 2) { if (n >= 1 && n <= NS && (sl[n - 1].art == 1 || sl[n - 1].art == 2)) frei(n - 1); return 1; }
     if (art == 6) {
-        if (n) { n--; return sl[n].art == 2 ? sl[n].paras : 0; }
+        if (n) { n--; return sl[n].art == 2 ? sl[n].n : 0; }
         return xent ? xc(0x0800, 0, 0, (WORD)&xent) >> 16 : 0;
     }
     if (art == 5) return n ? ((DWORD)reservekb << 16) | maxkb : fsize;
