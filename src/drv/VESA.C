@@ -83,12 +83,18 @@ WORD vbe(WORD ax, WORD cx, void *p);              /* ES:DI = ds:p */
 #pragma aux vbe = "push ds" "pop es" "push bp" "int 10h" "pop bp" parm [ax] [cx] [di] value [ax] modify [bx dx si es]
 WORD vmode(WORD bx);
 #pragma aux vmode = "mov ax,4F02h" "push bp" "int 10h" "pop bp" parm [bx] value [ax] modify [cx dx si di es]
-void vbank(WORD dx);
-#pragma aux vbank = "mov ax,4F05h" "xor bx,bx" "push bp" "int 10h" "pop bp" parm [dx] modify [ax bx cx si di es]
+static void (__far *vfkt)(void);                  /* Bankwechsel direkt im BIOS (Modusinfo 0Ch): ein INT 10h kostet unter dem RD2-Kern das Mehrfache */
+void vruf(WORD dx);
+#pragma aux vruf = "xor bx,bx" "push bp" "call dword ptr vfkt" "pop bp" parm [dx] modify [ax bx cx dx si di es]
+void vint(WORD dx);
+#pragma aux vint = "mov ax,4F05h" "xor bx,bx" "push bp" "int 10h" "pop bp" parm [dx] modify [ax bx cx si di es]
+static void vbank_(WORD dx) { if (vfkt) vruf(dx); else vint(dx); }
 #endif
 
 #if defined(RDFB)
 #  define vbank(n) kt->bank(n)
+#else
+#  define vbank(n) vbank_(n)
 #endif
 /* Adresse x,y: Bank schalten, Zeiger im Fenster */
 DWORD mul32(WORD a, WORD b);                       /* ein MUL 16x16 -> 32 statt Bibliotheksaufruf __U4M */
@@ -158,7 +164,7 @@ static WORD RDEXPORT d_init(WORD param)
     if (vbe(0x4F01, MODUS, vb) != 0x004F || !(vb[0] & 1)) return RD_ERR_NOTSUP;   /* Modus unterstuetzt */
     {   WORD g = *(WORD *)(vb + 4);               /* Fensterschritt in KB */
         if (!g || g > 64 || *(WORD *)(vb + 6) < 64) return RD_ERR_NOTSUP;   /* Fenster kleiner als 64 KB: va() rechnet mit ganzen Banken */
-        schritt = (BYTE)(64 / g);
+        schritt = (BYTE)(64 / g); *(DWORD *)&vfkt = *(DWORD *)(vb + 12);
         if (*(WORD *)(vb + 8)) seg = *(WORD *)(vb + 8);   /* Segment Fenster A */
         if (*(WORD *)(vb + 16)) bpl = *(WORD *)(vb + 16); /* Bytes je Zeile */
     }

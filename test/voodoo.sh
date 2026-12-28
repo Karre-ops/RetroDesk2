@@ -2,9 +2,9 @@
 # 3dfx Voodoo Graphics (src/rd3d/VOODOO.C, VOODOO.3DT, docs/RD3D.md) in DOSBox-X (ab 2026.12.01, DBX=Pfad, sonst ausgelassen). Jedes Feld
 # der Testtafel und der Retro-PC mit allen Effekten werden mit dem Software-Treiber im Umfang der Voodoo 1 verglichen (3DMaske 1F7, unter
 # Linux gezeichnet). Dazu 800x600, 2 MB Bildspeicher, Fenster, abgeschaltet, Monitor abgeben und holen, Absturz mit eingeschalteter Karte.
-cd "$(dirname "$0")/.."; F=0; T=obj/voo; S=src/rd3d; DBX=${DBX:-$HOME/emulatoren/dosbox-x-2026.12.01/dosbox-x.sh}
-. test/gemein.inc
-[ -x "$DBX" ] || ausgelassen "$DBX fehlt"; dosmelden DOSBox-X
+cd "$(dirname "$0")/.."; F=0; S=src/rd3d; DBX=${DBX:-$HOME/emulatoren/dosbox-x-2026.12.01/dosbox-x.sh}
+. test/gemein.inc; . test/kstart.inc; X='-fastlaunch -nomenu -nogui'; T=obj/${KD}voo
+[ -x "$DBX" ] || ausgelassen "$DBX fehlt"; [ -n "$KSTART" ] || dosmelden DOSBox-X
 pr() { if (eval "$2"); then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 python3 -c "import shutil,os; shutil.rmtree('$T', True); os.makedirs('$T/l')"
 gcc -O2 -DR3HOST -fno-strict-aliasing -w -Itest/rd3d -Iapps/tafel3d -I$S -o $T/thost -x c test/rd3d/thost.c $S/KERN.C $S/SOFT.C $S/LIB.C $S/MATHE.C -lm && $T/thost $T/l out/SYS8.FNT 1F7 || exit 1
@@ -12,7 +12,7 @@ lauf() {   # $1 Name  $2 Argumente  $3 voodoo_card  $4 maxmem  $5 INI  $6 Sekund
   R=$PWD/$T/$1; mkdir -p $R/RD2 $R/b; cp out/RD2.EXE out/*.MOD out/*.LNG out/VGA16.DRV out/S3.DRV out/VGAM.DRV out/SPEAKER.DRV $(schriften) out/RD3D*.M32 out/*.3DT out/TAFEL3D.EXE out/CWSDPMI.EXE $R/RD2/
   printf "[System]\r\nGrafik=${G:-VGA16}\r\nProfil=KOMFORT\r\n$5" > $R/RD2/RD2.INI
   printf "[dosbox]\nmachine=svga_s3trio64\nvmemsize=4\nmemsize=16\n[cpu]\ncore=normal\ncputype=pentium\ncycles=fixed 100000\n[mixer]\nnosound=true\n[sdl]\noutput=surface\n[voodoo]\nvoodoo_card=${3:-software}\nvoodoo_maxmem=${4:-true}\n" > $R/c.conf
-  (cd $R/b; env ${7:-A=1} SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -s KILL ${6:-90} "$DBX" -fastlaunch -nomenu -nogui -conf $R/c.conf -c "mount c $R" -c c: -c "cd \\RD2" -c "CWSDPMI.EXE -p" -c "RD2.EXE /D /NOMAUS TAFEL3D.EXE $2 > C:\\LOG.TXT" -c exit > $R/dosbox.txt 2>&1)
+  [ -z "$7" ] || export $7; IN=$R/b dbxlauf $R ${6:-90} "CWSDPMI.EXE -p" "RD2.EXE /D /NOMAUS TAFEL3D.EXE $2 > C:\\LOG.TXT"; [ -z "$7" ] || unset ${7%%=*}
   tr -d '\r' < $R/LOG.TXT > $R/log.txt; rm -rf $R/RD2; }
 gut() { grep -q "^TAFEL3D: $2" $T/$1/log.txt && grep -q 'TAFEL3D: abgelegt' $T/$1/log.txt && grep -q "Speicher vollstaendig zurueck" $T/$1/log.txt && [ "$(stat -c %s $T/$1/TAFEL.RAW)" = $3 ]; }
 lauf t TSL;                     pr "selbst gefunden, Tafel im Chip, Speicher zurueck" "gut t Chip 921600"
@@ -25,7 +25,7 @@ lauf s PSL software true 'Treiber3D=SOFT\r\n'; pr "Treiber3D=SOFT: Software" "gu
 lauf o PSL false;               pr "ohne Karte: Software" "gut o Software 921600"
 S3='Karte=S3.DRV\r\nModus=800x600x16\r\n'
 G=KARTE lauf d E8SL software true "$S3"; pr "Schreibtisch auf dem Trio64 (S3.DRV): gleiches 3D-Bild, danach beschleunigt der Trio64 wieder" "gut d Chip 921600 && cmp $T/e/TAFEL.RAW $T/d/TAFEL.RAW && [ \$(grep -c 'RDFB: Chipteile 0x000000EF' $T/d/log.txt) -ge 2 ]"
-lauf x PX software true '' 30 SDL_VIDEO_DUMMY_SAVE_FRAMES=1
+ENDE=nein; lauf x PX software true '' 30 SDL_VIDEO_DUMMY_SAVE_FRAMES=1
 G=KARTE lauf y PX software true "$S3" 30 SDL_VIDEO_DUMMY_SAVE_FRAMES=1
 python3 - $T <<'P' || F=1
 import sys, glob, os

@@ -144,7 +144,7 @@ def lauf(c, fall):
     env = dict(os.environ, NUR='RD2.EXE', FMT='1440', SHELLZEILE=f'DEVICE=A:\\{TN}\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P /F')
     subprocess.run(['bash', 'tools/mkdisk.sh', f'{T}/a.img', f'{T}/ae.txt'], env=env, check=True, stdout=subprocess.DEVNULL)
     subprocess.run(['mcopy', '-o', '-i', f'{T}/a.img', 'src/disk/freecom/COMMAND.COM', 'obj/USBSCAN.COM', f'{T}/KURZ.COM', '::/'], check=True); subprocess.run(['mcopy', '-o', '-i', f'{T}/a.img', TR, '::/' + TN], check=True)
-    subprocess.run(['mcopy', '-o', '-i', f'{T}/a.img', 'out/RDKERN.SYS' if K32 else 'src/disk/fdkern/KERNEL.SYS', '::/KERNEL.SYS'], check=True)
+    subprocess.run(['bash', 'tools/kernauf.sh', f'{T}/a.img', 'out/RDKERN.SYS' if K32 else 'src/disk/fdkern/KERNEL.SYS'], check=True)
     ser, mon, red, spur = f'{T}/com1.txt', f'{T}/m.sock', f'{T}/r.sock', f'{T}/spur.txt'
     for f in (ser, mon, red, spur):
         if os.path.exists(f): os.unlink(f)

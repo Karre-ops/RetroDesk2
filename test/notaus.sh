@@ -10,7 +10,7 @@ vorher obj/satz_hd.img satz
 HD=obj/nta_hd.img; cp obj/satz_hd.img $HD; P=$HD@@32256
 mcopy -o -i $P out/RD2.EXE ::/RD2/RD2.EXE
 mcopy -i test/qemu/boot.img ::/FREEDOS/BIN/COMMAND.COM /tmp/nta_cmd.com && mcopy -o -i $P /tmp/nta_cmd.com ::/COMMAND.COM
-M=1; [ -z "$KERN32" ] || { M=8; mcopy -o -i $P out/RDKERN.SYS ::/KERNEL.SYS; }   # KERN32=1: DOS-freier Kern statt FreeDOS
+M=1; [ -z "$KERN32" ] || { M=8; bash tools/kernauf.sh $P out/RDKERN.SYS; }   # KERN32=1: DOS-freier Kern statt FreeDOS
 rm -f $S
 timeout 140 qemu-system-i386 -m $M -display none -no-reboot -drive file=$HD,format=raw,if=ide,index=0 -boot c \
   -monitor unix:$S,server,nowait >/dev/null 2>&1 &

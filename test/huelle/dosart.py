@@ -2,10 +2,11 @@
 test/huelle steht bei test/voll.sh vorn im PATH; die Huellen schreiben das Ergebnis nach $DOSLISTE."""
 import sys, os, struct, subprocess, re
 W = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
-def kern(f, o):
-    r = subprocess.run(['mtype', '-i', f'{f}@@{o}', '::/KERNEL.SYS'], capture_output=True, env={**os.environ, 'MTOOLS_SKIP_CHECK': '1'})
+def kern(f, o, name='KERNEL.SYS'):
+    r = subprocess.run(['mtype', '-i', f'{f}@@{o}', '::/' + name], capture_output=True, env={**os.environ, 'MTOOLS_SKIP_CHECK': '1'})
     if r.returncode or not r.stdout: return None
     d = r.stdout
+    if d[2:6] == b'RD2L': return kern(f, o, 'RDKERN.SYS')   # Lader (docs/KERN32.md)
     for n, t in (('out/RDKERN.SYS', 'RDKERN'), ('src/disk/fdkern/KERNEL.SYS', 'FreeDOS-2046'), ('src/disk/fdkern/F32/KERNEL.SYS', 'FreeDOS-2046-FAT32')):
         try:
             if open(os.path.join(W, n), 'rb').read() == d: return t

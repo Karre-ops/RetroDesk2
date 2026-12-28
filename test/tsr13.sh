@@ -21,7 +21,7 @@ import struct; b = open('$HD','rb').read()[32256:32768]; w = lambda x: struct.un
   printf '@echo off\nA:\\TSR13.COM\nA:\\TSRPROBE.EXE T %s\nA:\\FDAPM.COM POWEROFF\n' $S > $D/ae.txt
   Z='SHELL=A:\COMMAND.COM A:\ /E:512 /P'; [ $1 = ata ] && Z=$'DEVICE=A:\\ATA.K32\r\n'"$Z"
   SHELLZEILE="$Z" NUR="RD2.EXE" FMT=1440 bash tools/mkdisk.sh $D/boot.img $D/ae.txt >/dev/null || return 1
-  mcopy -o -i $D/boot.img $T/TSR13.COM $T/TSRPROBE.EXE $K/ATA.K32 ::/; mcopy -o -i $D/boot.img $K/RDKERN.SYS ::/KERNEL.SYS; mcopy -i $D/boot.img $T/g1 ::/GROSS1.DAT; mcopy -i $D/boot.img $T/g2 ::/GROSS2.DAT
+  mcopy -o -i $D/boot.img $T/TSR13.COM $T/TSRPROBE.EXE $K/ATA.K32 ::/; bash tools/kernauf.sh $D/boot.img $K/RDKERN.SYS; mcopy -i $D/boot.img $T/g1 ::/GROSS1.DAT; mcopy -i $D/boot.img $T/g2 ::/GROSS2.DAT
   timeout 100 qemu-system-i386 -cpu pentium -m 16 -display none -no-reboot -drive file=$D/boot.img,format=raw,if=floppy,index=0 -drive file=$HD,format=raw,if=ide,index=0 -boot a -serial file:$D/com1.txt >/dev/null 2>&1
   local A; A=$(tr -d '\r' < $D/com1.txt); grep -aE "^(ok|FEHLER|info)" <<< "$A" | sed "s/^\(ok    \|FEHLER\|info  \) /\1 $1: /"
   ok "$1: Programm bis zum Ende, Protokoll des Kerns da, kein Halt, kein Absturz" 'grep -aq "PROBE ENDE" <<< "$A" && grep -aq "^K32: RD2-Kern, Start" <<< "$A" && ! grep -aq "K32: HALT\|K32: ABSTURZ" <<< "$A"'; [ $1 = ata ] && ok "$1: Treiber bedient die Platte" 'grep -aq "laeuft ueber ATA" <<< "$A"'

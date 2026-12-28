@@ -19,7 +19,7 @@ import sys; g = '$n' == 'gleich' and $i > 1; h = open('$D/$i.img', 'wb'); h.writ
   printf '@echo off\nA:\\TSRPROBE.EXE P%s\nA:\\FDAPM.COM POWEROFF\n' "$P" > $D/ae.txt
   S='SHELL=A:\COMMAND.COM A:\ /E:512 /P'; [ -n "$trb" ] && S=$'DEVICE=A:\\ATA.K32\r\n'"$S"
   SHELLZEILE="$S" NUR="RD2.EXE" FMT=720 bash tools/mkdisk.sh $D/boot.img $D/ae.txt >/dev/null || return 1
-  mcopy -o -i $D/boot.img $T/TSRPROBE.EXE $K/ATA.K32 ::/; [ -z "$trb" ] || mcopy -o -i $D/boot.img $trb ::/ATA.K32; mcopy -o -i $D/boot.img $K/RDKERN.SYS ::/KERNEL.SYS
+  mcopy -o -i $D/boot.img $T/TSRPROBE.EXE $K/ATA.K32 ::/; [ -z "$trb" ] || mcopy -o -i $D/boot.img $trb ::/ATA.K32; bash tools/kernauf.sh $D/boot.img $K/RDKERN.SYS
   timeout 60 qemu-system-i386 -cpu pentium -m 16 -display none -no-reboot -drive file=$D/boot.img,format=raw,if=floppy,index=0 "${a[@]}" -boot a -serial file:$D/com1.txt >/dev/null 2>$D/qemu.log
   S=$(tr -d '\r' < $D/com1.txt); grep -aE "^(ok|FEHLER)" <<< "$S" | sed "s/^\(ok    \|FEHLER\) /\1 $n: /"; grep -aq "^FEHLER" <<< "$S" && F=1
   ok "$n: Programm bis zum Ende, Protokoll des Kerns da, kein Halt, kein Absturz" 'grep -aq "PROBE ENDE" <<< "$S" && grep -aq "^K32: RD2-Kern, Start" <<< "$S" && ! grep -aq "K32: HALT\|K32: ABSTURZ" <<< "$S"'

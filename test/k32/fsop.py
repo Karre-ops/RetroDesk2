@@ -12,7 +12,8 @@ def boot(img, plan, ata=1, kern=1, exe=O + 'FSOP.EXE'):
     env['FMT'] = '1440'; env['NUR'] = 'ATA.K32'
     subprocess.run(['bash', 'tools/mkdisk.sh', img, ae], cwd=H, env=env, check=True, stdout=subprocess.DEVNULL)
     p = img + '.ops'; open(p, 'w', newline='').write(''.join(x + '\r\n' for x in plan))
-    for q, z in ((exe, 'FSOP.EXE'), (p, 'OPS.TXT')) + (((os.environ['KERN'], 'KERNEL.SYS'),) if kern and os.environ.get('KERN') else ()): subprocess.run(['mcopy', '-o', '-i', img, q, '::/' + z], check=True)
+    for q, z in ((exe, 'FSOP.EXE'), (p, 'OPS.TXT')): subprocess.run(['mcopy', '-o', '-i', img, q, '::/' + z], check=True)
+    if kern and os.environ.get('KERN'): subprocess.run(['bash', 'tools/kernauf.sh', os.path.abspath(img), os.path.abspath(os.environ['KERN'])], cwd=H, check=True)
 def start(img, hds, zeit=300, extra=()):
     ser = img + '.ser'; open(ser, 'w').close()
     a = ['qemu-system-i386', '-cpu', 'pentium', '-m', '16', '-display', 'none', '-no-reboot', '-drive', f'file={img},format=raw,if=floppy,index=0', '-boot', 'a', '-serial', 'file:' + ser, '-device', 'isa-debug-exit,iobase=0xf4']

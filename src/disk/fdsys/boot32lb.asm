@@ -79,7 +79,7 @@ Entry:		jmp	short real_start
 ; %define sectPerFat	bp+0x16	; # sectors in a fat (dw, 0 for FAT32)
 			; (FAT32 always uses xsectPerFat)
 %define sectPerTrack	bp+0x18	; # sectors/track
-; %define nHeads	bp+0x1a	; # heads (dw)
+%define nHeads		bp+0x1a	; # heads (dw)
 %define nHidden		bp+0x1c	; # hidden sectors (dd)
 ; %define nSectorHuge	bp+0x20	; # sectors if > 65536 (dd)
 %define xsectPerFat	bp+0x24	; Sectors/Fat (dd)
@@ -96,8 +96,6 @@ Entry:		jmp	short real_start
 
 %define FATSEG		0x2200
 
-%define	fat_secshift	fat_afterss-1	; each fat sector describes 2^??
-					; clusters (db) (selfmodifying)
 %define fat_sector	bp+0x44		; last accessed FAT sector (dd)
 					; (overwriting unused bytes)
 %define fat_start	bp+0x48		; first FAT sector (dd)
@@ -147,12 +145,19 @@ cont:		mov	ds, ax
 	magicoffset "set unit", 82h
 		mov	[drive], dl	; BIOS passes drive number in DL
 
-%ifndef QUIET
-		mov	si, msg_LoadFreeDOS
-		call	print		; modifies AX BX SI
-%else ; ensure code after this still at same location
-		times 6 nop
-%endif
+; RD2, 28.12.2026: use the geometry the BIOS reports now, not the one from
+; formatting
+		mov	dl, [drive]
+		mov	ah, 8
+		int	0x13
+		jc	geo_ok
+		and	cx, byte 0x3f
+		jz	geo_ok
+		mov	[sectPerTrack], cx
+		mov	cl, dh
+		inc	cx
+		mov	[nHeads], cx
+geo_ok:
 
 
 ; -------------
@@ -175,19 +180,6 @@ calc_params:	xor	eax, eax
 		imul	dword [xsectPerFat]	; (also changes edx)
 		add	[data_start], eax	; first DATA sector
 						; (adding in RAM is shorter!)
-
-		; finally, find fat_secshift:
-		mov	ax, 512	; default sector size (means default shift)
-				; shift = log2(secSize) - log2(fatEntrySize)
-;---		mov	cl, 9-2	; shift is 7 for 512 bytes per sector
-fatss_scan:	cmp	ax, [bsBytesPerSec]
-		jz	fatss_found
-		add	ax,ax
-;---		inc	cx
-		inc	word [fat_secshift]	;XXX	; initially 9-2 (byte!)
-		jmp 	short fatss_scan	; try other sector sizes
-fatss_found:
-;---		mov	[fat_secshift], cl
 
 ; -------------
 
@@ -282,15 +274,8 @@ next_cluster:	push	es
 		mov	di, ax
 		shl	di, 2			; 32bit FAT
 
-		push	ax
-		mov	ax, [bsBytesPerSec]
-		dec	ax
-		and	di, ax			; mask to sector size
-		pop	ax
-
-		shr	eax, 7			; e.g. 9-2 for 512 by/sect.
-fat_afterss:	; selfmodifying code: previous byte is patched!
-		; (to hold the fat_secshift value)
+		and	di, 511			; sectors have 512 bytes (SYS checks it)
+		shr	eax, 7			; 128 entries per sector
 
 		add	eax, [fat_start]	; absolute sector number now
 
@@ -382,9 +367,31 @@ read_next:	push	eax	; would ax be enough?
 		push	byte 1	; [2] 1 sector (word)
 		push	byte 16	; [0] size of parameter block (word)
 		mov	si, sp
-		mov	dl, [drive]
-		mov	ah, 42h	; disk read
-		int	0x13	
+
+; RD2, 28.12.2026: CHS up to cylinder 1023, LBA only beyond it. An Award BIOS
+; (4.51PG, disk mode LRG) returns wrong sectors through function 42h without
+; reporting an error (docs/KERN32.md).
+		movzx	ecx, word [sectPerTrack]
+		xor	edx, edx
+		div	ecx			; EAX = track, DX = sector - 1
+		push	dx
+		xor	dx, dx
+		mov	cx, [nHeads]
+		div	ecx			; EAX = cylinder, DX = head
+		pop	cx			; CL = sector - 1
+	magicoffset "LBA limit", 1B1h
+		cmp	eax, 1024
+		jae	read_lba
+		mov	dh, dl
+		mov	ch, al
+		shl	ah, 6
+		or	cl, ah
+		inc	cx
+		mov	ax, 0x0201
+		jmp	short read_int13
+read_lba:	mov	ah, 42h
+read_int13:	mov	dl, [drive]
+		int	0x13
 
 		mov	sp, di	; remove parameter block from stack
 				; (without changing flags!)
@@ -392,11 +399,7 @@ read_next:	push	eax	; would ax be enough?
 
 		jnc	read_ok		; jump if no error
 
-		push	ax			; !!
-		xor	ah, ah		; else, reset and retry
-		int	0x13
-		pop	ax			; !!
-		jmp	read_next
+		jmp	boot_error
 
 read_ok:	inc 	eax			; next sector
 		add	bx, word [bsBytesPerSec]
@@ -412,8 +415,6 @@ no_incr_es:	pop	di
 		ret
 
 ;-----------------------------------------------------------------------
-
-msg_LoadFreeDOS db "Loading FreeDOS ",0
 
        times 0x01ee-$+$$ db 0
 

@@ -36,7 +36,7 @@ def platte(f, *teile):                            # Sektoren je Partition; ab 66
 def start(T, zeilen, progs, drv, ata=False, zeit=60, mb=16, nurles=False):
     with open(f'{T}/ae.txt', 'w') as h: h.write('@echo off\n' + zeilen)
     lauf('bash', 'tools/mkdisk.sh', f'{T}/boot.img', f'{T}/ae.txt', env=dict(os.environ, KERN32='1', NUR='RD2.EXE', FMT='1440', SHELLZEILE=('DEVICE=A:\\ATA.K32\r\n' if ata else '') + 'SHELL=A:\\COMMAND.COM A:\\ /E:512 /P'))
-    lauf('mcopy', '-o', '-i', f'{T}/boot.img', f'{KOUT}/RDKERN.SYS', '::/KERNEL.SYS'); lauf('mcopy', '-o', '-i', f'{T}/boot.img', f'{KOUT}/ATA.K32', *(f'{B}/{x}.COM' for x in progs), '::/')
+    lauf('bash', 'tools/kernauf.sh', f'{T}/boot.img', f'{KOUT}/RDKERN.SYS'); lauf('mcopy', '-o', '-i', f'{T}/boot.img', f'{KOUT}/ATA.K32', *(f'{B}/{x}.COM' for x in progs), '::/')
     with open(f'{T}/com1.txt', 'w'): pass
     subprocess.run(['timeout', str(zeit), 'qemu-system-i386', '-cpu', 'pentium', '-m', str(mb), '-display', 'none', '-no-reboot', '-drive', f'file={T}/boot.img,format=raw,if=floppy' + (',readonly=on' if nurles else ''), '-boot', 'a', '-serial', f'file:{T}/com1.txt', *drv], stdout=subprocess.DEVNULL, stderr=open(f'{T}/qemu.log', 'w'))
     return open(f'{T}/com1.txt', 'rb').read().decode('latin-1').replace('\r', '')

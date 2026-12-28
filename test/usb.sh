@@ -11,7 +11,7 @@
 # 2c. /L:G: Laufwerke wandern nach dem CONFIG.SYS auf G:, D: wird frei (fuer MSCDEX).
 # Aufruf: test/usb.sh [nur1|nur3]   (ca. 4 min)
 cd "$(dirname "$0")/.."
-KERN=src/disk/fdkern/KERNEL.SYS; UT=RDUSB.SYS; [ -z "$KERN32" ] || { KERN=out/RDKERN.SYS; UT=USB.K32; }   # KERN32=1: DOS-freier Kern mit USB.K32 (docs/KERN32.md)
+KERN=src/disk/fdkern/KERNEL.SYS; UT=RDUSB.SYS; [ -z "$KERN32" ] || { KERN=out/RDKERN.SYS; UT=USB.K32; }; KD=${KERN##*/}   # KERN32=1: DOS-freier Kern mit USB.K32 (docs/KERN32.md)
 F=0; T=obj/usb; mkdir -p $T
 ok() { echo "ok     $1"; }; fehler() { echo "FEHLER $1"; F=1; }
 # ---- Sticks: 1 = 64 MB mit MBR (FAT16 ab Sektor 2048), 2 = 32 MB ohne Partitionen ----
@@ -35,13 +35,13 @@ qende() { for i in $(seq 40); do kill -0 $QP 2>/dev/null || break; sleep 0.5; do
 dosdisk() {   # $1 Bild, $2 AUTOEXEC
   NUR="RD2.EXE" bash tools/mkdisk.sh $1 $2 >/dev/null 2>&1
   printf 'DEVICE=A:\\'$UT'\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS
-  mcopy -o -i $1 $KERN ::/KERNEL.SYS; mcopy -o -i $1 src/disk/freecom/COMMAND.COM ::/   # fester Stand aus dem Repo: boot.img kann einen FAT32-Kern und englische Texte haben
+  bash tools/kernauf.sh $1 $KERN; mcopy -o -i $1 src/disk/freecom/COMMAND.COM ::/   # fester Stand aus dem Repo: boot.img kann einen FAT32-Kern und englische Texte haben
   mcopy -o -i $1 $T/CONFIG.SYS out/$UT obj/USBSCAN.COM obj/WARTE.COM obj/A20AUS.COM ::/
 }
 
 # ---- 1. Hot-Plug, Lesen, Schreiben je Controller ----
 if [ "$1" != nur3 ]; then
-printf '@echo off\necho WARTE1\nA:\\USBSCAN.COM\nA:\\WARTE.COM\nA:\\USBSCAN.COM\ntype C:\\HALLO.TXT\ncopy A:\\COMMAND.COM C:\\CMD.COM >NUL\nmd C:\\ORDNER\ncopy A:\\KERNEL.SYS C:\\ORDNER\\K.SYS >NUL\necho WARTE2\nA:\\WARTE.COM\nA:\\USBSCAN.COM\ntype C:\\ZWEI.TXT\necho ENDE\n' > $T/ae1.txt
+printf '@echo off\necho WARTE1\nA:\\USBSCAN.COM\nA:\\WARTE.COM\nA:\\USBSCAN.COM\ntype C:\\HALLO.TXT\ncopy A:\\COMMAND.COM C:\\CMD.COM >NUL\nmd C:\\ORDNER\ncopy A:\\'$KD' C:\\ORDNER\\K.SYS >NUL\necho WARTE2\nA:\\WARTE.COM\nA:\\USBSCAN.COM\ntype C:\\ZWEI.TXT\necho ENDE\n' > $T/ae1.txt
 dosdisk $T/dos.img $T/ae1.txt
 for c in uhci ohci ehci xhci; do
   case $c in uhci) H=piix3-usb-uhci;; ohci) H=pci-ohci;; ehci) H=usb-ehci;; xhci) H=qemu-xhci;; esac
@@ -111,7 +111,7 @@ rm -f $T/f32.img; truncate -s 100M $T/f32.img; mformat -i $T/f32.img -F -T 20480
 printf 'FAT32 GELESEN\r\n' > $T/f32.txt; mcopy -o -i $T/f32.img $T/f32.txt ::/F.TXT
 printf '@echo off\nA:\\USBSCAN.COM\ntype C:\\F.TXT\necho ENDE\n' > $T/ae4.txt
 dosdisk $T/dos4.img $T/ae4.txt
-sed 's/C:/D:/' $T/ae4.txt > $T/ae4k.txt; dosdisk $T/dos4k.img $T/ae4k.txt; mcopy -o -i $T/dos4k.img $F32K ::/KERNEL.SYS   # FAT32-Kern: das BIOS bindet den Stick selbst als C: ein
+sed 's/C:/D:/' $T/ae4.txt > $T/ae4k.txt; dosdisk $T/dos4k.img $T/ae4k.txt; bash tools/kernauf.sh $T/dos4k.img $F32K   # FAT32-Kern: das BIOS bindet den Stick selbst als C: ein
 for k in $FK; do
   [ $k = 32 ] && D=$T/dos4k.img || D=$T/dos4.img; rm -f $SOCK
   timeout 120 qemu-system-i386 -m 32 -display none -drive file=$D,format=raw,if=floppy,snapshot=on -boot a \

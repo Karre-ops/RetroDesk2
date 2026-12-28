@@ -286,10 +286,14 @@ static void __cdecl d_empfang(int i, const void *r, u32 n)
 int kdrv_geladen(const char *n) { int i; for (i = 0; i < ntr; i++) if (tr[i].da && !kcmp(tr[i].name, n, kslen(n) + 1)) return 1; return 0; }
 int kdrv_lade(const char *zeile)                  /* "PFAD PARAMETER"; 0 oder DOS-Fehler */
 {
-    static char z[128]; static SFT s; u32 i, n, g, bild, mem, nrel, ein, p; u8 *b; const char *q; int e, ab;
+    static char z[128]; static SFT s; u32 i, n, g, bild, mem, nrel, ein, p; u8 *b; const char *q; int e, ab, alt;
     for (i = 0; zeile[i] && zeile[i] != ' ' && zeile[i] != 9 && i < 100; i++) kopie[i] = zeile[i]; kopie[i] = 0; while (zeile[i] == ' ') i++; q = zeile + i;
     if ((e = fat_pfad(kopie, z)) != 0) return e;
-    kset(&s, 0, sizeof s); if (z[0] - 'A' >= ndrv) return 15; if ((e = fat_open(z, &s)) != 0) return e; n = s.size;
+    if (z[0] - 'A' >= ndrv) return 15;
+    /* NAME.K3A gehoert zum vorigen Kern (KERNNEU): er nimmt sie zuerst, der andere nur, wenn NAME.K32 fehlt */
+    n = kslen(z); alt = n > 4 && !kcmp(z + n - 4, ".K32", 4); p = alt && (ki.wahl & 3) == 2;
+    for (i = 0; i < 1 + alt; i++) { if (alt) z[n - 1] = (char)(i ^ p ? 'A' : '2'); kset(&s, 0, sizeof s); if ((e = fat_open(z, &s)) != 2) break; }
+    if (e) return e; if (alt && z[n - 1] == 'A') { kprintf("K32: nehme %s\n", z); z[n - 1] = '2'; } n = s.size;
     for (p = i = 0; z[i]; i++) if (z[i] == '\\') p = i + 1; if (kdrv_geladen(z + p)) { drv[s.drv].offen--; kprintf("K32: %s ist schon geladen\n", z + p); return 5; }   /* ein zweiter Start setzte dasselbe Geraet zurueck */
     if (n < 92 || n > 0x100000UL) { drv[s.drv].offen--; return 11; }
     ladeid = KB_TREIBER - 1; b = d_hol(n + 65536UL); ladeid = KB_TREIBER;
@@ -322,12 +326,13 @@ int kdrv_api(FRAME *f, u8 *si, u8 *p)
 {
     u32 i, n; int e = 0;
     switch (AL(f)) {
-    case 0x00: AX(f) = 0x5244; BX(f) = 0x0100; CX(f) = 0x001F; DX(f) = (u16)ntr; return 0;   /* "RD", Fassung, Bits: DPMI, Treiber, Platten, Netz, Wechsellaufwerke */
+    case 0x00: AX(f) = 0x5244; BX(f) = 0x0100; CX(f) = (u16)(0x001F | (ki.wahl & 3) << 8); DX(f) = (u16)ntr; return 0;   /* "RD", Fassung, Bits: DPMI, Treiber, Platten, Netz, Wechsellaufwerke; 8 bis 9: laufender Kern, 1 = RDKERN.SYS, 2 = RDKERN.ALT (KERNNEU) */
     case 0x01: D(p) = (0x100000UL >> 10) + ki.ext; D(p + 4) = kb_frei(); D(p + 8) = pg_frei * 4; D(p + 12) = ki.conv; D(p + 16) = kd.cpu; D(p + 20) = D(0x46C); W(p + 24) = (u16)ntr; W(p + 26) = (u16)nnz; W(p + 28) = (u16)(plda[0] | plda[1] << 1 | plda[2] << 2 | plda[3] << 3); for (n = i = 0; i < MAXW; i++) if (wl[i].da) n |= 1UL << wl[i].lw; W(p + 30) = (u16)(n >> 2); break;   /* 32 Bytes, Groessen in KB */
     case 0x02: if (BX(f) >= ntr) { e = 18; break; } kset(p, 0, 20); kcpy(p, tr[BX(f)].name, 13); D(p + 16) = tr[BX(f)].groesse; break;
     case 0x03: kprintf("K32: PSP %x laedt einen Treiber\n", dos_psp()); e = inluft || imdienst || *(u8 *)INDOS || *(u8 *)(INDOS - 1) ? 21 : kdrv_lade((char *)si); break;
     case 0x04: kputs((char *)si); break;
     case 0x05: AX(f) = (u16)kprot(BX(f), p, CX(f)); return 0;     /* Kernprotokoll ab BX */
+    case 0x06: if (!(ki.wahl & 3) || BX(f) != 1 && BX(f) != 2) { e = 1; break; } ki.wahl = ki.wahl & ~0x203UL | BX(f); break;   /* KERNNEU hat den laufenden Kern umbenannt */
     case 0x10: if (BX(f) >= nnz) { e = 18; break; } kcpy(p, nz[BX(f)].mac, 6); break;
     case 0x11: if (BX(f) >= nnz || CX(f) > 1514) { e = 18; break; } e = nz[BX(f)].senden(nz[BX(f)].g, si, CX(f)) ? 31 : 0; break;
     case 0x12: if (BX(f) >= nnz) { e = 18; break; } i = BX(f); if (nr[i].ein == nr[i].aus) { AX(f) = 0; return 0; }

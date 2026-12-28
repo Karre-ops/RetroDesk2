@@ -1580,7 +1580,17 @@ void put_boot(SYSOptions *opts)
 
     /* user may force explicity lba or chs, otherwise base on if LBA available */
     if ((opts->force==LBA) || ((opts->force==AUTO) && haveLBA()))
+    {
       memcpy(newboot, fat32lba, SEC_SIZE);
+      /* magic offset: LBA limit (cmp eax,1024): CHS below cylinder 1024 (RD2, 28.12.2026) */
+      if (newboot[0x1b1] != 0x66 || newboot[0x1b2] != 0x3d)
+      {
+        printf("%s: Internal error: FAT32 LBA limit unexpected content\n", pgm);
+        exit(1);
+      }
+      if (opts->force==LBA)
+        newboot[0x1b4] = 0;
+    }
     else /* either auto mode & no LBA detected or forced CHS */
       memcpy(newboot, fat32chs, SEC_SIZE);
 #else
@@ -1604,23 +1614,16 @@ void put_boot(SYSOptions *opts)
 
       /* !!! if boot sector changes then update these locations !!! */
       {
-          /* magic offset: LBA detection */
+          /* magic offset: LBA limit (cmp ah,4): CHS below cylinder 1024 (RD2, 28.12.2026) */
           unsigned offset;
-          offset = (fs == FAT16) ? 0x178 : 0x17B;
-          
-          if ( (newboot[offset]==0x84) && (newboot[offset+1]==0xD2) ) /* test dl,dl */
+          offset = (fs == FAT16) ? 0x19B : 0x19E;
+
+          if ( (newboot[offset]==0x80) && (newboot[offset+1]==0xFC) ) /* cmp ah,4 */
           {
-            /* if always use LBA then NOP out conditional jmp over LBA logic if A: */
             if (opts->force==LBA)
-            {
-                offset+=2;  /* jz */
-                newboot[offset] = 0x90;  /* NOP */  ++offset;
-                newboot[offset] = 0x90;  /* NOP */
-            }
-            else if (opts->force==CHS) /* if force CHS then always skip LBA logic */
-            {
-                newboot[offset] = 0x30;  /* XOR */
-            }
+              newboot[offset+2] = 0;     /* always LBA */
+            else if (opts->force==CHS)
+              newboot[offset+2] = 0xFF;  /* never LBA */
           }
           else
           {

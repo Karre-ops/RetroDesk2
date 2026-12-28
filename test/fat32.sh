@@ -38,7 +38,7 @@ lauf() {   # $1 Programm (RDFORMAT C: oder SHELL)  $2 Taste fuer FAT-Wahl (leer:
 FDK=src/disk/fdkern/F32/KERNEL.SYS; [ -z "$KERN32" ] || FDK=out/RDKERN.SYS   # KERN32=1: DOS-freier Kern (docs/KERN32.md), kann FAT32 immer
 printf '@echo off\r\n' > obj/ae_f32.txt
 FMT=720 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') RDFORMAT.EXE RDDISK.MOD" bash tools/mkdisk.sh $IMG obj/ae_f32.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
-mcopy -o -i $IMG $FDK ::/KERNEL.SYS
+bash tools/kernauf.sh $IMG $FDK
 for z in 32:3:0B:FAT32 16:1:06:FAT16; do
   IFS=: read fs k soll name <<< "$z"
   lauf "RDFORMAT.EXE C:" $k

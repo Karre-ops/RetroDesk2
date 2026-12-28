@@ -17,4 +17,5 @@ L strom:16:bios fehler:eintrag fehler:fat fehler:vermerk fehler:daten fehler:lee
   ende:64:bios ende:apm:bios ende:19:bios ende:panik:bios ende:rechnen:bios ende:dpmi:bios \
   ende:still ende:still:bios ende:mitternacht ende:mitternacht:bios ende:strg ende:strg:bios \
   ende:halt ende:halt:bios ende:kern ende:kern:bios ende:tief > $T/lauf2.txt 2>&1; F=$?
-wait $A || F=1; cat $T/lauf1.txt $T/lauf2.txt; [ $F = 0 ] && echo "strom: alles ok"; exit $F
+wait $A || F=1; mkdir -p $T/4mb; cp $T/*.EXE $T/*.K32 $T/4mb/; MB=4 python3 test/k32/strom.py $T/4mb sammel:16:ata sammel:16:bios > $T/lauf3.txt 2>&1 || F=1   # kleinster Zwischenspeicher
+cat $T/lauf1.txt $T/lauf2.txt $T/lauf3.txt; [ $F = 0 ] && echo "strom: alles ok"; exit $F

@@ -19,7 +19,7 @@ def lauf(n, treiber, befehl, extra=(), dateien=(), zeit=60, tun={}, vorher=''):
     open(img + '.ae', 'w').write(f'@echo off\n{vorher}A:\\TREIB32.EXE {befehl}\n')
     env = dict(os.environ, KERN32='1', NUR='RD2.EXE', FMT='1440', SHELLZEILE=''.join(f'DEVICE=A:\\{t}\r\n' for t in treiber) + 'LASTDRIVE=Z\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P /F')
     subprocess.run(['bash', 'tools/mkdisk.sh', img, img + '.ae'], env=env, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(['mcopy', '-o', '-i', img, O + 'TREIB32.EXE', *[K + x for x in ('ATA.K32', 'NE2000.K32', 'USB.K32')], *dateien, '::/'], check=True); subprocess.run(['mcopy', '-o', '-i', img, K + 'RDKERN.SYS', '::/KERNEL.SYS'], check=True)
+    subprocess.run(['mcopy', '-o', '-i', img, O + 'TREIB32.EXE', *[K + x for x in ('ATA.K32', 'NE2000.K32', 'USB.K32')], *dateien, '::/'], check=True); subprocess.run(['bash', 'tools/kernauf.sh', img, K + 'RDKERN.SYS'], check=True)
     for f in (ser, mon):
         if os.path.exists(f): os.unlink(f)
     p = subprocess.Popen(['qemu-system-i386', '-cpu', 'pentium', '-m', '16', '-display', 'none', '-no-reboot', '-drive', f'file={img},format=raw,if=floppy,index=0', '-boot', 'a', '-serial', 'file:' + ser, '-serial', 'null',

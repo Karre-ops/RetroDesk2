@@ -129,7 +129,9 @@ RDHW.MOD         7168   10   P  Hardwareverwaltung: TREIBER.LST lesen, Bedingung
 RDTREIB.MOD      6144    8   P  Dienste fuer Treiber: DMA-Puffer, Interrupts, ISA-DMA, Wartezeit, PCI; nur geladen, wenn ein neuer Treiber laeuft (24.12.2026)
 NE2000.DRV       4096    5   H  Netzkarten NE2000 (ISA) und PCI-Nachbauten, erster Treiber der neuen Schnittstelle (24.12.2026)
 KNETZ.DRV        2048    5   L  Netz fuer RDTCP ueber einen Treiber des DOS-freien Kerns (docs/KERN32.md)
-RDKERN.SYS     114688    0   L  (25.12.2026: 112 KB, auf Tempo gebaut; laeuft nur ab 386 ueber 1 MB, nie auf den XT-Disketten; der Startsektor laedt hoechstens 128 KB; Startdiskette pruefen, bevor er in einen Satz kommt) DOS-freier 32-Bit-Kern (ab 386, 3 MB), startet als KERNEL.SYS (docs/KERN32.md)
+RDKERN.SYS     163840    0   L  (28.12.2026: 160 KB, geladen vom Lader RDLADER.SYS; ueber 128 KB startet er nur noch mit ihm. Speicherbedarf: test/lader.sh 4mb) DOS-freier 32-Bit-Kern (ab 386, 3 MB), docs/KERN32.md
+RDLADER.SYS      8192    0   L  Lader des 32-Bit-Kerns, liegt als KERNEL.SYS auf dem Startlaufwerk, hoechstens 24 KB (28.12.2026, docs/KERN32.md)
+KERNNEU.EXE     20480    0   L  neuen 32-Bit-Kern aufspielen, der vorige bleibt startbar (28.12.2026, docs/KERN32.md)
 ATA.K32          8192    0   L  Kerntreiber: Festplatten an IDE (docs/KERN32.md)
 NE2000.K32       8192    0   L  Kerntreiber: Netzkarten NE2000 (docs/KERN32.md)
 USB.K32         28672    0   L  Kerntreiber: USB-Speicher an UHCI, OHCI, EHCI, xHCI (docs/KERN32.md)
@@ -154,6 +156,7 @@ PRNTEST.EXE      4096    0   T  Test: Drucken (Testseite, Kopien, zwei Seiten, A
 AUSLTEST.EXE     4096    0   T  Test: Auslagern bei Speichermangel (XMS, RD2.SWP, Diskette)
 TSRTEST.EXE      4096    0   T  Test: bleibt resident (Audit M10, RunDos entfernt es)
 FREIMEM.EXE     16384    0   T  Test: normales DOS-Programm fuer DOSTEST
+KMESS.EXE       24576    0   T  Messprogramm: Platte, INT 21h, Ports, Interruptsperre, Speicher unter RDKERN.SYS und DOS (docs/KERN32.md, test/kmess.sh)
 BENCH2.EXE       4096    0   T  Leistungsvergleich RD2-Seite (BENCH1 baut aus RD1, nicht auf der Diskette)
 JOYTEST.EXE      8192    0   T  Test Joystick (RD2.LIB)
 RESTEST.EXE      8192    0   T  Test Ressourcen, Texte, Uhrzeit

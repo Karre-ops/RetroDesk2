@@ -190,13 +190,14 @@ def startdisk(T, z, weg, stur):                   # stur: Aufruf von STROM.EXE, 
     with open(f'{T}/PLAN.TXT', 'w', newline='\r\n') as h: h.write(''.join(c[0] + ''.join(' ' + ('C:\\' + str(x) if str(x).endswith('.DAT') or c[0] in 'ORG' else str(x)) for x in c[1:]) + '\n' for c in z))
     with open(f'{T}/ae.txt', 'w') as h: h.write(f'@echo off\nA:\\STROM.EXE {"S" if stur is True else stur or ""}\nA:\\FDAPM.COM POWEROFF\n')
     lauf('env', 'KERN32=1', 'NUR=ATA.K32', 'FMT=720', 'SHELLZEILE=' + ('DEVICE=A:\\ATA.K32\r\n' if weg == 'ata' else '') + 'SHELL=A:\\COMMAND.COM A:\\ /E:512 /P', 'bash', 'tools/mkdisk.sh', f'{T}/boot.img', f'{T}/ae.txt')
-    lauf('mcopy', '-o', '-i', f'{T}/boot.img', f'{B}/STROM.EXE', f'{T}/PLAN.TXT', f'{KOUT}/ATA.K32', '::/'); lauf('mcopy', '-o', '-i', f'{T}/boot.img', f'{KOUT}/RDKERN.SYS', '::/KERNEL.SYS')
+    lauf('mcopy', '-o', '-i', f'{T}/boot.img', f'{B}/STROM.EXE', f'{T}/PLAN.TXT', f'{KOUT}/ATA.K32', '::/'); lauf('bash', 'tools/kernauf.sh', f'{T}/boot.img', f'{KOUT}/RDKERN.SYS')
 
 
+MB = os.environ.get('MB', '7')                    # Speicher des Rechners: bis 4 MB hat der Kern den kleinsten Zwischenspeicher
 def qemu(T, *a, zeit=100):
     ser = f'{T}/com1.txt'
     if os.path.exists(ser): os.unlink(ser)
-    subprocess.run(['timeout', str(zeit), 'qemu-system-i386', '-cpu', 'pentium', '-m', '7', '-display', 'none', '-no-reboot', '-drive', f'file={T}/boot.img,format=raw,if=floppy', '-boot', 'a', '-serial', f'file:{ser}', *a], stdout=subprocess.DEVNULL, stderr=open(f'{T}/qemu.log', 'w'))
+    subprocess.run(['timeout', str(zeit), 'qemu-system-i386', '-cpu', 'pentium', '-m', MB, '-display', 'none', '-no-reboot', '-drive', f'file={T}/boot.img,format=raw,if=floppy', '-boot', 'a', '-serial', f'file:{ser}', *a], stdout=subprocess.DEVNULL, stderr=open(f'{T}/qemu.log', 'w'))
     return open(ser, 'rb').read().decode('latin-1').replace('\r', '')
 
 
@@ -389,7 +390,7 @@ def hoechst(weg):                                 # ein Programm schreibt alle 5
 
 def entf(T, n, *a):                               # sofort nach dem n-ten Befehl Strg+Alt+Entf druecken; Ausgabe und ob der Rechner neu startet
     ser, mon = f'{T}/com1.txt', os.path.relpath(f'{T}/mon'); [os.path.exists(x) and os.unlink(x) for x in (ser, mon)]; lies = lambda: open(ser, 'rb').read().decode('latin-1').replace('\r', '') if os.path.exists(ser) else ''
-    p = subprocess.Popen(['qemu-system-i386', '-cpu', 'pentium', '-m', '7', '-display', 'none', '-no-reboot', '-drive', f'file={T}/boot.img,format=raw,if=floppy', '-boot', 'a', '-serial', f'file:{ser}', '-monitor', f'unix:{mon},server,nowait', *a], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p = subprocess.Popen(['qemu-system-i386', '-cpu', 'pentium', '-m', MB, '-display', 'none', '-no-reboot', '-drive', f'file={T}/boot.img,format=raw,if=floppy', '-boot', 'a', '-serial', f'file:{ser}', '-monitor', f'unix:{mon},server,nowait', *a], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     t = time.time() + 60
     while time.time() < t and p.poll() is None and f'GUT {n}\n' not in lies(): time.sleep(.05)
     k = socket.socket(socket.AF_UNIX); k.connect(mon); k.sendall(b'sendkey ctrl-alt-delete\n')

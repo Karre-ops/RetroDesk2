@@ -25,8 +25,8 @@ a20)
 klein)
   echo "@echo off" > $AE; FMT=1440 NUR="$SYS" bash tools/mkdisk.sh $IMG $AE >/dev/null || exit 1; rm -f $IMG.sock
   HUELLE_MB=0 timeout 20 qemu-system-i386 -m 2 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a -monitor unix:$IMG.sock,server,nowait >/dev/null 2>&1 &
-  for i in $(seq 15); do sleep 1; T=$(QMON=$IMG.sock timeout 5 python3 test/qemu/qmon.py text 2>/dev/null); grep -q "RD2: Dieser Kern braucht" <<< "$T" && break; done
-  ok "2 MB: Meldung des Kerns auf dem Bildschirm" 'grep -q "RD2: Dieser Kern braucht" <<< "$T"'; grep "RD2: Dieser Kern braucht" <<< "$T" | sed 's/^/info   /'
+  for i in $(seq 15); do sleep 1; T=$(QMON=$IMG.sock timeout 5 python3 test/qemu/qmon.py text 2>/dev/null); grep -q "RD2: RDKERN.SYS braucht" <<< "$T" && break; done
+  ok "2 MB: Meldung des Kerns auf dem Bildschirm" 'grep -q "RD2: RDKERN.SYS braucht mindestens 3 MB" <<< "$T"'; grep "RD2: RDKERN.SYS braucht" <<< "$T" | sed 's/^/info   /'
   QMON=$IMG.sock timeout 5 python3 test/qemu/qmon.py quit >/dev/null 2>&1; wait;;
 dpmi)
   printf '@echo off\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\TAKT32.EXE\nA:\\FDAPM.COM POWEROFF\n' > $AE

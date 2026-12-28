@@ -13,6 +13,9 @@ static BYTE pal[768]; static WORD palv, palb;     /* gemerkte Palette: Eintraege
 static union REGS vr; static struct SREGS vs;     /* -zu: SS ist nicht DGROUP, int86 will nahe Zeiger */
 WORD rd2_vnr, rd2_vgran = 1, rd2_vseg = 0xA000, rd2_vzb, rd2_vh, rd2_vbpp;   /* VESA (auch VESA16.C): Modus, 64 KB je Bankeinheit, Fenster A */
 static BYTE vinfo[256];
+static DWORD vfkt;                                /* Bankwechsel direkt im BIOS (Modusinfo 0Ch): ein INT 10h kostet unter dem RD2-Kern das Mehrfache */
+static void vruf(WORD dx);
+#pragma aux vruf = "xor bx,bx" "push bp" "call dword ptr vfkt" "pop bp" parm [dx] modify [ax bx cx dx si di es]
 WORD rd2_vinfo(WORD nr, BYTE FAR * FAR *mi)       /* VBE 4F01, 1 = ok */
 {
     segread(&vs);
@@ -24,7 +27,7 @@ WORD rd2_vesaset(WORD nr)                         /* VESA-Modus mit Fenster A se
     BYTE FAR *mi; WORD g;
     if (!rd2_vinfo(nr, &mi)) return 0;
     g = *(WORD FAR *)(mi + 4); rd2_vgran = g && g <= 64 ? 64 / g : 1; rd2_vseg = *(WORD FAR *)(mi + 8); if (!rd2_vseg) rd2_vseg = 0xA000;
-    rd2_vzb = *(WORD FAR *)(mi + 0x10); rd2_vh = *(WORD FAR *)(mi + 0x14); rd2_vbpp = mi[0x19];
+    rd2_vzb = *(WORD FAR *)(mi + 0x10); rd2_vh = *(WORD FAR *)(mi + 0x14); rd2_vbpp = mi[0x19]; vfkt = *(DWORD FAR *)(mi + 12);
     vr.x.ax = 0x4F02; vr.x.bx = nr; int86(0x10, &vr, &vr);
     if (vr.x.ax != 0x004F) return 0;
     if (akt != SM_VESA || rd2_vnr != nr) palv = palb = 0;
@@ -82,4 +85,4 @@ void RDAPI ScreenRestore(void)
         for (i = palv; i < palb; i++) { outp(0x3C8, (BYTE)i); outp(0x3C9, pal[i * 3]); outp(0x3C9, pal[i * 3 + 1]); outp(0x3C9, pal[i * 3 + 2]); }
     } else if (akt != 0xFFFF) ScreenMode(akt, 0);
 }
-void RDAPI ScreenBank(WORD bank) { vr.x.ax = 0x4F05; vr.x.bx = 0; vr.x.dx = bank * rd2_vgran; int86(0x10, &vr, &vr); }   /* bank in 64 KB, Karte in ihrer Granularitaet */
+void RDAPI ScreenBank(WORD bank) { if (vfkt) { vruf(bank * rd2_vgran); return; } vr.x.ax = 0x4F05; vr.x.bx = 0; vr.x.dx = bank * rd2_vgran; int86(0x10, &vr, &vr); }   /* bank in 64 KB, Karte in ihrer Granularitaet */

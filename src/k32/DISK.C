@@ -1,7 +1,7 @@
 /* DISK.C - Sektoren ueber INT 13h des BIOS im V86-Modus (docs/KERN32.md). Eigene Controller-Treiber setzen spaeter hier an. */
 #include "K.H"
 int d_eigen, d_wechsel;
-static struct { u8 da, lba; u32 spt, heads; } geo[6];   /* 0, 1 Disketten, 2 bis 5 = 80h bis 83h */
+static struct { u8 da, lba; u32 spt, heads, zyl; } geo[6];   /* 0, 1 Disketten, 2 bis 5 = 80h bis 83h */
 #define G(b) (&geo[(b) & 0x80 ? 2 + ((b) & 3) : (b) & 1])
 static int erw; static u16 eax_, ecx_, edx_;      /* Aufruf des Kerns, der noch nicht am BIOS angekommen ist */
 void k_int13(FRAME *r)
@@ -24,7 +24,7 @@ static int geo_(int b, u32 *spt, u32 *heads)
     if (b & 0x80 && !G(b)->da) {
         fclr(&r); r.eax = 0x0800; r.edx = b; k_int13(&r);
         if (r.fl & F_CF || AH(&r)) return 1;
-        G(b)->spt = CL(&r) & 63; G(b)->heads = DH(&r) + 1UL;
+        G(b)->spt = CL(&r) & 63; G(b)->heads = DH(&r) + 1UL; G(b)->zyl = CH(&r) | (CL(&r) & 0xC0UL) << 2;
         if (!G(b)->spt) return 1;
         G(b)->da = 1;
         fclr(&r); r.eax = 0x4100; r.ebx = 0x55AA; r.edx = b; k_int13(&r);
@@ -33,13 +33,16 @@ static int geo_(int b, u32 *spt, u32 *heads)
     *spt = G(b)->spt; *heads = G(b)->heads;
     return 0;
 }
+/* CHS, so weit es reicht, wie DOS: Ein Award-BIOS (4.51PG, Modus LRG) liefert ueber 42h ab Sektor 1008 fremde Sektoren und meldet keinen
+ * Fehler, ueber CHS die richtigen. Der letzte Zylinder fehlt manchmal in der Angabe von 08h */
+static int mitlba(int b, u32 lba) { u32 c = lba / G(b)->spt / G(b)->heads; return G(b)->lba && (c > 1023 || c > G(b)->zyl + 1); }
 /* n Sektoren, hoechstens 16 (BOUNCE), bei CHS nur bis zum Ende der Spur. 0 = ok */
 static int stueck(int b, u32 lba, u32 n, int wr)
 {
     FRAME r; int v; u32 c, h, s;
     for (v = 0; v < 4; v++) {
         fclr(&r); r.edx = b;
-        if (G(b)->lba) {
+        if (mitlba(b, lba)) {
             u8 *p = (u8 *)(BOUNCE - 16);          /* Adresspaket, direkt unter dem Puffer */
             W(p) = 16; W(p + 2) = (u16)n; W(p + 4) = 0; W(p + 6) = BOUNCE >> 4; D(p + 8) = lba; D(p + 12) = 0;
             r.eax = wr ? 0x4300 : 0x4200; r.esi = 0; r.ds = (BOUNCE - 16) >> 4;
@@ -67,7 +70,7 @@ static int rw_(int b, u32 lba, u32 n, void *buf, int wr)
     if (kdrv_platte(b)) return kdrv_rw(b, lba, n, buf, wr);
     while (n) {
         k = n > 16 ? 16 : n;
-        if (!G(b)->lba) { m = G(b)->spt - lba % G(b)->spt; if (k > m) k = m; }
+        if (!mitlba(b, lba)) { m = G(b)->spt - lba % G(b)->spt; if (k > m) k = m; }
         if (einz) { k = 1; einz--; }
         if (wr) kcpy((u8 *)BOUNCE, p, k << 9);
         if ((e = stueck(b, lba, k, wr)) == 6 && !(b & 0x80) && !d_wechsel) {   /* Diskette gewechselt: nur weiter, wenn es dieselbe ist */

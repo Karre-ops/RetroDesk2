@@ -18,8 +18,12 @@ WORD vbe(WORD ax, WORD cx, void *p);              /* ES:DI = ds:p */
 #pragma aux vbe = "push ds" "pop es" "push bp" "int 10h" "pop bp" parm [ax] [cx] [di] value [ax] modify [bx dx si es]
 WORD vmode(WORD bx);
 #pragma aux vmode = "mov ax,4F02h" "push bp" "int 10h" "pop bp" parm [bx] value [ax] modify [cx dx si di es]
-void vbank(WORD dx);
-#pragma aux vbank = "mov ax,4F05h" "xor bx,bx" "push bp" "int 10h" "pop bp" parm [dx] modify [ax bx cx si di es]
+static void (__far *vfkt)(void);                  /* Bankwechsel direkt im BIOS (Modusinfo 0Ch): ein INT 10h kostet unter dem RD2-Kern das Mehrfache */
+void vruf(WORD dx);
+#pragma aux vruf = "xor bx,bx" "push bp" "call dword ptr vfkt" "pop bp" parm [dx] modify [ax bx cx dx si di es]
+void vint(WORD dx);
+#pragma aux vint = "mov ax,4F05h" "xor bx,bx" "push bp" "int 10h" "pop bp" parm [dx] modify [ax bx cx si di es]
+static void vbank(WORD dx) { if (vfkt) vruf(dx); else vint(dx); }
 WORD vstart(WORD dx);                             /* erste sichtbare Zeile */
 #pragma aux vstart = "mov ax,4F07h" "xor bx,bx" "xor cx,cx" "push bp" "int 10h" "pop bp" parm [dx] value [ax] modify [bx cx dx si di es]
 DWORD mul32(WORD a, WORD b);
@@ -126,7 +130,7 @@ static BYTE bios(WORD w, WORD h, WORD bpp)        /* Modus ueber das VESA-BIOS, 
     km.w = w; km.h = h; km.bpp = bpp; km.zeile = *(WORD *)(vb + 0x10); km.nr = l[i];
     km.rbit = vb[0x1F]; km.rpos = vb[0x20]; km.gbit = vb[0x21]; km.gpos = vb[0x22]; km.bbit = vb[0x23]; km.bpos = vb[0x24];
     schritt = 64 / *(WORD *)(vb + 4); seg = *(WORD *)(vb + 8); if (!seg) seg = 0xA000;
-    ki.speicher = (DWORD)gr << 16;
+    ki.speicher = (DWORD)gr << 16; *(DWORD *)&vfkt = *(DWORD *)(vb + 12);
     return (BYTE)(vmode(l[i]) == 0x004F);
 }
 static void karteweg(void) { if (kt) { kt->textmode(); kt->h.done(); kt = 0; } if (kmod) { ModFree(kmod); kmod = 0; } }

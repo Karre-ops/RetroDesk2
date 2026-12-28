@@ -198,7 +198,7 @@ static BOOL platte(BYTE d)                        /* Geometrie und LBA der Platt
 }
 static BOOL sektor(BYTE d, DWORD lba, BYTE *b, BYTE schreib)   /* TRUE = ok */
 {
-    if (ext) {
+    if (ext && lba / ((DWORD)gk * gs) > 1023) {   /* CHS, so weit es reicht: manches BIOS liest ueber 42h falsche Sektoren (DISK.C, mitlba) */
         dap[0] = 16; dap[1] = 0; dap[2] = 1; dap[3] = 0; *(WORD *)(dap + 4) = FP_OFF((void FAR *)b);
         segread(&s13); *(WORD *)(dap + 6) = s13.ds; *(DWORD *)(dap + 8) = lba; *(DWORD *)(dap + 12) = 0;
         r13.h.ah = (BYTE)(schreib ? 0x43 : 0x42); r13.h.al = 0; r13.h.dl = d; r13.x.si = FP_OFF((void FAR *)dap);

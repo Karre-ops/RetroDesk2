@@ -85,14 +85,16 @@ void v86_int(u8 nr, FRAME *r)
     liefern(); ruf(W(nr * 4UL + 2), W(nr * 4UL), r); fest_ = alt;
     if (abgebr) { abgebr = 0; for (i = 0; i < 16; i++) eoi(i); r->fl |= F_CF; AH(r) = 0x20; }   /* das Programm endete mitten im Aufruf: gescheitert */
 }
-void v86_wait(void) { if (!offen) k_idle(); liefern(); if (fat_wart) v86_sammeln(1); }   /* Leerlauf im Kern */
+void v86_wait(void) { if (!offen) k_idle(); liefern(); if (fat_wart) v86_sammeln(1); if (ki.wahl & 0x200) dos_probe(); }   /* Leerlauf im Kern */
 void v86_luft(void) { k_fenster(); if (stufe < VSTUFEN - 1) liefern(); }   /* nur zustellen, was schon wartet */
 
 /* Gesammeltes auf die Festplatten schreiben (FAT.C). Platten mit Treiber brauchen dafuer keinen Aufruf im V86-Modus und gehen darum fast immer; ueber
  * das BIOS nur, wenn es nicht selbst unterbrochen wurde und kein IRQ in Arbeit ist. Nie, waehrend das Dateisystem, ein INT 13h, ein Treiber
  * oder ein CD-Dienst mitten in der Arbeit ist, nicht beim Aufraeumen nach einem Absturz (das endet selbst mit Leeren) und nicht mehr nach panik() */
 static u32 inarbeit(void) { u32 r; k_outb(0x20, 0x0B); r = k_inb(0x20); k_outb(0x20, 0x0A); k_outb(0xA0, 0x0B); r |= (u32)k_inb(0xA0) << 8; k_outb(0xA0, 0x0A); return r & ~4UL; }
-static int frei_(int tief) { return !k_halt && !dos_raeumt && *(u8 *)INDOS <= tief && !*(u8 *)(INDOS - 1) && !i13da && !d_eigen && !im2f && !kdrv_wartet(0) && fat_reif(); }
+static int ruhig(int tief) { return !k_halt && !dos_raeumt && *(u8 *)INDOS <= tief && !*(u8 *)(INDOS - 1) && !i13da && !d_eigen && !im2f && !kdrv_wartet(0); }
+static int frei_(int tief) { return ruhig(tief) && fat_reif(); }
+int v86_frei(void) { return ruhig(1) && stufe < VSTUFEN - 2 && !inarbeit(); }   /* das Dateisystem darf jetzt arbeiten, auch ueber das BIOS */
 void v86_sammeln(int tief)                        /* tief: so hoch darf InDOS stehen */
 {
     if (!frei_(tief)) return;

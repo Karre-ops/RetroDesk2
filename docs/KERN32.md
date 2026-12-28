@@ -3,8 +3,8 @@
 Stand 24.12.2026, Branch `32-Bit-System`. Alles hier Genannte ist nur in QEMU geprüft. Auf einem echten Rechner lief der Kern noch nicht.
 
 ## Aufbau
-- `RDKERN.SYS` ist ein eigener 32-Bit-Kern (GPL v2 oder später). Er liegt als `KERNEL.SYS` auf dem Startlaufwerk und wird vom
-  FreeDOS-Startsektor geladen, den `RDSYS` schon heute schreibt. Zurück zu DOS: wieder das FreeDOS-`KERNEL.SYS` hinlegen.
+- `RDKERN.SYS` ist ein eigener 32-Bit-Kern (GPL v2 oder später). Er liegt im Wurzelverzeichnis des Startlaufwerks.
+  Der FreeDOS-Startsektor, den `RDSYS` schon heute schreibt, lädt den Lader `RDLADER.SYS` (dort als `KERNEL.SYS`), der Lader lädt den Kern.
 - Er schaltet Schutzmodus und Paging ein und führt `RD2.EXE` und DOS-Programme als V86-Aufgabe aus. Das BIOS wird im V86-Modus gerufen,
   solange kein eigener Treiber das Gerät übernommen hat.
 - Er stellt selbst bereit: INT 20h, 21h, 25h bis 29h und 2Fh, FAT12, FAT16 und FAT32, XMS 3.0, die Speicherfunktionen von INT 15h und einen
@@ -12,6 +12,43 @@ Stand 24.12.2026, Branch `32-Bit-System`. Alles hier Genannte ist nur in QEMU ge
 - `RD2.EXE`, alle Module und Programme sind dieselben Dateien wie unter DOS. Die DOS-Fassung bleibt für 8088 und 286 und als Notweg.
 
 Voraussetzung: 386, mindestens 3 MB Speicher, kein anderer V86-Monitor. Sonst erscheint eine Meldung und der Rechner hält an.
+
+## Lader
+Der Startsektor lädt höchstens 128 KB und kennt nur `KERNEL.SYS`. Der Lader hebt beides auf: Der Kern darf größer werden, und mehrere Kerne liegen
+nebeneinander.
+
+| Datei im Wurzelverzeichnis | Inhalt |
+|---|---|
+| `KERNEL.SYS` | der Lader (`RDLADER.SYS`) |
+| `RDKERN.SYS` | der Kern |
+| `RDKERN.ALT` | der vorige Kern |
+| `FDKERN.SYS` | FreeDOS-Kern |
+| `RDKERN.TST` | Vermerk: Der neue Kern ist auf Probe (512 Bytes). Fehlt im Normalfall |
+
+- Liegt mehr als ein Kern da, erscheint eine Sekunde lang „F8 = Startauswahl“. Die Eingabetaste überspringt die Wartezeit.
+- Fehlt `RDKERN.SYS`, ist er beschädigt (Länge, CRC-32) oder nicht lesbar, meldet das der Lader, wartet 3 Sekunden oder auf eine Taste und startet
+  `RDKERN.ALT`, danach `FDKERN.SYS`. Mit weniger als 3 MB startet gleich `FDKERN.SYS`. Welcher Kern aus welchem Grund lief, steht im Kernprotokoll („Lader:“).
+- **Neuer Kern auf Probe:** `KERNNEU` legt `RDKERN.TST` an, wenn es einen Kern zum Ausweichen gibt. Vor dem ersten Start des neuen Kerns trägt der
+  Lader darin „versucht“ ein. Ruft die Oberfläche (oder `COMMAND.COM`) nach 10 Sekunden noch DOS auf, löscht der Kern die Datei: bestanden (geht das Löschen nicht, versucht er es bis zu fünfmal). Liegt sie beim nächsten Start noch da,
+  meldet der Lader „kam beim letzten Start nicht bis zum Ende“ und nimmt `RDKERN.ALT`, sonst `FDKERN.SYS`, bis ein neuer Kern aufgespielt wird oder `RDKERN.SYS` nach
+  Wahl mit F8 besteht. Wer in den ersten 10 Sekunden ausschaltet, bekommt darum beim nächsten Mal den vorigen Kern. Ein Kern, der erst später hängt, fällt nicht auf: F8.
+- Er liest FAT12, FAT16 und FAT32 mit 512-Byte-Sektoren über INT 13h, nimmt bei einem Lesefehler die zweite FAT und schreibt nur
+  den einen Sektor von `RDKERN.TST`, und erst, wenn dort der Vermerk wirklich steht.
+- Die Prüfsumme gilt für das, was oberhalb von 1 MB angekommen ist. `tools/kernkopf.py` trägt sie ein. Kerne ohne diesen Kopf (vor dem 28.12.2026) startet er
+  ungeprüft, bis 128 KB.
+- `RDKERN.SYS` startet bis 128 KB auch ohne Lader als `KERNEL.SYS`.
+
+Aufspielen mit `KERNNEU QUELLE C:`. `QUELLE` ist der Ordner mit `RDKERN.SYS` und `RDLADER.SYS`. Das Programm legt alles Neue daneben, liest es zur
+Kontrolle zurück und benennt dann nur noch um. Der vorige Kern wird `RDKERN.ALT`, ein FreeDOS-`KERNEL.SYS` wird `FDKERN.SYS`. Ein beschädigter Kern verdrängt den
+vorigen nicht, ebenso einer, der beim Start hängt: Läuft gerade `RDKERN.ALT`, bleibt er. Unter FreeDOS fragt das Programm, ob der bisherige Kern funktioniert hat. `KERNNEU /ZURUECK C:` tauscht `RDKERN.SYS` und `RDKERN.ALT`.
+
+Fällt der Strom während des Umbenennens aus, startet der eine oder der andere Kern. Denselben Befehl danach noch einmal geben: Er bringt genau das zu Ende, was noch fehlt,
+und tauscht nicht ein zweites Mal. Ausnahme: Fällt der Strom genau beim Einsetzen des Laders aus, kann `KERNEL.SYS` fehlen;
+eine Startdiskette bereithalten.
+
+Treiber: Liegt in `QUELLE` ein anderer `NAME.K32` als auf dem Laufwerk, ersetzt `KERNNEU` ihn in jedem Ordner, aus dem `CONFIG.SYS` Treiber lädt, und in `\RD2`. Neue Treiber,
+die dort noch fehlen, kopiert es nicht. Der bisherige bleibt als `NAME.K3A` für den vorigen Kern: Der nimmt `NAME.K3A` zuerst, der aktuelle nur, wenn `NAME.K32`
+fehlt („nehme …“ im Protokoll). `/ZURUECK` tauscht auch sie.
 
 ## CONFIG.SYS
 Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide Kerne.
@@ -28,7 +65,10 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 ## Dateien
 | Datei | Inhalt |
 |---|---|
-| `src/k32/K16.ASM` | Start im Realmodus: Prozessor, Speicher, A20, Sprung in den Kern |
+| `src/k32/LADER.ASM`, `LADER.C` | Lader `RDLADER.SYS`: Dateien suchen, Auswahl, laden, prüfen, Sprung in den Kern |
+| `src/k32/K16.ASM` | Kopf von `RDKERN.SYS` und Start ohne Lader |
+| `src/k32/START.INC` | gemeinsam für beide: Prozessor, Speicher, A20 |
+| `src/k32/KERNNEU.C` | `KERNNEU.EXE`: Kern aufspielen und zurückstellen |
 | `ENTRY.ASM`, `KMAIN.C` | GDT, IDT, Umschalten in den V86-Modus und zurück; Speicherverwaltung, Ausgabe |
 | `V86.C` | Ausnahmen, Interrupts verteilen, BIOS-Aufrufe des Kerns |
 | `DOS.C`, `GERPAR.C` | INT 21h, Programme, Speicherblöcke, CONFIG.SYS, Netzlaufwerke (Redirector); Geräteparameter, DPB |
@@ -36,7 +76,7 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 | `XMS.C`, `DPMI.C` | Speicher über 1 MB, DPMI-Host |
 | `KDRV.C`, `drv/*` | Treiberlader, Dienste für Treiber, Kern-API; Treiber `ATA.K32`, `NE2000.K32`, `USB.K32` |
 
-Bauen: `build.sh` ruft `tools/mkk32.sh`. Ergebnisse in `out`: `RDKERN.SYS`, `*.K32`, `KNETZ.DRV`.
+Bauen: `build.sh` ruft `tools/mkk32.sh`. Ergebnisse in `out`: `RDLADER.SYS`, `RDKERN.SYS`, `KERNNEU.EXE`, `*.K32`, `KNETZ.DRV`.
 
 ## Speicher
 | Adresse | Inhalt |
@@ -47,6 +87,9 @@ Bauen: `build.sh` ruft `tools/mkk32.sh`. Ergebnisse in `out`: `RDKERN.SYS`, `*.K
 | C0110000h | Kern (physisch 110000h), darüber der ganze Speicher als Fenster, höchstens 512 MB |
 | 10000000h bis 7FFFFFFFh | Speicher der DPMI-Programme |
 | 80000000h bis AFFFFFFFh | Gerätespeicher (Bildspeicher, MMIO) |
+
+Bis 4 MB belegt der Kern über 1 MB höchstens 768 KB (samt HMA, ohne Treiber): Zwischenspeicher der Platten 128 KB, 60 Kernseiten. Von 4 bis 8 MB sind es 256 KB und
+96 Seiten, darüber 512 KB und 320 Seiten. `test/lader.sh 4mb` prüft die Grenze.
 
 XMS und DPMI teilen sich einen Vorrat. Wann der Schreibpuffer der Dateisysteme geleert wird, steht im nächsten Abschnitt.
 
@@ -85,7 +128,7 @@ Wann ein Abschnitt auf die Platte geht:
   auch ein Programm dran, das nur rechnet, auch im Schutzmodus. Nie geschieht es, während DOS, ein INT 13h, ein Treiber, ein
   Interrupt-Behandler oder ein CD-Dienst (INT 2Fh AH=15h, auch aus dem Schutzmodus) arbeitet; über das BIOS auch nicht, wenn das BIOS selbst unterbrochen wurde, außer es
   wartet auf eine Taste. Solange ein Abschnitt geschrieben wird, sind Interrupts gesperrt wie bei jedem Plattenzugriff von `ATA.K32`; braucht die
-  Platte länger als 50 ms, stellt der Treiber sie beim Warten wieder zu.
+  Platte länger als 2 ms, stellt der Treiber sie beim Warten wieder zu.
 - Gemessen wird mit der Uhr des BIOS. Hält ein Programm sie an, weil es den Timer selbst bedient und das BIOS nicht mehr ruft, zählen die
   Timerinterrupts: nach 1024 ohne Bewegung der Uhr wird geschrieben. Das ist 1 s bei 1000 Hz, aber fast 1 min bei 18,2 Hz.
 - Strg+Alt+Entf: das BIOS fängt dann im V86-Modus von vorn an. Trifft es dabei auf einen gesperrten Befehl und steht 40:72 auf 1234h, startet der
@@ -135,6 +178,13 @@ allen Kopien der FAT gleich. FAT12 hat keinen.
 - FreeDOS beachtet den Vermerk nicht und ändert ihn nicht.
 
 ## Dateisysteme und Dateifunktionen
+- **CHS vor LBA:** Über das BIOS lesen und schreiben Startsektoren, Lader, Kern, `RDFORMAT` und `RDFDISK` mit CHS, solange der Zylinder bis 1023 reicht, erst dahinter mit LBA
+  (INT 13h/42h, 43h). Grund (28.12.2026, 86Box b9001, Board P55T2P4, Award-BIOS 4.51PG, Platte im Modus „LRG“): 42h liefert ab Sektor 1008 fremde Sektoren und
+  meldet keinen Fehler. In den Modi „CHS“ und auf anderen Rechnern stimmen beide Wege überein. Auf echter Hardware nicht nachgeprüft. Mit
+  den alten Startsektoren startete der Nachbau nicht, wenn `KERNEL.SYS` weiter hinten lag. Die neuen fragen das BIOS bei jedem Start nach der Einteilung der Platte, die Platte
+  darf also den Rechner wechseln (Ausnahme: FAT32 auf einem BIOS ohne LBA). Bestehende Platten bekommen sie erst mit `RDSYS`.
+- **FreeDOS** richtet sich nach dem Partitionstyp: 0Ch und 0Eh liest es mit LBA, im Nachbau also falsch. `RDFDISK` vergibt diese Typen nur, wenn die
+  Partition über Zylinder 1023 hinausreicht. Fremd angelegte Partitionen mit diesen Typen bleiben auf einem solchen BIOS mit FreeDOS gefährdet.
 Maßstab ist FreeDOS, verglichen Funktion für Funktion.
 
 - **Ein Diskettenlaufwerk** bedient A: und B:. Welcher Buchstabe gilt, steht bei 0:504h. Trifft ein Zugriff den anderen, ruft der Kern INT 2Fh AX=4A00h
@@ -278,15 +328,55 @@ CF und Fehler in AX wie bei DOS. Unter DOS kommt AX unverändert zurück.
 
 | AL | Funktion |
 |---|---|
-| 00h | Kennung: AX=5244h, BX=Fassung (0100h), CX=Merkmale, DX=Zahl der Treiber |
+| 00h | Kennung: AX=5244h, BX=Fassung (0100h), CX=Merkmale (Bit 8 und 9: laufender Kern, 1 = `RDKERN.SYS`, 2 = `RDKERN.ALT`), DX=Zahl der Treiber |
 | 01h, 02h | Angaben zum Kern (32 Bytes, bei +30 die Wechsellaufwerke, Bit 0 = C:); Treiberliste |
 | 03h | Treiber laden (DS:SI = Zeile wie hinter `DEVICE=`) |
 | 04h, 05h | Text ins Kernprotokoll; Protokoll lesen (die letzten 16 KB) |
+| 06h | für `KERNNEU`: Der laufende Kern heißt jetzt BX = 1 `RDKERN.SYS`, 2 `RDKERN.ALT`; er bestätigt danach keinen Probelauf mehr |
 | 10h, 11h, 12h | Netz: Adresse, Rahmen senden, Rahmen holen |
 
+## Messen
+`KMESS.EXE` (`test/k32/KMESS.C`, ab 386) läuft unverändert unter `RDKERN.SYS`, FreeDOS und MS-DOS ab 3.0. So lassen sich beide Kerne auf demselben
+Rechner vergleichen. Es liegt nach dem Bauen in `out` und ist auf keiner Diskette.
+
+`KMESS C: /T:"Rechner, Karte, BIOS"` hängt das Ergebnis an `KMESS.TXT` im aktuellen Ordner an. **Ohne diese Angabe ist ein Messwert wertlos.**
+
+| Angabe | Wirkung |
+|---|---|
+| `X:` | Laufwerk für die Messdatei, sonst das aktuelle |
+| `/G:MB` | Größe der Messdatei, 1 bis 256, sonst 4 |
+| `/T:"Text"` | Textzeile im Kopf, bis zu sechsmal (die Befehlszeile fasst zusammen 126 Zeichen) |
+| `/O:Datei` | hängt dort an statt an `KMESS.TXT` |
+| `/K` | kurz, 1 MB: nur zum Prüfen des Programms, nicht zum Vergleichen |
+| `/P` | prüft nur, ob verlorene Takte erkannt werden |
+| `/2` | stellt Zähler 0 für die Messung auf Betriebsart 2; geschieht von selbst, wenn er sich nicht mit Read-back lesen lässt |
+
+- **Vergleichen:** beide Kerne auf derselben Partition, mit gleicher `/G`, ohne SMARTDRV und andere residente Programme. Im Kopf steht, welcher Kern lief,
+  welche Kerntreiber geladen waren und ob ein V86-Monitor (EMM386) aktiv war. Jede Messung läuft dreimal; es stehen kleinster, mittlerer und größter Wert da.
+- **Datei:** Schreiben zählt bis nach dem Schließen und AH=0Dh, damit bei beiden Kernen auch FAT und Verzeichnis auf der Platte sind. Vor dem Lesen ist die
+  Datei geschlossen: AH=0Dh verwirft dann den Zwischenspeicher von `RDKERN.SYS`. FreeDOS und MS-DOS behalten höchstens `BUFFERS` (99 mal 512 Bytes), und das ist das
+  Ende der Datei; bis das Lesen dort ankommt, ist es verdrängt. Nicht ausgeschlossen sind der Speicher in der Platte selbst und ein Programm wie SMARTDRV,
+  das KMESS auch nicht erkennt.
+- Die Messdatei heißt `X:\KMESS$$$.TMP`. Gibt es sie schon, misst KMESS nicht und lässt sie, wie sie ist. Am Ende, bei Strg+C, Esc und Fehlern löscht es
+  seine Datei und stellt Vektoren und Zähler zurück. Rückgabe: 0 gut, 1 Fehler, 2 abgebrochen.
+- **INT 21h und Ports:** Zeit je Aufruf, die leere Schleife ist abgezogen. Port 61h ist frei, Port 64h fängt `RDKERN.SYS` ab.
+- **Zeitgeberinterrupt verspätet:** ein Behandler am INT 8 liest an Zähler 0 ab, wie lange die Flanke her ist, im Leerlauf und in jedem Durchgang mit der
+  Datei. Das ist eine Stichprobe, 18-mal je Sekunde: Der größte Wert ist eine Untergrenze der längsten Interruptsperre und enthält den Weg vom IRQ zum
+  Programm. Mit größerer Datei wird die Stichprobe besser. Die Auflösung ist 1,7 µs in Betriebsart 3 (die meisten BIOS) und 0,8 µs in Betriebsart 2.
+- **Verlorene Takte:** ergeben sich aus zwei Sekundenwechseln der Echtzeituhr vor und nach dem Durchgang; das Tempo ist darum berichtigt. Der größte Wert
+  ist dann nur noch „mindestens“ ein halber (Betriebsart 3) oder ganzer Takt (Betriebsart 2). Bei Durchgängen über einige Minuten kann der Gangunterschied beider Uhren
+  einen Takt vortäuschen.
+- **Speicher:** unten, XMS und Angaben zu DPMI. Freien DPMI-Speicher kann nur ein Schutzmodusprogramm abfragen.
+- Werte aus QEMU prüfen das Programm. Über das Tempo der Kerne auf echten Rechnern sagen sie nichts.
+
 ## Tests
+- `test/lader.sh`: Lader auf Diskette, FAT16 und FAT32 (zerstückelte Dateien, Partition hinter 8 GB, CHS, große Cluster), Kern mit 300 und 768 KB, fehlende,
+  gekürzte und beschädigte Kerne, Lesefehler, F8, FreeDOS, 2 bis 4 MB, Speicherbedarf; `KERNNEU.EXE`. Ein Name wählt den Fall, `PAR` die Zahl der QEMU zugleich.
+- `tools/kernauf.sh ABBILD KERN` legt in den Tests Lader und Kern auf ein Abbild.
 - `test/k32.sh`: Dateien schreiben auf FAT16 und FAT32 mit `ATA.K32` und über das BIOS, Vergleich am Host und `fsck.fat`, DPMI, zu wenig Speicher,
   A20 über den Tastaturcontroller.
+- `test/kmess.sh`: `KMESS.EXE` unter FreeDOS und auf diesem Kern, mit `ATA.K32` und über das BIOS: alle Werte da, Messdatei weg, vorhandene Dateien unberührt,
+  Vektoren und Zähler wie vorher, erkannte Interruptsperre, Strg+C, 8086 und 286.
 - `test/boese.sh`: absichtlich fehlerhafte Programme und Einzeltests des Schutzes (`test/k32/BOESE.C`, `TESTB.C`). Nach jedem Fall müssen ein weiteres
   Programm laufen, eine Datei richtig geschrieben und Speicher, XMS, Vektoren, Bildmodus, PIC und Takt wie vorher sein. Reine Emulation prüft die
   Segmentgrenzen im V86-Modus nicht: `ffff` und `stapel` melden dann `OFFEN`. `KOUT=ORDNER` nimmt einen anderen Kern, etwa einen älteren.
@@ -337,8 +427,13 @@ CF und Fehler in AX wie bei DOS. Unter DOS kommt AX unverändert zurück.
   V86-Modus ablehnt.
 - `test/rd32.sh`: der Kern vergibt DPMI-Speicher ab 10000000h (CWSDPMI nahe der physischen Adresse, unter 16 MB). Weil er DPMI immer mitbringt, stellt
   der Fall „ohne DPMI-Host“ den Rechner mit `RDKERN=NOXMS` nach.
-- `test/s3.sh`, `s3d.sh` und `voodoo.sh` laufen im DOS von DOSBox und prüfen diesen Kern nicht, auch nicht mit `KERN32=1`. Von Hand geprüft (24.12.2026): eine
-  Diskette mit `RDKERN.SYS`, in DOSBox-X mit `boot` gestartet, `S3TEST.EXE` (Trio64, ViRGE) und `TAFEL3D.EXE` (ViRGE, Voodoo) mit den Chips.
+- `test/kgrafik.sh` (28.12.2026): die Grafiktests auf diesem Kern. DOSBox-X startet mit `boot` von einer Diskette mit Lader und `RDKERN.SYS`, RD2 liegt auf einem
+  Plattenabbild. Darauf laufen `s3.sh` (Trio64, ViRGE; 640x480 mit 8 und 16 Bit, 1024x768 mit 8 Bit), `s3d.sh` und `voodoo.sh` mit allen ihren Prüfungen
+  (`KSTART`, `test/kstart.inc`), dazu Gegenproben, bei denen `s3.sh` rot werden muss. `voll2d` nur auf Wunsch. `KERN=dos` nimmt zum Vergleich FreeDOS.
+  Allein aufgerufen laufen `s3.sh`, `s3d.sh`, `voodoo.sh` und `voll2d.sh` im DOS von DOSBox und prüfen diesen Kern nicht, auch nicht mit `KERN32=1`.
+- Dabei gemessen: Zeichnen im Vollbild ohne Chip (`VOLL2D`, 40 Bilder 640x480 mit 8 Bit) dauert in DOSBox-X auf diesem Kern 13,5 s, auf FreeDOS 5,2 s. Mit
+  Chip sind beide gleich schnell. Grund war der Bankwechsel über INT 10h AX=4F05h: Jedes INT löst im V86-Modus eine Ausnahme aus. Seit der direkte Aufruf im
+  VESA-BIOS (Modusinfo 0Ch) ihn ersetzt, sind es 5,4 s auf beiden. RD2/32-Programme ohne linearen Bildspeicher wechseln weiter über INT 10h.
 - Nicht übertragbar ist `fpu_em` (Koprozessor künstlich abgeschaltet): CR0 ist für V86-Programme nur vorgespielt. Der Fall `ohnefpu` in `test/boese.sh` setzt EM
   deshalb schon beim Start des Kerns. Ein Rechner ganz ohne Koprozessor ist damit nicht nachgestellt. Ebenso `rd2v` (der Kern hat selbst einen
   DPMI-Host) und `floppy` (der Kern passt mit den Testprogrammen nicht auf 360 KB). Alle drei lassen sich mit `KERN32=1` aus.

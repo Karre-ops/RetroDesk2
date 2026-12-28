@@ -42,7 +42,7 @@ def rechner(T, art, geraete, tun, zeit=100):
     with open(f'{T}/ae.txt', 'w') as h: h.write(f'@echo off\nA:\\USBFALL.EXE {art}\n')
     lauf('env', 'KERN32=1', 'NUR=RD2.EXE', 'FMT=720', f'SHELLZEILE=LASTDRIVE=Z\r\nDEVICE=A:\\{TR} /U:2 /L:F\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P',
          'bash', 'tools/mkdisk.sh', f'{T}/boot.img', f'{T}/ae.txt')
-    lauf('mcopy', '-o', '-i', f'{T}/boot.img', f'{B}/USBFALL.EXE', f'{KOUT}/{TR}', '::/'); lauf('mcopy', '-o', '-i', f'{T}/boot.img', KERN, '::/KERNEL.SYS')
+    lauf('mcopy', '-o', '-i', f'{T}/boot.img', f'{B}/USBFALL.EXE', f'{KOUT}/{TR}', '::/'); lauf('bash', 'tools/kernauf.sh', f'{T}/boot.img', KERN)
     ser, mon = f'{T}/com1.txt', f'{T}/q.sock'
     for f in (ser, mon):
         if os.path.exists(f): os.unlink(f)

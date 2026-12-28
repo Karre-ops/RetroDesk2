@@ -143,6 +143,7 @@ void kmain(KINFO *info)                           /* info: physisch, noch ohne P
     ram = 0x100000UL + (ki.ext << 10);
     heap = (V2P(&end) + 4095) & ~4095UL; heapende = ram;
     kprintf("\nK32: RD2-Kern, Start von %x, %u KB unten, %u KB oben, Kern bis %x\n", ki.boot, ki.conv, ki.ext, heap);
+    if (ki.wahl) kprintf("K32: Lader: %s%s\n", (ki.wahl & 0xFF) == 2 ? "RDKERN.ALT" : "RDKERN.SYS", ki.wahl & 0x100 ? ", ein anderer Kern ging nicht" : "");
     d = (u32 *)kalloc(4096); pd = V2P(d);
     t = (u32 *)kalloc(4096); d[0] = V2P(t) | 7;   /* V86: 0 bis 10FFFFh eins zu eins, Ring 3 */
     for (i = 0; i < 1024; i++) t[i] = i << 12 | (i < 0x110 ? 7 : 3);
@@ -170,7 +171,7 @@ void kmain(KINFO *info)                           /* info: physisch, noch ohne P
     k_flush();
     /* Aufteilung: Zwischenspeicher der Platten und feste Tabellen, dann Kernseiten, Rest XMS */
     fat_init(); i = 128 + (ram >> (ram >> 20 < 8 ? 16 : 14)); if (i > 4096) i = 4096; xms_vor(i); dpmi_vor(i);
-    n = ram >> 20 < 8 ? 96 : 320;                 /* Seiten fuer Seitentabellen, DPMI-Verwaltung */
+    n = ki.ext <= 3072 ? 60 : ram >> 20 < 8 ? 96 : 320;   /* bis 4 MB hoechstens 768 KB fuer den Kern (test/lader.py, Fall 4mb): 24 Programme, 16 DPMI-Stapel, Rest Seitentabellen. Seiten fuer Seitentabellen, DPMI-Verwaltung */
     heap = (heap + 4095) & ~4095UL;
     for (i = 0; i < n; i++, heap += 4096) pg_free(heap);
     xms0 = heap; xmsn = ram - heap;

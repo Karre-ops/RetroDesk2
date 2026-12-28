@@ -106,8 +106,10 @@ def fall(name):
     lauf('bash', 'tools/mkdisk.sh', img, f'{T}/ae.txt', env=env); k = bytearray(open(f'{KOUT}/RDKERN.SYS', 'rb').read())
     if name == 'ohnefpu':                         # Startstueck: beim Umschalten auch EM setzen, wie ein BIOS ohne Koprozessor
         i = k.find(bytes.fromhex('0F20C00C010F22C0')); assert i > 0; k[i + 4] = 5
-    open(f'{T}/KERNEL.SYS', 'wb').write(k); open(f'{T}/RDKERN.BIN', 'wb').write(k + b'x' * 65536)
-    lauf('mcopy', '-o', '-i', img, f'{B}/BOESE.EXE', f'{B}/TESTB.K32', f'{T}/KERNEL.SYS', f'{T}/RDKERN.BIN', '::/')
+    open(f'{T}/RDKERN.SYS', 'wb').write(k); open(f'{T}/RDKERN.BIN', 'wb').write(k + b'x' * 65536)
+    lauf('mcopy', '-o', '-i', img, f'{B}/BOESE.EXE', f'{B}/TESTB.K32', f'{T}/RDKERN.BIN', '::/')
+    if name == 'ohnefpu': lauf('mcopy', '-o', '-i', img, f'{T}/RDKERN.SYS', '::/KERNEL.SYS')   # ohne Lader: sein Startstueck ist gemeint
+    else: lauf('bash', 'tools/kernauf.sh', img, f'{T}/RDKERN.SYS')
     if name == 'leck': lauf('mcopy', '-o', '-i', img, f'{B}/TESTB.K32', '::/TESTF.K32')   # gleicher Treiber unter anderem Namen: einen geladenen Namen lehnt der Kern ab
     for f in (ser, mon):
         if os.path.exists(f): os.unlink(f)

@@ -5,7 +5,7 @@
 # C Flackern: gebremste CPU (-icount), beim Blaettern viele Bilder; die Liste darf in keinem leer sein.
 # Ohne Argument alle, sonst z. B. "A C". Bilder obj/dat_*.ppm, Referenzen test/ref/dat_*.png.
 cd "$(dirname "$0")/.."
-[ -z "$KERN32" ] || export BV_MASKE="dat_6_vga:368,192,426,207;dat_6_vga:190,272,426,304;dat_6_cga:368,152,426,175;dat_6_cga:190,232,426,271"   # KERNEL.SYS ist groesser und steht in der Reihenfolge anders
+[ -z "$KERN32" ] || export BV_MASKE="dat_6_vga:368,192,426,207;dat_6_vga:190,240,609,320;dat_6_cga:368,152,426,175;dat_6_cga:190,205,609,287;dat_8b_vga:580,304,609,320;dat_8b_vga:12,444,110,460"   # Lader als KERNEL.SYS und zusaetzlich RDKERN.SYS: andere Reihenfolge, eine Zeile mehr
 LAEUFE=${*:-A B C}; D=obj/dat; F=0
 Q() { QMON=$SOCK timeout 60 python3 test/qemu/qmon.py "$@"; }
 waitn() { for i in $(seq 400); do [ "$(tr -d '\r' < $SER 2>/dev/null | grep -c -- "$1" || true)" -ge "$2" ] && return 0; sleep 0.2; done; echo "FEHLER: warte vergeblich auf '$1' ($2)"; F=1; return 1; }

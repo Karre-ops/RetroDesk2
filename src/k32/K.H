@@ -10,7 +10,7 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned long u32;
 #define LIN(s, o) ((u8 *)(((u32)(u16)(s) << 4) + (u16)(o)))
 #define W(p) (*(u16 *)(p))
 #define D(p) (*(u32 *)(p))
-typedef struct { u32 boot, ext, conv, len; } KINFO;
+typedef struct { u32 boot, ext, conv, len, wahl; } KINFO;   /* wie info in K16.ASM und LADER.ASM; wahl: 0 = ohne Lader, 1 = RDKERN.SYS, 2 = RDKERN.ALT, +100h = weil ein anderer Kern nicht ging */
 #pragma pack(push, 1)
 typedef struct {                                  /* Stapel nach ENTRY.ASM isr */
     u32 kgs, kfs, kes, kds, edi, esi, ebp, kesp, ebx, edx, ecx, eax, vec, err, eip, cs, fl, esp, ss, es, ds, fs, gs;
@@ -106,7 +106,7 @@ extern int ohnexms;                               /* CONFIG.SYS: RDKERN=NOXMS */
 extern u32 xms0, xmsn;                            /* physischer Bereich fuer XMS (Bytes) */
 extern u32 ramende; extern int k_fpu, k_halt; extern u8 k_zu;             /* Ende des Hauptspeichers, physisch; Koprozessor vorhanden; k_halt: panik() laeuft; k_zu: bios_rw() schreibt nicht mehr, 2: nur noch auf Platten mit Treiber */
 /* V86.C */
-void v86_init(void); void v86_int(u8 nr, FRAME *r); void fclr(FRAME *r); void trap(FRAME *f); void v86_wait(void); void v86_luft(void); int v86_stufe(void); void v86_sammeln(int tief); void v86_sichern(void);   /* faellige Schreibabschnitte, wenn es gerade geht; alles, bevor der Rechner steht */
+void v86_init(void); void v86_int(u8 nr, FRAME *r); void fclr(FRAME *r); void trap(FRAME *f); void v86_wait(void); void v86_luft(void); int v86_stufe(void); void v86_sammeln(int tief); int v86_frei(void); void dos_probe(void); void v86_sichern(void);   /* faellige Schreibabschnitte, wenn es gerade geht; alles, bevor der Rechner steht */
 typedef struct { u16 psp; u8 stufe, tief, indos, krit, i13; int eigen, wechsel, ohnel, fest; u32 esp0, go, pmsp; } EBENE;   /* Kernebene, auf der ein Programm gestartet wurde oder ein Treiber wartet */
 void k_ebene(EBENE *e); int k_tiefer(const EBENE *e); void k_basis(FRAME *f, const EBENE *e);
 extern int v86_fest; extern const EBENE *fest_;   /* > 0: das Dateisystem braucht den Aufruf, ein Programmende darin wartet; Ebene des innersten solchen Aufrufs */

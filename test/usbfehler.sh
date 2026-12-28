@@ -31,7 +31,7 @@ lauf() {   # $5 Monitorbefehl, sobald WARTE erscheint; $HUBS weitere -device, $S
   printf "$2" > $T/regel.conf; printf "@echo off\n$4echo ENDE\n" > $T/ae.txt; cp $T/stick.img $T/s.img
   FMT=720 NUR="RD2.EXE" bash tools/mkdisk.sh $T/dos.img $T/ae.txt >/dev/null 2>&1
   printf "$VORHER"'DEVICE=A:\\'$UT'\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P /F\r\n' > $T/CONFIG.SYS   # /F: "Fehler" statt Rueckfrage
-  mcopy -o -i $T/dos.img $T/CONFIG.SYS src/disk/freecom/COMMAND.COM out/$UT obj/USBSCAN.COM obj/USBAUS.COM obj/V86.COM obj/WARTE.COM test/qemu/HIMEMX.EXE ::/; mcopy -o -i $T/dos.img $KERN ::/KERNEL.SYS
+  mcopy -o -i $T/dos.img $T/CONFIG.SYS src/disk/freecom/COMMAND.COM out/$UT obj/USBSCAN.COM obj/USBAUS.COM obj/V86.COM obj/WARTE.COM test/qemu/HIMEMX.EXE ::/; bash tools/kernauf.sh $T/dos.img $KERN
   rm -f $QMON
   timeout 100 qemu-system-i386 -m 32 -display none -drive file=$T/dos.img,format=raw,if=floppy -boot a \
     -drive if=none,id=s,file=blkdebug:$T/regel.conf:$T/s.img,format=raw,werror=report,rerror=report$3 \

@@ -21,7 +21,7 @@ for n in fd k32 fd_alles k32_alles; do
   k=; c=out/RDCD.COM; case $n in k32*) k=1;; esac; case $n in *_alles) c=$O/RDCD.COM;; esac; : > $T/$n.ser
   printf '@echo off\nctty aux\nA:\\RDCD.COM /L:D\nA:\\FCBNETZ.EXE D:\ntype D:\\ZWEI.TXT\necho ENDE\nA:\\FDAPM.COM POWEROFF\n' > $T/ae.txt
   KERN32=$k SHELLZEILE=$'LASTDRIVE=Z\r\nFCBS=16,0\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P /F' FMT=1440 NUR=RD2.EXE bash tools/mkdisk.sh $T/$n.img $T/ae.txt >/dev/null 2>&1; mcopy -o -i $T/$n.img $c $T/FCBNETZ.EXE ::/ || exit 1
-  [ -z "$k" ] || [ -z "$KERNSYS" ] || mcopy -o -i $T/$n.img $KERNSYS ::/KERNEL.SYS
+  [ -z "$k" ] || [ -z "$KERNSYS" ] || bash tools/kernauf.sh $T/$n.img $KERNSYS
   timeout 60 qemu-system-i386 -m 8 -display none -no-reboot -drive file=$T/$n.img,format=raw,if=floppy -boot a -drive file=$T/t.iso,format=raw,media=cdrom,if=ide,index=2 -serial file:$T/$n.ser -monitor none >/dev/null 2>&1
   tr -d '\r' < $T/$n.ser | grep -a '^FCB' > $T/$n.txt
 done

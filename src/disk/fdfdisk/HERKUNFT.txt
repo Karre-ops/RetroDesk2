@@ -7,3 +7,4 @@ src/disk/RDFDISK.C und src/disk/fdglue.c. Anpassung (24.10.2026, hinter #ifdef R
 DOS- und BIOS-Aufrufe laufen ueber src/disk/fdshim.h (intr) und RDDISK.MOD.
 pdiskio.c Check_For_INT13_Extensions: Schleife bis MAX_DISKS statt fest 8 Platten (24.12.2026, schrieb sonst hinter part_table
 in fremden Speicher).
+pdiskio.c und bootnorm.asm: CHS bis Zylinder 1023, LBA nur dahinter (28.12.2026, docs/KERN32.md, CHS vor LBA).

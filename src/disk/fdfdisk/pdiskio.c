@@ -592,6 +592,7 @@ static int Get_Hard_Drive_Parameters( int physical_drive )
    }
 
    pDrive->total_head = total_heads;
+   pDrive->chs_cyl = total_cylinders;
    pDrive->total_sect = total_sectors;
 
    if ( pDrive->ext_int_13 == TRUE ) {
@@ -1183,6 +1184,13 @@ static void Reset_Drive( int drive )
    intr( 0x13, &r );
 }
 
+/* RD2, 28.12.2026: CHS as far as it reaches. An Award BIOS (4.51PG, disk mode LRG) returns wrong sectors through function 42h
+   without reporting an error (docs/KERN32.md) */
+static int chs_reicht( int drive, unsigned long cylinder )
+{
+   return cylinder <= 1023 && cylinder <= part_table[drive - 128].chs_cyl + 1;
+}
+
 /* Read_Physical_Sector */
 int Read_Physical_Sectors( int drive, long cylinder, long head, long sector,
                            int number_of_sectors )
@@ -1192,7 +1200,7 @@ int Read_Physical_Sectors( int drive, long cylinder, long head, long sector,
    number_of_sectors = 1;
 
    //  if(flags.use_extended_int_13==FALSE)
-   if ( part_table[( drive - 128 )].ext_int_13 == FALSE ) {
+   if ( part_table[( drive - 128 )].ext_int_13 == FALSE || chs_reicht( drive, cylinder ) ) {
       error_code = Read_Physical_Sectors_CHS( drive, cylinder, head, sector,
                                               number_of_sectors );
    }
@@ -1247,6 +1255,12 @@ static int Read_Physical_Sectors_LBA_only( int drive, ulong LBA_address,
    union REGPACK r;
    unsigned int error_code = 0;
    int try = 0;
+   unsigned long c, h, s;
+
+   lba_to_chs( LBA_address, &part_table[drive - 128], &c, &h, &s );
+   if ( chs_reicht( drive, c ) ) {
+      return Read_Physical_Sectors_CHS( drive, c, h, s, number_of_sectors );
+   }
 
    if ( number_of_sectors == 1 ) {
       *(void __far **)( disk_address_packet + 4 ) = sector_buffer;
@@ -1456,7 +1470,7 @@ int Write_Physical_Sectors( int drive, long cylinder, long head, long sector,
 
    number_of_sectors = 1;
 
-   if ( part_table[( drive - 128 )].ext_int_13 == FALSE ) {
+   if ( part_table[( drive - 128 )].ext_int_13 == FALSE || chs_reicht( drive, cylinder ) ) {
       error_code = Write_Physical_Sectors_CHS( drive, cylinder, head, sector,
                                                number_of_sectors );
    }

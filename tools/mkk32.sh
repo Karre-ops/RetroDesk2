@@ -11,6 +11,17 @@ done
 wlink option quiet format raw bin option offset=0xC0110000 name $O/kern.bin file $F option nodefaultlibs,map=$O/kern.map,dosseg > $O/link.txt || { cat $O/link.txt; exit 1; }
 grep -v W1014 $O/link.txt || true
 nasm -f bin -o out/RDKERN.SYS src/k32/K16.ASM
+python3 tools/kernkopf.py out/RDKERN.SYS
+# Lader RDLADER.SYS (installiert als KERNEL.SYS): holt RDKERN.SYS, RDKERN.ALT oder FDKERN.SYS vom Startlaufwerk
+nasm -f obj -o $O/ladera.obj src/k32/LADER.ASM
+wcc -3 -ms -s -os -zq -zl -zls -zp1 -w4 -we -fo=$O/lader.obj src/k32/LADER.C
+wlink option quiet format raw bin name out/RDLADER.SYS file $O/ladera.obj,$O/lader.obj library $WATCOM/lib286/dos/clibs.lib option nodefaultlibs,offset=0,dosseg,map=$O/lader.map > $O/link.txt || { cat $O/link.txt; exit 1; }
+grep -v "W1014\|W1023" $O/link.txt || true
+python3 -c "import re; e = int(re.search(r'Memory size: +([0-9a-f]+)', open('$O/lader.map').read()).group(1), 16); assert e <= 0x6000, 'RDLADER.SYS reicht in den Lesepuffer'"
+python3 tools/kernkopf.py out/RDLADER.SYS
+# KERNNEU.EXE: neuen Kern aufspielen, der vorige bleibt
+wcc -0 -ms -os -s -zq -w4 -we -bt=dos -fo=$O/kernneu.obj src/k32/KERNNEU.C
+wlink option quiet system dos name out/KERNNEU.EXE file $O/kernneu.obj
 # Kerntreiber *.K32 (sdk/RD2K32.H)
 nasm -f obj -o $O/RDK0.obj src/k32/drv/RDK0.ASM
 for c in ATA NE2000 USB; do

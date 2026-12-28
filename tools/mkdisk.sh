@@ -18,7 +18,7 @@ PY
 T=obj/disk.tmp.$$; trap 'rm -rf "$T"' EXIT   # je Aufruf eigener Ordner: Tests laufen gleichzeitig
 python3 -c "import shutil; shutil.rmtree('$T', True)"; mkdir -p $T
 mcopy -i $SRC ::/KERNEL.SYS $T/; mcopy -i $SRC ::/FREEDOS/BIN/COMMAND.COM $T/; mcopy -i $SRC ::/FREEDOS/BIN/FDAPM.COM $T/
-[ -z "$KERN32" ] || cp out/RDKERN.SYS $T/KERNEL.SYS   # KERN32=1: DOS-freier Kern statt FreeDOS (docs/KERN32.md)
+[ -z "$KERN32" ] || { cp out/RDLADER.SYS $T/KERNEL.SYS; mcopy -i $IMG out/RDKERN.SYS ::/; }   # KERN32=1: Lader und DOS-freier Kern statt FreeDOS (docs/KERN32.md)
 mcopy -i $IMG $T/KERNEL.SYS $T/COMMAND.COM ::/
 if [ -n "$SHELLZEILE" ]; then printf '%s\r\n' "$SHELLZEILE" > $T/CONFIG.SYS; else printf 'SHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS; fi
 [ -z "$KERN32" ] || [ -n "$OHNECOM1" ] || printf 'RDKERN=COM1\r\n' >> $T/CONFIG.SYS   # Kernprotokoll auf COM1: die Tests werten es aus

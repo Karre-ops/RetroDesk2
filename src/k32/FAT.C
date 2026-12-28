@@ -542,7 +542,7 @@ static int neudrv(int bios, u32 lba0, u8 pt, u32 pn) { DRV *v = &drv[ndrv]; kset
 static u8 diskart(int b) { FRAME r; fclr(&r); r.eax = 0x0800; r.edx = b; k_int13(&r); return (u8)(r.fl & F_CF ? 0 : BL(&r)); }
 void fat_init(void)
 {
-    nset = ki.ext > 7168 ? 256 : 128;             /* 512 bzw. 256 KB */
+    nset = ki.ext > 7168 ? 256 : ki.ext > 3072 ? 128 : 64;   /* 512, 256, bis 4 MB 128 KB */
     sk = (SEKT *)kalloc(nset * NWEG * sizeof(SEKT)); sd = kalloc(nset * NWEG * 512); lauf = kalloc(8192); pruef = kalloc(8192 + 512);
 }
 void lw_suchen(void)                              /* nach v86_init: Disketten, dann Partitionen wie DOS (primaer je Platte, dann logische) */

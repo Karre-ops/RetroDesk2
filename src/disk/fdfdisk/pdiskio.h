@@ -75,6 +75,7 @@ typedef struct part_table_structure {
 
    int ext_int_13;
    int ext_int_13_version;
+   unsigned long chs_cyl; /* RD2: last cylinder according to INT 13h AH=08h */
 
    /* Pre-computed hard disk sizes */
    unsigned long disk_size_sect;

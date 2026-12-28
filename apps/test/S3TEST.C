@@ -63,7 +63,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     { static const WORD mb[8] = { 4096, 0, 3072, 8192, 2048, 6144, 1024, 512 }; k = mb[cr(0x36) >> 5] - 1; }   /* letztes KB (CR4C/4D liest DOSBox nicht zurueck) */
     if (rg[0] & 1) {                               /* das BIOS kann weniger Speicher melden: Form von oben suchen */
         BYTE b = cr(0x6A);
-        for (i = 0; k; k--) { WORD FAR *p = (WORD FAR *)(0xA0000000UL + ((k & 63) << 10)); bank((BYTE)(k >> 6)); if (p[0] == 0xFF7F && !p[1] && p[2] == 0xFFFF && !p[3]) break; }
+        for (i = 0; k; k--) { WORD FAR *p = (WORD FAR *)(0xA0000000UL + ((k & 63) << 10)); bank((BYTE)(k >> 6)); if ((p[0] == 0xFF7F || p[0] == 0x0300) && !p[1] && p[2] == 0xFFFF && !p[3]) break; }   /* Pfeil oder Sanduhr */
         bank(b); DbgHex("S3TEST: Zeigerform bei KB", k);
         ablegen(d, (DWORD)k << 10, 1024);
     }

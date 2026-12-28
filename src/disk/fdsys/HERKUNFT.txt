@@ -2,6 +2,8 @@ FreeDOS SYS (sys/sys.c, sys/fdkrncfg.c, sys/talloc.c, kernel/prf.c), Bootsektor 
 und Kopfdateien hdr/ aus dem FreeDOS-Kern. Quelle: https://github.com/FDOS/kernel (Stand d6791ad, 01.07.2026).
 Lizenz: GNU GPL Version 2 (COPYING). Stand 24.10.2026 unveraendert uebernommen und unveraendert gebaut
 (Watcom, Modell small, -DFORSYS wie kernel/sys/makefile, ohne FAT32). Ergebnis: RDSYS.EXE, ein eigenes DOS-Programm.
+Geaendert am 28.12.2026: boot.asm, boot32lb.asm und die Stellen in sys.c, die sie anpassen: CHS mit der Einteilung laut BIOS bis
+Zylinder 1023, LBA nur dahinter (docs/KERN32.md, CHS vor LBA).
 Startsektoren fat12com/fat16com baut build.sh mit NASM aus boot.asm (wie bin2c).
 RD2SETUP und INSTALL rufen RDSYS.EXE <Quelle> <Ziel>: /UPDATE (Kern + Bootsektor, keine COMMAND.COM; RD2.EXE ist die Shell).
 Seit 19.11.2026 liegt RDSYS.EXE auf Diskette 3 und laeuft aus dem Zielordner (C:\RD2).

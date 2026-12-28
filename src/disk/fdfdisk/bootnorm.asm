@@ -90,7 +90,48 @@ handoff_to_volume_bootrecord:
 ; OUT: CARRY
 
 read_boot_sector:
+	; RD2, 28.12.2026: CHS with the geometry the BIOS reports now, as far as
+	; cylinder 1023. An Award BIOS (4.51PG, disk mode LRG) returns wrong
+	; sectors through function 42h without reporting an error.
+	push di
+	push es
+	mov ah, 8		; get drive parameters
+	int 0x13		; (modifies ES:DI on some BIOSes)
+	pop es
+	pop di
+	jc .check_lba
+	and cx, 0x3f		; sectors per track
+	jz .check_lba
+	mov al, dh
+	xor ah, ah
+	inc ax			; heads
+	mul cx
+	mov bx, ax		; sectors per cylinder
+	mov ax, [di + 8]	; start sector of partition
+	mov dx, [di + 10]
+	cmp dx, bx
+	jae .check_lba		; far beyond cylinder 1023
+	div bx
+	cmp ax, 1024
+	jae .check_lba
+	xchg ax, dx		; DX = cylinder, AX = sector in cylinder
+	div cl			; AL = head, AH = sector - 1
+	mov ch, dl
+	mov cl, dh
+	ror cl, 1
+	ror cl, 1
+	or cl, ah
+	inc cx
+	mov dh, al
+	mov dl, [driveno]
+	mov bx, 0x7c00
+	mov ax, 0x0201
+	stc
+	int 0x13
+	jc .check_lba
+	ret
   .check_lba:
+	mov dl, [driveno]
   	push ds			; temporarly set DS to 0x40 (BIOS data area)
   	mov ax, 0x40		; to work around a BIOS bug
   	mov ds, ax		; https://github.com/FDOS/kernel/issues/156
@@ -99,6 +140,7 @@ read_boot_sector:
 	stc
 	int 0x13
 	pop ds
+	mov dl, [driveno]
 	jc  .read_chs		; no support if carry set
 	cmp bx, 0xaa55		; no support if 55aa not swapped      
 	jne .read_chs

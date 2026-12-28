@@ -113,7 +113,7 @@ static WORD fehler(const char *was, WORD e)    /* melden, liefert e */
 }
 /* Systemdateien: Startdateien in der Wurzel, alles mit Attribut System, das RD2-Verzeichnis samt Inhalt und die Ordner
  * darueber. Loeschen, Ersetzen, Verschieben und Umbenennen fragen dann noch einmal (Nein vorgewaehlt). */
-static const char sysn[] = "CONFIG.SYS\0AUTOEXEC.BAT\0KERNEL.SYS\0IO.SYS\0MSDOS.SYS\0IBMBIO.COM\0IBMDOS.COM\0COMMAND.COM\0RD2.EXE\0RD2.INI\0";
+static const char sysn[] = "CONFIG.SYS\0AUTOEXEC.BAT\0KERNEL.SYS\0RDKERN.SYS\0RDKERN.ALT\0FDKERN.SYS\0IO.SYS\0MSDOS.SYS\0IBMBIO.COM\0IBMDOS.COM\0COMMAND.COM\0RD2.EXE\0RD2.INI\0";
 static BYTE sicher(char *p, WORD attr)   /* 1 = weitermachen */
 {
     const char *s; BYTE w = (BYTE)((attr & FA_SYSTEM) || (j.heim[0] && (in(j.heim, p) || in(p, j.heim))));

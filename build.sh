@@ -248,6 +248,7 @@ app apps/test/NETTEST.C NETTEST.EXE "NETTEST"
 app apps/test/NETFEHL.C NETFEHL.EXE "NETFEHL"
 wcl -0 -ms -os -s -zq -bt=dos -fe=$O/FREIMEM.EXE -fo=obj/freimem.obj apps/test/FREIMEM.C >/dev/null
 wcl -0 -ms -os -s -zq -bt=dos -fe=$O/TSRTEST.EXE -fo=obj/tsrtest.obj apps/test/TSRTEST.C >/dev/null
+wcl -0 -ms -os -s -zq -w4 -bt=dos -k4096 -fe=$O/KMESS.EXE -fo=obj/kmess.obj test/k32/KMESS.C >/dev/null || echo "FEHLER KMESS"   # Messprogramm fuer RDKERN.SYS und DOS (docs/KERN32.md, "Messen")
 python3 tools/mkpas.py $O/RD2.PAS 2>/dev/null || echo "FEHLER RD2.PAS"   # Unit RD2 fuer Turbo Pascal und Free Pascal (SDK)
 # RD32MOD.EXE: 32-Bit-Module unter DOS fertigstellen (DOS-Fassung von rd32mod.py, mit sdk/MKM32.BAT)
 wcl -0 -ms -os -s -zq -w4 -bt=dos -fe=$O/RD32MOD.EXE -fo=obj/rd32mod.obj tools/RD32MOD.C >/dev/null || echo "FEHLER RD32MOD"

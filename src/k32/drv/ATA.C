@@ -14,8 +14,8 @@ static int warte(GER *x, u8 m, u8 soll, u32 ms)   /* 0 = ok, 1 = Fehlerbit, 2 = 
 {
     u32 i, t; u8 s; if (x->krank && ms > KRANK) ms = KRANK;
     for (i = 0; i < 2000; i++) { s = kd_in8(x->st); if (!(s & 0x80)) { if (s & 0x21) return 1; if ((s & m) == soll) return 0; } }
-    for (t = 0; t < ms * 1000; ) {                /* us; bis 50 ms ohne IRQs, das genuegt einer gesunden Platte. Beim Suchen (drin 0) immer: der Kern haelt dann niemanden vom Anschluss fern */
-        if (t < 50000UL || !drin) { d->warte(50); t += 50; } else { d->luft(1000); t += 1000; }
+    for (t = 0; t < ms * 1000; ) {                /* us; nur 2 ms ohne IRQs, sonst gehen Takte verloren (KMESS, 28.12.2026). Beim Suchen (drin 0) immer: der Kern haelt dann niemanden vom Anschluss fern */
+        if (t < 2000 || !drin) { d->warte(50); t += 50; } else if (t < 50000UL) { d->luft(100); t += 100; } else { d->luft(1000); t += 1000; }
         s = kd_in8(x->st); if (!(s & 0x80)) { if (s & 0x21) return 1; if ((s & m) == soll) return 0; }
     }
     return 2;

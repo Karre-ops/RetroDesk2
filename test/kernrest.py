@@ -26,7 +26,7 @@ def lauf(name, ae, dateien=(), sek=40, shell=None, qemu=(), wenn=(), ende=None, 
     if ALT == 'DOS': env.pop('KERN32')
     subprocess.run(['bash', 'tools/mkdisk.sh', img, f'{T}/ae.txt'], env=env, check=True, stdout=subprocess.DEVNULL)
     subprocess.run(['mcopy', '-o', '-i', img, *(d if '/' in d else f'{T}/{d}' for d in dateien), '::/'], check=True)
-    if ALT and ALT != 'DOS': subprocess.run(['mcopy', '-o', '-i', img, ALT, '::/KERNEL.SYS'], check=True)
+    if ALT and ALT != 'DOS': subprocess.run(['bash', 'tools/kernauf.sh', img, ALT], check=True)
     if vor: vor(img)
     for f in (ser, os.environ['QMON']):
         if os.path.exists(f): os.remove(f)

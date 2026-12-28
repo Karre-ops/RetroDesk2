@@ -14,8 +14,8 @@ exec 9> obj/voll/sperre; flock -n 9 || { echo "voll.sh laeuft in dieser Kopie sc
 # Voraussetzung (deren Platte wird benutzt): bootlw braucht install, dosshell install_fmt, notaus und papierk satz
 vor() { case $1 in bootlw) echo install;; dosshell) echo install_fmt;; notaus|papierk) echo satz;; esac; }
 # Zeitgrenze in Sekunden. Gemessen 25.12.2026 mit KERN32: boese 210, strom 464, usbk32 509, usbfehler 194, usbdeskr (27.12.2026) 240, usb 209, ziehen 380 bis 471, voll2d 547, netzfehler etwa 360, format bis 628
-grenze() { case $1 in datenfehler) echo 1800;; strom|usbk32|usbdeskr|voll2d|netzfehler|format) echo 900;; boese) echo 720;; ziehen|install_lf|install_lst|dpruef|fdisk|cdfehler) echo 600;; *) echo 360;; esac; }
-dauer() { case $1 in datenfehler) echo 900;; strom|usbk32|voll2d|ziehen|netzfehler|install_lf) echo 450;; boese|cdfehler|usb*|dpruef|fdisk|format|install*|satz) echo 210;; *) echo 70;; esac; }   # grob, nur fuer TEIL
+grenze() { case $1 in datenfehler) echo 1800;; strom|usbk32|usbdeskr|voll2d|netzfehler|format) echo 900;; boese) echo 720;; kgrafik) echo 1500;; ziehen|install_lf|install_lst|dpruef|fdisk|cdfehler|kmess) echo 600;; *) echo 360;; esac; }
+dauer() { case $1 in datenfehler) echo 900;; strom|usbk32|voll2d|ziehen|netzfehler|install_lf) echo 450;; kgrafik) echo 720;; boese|cdfehler|usb*|dpruef|fdisk|format|install*|satz|kmess) echo 210;; *) echo 70;; esac; }   # grob, nur fuer TEIL
 # feste Ports am Host: solche Tests duerfen auch in einer zweiten Kopie nicht gleichzeitig laufen
 ports() { case $1 in netz|netzzeit|netzzeit_live|netzfehler|rdirc|rdnet|rddatei|datkopie|ftpbench|ziehen|busmaus|schutz32|floppy|karten) return 0;; esac; return 1; }
 

@@ -219,8 +219,27 @@ cont:
 	magicoffset "set unit", 66h, 66h
                 mov     [drive], dl     ; rely on BIOS drive number in DL
 
+                mov     LBA_SECTOR_32,cx        ; 0 after rep movsw
+                mov     LBA_SECTOR_48,cx
+                inc     cx
+                mov     LBA_SECNUM,cx           ; read one sector
+
+; RD2, 28.12.2026: hard disks use the geometry the BIOS reports now, not the
+; one from formatting. DL is still the BIOS drive number.
+                mov     dl, [drive]
+                test    dl, dl
+                jns     geo_ok
+                mov     ah, 8
+                int     0x13
+                jc      geo_ok
+                and     cx, byte 0x3f
+                jz      geo_ok
+                mov     [sectPerTrack], cx
+                mov     cl, dh
+                inc     cx
+                mov     [nHeads], cx
+geo_ok:
                 mov     LBA_SIZE, 10h
-                mov     LBA_SECNUM,1    ; initialise LBA packet constants
                 mov     word [LBA_SEG],ds
                 mov     word [LBA_OFF],READBUF
 
@@ -413,10 +432,9 @@ show:           pop     si
 
 boot_error:     call    show
 ;                db      "Error! Hit a key to reboot.",0
-                db      "Error!",0
+                db      "Error",0
 
                 xor     ah,ah
-                int     0x13                    ; reset floppy
                 int     0x16                    ; wait for a key
                 int     0x19                    ; reboot the machine
 
@@ -437,52 +455,11 @@ readDisk:       push    si
                 mov     word [READADDR_SEG], es
                 mov     word [READADDR_OFF], bx
 
-%ifndef QUIET
-                call    show
-                db      ".",0
-%else ; ensure code after this still at same location
-				times 5 nop
-%endif
 read_next:
 
-;******************** LBA_READ *******************************
-
-                                                ; check for LBA support
-                                                                                
-                mov     ah,041h                 ;
-                mov     bx,055aah               ;
-                mov     dl, [drive]
-
-	magicoffset "LBA detection", 17Bh, 178h
-                test    dl,dl                   ; don't use LBA addressing on A:
-                jz      read_normal_BIOS        ; might be a (buggy)
-                                                ; CDROM-BOOT floppy emulation
-
-                int     0x13
-                jc      read_normal_BIOS
-
-                shr     cx,1                    ; CX must have 1 bit set
-
-                sbb     bx,0aa55h - 1           ; tests for carry (from shr) too!
-                jne     read_normal_BIOS
-                
-                                
-                                                ; OK, drive seems to support LBA addressing
-
-                lea     si,[LBA_PACKET]
-                            
-                                                ; setup LBA disk block                                  
-                mov     LBA_SECTOR_32,bx        ; bx is 0 if extended 13h mode supported
-                mov     LBA_SECTOR_48,bx
-        
-                mov     ah,042h
-                jmp short    do_int13_read
-
-                                                        
-
-read_normal_BIOS:      
-
-;******************** END OF LBA_READ ************************
+; RD2, 28.12.2026: CHS up to cylinder 1023, LBA only beyond it. An Award BIOS
+; (4.51PG, disk mode LRG) returns wrong sectors through function 42h without
+; reporting an error (docs/KERN32.md).
                 mov     cx,LBA_SECTOR_0
                 mov     dx,LBA_SECTOR_16
 
@@ -499,9 +476,14 @@ read_normal_BIOS:
                 mov     al, [sectPerTrack]
                 mul     byte [nHeads]
                 xchg    ax, cx
-                ; cx = nHeads * sectPerTrack <= 255*63
+                ; cx = nHeads * sectPerTrack <= 255*63 (256 heads: 0, always LBA)
                 ; dx:ax = abs
+                cmp     dx, cx                  ; far beyond cylinder 1023
+                jae     read_lba
                 div     cx
+	magicoffset "LBA limit", 19Eh, 19Bh
+                cmp     ah, 4                   ; SYS changes this 4: 0 = always LBA, 0FFh = never
+                jae     read_lba
                 ; ax = track, dx = sector + head * sectPertrack
                 xchg    ax, dx
                 ; dx = track, ax = sector + head * sectPertrack
@@ -524,6 +506,10 @@ read_normal_BIOS:
 
                 les     bx,[LBA_OFF]
                 mov     ax, 0x0201
+                jmp     short do_int13_read
+read_lba:
+                lea     si,[LBA_PACKET]
+                mov     ah,042h
 do_int13_read:                
                 mov     dl, [drive]
                 int     0x13

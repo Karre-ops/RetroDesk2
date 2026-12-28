@@ -21,7 +21,7 @@ printf 'DEVICE=A:\\'$UT'\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P /F\r\n' > $B/CO
 disk() {   # $1 Name, $2 AUTOEXEC
   printf "@echo off\n$2echo ENDE\n" > $B/ae.txt
   FMT=720 NUR="RD2.EXE" bash tools/mkdisk.sh $B/$1.img $B/ae.txt >/dev/null 2>&1
-  mcopy -o -i $B/$1.img $B/CONFIG.SYS src/disk/freecom/COMMAND.COM out/$UT obj/USBSCAN.COM obj/WARTE.COM ::/ && mcopy -o -i $B/$1.img $KERN ::/KERNEL.SYS || { echo "FEHLER Diskette $1"; exit 1; }
+  mcopy -o -i $B/$1.img $B/CONFIG.SYS src/disk/freecom/COMMAND.COM out/$UT obj/USBSCAN.COM obj/WARTE.COM ::/ && bash tools/kernauf.sh $B/$1.img $KERN || { echo "FEHLER Diskette $1"; exit 1; }
 }
 # Stick am Start dran: BIOS C:, RDUSB D:; erst im Betrieb angesteckt: RDUSB C:
 disk langsam 'A:\\USBSCAN.COM\ntype D:\\EINS.TXT\ncopy A:\\COMMAND.COM D:\\CMD.COM\ncopy /B D:\\GROSS.BIN A:\\G.BIN\n'
