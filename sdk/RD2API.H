@@ -97,6 +97,9 @@ RDF(0x144, WORD,    KernHome,       (LPCSTR ordner))              /* RD2 laeuft 
 RDF(0x152, WORD,    HomePath,       (WORD n, LPCSTR name, LPSTR ziel, WORD len))   /* Pfad im RD2-Ordner: n 0 = RD2, 1 = SYSTEM, 2 = TREIBER, 3 = PROG, 4 = DEMO; 0 = gibt es nicht (Diskette, n > 4); len mindestens 96, 24.12.2026 */
 RDF(0x153, void,    TaskAllein,     (BOOL an))                    /* TRUE: kein anderes Programm laeuft, bis FALSE oder Programmende (API 2.7) */
 RDF(0x154, WORD,    ProfileSave,    (void))                       /* ProfileSetStr jetzt schreiben; 0 = seit dem letzten Aufruf ging kein Eintrag verloren (API 2.7) */
+RDF(0x155, WORD,    InputSend,      (WORD art, WORD a, WORD b, WORD c))   /* RD2.LIB (EINGABE.C): Taste oder Maus wie echt einspeisen, IS_*; 0 = ok (API 2.8) */
+RDF(0x156, WORD,    SysReset,       (void))                       /* RD2.LIB: Dateien schreiben, USB abmelden, Rechner neu starten; vorher ExitRD. Kehrt nur bei Fehler zurueck (API 2.8) */
+RDF(0x158, void,    DiskAsk,        (BOOL an))                    /* RD2.LIB (EINGABE.C): FALSE = dieses Programm wird nie nach einer Diskette gefragt, der Aufruf liefert gleich RD_ERR_NODISK; TRUE wieder normal (API 2.8) */
 RDF(0x037, HMEM,    MemAlloc,       (DWORD size, WORD flags))     /* MEM_* */
 RDF(0x038, HMEM,    MemFree,        (HMEM h))                     /* 0 = ok */
 RDF(0x039, LPLOW,   MemLock,     (HMEM h))                     /* 0 = verworfen/Fehler */
@@ -295,6 +298,8 @@ RDF(0x13F, WORD,    NetRecv,        (HSOCK s, void FAR *buf, WORD n))
 RDF(0x140, WORD,    NetClose,       (HSOCK s))
 RDF(0x141, WORD,    NetState,       (HSOCK s))                    /* NS_* */
 RDF(0x142, DWORD,   NetLocalIP,     (void))
+
+RDF(0x157, DWORD,   NetPeer,        (HSOCK s))                    /* IP der Gegenstelle, 0 = keine (Lauscher, ungueltig); nach M_NETACCEPT (API 2.8) */
 
 /* Vollbild ueber die 2D-Einheit der Karte (RDVOLL.MOD, 22.12.2026, docs/VOLLBILD.md); ohne passende Karte dasselbe in Software */
 RDF(0x145, WORD,    VollOpen,       (HWND w, SCREEN2D FAR *s))    /* intern: ScreenOpen (Bibliothek) laedt RDVOLL.MOD und ruft es */

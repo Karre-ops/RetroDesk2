@@ -65,6 +65,7 @@ Notizblock: kurze Texte
 Rechner: Grundrechenarten
 Optionen: Klänge und weitere Einstellungen
 Dateimanager: siehe {Dateimanager|15}
+Fernsteuerung: Bedienen über das Netz; aus, bis Sie sie einschalten
 Netzwerk, FTP und IRC: siehe {Netzwerk|10}
 DOS-Fenster: DOS-Befehle wie DIR und CD
 @8 DOS-Programme

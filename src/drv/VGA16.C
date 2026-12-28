@@ -93,17 +93,32 @@ WORD egamem(void);
 #define MAPMASK(m) outpw(0x3C4, (WORD)(2 | ((WORD)(m) << 8)))
 static const BYTE fn[6] = { 0x00, 0x10, 0x08, 0x18, 0x18, 0x00 };   /* ROP_COPY, OR, AND, XOR, NOT, MASK -> Register 3 */
 
+/* Eine echte EGA kennt nur die Schreibmodi 0 bis 2 (28.12.2026: im Schreibmodus 3 blieb der Schirm schwarz, 86Box mit IBM EGA). Dort steht die Farbe in
+   Set/Reset (Schreibmodus 0), die Maske geht je Byte in das Bitmaskenregister: m3 laesst 3CEh auf 8 stehen, 3CFh nimmt den Wert */
+#if !defined(VGA16) && !defined(VGA4) && !defined(SVGA16)
+#  define NUREGA
+void w3(BYTE __far *p, BYTE v);
+#pragma aux w3 = "mov dx,3CFh" "out dx,al" "mov ah,es:[di]" "mov es:[di],al" parm [es di] [al] modify [ah dx]
+void w3n(BYTE __far *p, WORD n, BYTE v);
+#pragma aux w3n = "mov dx,3CFh" "out dx,al" "jcxz e" "l: mov ah,es:[di]" "stosb" "loop l" "e:" parm [es di] [cx] [al] modify [ah cx dx di]
+#else
 /* Schreibmodus 3: Latch laden (lesen), dann Maske schreiben */
 void w3(BYTE __far *p, BYTE v);
 #pragma aux w3 = "mov ah,es:[di]" "mov es:[di],al" parm [es di] [al] modify [ah]
 void w3n(BYTE __far *p, WORD n, BYTE v);
 #pragma aux w3n = "jcxz e" "l: mov ah,es:[di]" "stosb" "loop l" "e:" parm [es di] [cx] [al] modify [ah cx di]
+#endif
 static BYTE kopie;                                /* m3 mit ROP_COPY: volle Bytes brauchen keinen Latch */
 static void m3(BYTE farbe, WORD rop)              /* Schreibmodus 3 mit Farbe und Verknuepfung */
 {
     kopie = (BYTE)(rop == ROP_COPY || rop == ROP_MASK);
     if (rop == ROP_NOT) farbe = PLM;
-    GC(5, 3); GC(0, farbe); GC(1, 0x0F); GC(3, fn[rop < 6 ? rop : 0]); GC(8, 0xFF); MAPMASK(PLM);
+#ifdef NUREGA
+    GC(5, 0);
+#else
+    GC(5, 3);
+#endif
+    GC(0, farbe); GC(1, 0x0F); GC(3, fn[rop < 6 ? rop : 0]); GC(8, 0xFF); MAPMASK(PLM);
 }
 static void m0(void) { GC(5, 0); GC(1, 0); GC(3, 0); GC(8, 0xFF); MAPMASK(PLM); }   /* Grundzustand */
 
@@ -198,6 +213,9 @@ static void zeile(WORD y, WORD x0, WORD x1, BYTE v)   /* Schreibmodus 3 ist gese
     BYTE lm = (BYTE)(0xFF >> (x0 & 7)), rm = (BYTE)(0xFF << (7 - (x1 & 7)));
     if (b0 == b1) { w3(p, (BYTE)(v & lm & rm)); return; }
     w3(p++, (BYTE)(v & lm));
+#ifdef NUREGA
+    if (v == 0xFF && kopie) outp(0x3CF, 0xFF);
+#endif
     if (v == 0xFF && kopie) _fmemset(p, 0xFF, b1 - b0 - 1);   /* Maske voll: Latch egal, rep stosb */
     else w3n(p, b1 - b0 - 1, v);
     p += b1 - b0 - 1;

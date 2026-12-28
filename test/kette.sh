@@ -76,6 +76,7 @@ pruef "3 Bootsektor FreeDOS (55AA, FAT16)" "python3 -c \"import sys;d=open('$H',
 
 # ---- 4. Start von der Festplatte (ohne Diskette) ----
 S=obj/kette4_com1.txt; rm -f $SOCK $S
+{ cat obj/kette_cs.txt; echo 'SET RDLOG=COM1'; } | sed 's/$/\r/' > obj/kette_cs4.txt; mcopy -o $C obj/kette_cs4.txt ::/CONFIG.SYS   # Protokoll nur auf Wunsch (28.12.2026)
 timeout 200 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$H,format=raw,if=ide,index=0 -boot c \
   -serial file:$S -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 &
 QP=$!

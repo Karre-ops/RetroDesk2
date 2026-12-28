@@ -8,7 +8,7 @@
 # 4 kopf:   Geraetekopf: im Zeitgeberinterrupt gerufen, waehrend der Treiber arbeitet: Fehler im Statuswort; am DOS-freien Kern
 #           schreibt der Kern dabei nicht auf die Platte am selben Kabel
 # 5 anschluss: Laufwerk am dritten Anschluss (1E8h) gefunden
-# 6 haenger: Laufwerk antwortet nicht mehr: Fehler statt Stillstand, danach wieder lesbar
+# 6 haenger: Laufwerk antwortet nicht mehr: Fehler statt Stillstand, danach wieder lesbar. Drosselung 1 Byte/s: bei 500 kamen am DOS-freien Kern (kleine Lesebefehle) noch Daten, das Laufwerk war nur langsam (28.12.2026)
 # Aufruf: test/cdfehler.sh [probe|iso|wechsel|kopf|anschluss|haenger ...]   (RDCD=Datei: anderer Treiber fuer 2 bis 6)
 cd "$(dirname "$0")/.." || exit 1
 export WATCOM=${WATCOM:-/opt/ow}; export PATH=$WATCOM/binl64:$WATCOM/binl:$PATH INCLUDE=$WATCOM/h
@@ -153,7 +153,7 @@ anschluss() {
 haenger() {
   echo "=== Laufwerk antwortet nicht mehr"; abbilder
   disk "ctty aux\nA:\\\\RDCD.COM /L:D\ntype D:\\\\ZWEI.TXT\necho WARTE1\nA:\\\\WARTE.COM\ncopy /B D:\\\\GROSS.BIN NUL\necho WARTE2\nA:\\\\WARTE.COM\ntype D:\\\\ZWEI.TXT\necho ENDE" $CD obj/WARTE.COM
-  ZEIT=240 start -drive id=cdr,file=$T/1.iso,format=raw,media=cdrom,if=ide,index=2; W '^WARTE1'; Q "block_set_io_throttle cdr 500 0 0 0 0 0" >/dev/null
+  ZEIT=240 start -drive id=cdr,file=$T/1.iso,format=raw,media=cdrom,if=ide,index=2; W '^WARTE1'; Q "block_set_io_throttle cdr 1 0 0 0 0 0" >/dev/null
   local a=$(date +%s); W '^WARTE2' 900; a=$(($(date +%s)-a)); Q "block_set_io_throttle cdr 0 0 0 0 0 0" >/dev/null; W '^ENDE' 300; Q quit >/dev/null; wait $QP 2>/dev/null; echo "       $a s"
   ok "Fehler nach hoechstens 60 s, danach wieder lesbar" "[ $a -le 60 ] && [ \$(tr -d '\r' < $SER | grep -ac '^CD 1') = 2 ]"
 }

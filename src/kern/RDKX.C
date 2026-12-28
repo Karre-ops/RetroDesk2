@@ -21,14 +21,17 @@ extern FARPROC FAR *_rd2api;
    Eintraege gelten, solange der Zaehler der Task (RDENDE.zahl) stimmt; endet sie, zaehlt der Kern ihn hoch. */
 typedef struct {
     struct { BYTE FAR *p; WORD z, von, vz; } sc[RD_TASKS];   /* Texte je Programm; 0 = Systemtexte. von: wem der Block gehoert */
-    struct { HINST i; WORD id, cga, z; HBMP w, s; } ic[8];   /* Symbole */
-    WORD icn;
+    WORD icn, ics;                                /* naechster Platz; Plaetze: 8, ab 286 24 (28.12.2026). Die Bilder sind verwerfbar */
+    struct { HINST i; WORD id, cga, z; HBMP w, s; } ic[24];   /* Symbole; nur ics Plaetze sind angelegt */
 } VORRAT;
 #define ENDE ((RDENDE FAR *)_rd2api[RDO_TASKENDE])
 static VORRAT FAR *vorrat(void)
 {
-    HMEM h;
-    if (!ENDE->kx && (h = MemAlloc(sizeof(VORRAT), MEM_MOVABLE | MEM_ZEROINIT)) != 0) { MemRealloc(h, 0, MEM_SYSTEM); ENDE->kx = MemLock(h); }
+    HMEM h; static SYSINFO si; WORD n;
+    if (!ENDE->kx) {
+        KernInfo(&si); n = si.cpu < CPU_286 ? 8 : 24;
+        if ((h = MemAlloc(sizeof(VORRAT) - (24 - n) * sizeof(((VORRAT *)0)->ic[0]), MEM_MOVABLE | MEM_ZEROINIT)) != 0) { MemRealloc(h, 0, MEM_SYSTEM); ENDE->kx = MemLock(h); ((VORRAT FAR *)ENDE->kx)->ics = n; }
+    }
     return (VORRAT FAR *)ENDE->kx;
 }
 static WORD lang;                                 /* 0 = noch nicht gelesen */
@@ -319,7 +322,7 @@ static HBMP RDEXPORT x_BmpLoadFile(LPCSTR name)
     FileClose(f);
     return b;
 }
-/* Symbole bleiben nach dem ersten Zeichnen geladen (8 Stueck, danach das aelteste weg). CGA-Fassung,
+/* Symbole bleiben nach dem ersten Zeichnen geladen (8 Stueck, ab 286 24, danach das aelteste weg). CGA-Fassung,
    wenn der Schirm hoechstens 200 Zeilen hat. */
 /* Symbolsaetze im RD2-Verzeichnis: char name[8] (Programmdatei ohne Endung), WORD nr, WORD laenge, RDB1.
    FARBSYM.DAT: farbige Symbole der mitgelieferten Programme, nur bei buntem Schirm.
@@ -358,23 +361,23 @@ static WORD symhol(HINST i, WORD id, WORD bpp, WORD cga, HBMP FAR *a, HBMP FAR *
     ResFree(r);
     return ok;
 }
-static WORD xkey, neg[8], negn;                   /* xkey: Pruefsumme des Pfads (Ablage), neg: ohne Symbol */
+static WORD xkey, neg[16], negn;                   /* xkey: Pruefsumme des Pfads (Ablage), neg: ohne Symbol */
 static WORD RDEXPORT x_IconDraw(HDC dc, short x, short y, HINST i, WORD id)
 {
     VORRAT FAR *v = vorrat(); WORD k, z = i < RD_TASKS ? ENDE->zahl[i] : 0, r = 0, cga = GetCaps(dc, CAPS_TEXTH) < 10, bpp = GetCaps(dc, CAPS_BPP);   /* TEXTH: gilt auch in einer Bitmap */ HDC s; COLOR alt; WORD FAR *bh, bw, bhh, fb;   /* fb: Bit pro Punkt des Bildes */
     WORD key = i == XFILE ? id ^ xkey : id;
     HBMP w, m; BYTE FAR *l;
     if (!v) return 0;
-    for (k = 0; k < 8; k++)
+    for (k = 0; k < v->ics; k++)
         if (v->ic[k].w && v->ic[k].i == i && v->ic[k].id == key && v->ic[k].cga == cga && v->ic[k].z == z && !((MemFlags(v->ic[k].w) | MemFlags(v->ic[k].s)) & 0x4000)) break;   /* 4000h: verworfen */
-    if (k == 8) {
-        if (i == XFILE) for (k = 0; k < 8; k++) if (neg[k] == key) return 0;
-        for (k = 0; k < 8 && v->ic[k].w; k++) ;
-        if (k == 8) k = v->icn++ & 7;
+    if (k == v->ics) {
+        if (i == XFILE) for (k = 0; k < 16; k++) if (neg[k] == key) return 0;
+        for (k = 0; k < v->ics && v->ic[k].w; k++) ;
+        if (k == v->ics) { k = v->icn; if (++v->icn >= v->ics) v->icn = 0; }
         if (v->ic[k].w) BmpFree(v->ic[k].w);
         if (v->ic[k].s) BmpFree(v->ic[k].s);
         v->ic[k].w = v->ic[k].s = 0;
-        if (!symhol(i, id, bpp, cga, &v->ic[k].w, &v->ic[k].s)) { v->ic[k].w = v->ic[k].s = 0; if (i == XFILE) neg[negn++ & 7] = key; return 0; }
+        if (!symhol(i, id, bpp, cga, &v->ic[k].w, &v->ic[k].s)) { v->ic[k].w = v->ic[k].s = 0; if (i == XFILE) neg[negn++ & 15] = key; return 0; }
         MemRealloc(v->ic[k].w, 0, MEM_SYSTEM | MEM_DISCARDABLE); MemRealloc(v->ic[k].s, 0, MEM_SYSTEM | MEM_DISCARDABLE);   /* bei Speichermangel verwerfbar */
         v->ic[k].i = i; v->ic[k].id = key; v->ic[k].cga = cga; v->ic[k].z = z;
     }

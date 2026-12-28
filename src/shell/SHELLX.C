@@ -202,7 +202,7 @@ WORD RDEXPORT ShxInfo(HINST inst, LPSTR a, LPSTR b, WORD w)
     (void)inst; ziel = b; zmax = w; zn = 0;
     CursorBusy(TRUE);                             /* freier Platz grosser Platten dauert */
     KernInfo(&si); t = si.sprache == RD_LANG_EN ? txe : txd;
-    aus("RetroDesk 2.4 (API "); zahlaus(v >> 8); aus("."); zahlaus(v & 0xFF); aus(")");
+    aus("RetroDesk " RD2_FASSUNG " (API "); zahlaus(v >> 8); aus("."); zahlaus(v & 0xFF); aus(")");
     aus(t); aus(nte(cpu, si.cpu));
     if ((i = takt(si.cpu)) != 0) { aus(nte(t, 1)); if (i >= 1000) i += 5; zahlaus(i / 10); if (i < 1000) { aus(si.sprache == RD_LANG_EN ? "." : ","); zahlaus(i % 10); } aus(" MHz"); }
     aus(nte(t, 2)); if (!si.fpu) aus(nte(t, 4)); else if (si.cpu >= CPU_486) aus(nte(t, 3)); else zahlaus(si.fpu == 87 ? 8087 : 80000UL + si.fpu);

@@ -14,6 +14,7 @@ gezaehlt() {
 }
 # Disketten immer aus dem aktuellen Stand in out/ (unter 2 s): frisch satz | verteilung | hdd
 frisch() {
+  export TESTLOG=1   # Protokoll auf COM1: solche Saetze nie verteilen, vorher tools/mkset.sh und mkverteil.sh ohne TESTLOG
   bash tools/mkset.sh >/dev/null 2>&1 || { echo "FEHLER mkset"; exit 1; }
   case $1 in verteilung) bash tools/mkverteil.sh >/dev/null 2>&1 || { echo "FEHLER mkverteil"; exit 1; };; hdd) bash tools/mkftp.sh >/dev/null 2>&1 || { echo "FEHLER mkftp"; exit 1; };; esac
 }

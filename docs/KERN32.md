@@ -74,7 +74,7 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 | `DOS.C`, `GERPAR.C` | INT 21h, Programme, Speicherblöcke, CONFIG.SYS, Netzlaufwerke (Redirector); Geräteparameter, DPB |
 | `FAT.C`, `DISK.C` | Dateisysteme mit Zwischenspeicher; Sektoren über BIOS oder Treiber |
 | `XMS.C`, `DPMI.C` | Speicher über 1 MB, DPMI-Host |
-| `KDRV.C`, `drv/*` | Treiberlader, Dienste für Treiber, Kern-API; Treiber `ATA.K32`, `NE2000.K32`, `USB.K32` |
+| `KDRV.C`, `drv/*` | Treiberlader, Dienste für Treiber, Kern-API; Treiber `ATA.K32`, `NE2000.K32`, `EL90X.K32` (Chipteil in `src/drv/EL90X.H`), `USB.K32` |
 
 Bauen: `build.sh` ruft `tools/mkk32.sh`. Ergebnisse in `out`: `RDLADER.SYS`, `RDKERN.SYS`, `KERNNEU.EXE`, `*.K32`, `KNETZ.DRV`.
 
@@ -303,6 +303,9 @@ Gebaut wird mit `wcc386` und `tools/rdkmod.py`, Muster in `src/k32/drv`.
 - `NE2000.K32`: NE2000 für ISA und PCI per Interrupt. In RD2: `[Hardware] Netz=PAKET`, `[Netz] Adapter=KNETZ.DRV`. ISA-Karten mit `PORT=300 IRQ=3`,
   beides hexadezimal bzw. dezimal, `PORT=0x300` geht auch. Der Port muss zwischen 200h und 3E0h liegen und durch 20h teilbar sein. Kommt auf der
   angegebenen Leitung nichts an, fragt der Treiber die Karte mit dem Zeitgeber ab (langsam) und schreibt das ins Protokoll.
+- `EL90X.K32` (28.12.2026): 3Com 3C905B-TX und 905C-TX (PCI) per Interrupt, ohne Parameter, sonst eingerichtet wie `NE2000.K32`. Beim Start löst der Treiber
+  zur Probe einen Interrupt aus. Kommt er nicht an, fragt er die Karte mit dem Zeitgeber ab (langsam) und schreibt das ins Protokoll, ebenso Adresse,
+  Verbindung und Tempo. Vor Neustart und Ausschalten hält er die Karte an. Auf echter Hardware ungeprüft (`docs/HARDWARE.md`, Netztreiber).
 - `USB.K32`: USB-Speicher an UHCI, OHCI, EHCI und xHCI, für DOS und RD2 bedient wie `RDUSB.SYS` (INT 2Fh AH=D5h, `RDUSB.EXE`). Parameter
   `/U:n`, `/L:x`, `/D`, `/DS`. Vor der ersten Suche rührt er die Controller nicht an. Unterschiede zu `RDUSB.SYS`: docs/USB.md.
 - Wechsellaufwerke (Fassung 1.1, `wechsel`): bis 8 Stück, intern BIOS-Nummern ab E0h, für DOS wechselbar (4408h = 0). Der Kern sucht auf
@@ -369,6 +372,23 @@ Rechner vergleichen. Es liegt nach dem Bauen in `out` und ist auf keiner Diskett
 - **Speicher:** unten, XMS und Angaben zu DPMI. Freien DPMI-Speicher kann nur ein Schutzmodusprogramm abfragen.
 - Werte aus QEMU prüfen das Programm. Über das Tempo der Kerne auf echten Rechnern sagen sie nichts.
 
+### Beschleunigung vom 28.12.2026
+- **Große Zugriffe:** Dateien lesen und schreiben zusammenhängende Cluster bis 32 KB in einem Zug. Erreicht das BIOS den Puffer des Programms selbst
+  (unter 640 KB, keine 64-KB-Grenze darin), entfällt der Zwischenpuffer, und bei CHS geht eine ganze Spur je Aufruf.
+- **Sprünge in Dateien:** Jede offene Datei merkt sich bis zu 16 Stützpunkte ihrer Clusterkette. Vorher lief jeder Sprung rückwärts die Kette von vorn ab.
+- **INT-Aufrufe:** Zeigt der Vektor auf den Kern, bedient er den Aufruf ohne eine zweite Ausnahme.
+- **`ATA.K32`:** Die Zeit ohne Interrupts zählt über alle Blöcke zusammen. Vorher zählte jeder Block für sich, und beim Schreiben gingen Takte verloren.
+
+Gemessen mit `KMESS` (86Box, Nachbau ASUS P55T2P4, Pentium MMX 233, Award-BIOS 4.51PG, IBM VGA, nachgebildete Platte), vorher und nachher:
+
+| | BIOS | `ATA.K32` |
+|---|---|---|
+| Schreiben, 32-KB-Blöcke | 10974 → 19960 KB/s | 9670 → 20569 KB/s |
+| Lesen, 32-KB-Blöcke | 2823 → 6175 KB/s | 3515 → 10101 KB/s |
+| verlorene Takte beim Schreiben je Durchgang | 0 → 0 | 3 bis 4 → 0 |
+
+INT 21h/30h 6,65 → 4,83 µs; 300 Sprünge rückwärts 46 → 19 Takte. Blöcke bis 4 KB sind praktisch gleich schnell. Auf echter Hardware noch nicht gemessen.
+
 ## Tests
 - `test/lader.sh`: Lader auf Diskette, FAT16 und FAT32 (zerstückelte Dateien, Partition hinter 8 GB, CHS, große Cluster), Kern mit 300 und 768 KB, fehlende,
   gekürzte und beschädigte Kerne, Lesefehler, F8, FreeDOS, 2 bis 4 MB, Speicherbedarf; `KERNNEU.EXE`. Ein Name wählt den Fall, `PAR` die Zahl der QEMU zugleich.
@@ -418,7 +438,8 @@ Rechner vergleichen. Es liegt nach dem Bauen in `out` und ist auf keiner Diskett
   `DEVICE=RDUSB.SYS`, Bedienung in RD2; Prüfung am Host mit mtools und `fsck.fat`. Teil `fall`: Einzelfehler wie gleiche Kennung,
   Programmende mitten im Treiber, Zeitüberschreitung, Abziehen mitten in einer Übertragung.
 - `test/netz.sh`: Fall `k32` prüft `NE2000.K32` mit DHCP, TCP, UDP und Lauschen.
-- Alle anderen Tests laufen mit `KERN32=1` auf dem neuen Kern; `tools/mkdisk.sh` trägt dafür `RDKERN=COM1` ein (`OHNECOM1=1` lässt es weg). `KERN32=NOXMS` stellt einen Rechner ohne XMS nach. QEMU braucht dafür mindestens
+- `test/el90x.sh`: `EL90X.K32` gegen ein Registermodell der Karte (Fälle `32` und `gegen` laufen ohne Emulator), am Kern ohne Karte wird er abgelehnt.
+- Alle anderen Tests laufen mit `KERN32=1` auf dem neuen Kern; `tools/mkdisk.sh` trägt dafür `RDKERN=COM1` ein (`OHNECOM1=1` lässt es weg) und versteckt `RDKERN.SYS`, damit Bilder und Dateizahlen auf beiden Kernen gleich sind. `KERN32=NOXMS` stellt einen Rechner ohne XMS nach. QEMU braucht dafür mindestens
   `-m 4`. `rdshell`, `rundos_disk`, `shell`, `shell3` und `sysinfo` prüfen einen Rechner ohne XMS und stellen selbst auf `NOXMS` um. `min512` und `rddatei`
   prüfen mit 512 KB; der Kern lässt davon mehr frei als FreeDOS, die Grenze ist dort 440 statt 350 KB. `fat32` und `frei` nehmen den Kern erst seit
   dem 25.12.2026, davor liefen sie auch mit `KERN32=1` auf FreeDOS.

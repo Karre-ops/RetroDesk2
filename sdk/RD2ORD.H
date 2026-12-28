@@ -15,7 +15,8 @@ enum {
    f: feste Module tragen sich ein (0 RD32, 1 Klang, 2 Druck, 3 frei) und beim Entladen wieder aus; der Ruf kommt, bevor
    Fenster, Dateien und Speicher weg sind, im Zusammenhang eines anderen Programms. kx: Dauerblock von RDKX (Texte, Symbole).
    zahl: je Task ein Zaehler; verwerfbare Module merken sich den Stand und erkennen daran, dass ihr Eintrag einem beendeten
-   Programm gehoerte. */
+   Programm gehoerte. Bit 15 (RDENDE_STILL): DiskAsk(FALSE), setzt das Programm selbst, RDUSER nimmt es am Programmende weg. */
 #define RD_TASKS 12
 typedef struct { void (__far __pascal *f[4])(WORD t); void __far *kx; WORD zahl[RD_TASKS]; } RDENDE;
+#define RDENDE_STILL 0x8000
 #endif

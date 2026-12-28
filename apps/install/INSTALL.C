@@ -101,10 +101,13 @@ static BOOL nochmal(const char *name)             /* name ging nicht: auf Wunsch
     if (!(j = (BOOL)(!test && MsgBox(dl, mit(27, name), StrGet(hi, 1), MB_YESNO | MB_WARN) == ID_YES))) nfehl++;
     malen(); return j;
 }
+static char tn[5][13]; static WORD tk;            /* gebrauchte Treiber */
+static BYTE td[5], leerp, kbleibt;                /* td: in diesem Lauf kopiert; leerp: Platte frisch formatiert; kbleibt: Kartentreiber behalten */
 static BOOL kop(const char *von, const char *nach, const char *name)   /* kopieren, bei Fehler auf Wunsch noch einmal; zaehlt */
 {
     DWORD f = fertig;
     while (!kopieren(von, nach)) { fertig = f; if (!nochmal(name)) return FALSE; }
+    { WORD i; for (i = 0; i < tk; i++) if (!stricmp(name, tn[i])) td[i] = 1; }
     ndat++; return TRUE;
 }
 static void suchfehler(WORD e) { if (e != RD_ERR_NOTFOUND) { nfehl++; DbgHex("INSTALL: Lesefehler im Ordner", e); } }   /* nicht fuer leer halten */
@@ -190,31 +193,48 @@ static BOOL einlegen(const char *marke, const char *name)   /* Diskette mit der 
 }
 /* Nur gebrauchte Treiber (docs/HARDWARE.md, 21.12.2026): RD2.INI der Quelle sagt, welche. Sie liegen in quelle\TREIBER\
    (Festplattenordner) oder X:\TREIBER\ (CD-Abzug, Treiberdiskette "RD2 TREIBER", nach der gefragt wird). */
-static char tn[4][13]; static WORD tk;            /* gebrauchte Treiber */
+/* RD2SETUP kennt die Kartentreiber nicht und schlaegt bei jeder VGA-Karte VGA16 vor. Ist auf der Platte einer eingestellt: fragen, statt ihn
+   stillschweigend abzuschalten und in der alten Fassung liegen zu lassen (Karstens Pentium, 28.12.2026) */
+static char kt[13];                               /* Kartentreiber auf der Platte */
+static BOOL kk(const char *o)                     /* Grafik=KARTE in o\RD2.INI? */
+{
+    cpy(z2, o); cat(z2, "RD2.INI"); ProfileGetStr(z2, "System", "Grafik", "", kt, 9); return (BOOL)!stricmp(kt, "KARTE");
+}
+static void kartefrage(void)
+{
+    if (kk(quelle) || !kk(ziel)) return;
+    ProfileGetStr(z2, "System", "Karte", "", kt, 13);
+    DbgPrint("Karte?");
+    kbleibt = (BYTE)(kt[0] && (test || MsgBox(dl, mit(29, kt), StrGet(hi, 1), MB_YESNO | MB_ASK) == ID_YES));   /* diskette() malt gleich neu */
+}
 static void treibernamen(void)                    /* gleich am Anfang lesen, solange Diskette 1 mit RD2.INI eingelegt ist */
 {
     static const char *const grund[] = { "AUTO", "CGA", "HGC", "VGA", "VGA16", "EGA", "SPEAKER", "EPSON9", 0 };
     char w[13]; WORD i, k = 0, j;
     cpy(z2, quelle); cat(z2, "RD2.INI");
+    memset(td, 0, 5);
     for (i = 0; i < 3; i++) {
+        if (!i && kbleibt) { cpy(tn[k++], "RDFB.MOD"); cpy(tn[k++], kt); continue; }
         ProfileGetStr(z2, i == 2 ? "Drucker" : "System", i == 0 ? "Grafik" : i == 1 ? "Sound" : "Treiber", i == 0 ? "AUTO" : i == 1 ? "SPEAKER" : "EPSON9", w, 9);
         strupr(w);
         if (i == 0 && !strcmp(w, "KARTE")) { cpy(tn[k++], "RDFB.MOD"); ProfileGetStr(z2, "System", "Karte", "", tn[k], 13); if (tn[k][0]) k++; continue; }
         for (j = 0; grund[j] && strcmp(w, grund[j]); j++) ;
         if (!grund[j] && w[0]) { cpy(tn[k], w); cat(tn[k++], ".DRV"); }
     }
+    ProfileGetStr(z2, "Netz", "Adapter", "", w, 13); strupr(w);   /* Netztreiber: ganzer Dateiname; KNETZ.DRV kommt mit dem DOS-freien Kern */
+    if (w[0] && strcmp(w, "KNETZ.DRV")) cpy(tn[k++], w);
     tk = k;
 }
 static void treiber(void)
 {
     char q[80]; WORD i; BOOL frag = TRUE;
     for (i = 0; i < tk; i++) {
-        if (gibts(zpfad(z2, tn[i]))) continue;
+        if (gibts(zpfad(z2, tn[i])) && (td[i] || leerp)) continue;   /* aus einer frueheren Installation: erneuern */
         cpy(q, quelle); cat(q, "TREIBER");
         if (FileAttr(q, 0, 0) == 0xFFFF) { q[0] = quelle[0]; q[1] = ':'; q[2] = 0; cat(q, "\\TREIBER"); }
         cat(q, "\\"); cat(q, tn[i]);
         while (!gibts(q) && (quelle[0] & 0xDF) <= 'B' && frag) frag = bitte(dn[gr][3]);
-        { char a[80]; cpy(a, ziel); cat(a, tn[i]); if (!gibts(q) && gibts(a)) continue; }   /* Diskette ausgelassen: der alte Treiber wandert mit (RDORDNER.MOD) */
+        { char a[80]; cpy(a, ziel); cat(a, tn[i]); if (!gibts(q) && (gibts(a) || gibts(z2))) continue; }   /* Diskette ausgelassen: der alte Treiber wandert mit (RDORDNER.MOD) */
         DbgPrint("INSTALL: Treiber"); DbgPrint(tn[i]);
         if (kop(q, z2, tn[i])) altweg(tn[i]);
     }
@@ -247,7 +267,7 @@ static BOOL mische1(const char *b, const char FAR *q, WORD n)   /* Installation 
     while (i < n) {
         if (q[i] == '\r' || q[i] == '\n' || q[i] == ' ') { i++; continue; }
         if (q[i] == '[') { i++; HOLE(sec, ']'); }
-        else if (q[i] != ';' && sec[0]) { HOLE(key, '='); if (i < n && q[i] == '=') { i++; HOLE(val, 0); if (ProfileSetStr(b, sec, key, val)) return FALSE; } }
+        else if (q[i] != ';' && sec[0]) { HOLE(key, '='); if (i < n && q[i] == '=') { i++; HOLE(val, 0); if (kbleibt && !stricmp(key, "Grafik")) cpy(val, "KARTE"); if (ProfileSetStr(b, sec, key, val)) return FALSE; } }
         while (i < n && q[i] != '\n') i++;
     }
     return TRUE;
@@ -464,7 +484,7 @@ static void install2(void)
         n = formatieren();
         EnableWindow(DlgItem(dl, ID_OK), TRUE); EnableWindow(DlgItem(dl, ID_CANCEL), TRUE);
         if (!n) { DbgPrint("INSTALL: nicht formatiert"); meldung(26, MB_WARN); return; }
-        DbgPrint("INSTALL: formatiert"); DlgCheck(dl, ID_SYS, 1);   /* leere Platte: FreeDOS-Kern drauf */
+        DbgPrint("INSTALL: formatiert"); leerp = 1; DlgCheck(dl, ID_SYS, 1);   /* leere Platte: FreeDOS-Kern drauf */
     }
     if (!ordner()) { meldung(7, MB_ERROR); return; }
     EnableWindow(DlgItem(dl, ID_OK), FALSE); EnableWindow(DlgItem(dl, ID_CANCEL), FALSE);
@@ -473,7 +493,7 @@ static void install2(void)
     cpy(pfad, quelle); cat(pfad, "RD2.EXE");      /* nach dem Formatieren liegt noch Diskette 2 im Laufwerk: gleich kopieren */
     if ((quelle[0] & 0xDF) <= 'B' && !gibts(pfad)) { dnr = 1; ohne = 1; diskette(); ohne = 0; dnr = 0; zwei = !nfehl; CursorBusy(FALSE); einlegen("RD2.EXE", "1 (RD2SYSTEM)"); CursorBusy(TRUE); }
     sys = DlgChecked(dl, ID_SYS) && sys_moeglich(FALSE);
-    treibernamen();
+    kartefrage(); treibernamen();
     diskette();                                   /* Diskette 1 (oder alles, wenn die Quelle eine Festplatte ist) */
     sdk();                                        /* Festplattenordner, 2,88-MB-Abzug (CD): SDK und SDK32 liegen schon da */
     while (!ini() && nochmal("RD2.INI")) ;

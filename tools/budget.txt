@@ -7,7 +7,7 @@
 @RESIDENT_SCHNELL  124928   # (26.12.2026: +2 KB, Klang endet mit seinem Programm und passt die Abtastrate dem Rechner an) Profil Schnell: Kern + RDGDI + RDUSER + RDSND + Lautsprecher + groesster 1-Bit-Treiber
 RD2.EXE          34816 48.25  S  (25.12.2026: FileBeside, FileReplace) (25.12.2026: +1 KB, Ruecksprungstapel 20 statt 12, sicheres FileSaveSafe, Meldungen bei Modul- und INI-Fehlern) (24.12.2026: +0,1 KB, alter Merker von RDFORMAT und /SETUP nach Neustart) (24.12.2026: +0,3 KB, RD2.INI im Speicher statt auf den Installationsdisketten) (24.12.2026: RD2-Ordner gegliedert, HomePath und Suche in den Unterordnern, +1 KB) (23.12.2026: Speicher +128 Bytes, Module mit Leseprüfung laden: FreeDOS meldet bei 4B03h keinen Lesefehler) (22.12.2026: KernHome, bei der Installation keine Frage nach der Treiberdiskette) (21.12.2026: Treiber aus \TREIBER bzw. von der Treiberdiskette, docs/HARDWARE.md; +1 KB Systemdiskette) (17.12.2026: 16 statt 12 Module zugleich, dazu FileType und FileIcon) Kern: Speicher, Tasks, Nachrichten, Dateien, Profile, Module (20.10.: 16 -> 24 KB, 21.10.: 26 KB fuer XMS); Speicher 40 -> 44 KB (21.10., API-Tabelle 4 KB, Tasks 4 KB); 23.10.: Datei 28 KB (Nachrichten, ExitRD, InstRes; Befehlszeile aus der Tasktabelle in Taskblock); 26.10.: 44,25 KB fuer den Klang-Takt im INT 8 und RunDos-Pause (RDSND); 19.11.2026: Datei 30 KB (Platzplan K4, RDSYS weg von Diskette 1); 24.11.2026: Datei 30,5 KB, Speicher 44,94 KB (Audit: INT-15h-Tastentabelle, Taskende-Haken, sicheres Schreiben); 29.11.2026 +256: DOS-Platz fuer Seitentabellen des DPMI-Hosts nach XMS-Groesse; 09.12.2026 +128: USB-Speicher beim Beenden trennen
 RD2SETUP.EXE    38912    0   S  (24.12.2026: Unterordner, +1 KB) Einrichtung und Installation (eigenes DOS-Programm, Erkennung nur hier; +1 KB Sound Blaster 26.10.); +1 KB Mehrdisketten-Installation 27.10.; +1 KB Mausauswahl (12 Arten), Klang keine, Texte 29.10.; +1 KB I startet die grafische Installation, T Text-Notweg 29.10.; 19.11.2026: 36 KB fuer die 3D-Kartenerkennung per PCI (PLAN_32BIT); 25.11.2026: +1 KB Kernwahl FAT16/FAT32 (PLAN_FS 5)
-INSTALL.EXE     19968    0   S  (25.12.2026: +1,5 KB, daneben schreiben, bei Fehlern nachfragen, CONFIG.SYS nur bei vollstaendiger Installation, RD2.INI ergaenzen) (24.12.2026: Unterordner, +1 KB) (21.12.2026: nur gebrauchte Treiber von der Treiberdiskette, +1 KB) Grafische Installation auf Festplatte (Variante B, 29.10.): Disketten 1-3 mit Fortschrittsbalken, CONFIG.SYS, RDSYS per RunDos; +1 KB Formatieren, Schlussmeldung nach RDSYS ohne XMS 31.10.; +1 KB FAT16/FAT32-Wahl, Fortsetzen nach Typwechsel, Kernwahl K16 25.11.2026 (PLAN_FS 5)
+INSTALL.EXE     20480    0   S  (28.12.2026: +0,5 KB bis zur Clustergrenze, holt den Netztreiber aus [Netz] Adapter mit) (25.12.2026: +1,5 KB, daneben schreiben, bei Fehlern nachfragen, CONFIG.SYS nur bei vollstaendiger Installation, RD2.INI ergaenzen) (24.12.2026: Unterordner, +1 KB) (21.12.2026: nur gebrauchte Treiber von der Treiberdiskette, +1 KB) Grafische Installation auf Festplatte (Variante B, 29.10.): Disketten 1-3 mit Fortschrittsbalken, CONFIG.SYS, RDSYS per RunDos; +1 KB Formatieren, Schlussmeldung nach RDSYS ohne XMS 31.10.; +1 KB FAT16/FAT32-Wahl, Fortsetzen nach Typwechsel, Kernwahl K16 25.11.2026 (PLAN_FS 5)
 RDSYS.EXE       24576    0   N  FreeDOS SYS 3.6 (GPL v2), unveraendert; RD2SETUP: Festplatte startfaehig (24.10.); 19.11.2026: auf Diskette 3 (Platzplan D1), INSTALL/RD2SETUP starten es aus dem Zielordner
 RDSWAP.BIN       2048    0   S  RunDos: Auslager-Rest (nicht im Kern); waehrend des Programms im UMB oder hinter dem PSP (10.11.: ohne leeren Datenbereich)
 RDKEYB.COM       2048    0   S  Tastaturtreiber DE/US + Belegungsdateien *.KBD (31.10.; Assembler, resident ca. 0,8 KB), INSTALL= in CONFIG.SYS (27.10.)
@@ -36,9 +36,9 @@ CGA.DRV          5120    5   S
 HGC.DRV          6144    6   S
 VGA16.DRV         8192    9.5   P  (18.12.: Datei bis Clustergrenze 8 KB, 9,5 KB Speicher Spielraum fuer schnelleres Zeichnen) (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) VGA 640x480 16 Farben, Modus 12h (Punkt 9, 27.10.)
 EGA.DRV           8192    9.5   P  (18.12.: Datei bis Clustergrenze 8 KB, 9,5 KB Speicher Spielraum fuer schnelleres Zeichnen) (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) EGA 640x350 16 Farben, Modus 10h (Punkt 9, 27.10.)
-EGA320.DRV        8192    8.5   H  (18.12.: Datei bis Clustergrenze 8 KB, Kopieren in Farbe) (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) 320x200 16 Farben, Modus 0Dh, nur von Hand (30.10.)
+EGA320.DRV       8192    8.75   H  (28.12.2026: Schreibmodus 3 gibt es auf der EGA nicht) (18.12.: Datei bis Clustergrenze 8 KB, Kopieren in Farbe) (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) 320x200 16 Farben, Modus 0Dh, nur von Hand (30.10.)
 EGAM.DRV         6144    6   H  EGA 640x350 1 Bit, Modus 10h (30.10.)
-EGA4.DRV         7680    8.5   H  (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) EGA 640x350 4 Farben, 2 Ebenen (30.10.)
+EGA4.DRV         8192    8.5   H  (28.12.2026: Schreibmodus 3 gibt es auf der EGA nicht, bis zur Clustergrenze) (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) EGA 640x350 4 Farben, 2 Ebenen (30.10.)
 VGA4.DRV         7680    8.5   H  (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) VGA 640x480 4 Farben, 2 Ebenen (30.10.)
 EGA200.DRV       8192    9   H  (18.12.: Datei bis Clustergrenze 8 KB, 9 KB Speicher, Kopieren in Farbe) (30.10.: 7,5 KB, ohne Tabellen, mit roh und Symbolen) EGA 640x200 16 Farben, Modus 0Eh (30.10.)
 SVGA16.DRV      7168    8.5   H  (18.12.: Datei bis Clustergrenze 7 KB, 8,5 KB Speicher, Kopieren in Farbe) (30.10.: 8 KB) VESA 800x600 16 Farben, Modus 102h (30.10.)
@@ -67,9 +67,10 @@ NOTIZ.EXE       10240   10   P  Zubehoer
 RECHNER.EXE      8192   10   P  Zubehoer, kleiner Rechner (4 KB Stapel wie UHR, Rechenkern Dezimalziffern)
 SCHONER.EXE      3072    8   P  Bildschirmschoner (Sterne, Uhr, Schwarz; RD2.INI [Schoner] Zeit= Sekunden, Art=; Einstellungen seit 29.10. in OPTIONEN)
 DPRUEF.EXE      12288 16   P  Datentraeger pruefen (wie CHKDSK, FAT12/16/32, INT 25h/26h ueber RDDISK.MOD); 12.11.2026: eigenes Symbol; 26.12.2026: FAT32, Merkliste fuer Kreise und bis 64 Ordnerebenen, offene Dateien; 27.12.2026: doppelte Eintraege, Vermerk sauber
-DKOPIE.EXE       6144    8   P  Diskette kopieren (wie DISKCOPY, RDDISK.MOD/INT 13h), Zylinderpuffer beim Lauf; 26.12.2026: prueft jede eingelegte Diskette, Startsektor zuletzt
+DKOPIE.EXE       7168    9   P  Diskette kopieren (wie DISKCOPY, RDDISK.MOD/INT 13h), Zylinderpuffer beim Lauf; 28.12.2026: +1 KB, mit XMS in einem Durchgang; 26.12.2026: prueft jede eingelegte Diskette, Startsektor zuletzt
 JOYSTICK.EXE    14336   16   N  Joystick anzeigen, kalibrieren, Protokoll (Optionen > Maus, 16.12.2026)
 RDUSB.EXE        5120    8   Z  USB-Sticks suchen/auswerfen (RD-Menue, Laufwerksmenue), INT 2Fh AH=D5h zu RDUSB.SYS (09.12.2026)
+NETPRUEF.EXE    12288   16   Z  Netzkarte pruefen: Karte, Verbindung, ARP, Ping, Fehlerregister unmittelbar am Netztreiber (28.12.2026; Programm- und Netzdiskette sind voll)
 RDUSB.SYS       27648    0   Z  (16.12.2026: 26,5 KB fuer 2 KB Treiberstapel und Kartenwechsel, 27 KB fuer Zeiteichung und Anhalten am xHCI) USB-Treiber ab 386 (CONFIG.SYS DEVICE=): UHCI, OHCI, EHCI, xHCI, USB-2-Hubs, Mass Storage; resident 23 KB (OHCI) bis 40 KB (xHCI ohne XMS), mit Controller-Strukturen und 4-KB-Puffer (09.12.2026; 22 KB: A20, PCI-Pruefung, Wiedererkennung, /L:; 10.12.2026: 25 KB Datei, weil BSS jetzt vor dem Code der Controller-Typen liegt, resident deutlich weniger)
 RDSETUP.EXE      8192   12   P  (25.12.2026: auf Diskette 2, dort ist Platz) Pakete mit SETUP.INF installieren/entfernen, 32-Bit-Teile nur ab 386 (PLAN_32BIT Schritt 1, 20.11.2026; Diskette 3, Diskette 2 ist voll)
 RD2AVERW.EXE    26624   32   N  (25.12.2026: +1 KB, Geraetenamen im Paket, Lesefehler beim Kopieren) Softwareverwaltung: RDP-Pakete (ZIP mit INSTALL.INI) installieren, deinstallieren, verschieben; RD2AVERW.INI, APPS2SYM.DAT (08.12.2026; Puffer 32+2+13 KB nur beim Installieren); 09.12.2026: 25 KB fuer Platzbedarf und Voraussetzungen
@@ -106,6 +107,8 @@ TESTMOD2.MOD     2048    0   T
 RDTCP.MOD       20480   28   N  (26.12.2026: +3 KB, Fenstertest, Mietzeit, Pruefung der DNS-Antworten) (17.12.2026: 25 KB, Empfangsring 9 KB statt 6 KB, fasst ein volles 8-KB-Fenster) TCP/IP, DHCP, DNS (Punkt 8; RDKX laedt es beim ersten NetStart; 18 -> 22 KB: Empfangsring 4 x 1518 Bytes fuer den Paketreiber)
 RDNET.EXE       24576   20   N  Netzwerk-Einstellungen: Karte, Adresse, Zeit, Dienste, Netztest (Punkt 8)
 COMMAND.COM     99328    0   N  FreeCOM 0.85a deutsch (GPL v2), unveraendert; INSTALL kopiert es nach C:\RD2, RD2.EXE startet es beim Beenden (31.10.: fehlte auf frisch eingerichteten Platten)
+RDFERN.EXE       20480   36   Z  Fernsteuerung ueber TCP (docs/FERN.md, 28.12.2026): Voreinstellung aus; Netzdiskette voll, deshalb RD2 32 (laeuft auch auf dem 8088, dann von Hand kopieren)
+RDEIN.MOD         3072    3   Z  InputSend und SysReset (API 2.8), verwerfbar: nur im Speicher, solange ein Programm Eingaben einspeist (28.12.2026)
 CWSDPMI.EXE     21504    0   Z  (17.12.2026: auf Diskette 5 zu RD2/32, es laeuft erst ab 386; Platz fuer RDZIEH.MOD)  CWSDPMI r7 (GPL, unveraendert), DPMI-Host fuer DJGPP-Programme; INSTALL/RD2SETUP nur ab 386 (20.11.2026)
 RDDATEI.EXE     32768   34   N  Dateimanager mit Ordnerbaum und Liste, Laufwerke und FTP (Branch Dateimanager, Stufe 1, 16.12.2026); ersetzt seit 17.12.2026 (Stufe 4) RDFTP.EXE (19 KB)
 DATFTP.MOD      13312   15   N  FTP-Teil des Dateimanagers, nur waehrend einer Verbindung geladen (16.12.2026); 17.12.2026: +5 KB Laden, Senden, Loeschen mit Ordnern.
@@ -128,12 +131,14 @@ RDVOLL.MOD       7168   12   P  Vollbild 2D (ScreenOpen, ScreenSprite, ScreenFli
 RDHW.MOD         7168   10   P  Hardwareverwaltung: TREIBER.LST lesen, Bedingungen, pruefe(), Installieren/Entfernen (H4, 21.12.2026)
 RDTREIB.MOD      6144    8   P  Dienste fuer Treiber: DMA-Puffer, Interrupts, ISA-DMA, Wartezeit, PCI; nur geladen, wenn ein neuer Treiber laeuft (24.12.2026)
 NE2000.DRV       4096    5   H  Netzkarten NE2000 (ISA) und PCI-Nachbauten, erster Treiber der neuen Schnittstelle (24.12.2026)
+EL90X.DRV        7168    9   H  Netzkarte 3Com 3C905B-TX (PCI), auch 905C: Busmaster, Abfrage (28.12.2026)
 KNETZ.DRV        2048    5   L  Netz fuer RDTCP ueber einen Treiber des DOS-freien Kerns (docs/KERN32.md)
 RDKERN.SYS     163840    0   L  (28.12.2026: 160 KB, geladen vom Lader RDLADER.SYS; ueber 128 KB startet er nur noch mit ihm. Speicherbedarf: test/lader.sh 4mb) DOS-freier 32-Bit-Kern (ab 386, 3 MB), docs/KERN32.md
 RDLADER.SYS      8192    0   L  Lader des 32-Bit-Kerns, liegt als KERNEL.SYS auf dem Startlaufwerk, hoechstens 24 KB (28.12.2026, docs/KERN32.md)
 KERNNEU.EXE     20480    0   L  neuen 32-Bit-Kern aufspielen, der vorige bleibt startbar (28.12.2026, docs/KERN32.md)
 ATA.K32          8192    0   L  Kerntreiber: Festplatten an IDE (docs/KERN32.md)
 NE2000.K32       8192    0   L  Kerntreiber: Netzkarten NE2000 (docs/KERN32.md)
+EL90X.K32       12288    0   L  Kerntreiber: Netzkarte 3Com 3C905B-TX, mit Interrupt (docs/KERN32.md, 28.12.2026)
 USB.K32         28672    0   L  Kerntreiber: USB-Speicher an UHCI, OHCI, EHCI, xHCI (docs/KERN32.md)
 TREIBTST.DRV     4096    0   T  Test: Treiberdienste, geladen von TREIBTES.EXE (test/treibdienst.sh)
 TREIBTES.EXE     8192    0   T  Test: Treiberdienste
@@ -163,6 +168,7 @@ RESTEST.EXE      8192    0   T  Test Ressourcen, Texte, Uhrzeit
 WINTEST.EXE      8192    0   T  Test: Fenster
 MENUTEST.EXE     8192    0   T  Test: Menues, Rollbalken
 KOPTEST.EXE      8192    0   T  Test FileJob (RDKOPIE.MOD), test/kopie.sh
+OBENCH.EXE       6144    0   T  Tempo mit laufendem Schreibtisch (28.12.2026), test/obench.sh
 FENBENCH.EXE     6144    0   T  Tempo der Oberflaeche (17.12.2026), test/fenbench.sh
 LISTTEST.EXE    10240    0   T  Beispiel und Test: TABELLE, BAUM, LEISTE (RDLISTE.MOD), test/listen.sh
 ZEIGTEST.EXE     8192    0   T  Test: Mauszeiger-Formen
@@ -208,7 +214,7 @@ RDFB.MOD       11264   23.5 H  Treiberfassung 2: Software-Weg fuer Kartentreiber
 BOCHS.DRV       2048    2.5 H  Kartentreiber Bochs-VBE (QEMU -vga std), Fassung 2 (T3, 21.12.2026)
 S3.DRV          6144    6   H  Kartentreiber S3 805 bis Trio (2D-Einheit, Zeiger in Hardware), Fassung 2 (T6, 22.12.2026)
 S3V.DRV         6144    6   H  Kartentreiber S3 ViRGE und Trio3D (T7, 22.12.2026)
-VOLL2D.EXE       6144    0   P  Vorfuehrung und Pruefprogramm Vollbild 2D (test/voll2d.sh), auf der Diskette zum Ausprobieren echter Karten
+VOLL2D.EXE       6144    0   Z  (28.12.2026: von der Programmdiskette auf RD2 32, dort war kein Platz mehr) Vorfuehrung und Pruefprogramm Vollbild 2D (test/voll2d.sh), auf der Diskette zum Ausprobieren echter Karten
 VOLL2D32.EXE    24576    0   T  dasselbe als RD2/32-Programm
 ZEILEN32.EXE    24576    0   T  Pruefprogramm ScreenUpdateZeilen (test/zeilen32.sh)
 VESA32.EXE      20480    0   Z  Pruefprogramm VESA-Modi RD2/32 (test/rd32.sh)

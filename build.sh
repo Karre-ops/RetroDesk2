@@ -11,13 +11,14 @@ W="wasm -q -0"
 $W -fo=obj/rd2start.obj sdk/RD2START.ASM
 $W -fo=obj/rd2mod.obj   sdk/RD2MOD.ASM
 rm -f obj/lib_*.obj $O/RD2.LIB
-for a in sdk/lib/F*.ASM; do b=$(basename $a .ASM); case $b in F12F|F13[0-8]) continue;; esac; $W -fo=obj/lib_$b.obj $a; done   # F12F/F130/F131 (JoyRead/JoyCalibrate/JoyReadEx): Joystick in C (JOY.C), F132 bis F138 (Cd*): CD.C
+for a in sdk/lib/F*.ASM; do b=$(basename $a .ASM); case $b in F12F|F13[0-8]|F15[568]) continue;; esac; $W -fo=obj/lib_$b.obj $a; done   # F12F/F130/F131 (JoyRead/JoyCalibrate/JoyReadEx): Joystick in C (JOY.C), F132 bis F138 (Cd*): CD.C
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_WAV.obj sdk/WAV.C   # Hilfen in C (laufen im Programm)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_JOY.obj sdk/JOY.C   # Joystick (Gameport 201h, PIT)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VOLL.obj sdk/VOLL.C   # Vollbild: Modus, Palette (API 2.3)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VESA16.obj sdk/VESA16.C   # VESA fuer 16 Bit: ScreenModeVesa, ScreenPut (24.11.2026)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VOLL2D.obj sdk/VOLL2D.C   # ScreenOpen, ScreenClose (22.12.2026)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_CD.obj sdk/CD.C   # CD-Musik, Auswerfen (22.12.2026)
+wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_EIN.obj sdk/EINGABE.C   # InputSend, SysReset, DiskAsk (28.12.2026)
 python3 tools/objkurz.py obj/lib_*.obj obj/rd2start.obj
 wlib -q -n -p=16 $O/RD2.LIB obj/lib_*.obj   # Seitengroesse 16 statt 512: Bibliothek ca. 4x kleiner (SDK-Diskette, 20.11.2026)
 $W -fo=obj/notsup.obj   src/kern/NOTSUP.ASM
@@ -63,6 +64,7 @@ modul apps/test/TESTMOD.C TESTMOD2.MOD "Testmodul2" 0x0080
 modul src/gdi/RDGDI.C RDGDI.MOD "RDGDI" 0 M -i=gdi
 modul src/kern/RDKX.C RDKX.MOD "Kern Zusatz" 0x0080 M
 modul src/kern/RDINFO.C RDINFO.MOD "SysInfo" 0x0080 M   # SysInfo, BedarfCheck (verwerfbar, 20.11.2026)
+modul src/kern/RDEIN.C RDEIN.MOD "Eingabe" 0x0080 M   # InputSend, SysReset (28.12.2026)
 modul src/kern/RDAUSL.C RDAUSL.MOD "Auslagern" 0 M "-r -oa -ol"
 modul src/user/RDUSER.C RDUSER.MOD "RDUSER" 0 M "-i=gdi -ml -r -oa -ol"
 modul src/gdi/RDGDIX.C RDGDIX.MOD "RDGDI Zusatz" 0x0080 M -i=gdi
@@ -118,6 +120,7 @@ modul src/drv/PCL.C PCL.DRV "HP PCL" 0 D   # LaserJet, DeskJet (PLAN_API 7)
 $W -fo=obj/pkt.obj src/net/PKT.ASM
 modul src/hw/RDTREIB.C RDTREIB.MOD "Treiberdienste" 0 M   # DMA, Interrupts, Zeit, PCI fuer Treiber der neuen Schnittstelle (24.12.2026)
 modul src/drv/NE2000.C NE2000.DRV "NE2000" 0 D
+modul src/drv/EL90X.C EL90X.DRV "3C905B" 0 D   # 3Com 3C905B-TX (28.12.2026)
 modul src/drv/KNETZ.C KNETZ.DRV "KNETZ" 0 D   # Netz ueber einen Treiber des DOS-freien Kerns (docs/KERN32.md)
 modul apps/test/TREIBTST.C TREIBTST.DRV "Testtreiber" 0 D
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/RDTCP.MOD.obj src/net/RDTCP.C
@@ -133,9 +136,12 @@ app apps/laut/LAUT.C LAUT.EXE "Lautstaerke"   # Regler in der Menueleiste (09.12
 app apps/uhr/UHR.C UHR.EXE "Uhr"   # voller Stapel: GetDC laedt Treiber und Module auf dem Stapel des Programms
 app apps/notiz/NOTIZ.C NOTIZ.EXE "Notizblock"
 app apps/net/RDNET.C RDNET.EXE "Netzwerk"
+app apps/net/NETPRUEF.C NETPRUEF.EXE "Netzkarte pruefen"   # Diagnose unmittelbar am Netztreiber (28.12.2026)
 APPFLAGS="-i=apps/datei" app apps/datei/RDDATEI.C RDDATEI.EXE "Dateimanager"   # Baum + Liste, Laufwerke und FTP
 modul apps/datei/DATFTP.C DATFTP.MOD "Dateimanager FTP" 0 M "-i=apps/datei -ml -r"
 app apps/net/RDIRC.C RDIRC.EXE "IRC"
+for z in INFLATE DEFLATE CRC; do wcc -0 -mm -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/zk_$z.obj apps/zip/$z.C || exit 1; done   # ZIP-Kern (auch test/zip_kern.c)
+APPOBJ=",obj/zk_CRC.obj" app apps/net/RDFERN.C RDFERN.EXE "Fernsteuerung"   # docs/FERN.md (28.12.2026)
 app apps/dos/RDSHELL.C RDSHELL.EXE "DOS-Fenster"
 app apps/rechner/RECHNER.C RECHNER.EXE "Rechner"
 app apps/optionen/OPTIONEN.C OPTIONEN.EXE "Optionen"
@@ -152,7 +158,6 @@ app apps/joystick/JOYSTICK.C JOYSTICK.EXE "Joystick"   # Anzeige, Kalibrierung, 
 app apps/hwverw/HWVERW.C HWVERW.EXE "Hardware"   # Hardwareverwaltung (Optionen > System > Hardware erkennen, H4, 21.12.2026)
 app apps/schoner/SCHONER.C SCHONER.EXE "Bildschirmschoner"
 app apps/edit/RDEDIT.C RDEDIT.EXE "Editor"
-for z in INFLATE DEFLATE CRC; do wcc -0 -mm -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/zk_$z.obj apps/zip/$z.C || exit 1; done   # ZIP-Kern (auch test/zip_kern.c)
 app apps/zip/RDZIP.C RDZIP.EXE "ZIP"
 APPFLAGS="-i=apps/zip" APPOBJ=",obj/zk_INFLATE.obj,obj/zk_CRC.obj" app apps/averw/RD2AVERW.C RD2AVERW.EXE "Softwareverwaltung"   # RDP-Pakete (08.12.2026), Entpacken mit dem ZIP-Kern
 rm -rf obj/gruss && cp -r apps/averw/beispiel obj/gruss && cp $O/HALLO.EXE obj/gruss/GRUSS.EXE && python3 tools/mkrdp.py $O/GRUSS.RDP obj/gruss >/dev/null || exit 1   # Beispielpaket (HALLO als GRUSS)
@@ -175,6 +180,7 @@ python3 tools/rdrc.py src/disk/RDFDISK.RC obj/RDFDISK.res >/dev/null || exit 1; 
 # Leistungsvergleich RD1 gegen RD2 (test/bench.sh): BENCH2 ueber die RD2-API, BENCH1 mit dem RD1-Renderer aus main
 app test/bench/BENCH2.C BENCH2.EXE "Bench2"
 app test/bench/FENBENCH.C FENBENCH.EXE "Fensterbench"   # Tempo der Oberflaeche, test/fenbench.sh
+app test/bench/OBENCH.C OBENCH.EXE "Oberflaechenbench"   # Tempo mit laufendem Schreibtisch, test/obench.sh
 ( T=obj/bench1; mkdir -p $T; rm -f $T/*; cp test/bench/BENCH1.C $T/bench1.c; cp docs/rd1ref/gfx.c docs/rd1ref/mouse.c docs/rd1ref/gfx.h docs/rd1ref/mouse.h $T/
   cd $T && wcl -0 -ms -os -s -fpi -bt=dos -zq -fe=BENCH1.EXE bench1.c gfx.c mouse.c >/dev/null ) || echo "FEHLER BENCH1"
 APPFLAGS=-fpi87 app apps/test/WURM.C WURM.EXE "Wurm"

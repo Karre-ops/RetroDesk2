@@ -800,6 +800,7 @@ int fat_name(int d, const u8 *n, int art)
     if (!da) e = anlegen(d, 0, n, 8, 0, &t); else if ((e = eintrag(d, t.lba, t.off, &p)) == 0) { if (n) { kcpy(p, n, 11); if (p[0] == 0xE5) p[0] = 5; W(p + 22) = jzeit; W(p + 24) = jdatum; } else p[0] = 0xE5; }
     return e ? e : fertig(d, 1);
 }
+#define GROSS 64                                  /* Sektoren je Zugriff am Zwischenspeicher vorbei (32 KB); mehr sperrte zu lange */
 static int zucl(SFT *s, u32 k, int neu)           /* Cluster Nummer k der Datei nach s->cl */
 {
     u32 n; int e = 0; DRV *v = &drv[s->drv]; int i;
@@ -809,11 +810,14 @@ static int zucl(SFT *s, u32 k, int neu)           /* Cluster Nummer k der Datei 
         s->start = n; s->lose = 1; s->cl = 0; for (i = 0; i < MAXSFT; i++) if (sft[i].ref && !sft[i].art && sft[i].drv == s->drv && sft[i].lba == s->lba && sft[i].off == s->off) sft[i].start = n;
     }
     if (s->start < 2 || s->start >= v->ncl + 2) return 31;   /* beschaedigter Eintrag */
-    if (!s->cl || k < s->cli) { s->cl = s->start; s->cli = 0; }
+    if (!s->cl) { s->cl = s->start; s->cli = 0; s->ak = 0; s->as = 16; }
+    n = k / s->as; if (n > s->ak) n = s->ak;      /* naechster Stuetzpunkt davor: rueckwaerts und weit nach vorn nicht die ganze Kette laufen */
+    if (k < s->cli || n * s->as > s->cli) { s->cl = n ? s->an[n - 1] : s->start; s->cli = n * s->as; }
     while (s->cli < k) {
         n = fatget(s->drv, s->cl, &e); if (e) return e;
         if (n < 2 || n >= v->ncl + 2) { if (!neu) return 38; if (n < 2) return 31; if (!(n = neucl(s->drv, s->cl, &e)) || (e = haenge(s->drv, s->cl, n, s->lose, 0)) != 0) return e; }
         s->cl = n; s->cli++;
+        if (s->cli == (s->ak + 1) * s->as) { if (s->ak == 16) { for (i = 0; i < 8; i++) s->an[i] = s->an[i * 2 + 1]; s->ak = 8; s->as *= 2; } if (s->cli == (s->ak + 1) * s->as) s->an[s->ak++] = n; }
     }
     return 0;
 }
@@ -829,8 +833,8 @@ int fat_read(SFT *s, u8 *b, u32 n, u32 *got)
         o = s->pos % bpc;
         if (!(o & 511) && n >= 4096) {            /* grosse Stuecke ohne Umweg, auch ueber zusammenhaengende Cluster */
             u32 sek = clsek(v, s->cl) + (o >> 9), c = s->cl, m;
-            for (k = v->spc - (o >> 9); k < 16 && k < n >> 9; k += v->spc) { m = fatget(s->drv, c, &e); if (e) return e; if (m != c + 1) break; c = m; }
-            if (k > 16) k = 16; if (k > n >> 9) k = n >> 9;
+            for (k = v->spc - (o >> 9); k < GROSS && k < n >> 9; k += v->spc) { m = fatget(s->drv, c, &e); if (e) return e; if (m != c + 1) break; c = m; }
+            if (k > GROSS) k = GROSS; if (k > n >> 9) k = n >> 9;
             if ((e = bios_rw(v->bios, v->lba0 + sek, k, b, 0)) != 0) return fehl(e);
             k <<= 9; b += k; n -= k; s->pos += k; *got += k; continue;
         }
@@ -883,7 +887,9 @@ static int schreib(SFT *s, const u8 *b, u32 n, u32 *got)
         if ((e = zucl(s, s->pos / bpc, 1)) != 0) return e == 39 ? 0 : e;   /* voll: kuerzer geschrieben, kein Fehler */
         o = s->pos % bpc; sek = clsek(v, s->cl) + (o >> 9);
         if (!(o & 511) && n >= 512) {             /* ganze Sektoren am Stueck */
-            k = (bpc - o) >> 9; if (k > n >> 9) k = n >> 9; if (k > 16) k = 16;
+            u32 m = n >> 9, c; if (m > GROSS) m = GROSS;
+            for (k = (bpc - o) >> 9; k < m; k += v->spc) { c = s->cl; if (zucl(s, s->cli + 1, 1) || s->cl != c + 1) break; }   /* auch ueber zusammenhaengende Cluster. Ein Fehler (auch: voll) kommt im naechsten Durchgang an seiner Stelle wieder */
+            if (k > m) k = m;
             if ((e = daten(s, sek, k, b)) != 0) return e;
             for (i = 0; i < k; i++) { SEKT *x = finde(v->bios, v->lba0 + sek + i); if (x) kcpy(dat(x), b + (i << 9), 512); }
             k <<= 9;

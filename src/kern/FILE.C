@@ -26,6 +26,7 @@ static int ask_insert(WORD drive, LPCSTR label)  /* drive 0 = A: */
 {
     static char lw[3];
     int g; WORD t = 0;
+    if (k_ende.zahl[k_cur] & RDENDE_STILL) return 0;   /* DiskAsk(FALSE): dieses Programm will den Fehler, keine Frage */
     lw[0] = (char)('A' + drive); lw[1] = ':'; lw[2] = 0;
     mn = 0;
     if (drive == FR_INI) { put(label); put(" nicht gespeichert (Schreibschutz, voll?)"); }
@@ -166,7 +167,8 @@ WORD RDK FileClose(short f)
     if (f >= 0 && f < 64) fown[f] = 0;
     return dos21() ? 0 : k_lasterr;
 }
-WORD RDK FileDelete(LPCSTR name)  { PFL0(); prep(name); kr.ax = 0x4100; SETNAME(name); return dos21() ? 0 : k_lasterr; }
+static WORD mitname(LPCSTR n, WORD ax) { prep(n); kr.ax = ax; SETNAME(n); return dos21() ? 0 : k_lasterr; }
+WORD RDK FileDelete(LPCSTR name)  { PFL0(); return mitname(name, 0x4100); }
 WORD RDK FileRename(LPCSTR a, LPCSTR b)
 {
     PFL0(); prep(a); kr.ax = 0x5600; SETNAME(a); kr.di = FP_OFF(b); kr.es = FP_SEG(b);
@@ -186,13 +188,12 @@ WORD RDK FileAttr(LPCSTR name, WORD neu, WORD setzen)
     prep(name); kr.ax = setzen ? 0x4301 : 0x4300; kr.cx = neu; SETNAME(name);
     return dos21() ? kr.cx : 0xFFFF;
 }
-WORD RDK DirMake(LPCSTR n)   { prep(n); kr.ax = 0x3900; SETNAME(n); return dos21() ? 0 : k_lasterr; }
-WORD RDK DirRemove(LPCSTR n) { prep(n); kr.ax = 0x3A00; SETNAME(n); return dos21() ? 0 : k_lasterr; }
+WORD RDK DirMake(LPCSTR n)   { return mitname(n, 0x3900); }
+WORD RDK DirRemove(LPCSTR n) { return mitname(n, 0x3A00); }
 WORD RDK DirChange(LPCSTR n)
 {
-    prep(n);
     if (n[0] && n[1] == ':') { kr.ax = 0x0E00; kr.dx = (WORD)((n[0] | 0x20) - 'a'); rd_int(0x21, &kr); }
-    kr.ax = 0x3B00; SETNAME(n); return dos21() ? 0 : k_lasterr;
+    return mitname(n, 0x3B00);
 }
 WORD RDK DirGet(WORD drive, LPSTR buf)
 {

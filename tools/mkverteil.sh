@@ -15,7 +15,7 @@ V=out/verteilung; T=obj/vt
 python3 -c "import shutil,os; [shutil.rmtree(p, True) for p in ('$V', '$T')]; [os.makedirs(p) for p in ('$T', '$V/1_XT_360KB', '$V/2_386_144MB', '$V/3_FESTPLATTE', '$V/4_CD_USB', '$V/5_XT_720KB')]"
 for i in 1 2 3 4 5 6; do mkdir $T/d$i; mcopy -s -n -i out/set/RD2_$i.IMG "::/*" $T/d$i/; done
 nasm -f bin -o $T/mbr.bin tools/mbr.asm
-cfg() { printf 'INSTALL=%s:\\RD2\\RDKEYB.COM DE\r\nINSTALL=%s:\\RD2\\RDMAUS.COM\r\nINSTALL=%s:\\RD2\\CWSDPMI.EXE -p -s-\r\nSHELL=%s:\\RD2\\RD2.EXE /P %s:\\RD2\\SHELL.EXE\r\n' $1 $1 $1 $1 $1 > $T/CONFIG.$1; }
+cfg() { printf 'INSTALL=%s:\\RD2\\RDKEYB.COM DE\r\nINSTALL=%s:\\RD2\\RDMAUS.COM\r\nINSTALL=%s:\\RD2\\CWSDPMI.EXE -p -s-\r\nSHELL=%s:\\RD2\\RD2.EXE /P %s:\\RD2\\SHELL.EXE\r\n' $1 $1 $1 $1 $1 > $T/CONFIG.$1; [ -z "$TESTLOG" ] || printf 'SET RDLOG=COM1\r\n' >> $T/CONFIG.$1; }
 cfg A; cfg C
 K32=src/disk/fdkern/F32/KERNEL.SYS   # FreeDOS 2046 8086/FAT32: Startkern der 386-Medien (laeuft auch auf 8088/286), XT-Satz bleibt FAT16
 diskette() {   # $1 Abbild  $2 KB  $3 Name  $4 Boot (1 FAT32-Kern + RD2/K16, 2 FAT16-Kern wie der 360-KB-Satz, 0 nein)  danach Quellordner: RD2-Teile (dX/RD2) und Unterordner (dX/SDK ...)

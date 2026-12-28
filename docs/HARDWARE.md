@@ -27,7 +27,7 @@ Weitere Entscheidungen (Karsten, 21.12.2026, Antworten auf die offenen Punkte):
 | Druckermodell (Epson, ESC/P2, PCL) | am Port ist nur „da / nicht da“ zu sehen | nur von Hand |
 | ISA-Karten an ungewohnten Ports (Sound-Blaster-Nachbauten mit Steckbrücken) | ohne Kennregister nur Durchprobieren, das andere Karten stören kann | Probe nur nach Rückfrage |
 | SVGA-Chips vor VESA (ET4000, frühe Cirrus, Trident, Paradise) | chipeigene Registertricks, auf fremden Karten gefährlich | Probe nur nach Rückfrage |
-| Netzwerkkarte ohne geladenen Paketreiber | NE2000 an beliebigem Port nur riskant zu finden | Paketreiber nötig, sonst von Hand |
+| Netzwerkkarte ohne geladenen Paketreiber | NE2000 (ISA) an beliebigem Port nur riskant zu finden | Paketreiber nötig, sonst von Hand; PCI-Karten findet RD2 an ihrer Kennung |
 | Monitor | alte Monitore melden nichts (kein DDC) | Modus „Behalten?“ mit Zeitgrenze bleibt Pflicht |
 | Bus- und serielle Mäuse an ungewohnten IRQs, Gameport | nicht verlässlich | von Hand |
 
@@ -113,6 +113,13 @@ Die Disketten heißen nach ihrem Namen, nicht nach der Nummer; Setup und INSTALL
 Die Treiberdiskette ist eine 360-KB-Diskette (rund 90 KB Treiber), sodass auch ein XT sie lesen kann. Die Kartentreiber
 liegen ebenfalls darauf, obwohl sie erst ab 386 laufen (`HF_386`). Bis 22.12.2026 blieben die Nummern 5 und 6 so, damit sich die
 Texte „Diskette 5 (RD2 32)“ in Setup und INSTALL nicht ändern.
+
+### Neu installieren mit Kartentreiber
+
+RD2SETUP kennt die Kartentreiber nicht und schlägt bei jeder VGA-Karte VGA16 vor. Steht im Zielordner schon `Grafik=KARTE`, fragt
+INSTALL seit 28.12.2026, ob der Treiber bleiben soll. Bei Ja bleibt die Einstellung, und `RDFB.MOD` und der Kartentreiber kommen neu von
+der Treiberdiskette. Auch die übrigen gebrauchten Treiber einer früheren Installation werden erneuert, nicht mehr übersprungen.
+Das Setup im Textmodus fragt das nicht: Es ist der Rettungsweg und bleibt bei den Grundtreibern.
 
 ## Hardwareverwaltung (RD2-Programm)
 
@@ -352,11 +359,49 @@ die Makros in `src/drv/HWB.H`, das Muster ist `src/drv/NE2000.C`.
 - Der Treiber wird abgefragt und braucht keinen Interrupt. Vor einem DOS-Programm hält RD2 die Karte an und startet sie danach neu.
 - Zurück zum Paketreiber: den Treiber in der Hardwareverwaltung entfernen oder in den Netzwerkeinstellungen eine andere Karte wählen.
 - `NE2000.DRV`: NE2000 mit 16 KB (ISA) und PCI-Nachbauten wie RTL8029. NE1000 (8 Bit, 8 KB) geht nicht.
+- `EL90X.DRV` (28.12.2026): 3Com 3C905B-TX (PCI 10B7:9055), dazu 905C-TX (9200), 980-TX (9800) und SOHO100-TX (7646), die Linux, FreeBSD und
+  iPXE genauso bedienen. Alle vier gelten als **ungeprüft**, bis die 905B auf einem echten Rechner gelaufen ist. Nicht dabei: Karten mit T4 oder
+  Glasfaser, die Kombikarte 905B-COMBO, Notebook-Karten und die alte 905 ohne B.
+  - Die Karte liest und schreibt die Rahmen selbst im Speicher (Busmaster): 12 Empfangspuffer, zusammen etwa 20 KB unter 640 KB, bei Platzmangel 6 oder 3.
+    Interrupts braucht sie nicht, RDTCP fragt sie ab.
+  - Tempo und Duplex handelt der Baustein auf der Karte aus. Der Start wartet höchstens eine halbe Sekunde auf das Kabel. Ein späteres Umstecken
+    merkt der Treiber binnen einer halben Sekunde und stellt Voll- oder Halbduplex passend ein.
+  - Antwortet die Karte nicht mehr oder meldet sie einen Fehler auf dem PCI-Bus, richtet der Treiber sie neu ein. Hilft das achtmal nicht, gibt er
+    vorerst auf und versucht es beim Senden gelegentlich wieder.
+  - Neustart mit Strg+Alt+Entf: Dabei ruft niemand `done()`, und die Karte schriebe Rahmen in den Speicher des nächsten Systems. Solange ein
+    Treiber einer Karte über `pcischr` den Bus gibt, nimmt `RDTREIB.MOD` ihn ihr deshalb bei dieser Tastenfolge vorher weg. Die Reset-Taste setzt
+    auch den PCI-Bus zurück.
+  - Der Teil zum Chip steht in `src/drv/EL90X.H` und ist derselbe wie in `EL90X.K32` (`docs/KERN32.md`).
+- **Auskunft:** Ein Netztreiber kann statt `NETDRV` die längere Tabelle `NETDRVS` liefern (`sdk/RD2DRV.H`). Ihr `stand()` nennt Karte, Port, IRQ,
+  Verbindung, Zähler und Register, nach einem gescheiterten Start auch, woran es lag.
+
+### Netzkarte prüfen
+
+`C:\RD2\PROG\NETPRUEF.EXE` spricht ohne RDTCP mit dem Netztreiber und zeigt auf einem Schirm: Karte, Port, IRQ, Adresse, Verbindung, Tempo und
+Duplex, eigene IP, ARP und Ping zur Gegenstelle, Zähler und Fehlerregister. Ohne Eingabe nimmt es den Treiber aus `[Netz] Adapter`, sonst
+`EL90X.DRV`, und als Ziel das Gateway. Es liegt auf der Diskette „RD2 32“ und in den Festplattenpaketen.
+
+- Läuft das Netz schon, hält das Programm es an wie vor einem DOS-Programm und lässt es danach weiterlaufen.
+- Die eigene IP kommt vom laufenden Netz, sonst aus `[Netz] IP`, sonst fragt das Programm per DHCP nach einem Angebot und benutzt es nur für die Prüfung.
+- „kein Signal“: Kabel oder Gegenstelle. „Verbindung“ steht, aber `empfangen 0`: Rahmen kommen nicht im Speicher an. ARP antwortet, Ping nicht:
+  Die Gegenstelle beantwortet vielleicht keine Pings.
+- Der Kopf der Meldung sagt bei einem gescheiterten Start, wie weit der Treiber kam: keine Karte, keine Ports, antwortet nicht, Befehl hängt,
+  EEPROM, Adresse, Speicher.
+- Register bei `EL90X.DRV`, die leicht täuschen:
+  - `ASIC` (hexadezimal) nennt den Baustein: 0008 bis 000F = 40-0483, 0018 bis 001F = 40-0476, sonst 40-0502 (nach dem Handbuch von 3Com). Beim 40-0483
+    und 40-0476 setzt jedes Zurücksetzen des Senders auch den PHY zurück. „kein Signal“ für einige Sekunden nach dem Start ist dort möglich.
+  - `PHY Status`: Bit 2 (0004h) ist die Verbindung, Bit 5 (0020h) das beendete Aushandeln. In `Medium` ist Bit 11 (0800h) immer gesetzt und sagt nichts.
+  - `RxUeberlauf` zählt nur angebrochene Rahmen. Was die Karte bei vollem Puffer ganz verwirft, zählt sie nirgends: 0 beweist keinen verlustfreien Empfang.
+  - „Verbindung“ ohne Tempo: Die Gegenstelle handelt nicht aus. Der Treiber nimmt dann Halbduplex.
 
 Tests: `test/treiberliste.sh`, `test/geraete.sh`, `test/treibdienst.sh`, `test/netz.sh` (Paketreiber, ISA, PCI, falscher Port).
+`test/el90x.sh` fährt `EL90X.DRV` und `EL90X.K32` gegen ein Registermodell der Karte (`test/net/EL90MOD.H`), weil kein Emulator sie nachbildet. Das Modell
+ist nach dem Handbuch von 3Com gebaut, nicht nach dem Treiber. Es prüft auch, was die echte Karte nicht vertrüge, und muss absichtlich eingebaute Fehler
+bemerken. Was das Handbuch verschweigt, weiß es nicht: Es ersetzt den Versuch mit der Karte nicht.
 
 Zu klären:
-- Auf echter Hardware ist die Schnittstelle noch nicht gelaufen.
+- Auf echter Hardware läuft bisher nur `EL90X.DRV` (28.12.2026: Pentium, ASUS SP97-V, Award-BIOS 4.51PG, 3C905B). `NE2000.DRV` und `EL90X.K32` noch nicht.
+- Frühe 905B (Aufdruck 40-0483-001 und -002) melden nach dem Handbuch manchmal viele Prüfsummenfehler. Die Abhilfe von 3Com ist nicht öffentlich beschrieben.
 - Ein Bedienelement für riskante Prüfungen (`HA_RISKANT`) fehlt weiter.
 
 ## Reihenfolge

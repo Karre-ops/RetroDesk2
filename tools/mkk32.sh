@@ -24,7 +24,7 @@ wcc -0 -ms -os -s -zq -w4 -we -bt=dos -fo=$O/kernneu.obj src/k32/KERNNEU.C
 wlink option quiet system dos name out/KERNNEU.EXE file $O/kernneu.obj
 # Kerntreiber *.K32 (sdk/RD2K32.H)
 nasm -f obj -o $O/RDK0.obj src/k32/drv/RDK0.ASM
-for c in ATA NE2000 USB; do
+for c in ATA NE2000 EL90X USB; do
     wcc386 -q -3r -mf -s -zl -zls -zq -ox -wx -we -isdk -fo=$O/drv_$c.obj src/k32/drv/$c.C
     python3 tools/rdkmod.py out/$c.K32 $O/RDK0.obj,$O/drv_$c.obj
 done

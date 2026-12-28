@@ -1,6 +1,6 @@
 /* DKOPIE.EXE - Diskette kopieren (wie DISKCOPY): Quelle und Ziel A: oder B:, auch dasselbe Laufwerk (Wechsel
  * mit Rueckfrage). Format aus dem Bootsektor (BPB), Spuren ueber INT 13h (RDDISK.MOD, Positivliste), so viele
- * Zylinder je Durchgang wie Speicher frei ist. Die Zieldiskette muss im gleichen Format formatiert sein.
+ * Zylinder je Durchgang wie Speicher frei ist; mit einem Laufwerk und genug XMS alles in einem Durchgang. Die Zieldiskette muss im gleichen Format formatiert sein.
  * Befehlszeile "T": Testmodus (Quelle = Ziel = B:, test/dkopie.sh). */
 #include <dos.h>
 #include "RD2.H"
@@ -12,8 +12,9 @@
 #define ID_NB 34                                  /* B: nach A: */
 #define ID_BALKEN 41
 #define ID_TEXT 42
+#define RESERVE 40960u
 #define MAXB 40                                   /* Zylinderpuffer */
-static HINST hi; static RDD_INT_F dInt; static HMEM hb[MAXB]; static WORD nb, spt, kopf, zyl, zgr;
+static HINST hi; static RDD_INT_F dInt; static RDD_XMS_F dXms; static HMEM hb[MAXB]; static WORD nb, spt, kopf, zyl, zgr;
 static BYTE von, nach, test; static char FAR *bounce; static HMEM hbo;
 static char qbs[512], marke[16] = "RD2KOPIE";        /* Startsektor der Quelle; Merker im Startsektor des Ziels, solange die Kopie laeuft */
 
@@ -77,7 +78,7 @@ static BYTE pruefe(HWND d, BYTE ziel, BYTE neu)   /* liegt die richtige Diskette
 }
 static void kopieren(HWND d)
 {
-    char FAR *p; WORD c, c0, n, h, e = 0, i; BYTE erst = 1;
+    char FAR *p; WORD c, c0, n, h, e = 0, i; BYTE erst = 1, xm = 0; HMEM res;   /* xm: die ganze Diskette liegt in XMS, hb[0] ist der Zwischenschritt */
     for (i = 0; i < nb; i++) if (hb[i]) { MemFree(hb[i]); hb[i] = 0; } nb = 0;
     if (!wechsel(d, 3)) return;
     text(d, 5);
@@ -87,35 +88,44 @@ static void kopieren(HWND d)
     *(DWORD *)(marke + 8) = TickCount(); *(DWORD *)(marke + 12) = *(DWORD *)(qbs + 39);
     if (spt < 8 || spt > 36 || kopf < 1 || kopf > 2 || !n) { text(d, 6); DbgPrint("DKOPIE: kein gueltiges Format"); return; }
     zyl = (WORD)(n / (spt * kopf)); zgr = (WORD)(spt * kopf * 512);
+    res = MemAlloc(RESERVE, MEM_MOVABLE);         /* bleibt fuer Module frei, die waehrend der Kopie nachgeladen werden (RDDISK, RDGDIX, RDKX) */
     for (nb = 0; nb < MAXB && nb < zyl && (hb[nb] = MemAlloc(zgr, MEM_MOVABLE)) != 0; nb++) ;
+    if (res) MemFree(res);
     if (!nb) { text(d, 7); return; }
-    DbgHex("DKOPIE: Zylinder", zyl); DbgHex("DKOPIE: je Durchgang", nb);
+    if (von == nach && nb < zyl && dXms) xm = (BYTE)dXms(RDX_HOLEN, 0, 0, (WORD)(((DWORD)zyl * zgr + 1023) >> 10));
+    DbgHex("DKOPIE: Zylinder", zyl); DbgHex("DKOPIE: je Durchgang", xm ? zyl : nb);
     SendMessage(DlgItem(d, ID_BALKEN), C_SETRANGE, 0, zyl * 2);
-    for (c0 = 0; c0 < zyl && !e; c0 += nb) {
-        n = zyl - c0 < nb ? zyl - c0 : nb;
-        if (!erst && von == nach && (!wechsel(d, 3) || !pruefe(d, 0, 0))) return;
+    for (c0 = 0; c0 < zyl && !e; c0 += n) {
+        n = xm || zyl - c0 < nb ? zyl - c0 : nb;
+        if (!erst && von == nach && (!wechsel(d, 3) || !pruefe(d, 0, 0))) goto aus;
         erst = 0; CursorBusy(TRUE); text(d, 5);
         for (c = 0; c < n && !e; c++) {
-            if (!(p = (char FAR *)MemLock(hb[c]))) { e = 0xFE; break; }
+            if (!(p = (char FAR *)MemLock(hb[xm ? 0 : c]))) { e = 0xFE; break; }
             for (h = 0; h < kopf && !e; h++) e = spur(0, von, c0 + c, h, p + h * spt * 512);
-            MemUnlock(hb[c]); SendMessage(DlgItem(d, ID_BALKEN), C_SETPOS, 0, (c0 + c) * 2 + 1);
+            if (xm && !e && !dXms(RDX_HIN, (DWORD)c * zgr, p, zgr)) e = 0xFD;
+            MemUnlock(hb[xm ? 0 : c]); SendMessage(DlgItem(d, ID_BALKEN), C_SETPOS, 0, (c0 + c) * 2 + 1);
         }
         CursorBusy(FALSE);
+        if (xm && !e && (p = (char FAR *)MemLock(hb[0])) != 0) { if (!dXms(RDX_HER, 0, p, zgr)) e = 0xFD; MemUnlock(hb[0]); }   /* istquelle() vergleicht mit Zylinder 0 */
         if (e) { text(d, 6); break; }
-        if (von == nach && (!wechsel(d, 4) || !pruefe(d, 1, (BYTE)!c0))) return;
+        if (von == nach && (!wechsel(d, 4) || !pruefe(d, 1, (BYTE)!c0))) goto aus;
         CursorBusy(TRUE); text(d, 8);
         for (c = 0; c < n && !e; c++) {
-            if (!(p = (char FAR *)MemLock(hb[c]))) { e = 0xFE; break; }
+            if (!(p = (char FAR *)MemLock(hb[xm ? 0 : c]))) { e = 0xFE; break; }
+            if (xm && !dXms(RDX_HER, (DWORD)c * zgr, p, zgr)) { MemUnlock(hb[0]); e = 0xFD; break; }
             if (!(c0 + c)) for (i = 0; i < 512; i++) p[i] = i < sizeof marke ? marke[i] : 0;   /* der Startsektor kommt zuletzt: daran ist das halbfertige Ziel zu erkennen */
             for (h = 0; h < kopf && !e; h++) e = spur(1, nach, c0 + c, h, p + h * spt * 512);
-            MemUnlock(hb[c]); SendMessage(DlgItem(d, ID_BALKEN), C_SETPOS, 0, (c0 + c) * 2 + 2);
+            MemUnlock(hb[xm ? 0 : c]); SendMessage(DlgItem(d, ID_BALKEN), C_SETPOS, 0, (c0 + c) * 2 + 2);
         }
         if (!e && c0 + n >= zyl) { for (i = 0; i < 512; i++) bounce[i] = qbs[i]; e = i13(0x0301, 1, nach, bounce); }
         CursorBusy(FALSE);
         if (e) { text(d, e == 3 ? 10 : 9); break; }
     }
+aus:
     for (i = 0; i < nb; i++) if (hb[i]) { MemFree(hb[i]); hb[i] = 0; } nb = 0;
+    if (xm) dXms(RDX_FREI, 0, 0, 0);
     if (e) { DbgHex("DKOPIE: Fehler", e); return; }
+    if (c0 < zyl) return;                         /* abgebrochen */
     text(d, 11); DbgPrint("DKOPIE: fertig");
 }
 static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
@@ -139,7 +149,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     HMOD hm; char FAR *b;
     (void)show; hi = inst; test = (BYTE)(cmd && cmd[0] == 'T');
     if (!(hm = ModLoad("RDDISK.MOD"))) { MsgBox(0, StrGet(inst, 12), StrGet(inst, 1), MB_OK | MB_ERROR); return 1; }
-    dInt = (RDD_INT_F)ModProc(hm, RDD_INT);
+    dInt = (RDD_INT_F)ModProc(hm, RDD_INT); dXms = (RDD_XMS_F)ModProc(hm, RDD_XMS);
     if (!(hbo = MemAlloc(1024, 0)) || !(b = (char FAR *)MemLock(hbo))) { ModFree(hm); return 1; }
     bounce = ((FP_OFF(b) + (DWORD)FP_SEG(b) * 16) & 0xFFFF) > 0xFE00 ? b + 512 : b;   /* 512 Bytes ohne 64-KB-Grenze */
     DialogRun(inst, 10, 0, dproc, 0);

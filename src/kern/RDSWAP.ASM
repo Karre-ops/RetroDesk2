@@ -113,20 +113,20 @@ st_frei:
         mov  bx, 2                       ; zuletzt passend, nur unten
         xor  cx, cx
         call st_blk
-        jc   st_tot
+        jc   st_t1
         call st_umz
 st_ob:  call st_los                      ; residentes Programm? dann wieder entfernen
-        jc   st_tot
+        jc   st_t2
         or   dl, dl
         jz   st_rein
         mov  ah, 48h                     ; Puffer fuer die Vektorkopie (DOS legt freie Bloecke zusammen)
         mov  bx, 64
         int  21h
-        jc   st_tot
+        jc   st_t3
         mov  st_buf, ax
         mov  word ptr ds:[S_DIR], 1      ; Vektoren und Maske auf den Stand vor dem Programm
         call st_ivt
-        jc   st_tot
+        jc   st_t4
         push ds
         mov  ax, st_buf
         mov  ds, ax
@@ -150,16 +150,16 @@ st_rein:
         mov  bx, ds:[S_KPAR]
         mov  ah, 4Ah
         int  21h
-        jc   st_tot
+        jc   st_t5
         mov  bx, ds:[S_APAR]
         mov  ah, 48h
         int  21h
-        jc   st_tot
+        jc   st_t6
         cmp  ax, ds:[S_ASEG]
-        jne  st_tot
+        jne  st_t7
         mov  word ptr ds:[S_DIR], 1
         call st_xfer
-        jc   st_tot
+        jc   st_t8
         call st_weg
 
 st_zur: cli
@@ -169,7 +169,26 @@ st_zur: cli
         jmp  dword ptr cs:[S_RET]
 ; Zurueck geht nicht (Speicher belegt, Lesefehler): Auslagerziel freigeben und RD2 sauber beenden.
 ; Kein Neustart des Rechners. Laeuft RD2 als Shell, startet der Rest darueber es neu.
-st_tot: call st_weg
+; Schritt: 1 kein Block fuer den Rest, 2 Freigeben ging nicht, 3 kein Puffer, 4 Vektoren nicht lesbar, 5 Kern-Block waechst nicht, 6 Arena nicht frei,
+; 7 Arena an anderer Adresse, 8 Auslagerdatei nicht lesbar.
+st_t1:  mov  cl, '1'
+        jmp  short st_tot
+st_t2:  mov  cl, '2'
+        jmp  short st_tot
+st_t3:  mov  cl, '3'
+        jmp  short st_tot
+st_t4:  mov  cl, '4'
+        jmp  short st_tot
+st_t5:  mov  cl, '5'
+        jmp  short st_tot
+st_t6:  mov  cl, '6'
+        jmp  short st_tot
+st_t7:  mov  cl, '7'
+        jmp  short st_tot
+st_t8:  mov  cl, '8'
+        jmp  short st_tot
+st_tot: mov  st_tnr, cl
+        call st_weg
         mov  dx, offset st_tmsg
         call st_hinweis
         mov  ax, 4C00h
@@ -197,7 +216,7 @@ sh_e:   pop  ds
         ret
 
 ; Zurueckgelassene Bloecke zwischen S_SWSEG und dem Rest freigeben (TSR, Umgebung, eigene Bloecke).
-; DL = 1: etwas freigegeben. CF: ein DOS-Block liegt dort, Freigeben geht nicht.
+; DL = 1: etwas freigegeben. CF: Freigeben ging nicht.
 st_los: xor  dl, dl
 sl_neu: push dx
         mov  ah, 52h
@@ -218,8 +237,8 @@ sl_lp:  mov  es, ax
         jz   sl_nx
         cmp  bx, ds:[S_PSP]
         je   sl_nx
-        cmp  bx, 8
-        je   sl_err
+        cmp  bx, 8                       ; gehoert DOS: nicht anfassen. Auch die Seitentabellen des DPMI-Hosts (RD32.C, mcbs) liegen hier;
+        je   sl_nx                       ; ist einer im Weg, merken es die Schritte 5 bis 7 (28.12.2026)
         inc  ax
         mov  es, ax
         mov  ah, 49h
@@ -288,11 +307,8 @@ st_rd:  call st_rdneu
 st_shell:                                ; RD ist zu Ende (oder fehlt)
         cmp  word ptr ds:[S_MODE], 2
         jne  st_ende
-        mov  dx, offset st_smsg          ; als Shell nie enden: auf Taste neu starten
-        mov  ah, 9
-        int  21h
-        xor  ah, ah
-        int  16h
+        mov  dx, offset st_smsg          ; als Shell nie enden: neu starten, auf Taste oder nach 10 s (die Tastatur kann tot sein, 28.12.2026)
+        call st_hinweis
         jmp  st_rd
 st_ende:
         mov  ah, 4Ch
@@ -766,7 +782,8 @@ st_rdexe db 'RD2.EXE', 0
 st_swpn db 'RD2SWAP.$$$', 0
 st_smsg db 13, 10, 'RD2 beendet. Taste: neu starten$'
 st_msg  db 13, 10, 'Taste druecken...$'
-st_tmsg db 13, 10, 'RD2: Speicher belegt, RD2 endet.$'
+st_tmsg db 13, 10, 'RD2: Speicherfehler '
+st_tnr  db '0$'
 st_rmsg db 13, 10, 'RD2: residentes Programm entfernt. TSR vor RD2 laden.$'
 st_pic  db 0
 st_buf  dw 0

@@ -27,6 +27,7 @@ TEXTE
   26 "C: wurde nicht formatiert. Die Installation ist abgebrochen."
   27 "%s l„át sich nicht kopieren. Noch einmal versuchen?"
   28 "Es fehlen Dateien. CONFIG.SYS und Startf„higkeit bleiben, wie sie waren. Bitte noch einmal installieren."
+  29 "Grafik %s behalten?"
 ENDE
 DIALOG 10 "RetroDesk 2 installieren" 0 0 260 156
   STATIC   "&Ziel auf der Festplatte:" -1 8 6 200 10
@@ -69,6 +70,7 @@ TEXTE
   26 "C: was not formatted. The installation is cancelled."
   27 "Cannot copy %s. Try again?"
   28 "Files are missing. CONFIG.SYS and booting stay as they were. Please install again."
+  29 "Keep graphics %s?"
 ENDE
 DIALOG 10 "Install RetroDesk 2" 0 0 260 156
   STATIC   "&Target on the hard disk:" -1 8 6 200 10

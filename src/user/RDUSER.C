@@ -48,7 +48,7 @@ static WND w_[MAXW + 1];                          /* 0 = Wurzel (Schreibtisch) *
 static KLASSE kl[MAXCL];
 typedef struct { BYTE w; RECT nr; } MERK;          /* Eintrag k = Parkplatz k */    /* alte Lage minimierter/maximierter Fenster */
 static MERK mk[NMK];
-static BYTE act, foc, cap, dsk;                   /* Nummern, 0 = keines; dsk = Schreibtisch der Shell */
+static BYTE act, foc, cap, dsk, mtast;                   /* Nummern, 0 = keines; dsk = Schreibtisch der Shell */
 static BYTE trayq;                                /* M_TRAY 1 liegt schon in der Schlange: kein zweites (18.12.2026) */
 static short sw, sh, mh, th, mpx, mpy;                     /* Schirm, Menueleiste, Titelzeile */
 static COLOR ktitel, kdesk, kdesk2 = C_WHITE;              /* Farbschema; einfarbig schwarz/weiss */
@@ -63,6 +63,7 @@ static short bx[14], by, le, dse;   /* le: Ende der Titel in der Leiste, dse: En
 void RDEXPORT u_ShowWindow(HWND h, WORD art);
 static HWND vw; static BYTE vweg;                 /* Vollbild-Fenster; 1 = gerade auf dem Schreibtisch (Alt+Tab) */
 static void (FAR __pascal *gpause)(WORD);
+#include "RD2ORD.H"
 extern FARPROC FAR *_rd2api;
 void RDEXPORT u_ScreenRelease(HWND h);
 HWND RDEXPORT u_SetActive(HWND h);
@@ -490,7 +491,7 @@ static void weg(WORD i, int melden)               /* samt Kindern, ohne Neuzeich
     if (melden) sendi(i, M_DESTROY, 0, 0);
     if (!w_[i].used) return;
     merkweg(i);
-    if (cap == i) cap = 0;
+    if (cap == i) cap = mtast = 0;
     if (foc == i) foc = 0;
     if (dsk == i) dsk = 0, trayq = 0;
     unlink(i); w_[i].used = 0; w_[i].child = 0;
@@ -1179,7 +1180,7 @@ static WORD klapp(WORD i, BYTE FAR *q, short x, short y, int bar, int *weiter, i
     if (!maus) for (sel = 0; sel < n && !WAEHLBAR(sel); sel++) ;
     if (sel >= n) sel = -1;
     if (sel >= 0) InvertRect(d, ZEILE(sel));
-    cap = (BYTE)i; x0 = mpx; y0 = mpy;
+    cap = (BYTE)i; mtast = 1; x0 = mpx; y0 = mpy;   /* Tasten an das Menue, auch wenn ein anderes Programm vorn ist ("RD" gehoert der Shell, 28.12.2026) */
     for (;;) {
         if (!GetMessage(&m)) { PostQuit(0); break; }
         if (m.msg == M_MOUSEMOVE || m.msg == M_BUTTONDOWN || m.msg == M_BUTTONUP) {
@@ -1219,7 +1220,7 @@ static WORD klapp(WORD i, BYTE FAR *q, short x, short y, int bar, int *weiter, i
         else if (m.msg == M_QUIT) { PostQuit(m.p1); break; }
         else u_DispatchMessage(&m);
     }
-    cap = 0;
+    cap = mtast = 0;
     if (bd) { BitBlt(d, r.l, r.t, r.r - r.l, r.b - r.t, bd, 0, 0, ROP_COPY); DCFree(bd); }
     if (bm) BmpFree(bm); else { DCFree(d); d = 0; aufdecken(&r); }
     if (d) DCFree(d);
@@ -1456,6 +1457,7 @@ DWORD RDEXPORT u_hook(WORD art, HWND h, WORD msg, WORD p1, DWORD p2)
     (void)p1;
     if (art == 0) return (i = idx(h)) != 0 ? w_[i].task : 0;
     if (art == 3) {
+        ((RDENDE FAR *)_rd2api[RDO_TASKENDE])->zahl[h] &= ~RDENDE_STILL;   /* DiskAsk(FALSE) endet mit dem Programm */
         if (vw && (i = idx(vw)) != 0 && w_[i].task == (BYTE)h) u_ScreenRelease(vw);   /* Programm endet im Vollbild */
         for (n = 0, i = 1; i <= MAXW; i++)             /* Hauptfenster aufdecken, Kinder (auch in fremden Fenstern) nur weg */
             if (w_[i].used && w_[i].task == (BYTE)h) { wrect(i, &r); weg(i, 0); if (!w_[i].parent) { aufdecken(&r); n = 1; } }
@@ -1479,7 +1481,7 @@ DWORD RDEXPORT u_hook(WORD art, HWND h, WORD msg, WORD p1, DWORD p2)
         m->w = vw; return w_[i].task;
     }
     if (msg == M_KEY || msg == M_KEYUP || msg == M_CHAR) {
-        i = foc ? foc : act;
+        i = mtast && cap ? cap : foc ? foc : act;
         if (!i && vw && msg == M_KEY && (m->p1 == 0x1A5 || m->p1 == 0x16D) && (HIWORD(m->p2) & KS_ALT)) u_ShowWindow(vw, SW_RESTORE);   /* nur das Vollbild geparkt: Alt+Tab holt es */
         if (!i) return 0;
         m->w = hw(i); return w_[i].task;

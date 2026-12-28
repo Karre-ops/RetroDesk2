@@ -264,17 +264,26 @@ static void zeig(void)                             /* 8 Bit: Farbwuerfel 6 x 6 x
     for (i = 16, r = 0; r < 6; r++) for (g = 0; g < 6; g++) for (b = 0; b < 6; b++, i++) { p[i * 3] = (BYTE)(r * 63 / 5); p[i * 3 + 1] = (BYTE)(g * 63 / 5); p[i * 3 + 2] = (BYTE)(b * 63 / 5); }
     ScreenPalette(0, 256, p);
 }
+static BYTE w36[304], w6[304], w1[304];            /* Anteil am Farbwuerfel fuer Farbe + Raster: spart drei Divisionen je Punkt */
+static void wuerfel(void) { WORD i; for (i = 0; i < 304; i++) { w1[i] = (BYTE)(16 + i / 51); w6[i] = (BYTE)(6 * (i / 51)); w36[i] = (BYTE)(36 * (i / 51)); } }
 static BYTE nr8(DWORD c, WORD x, WORD y, int rast)
 {
     int d = rast ? bayer[y & 3][x & 3] * 51 / 16 : 25, r = (int)(c >> 16 & 255), g = (int)(c >> 8 & 255), b = (int)(c & 255);
     if (dbpp == 4) { d = rast ? bayer[y & 3][x & 3] * 5 - 38 : 0; r += d; g += d; b += d; r = ENG(r); g = ENG(g); b = ENG(b); return map16[(r >> 4) << 8 | (g >> 4) << 4 | b >> 4]; }
     if (dbpp == 1) return (BYTE)((r * 3 + g * 6 + b) / 10 > (rast ? bayer[y & 3][x & 3] * 16 + 8 : 127) ? 15 : 0);
-    return (BYTE)(16 + 36 * ((r + d) / 51) + 6 * ((g + d) / 51) + (b + d) / 51);
+    return (BYTE)(w36[r + d] + w6[g + d] + w1[b + d]);
+}
+static void reihe8(BYTE *p, const DWORD *q, WORD y, int rast)
+{
+    WORD x; int d[4]; DWORD c;
+    if (dbpp != 8) { for (x = 0; x < W; x++) p[x] = nr8(q[x], x, y, rast); return; }
+    for (x = 0; x < 4; x++) d[x] = rast ? bayer[y & 3][x] * 51 / 16 : 25;
+    for (x = 0; x < W; x++) { int k = d[x & 3]; c = q[x]; p[x] = (BYTE)(w36[(c >> 16 & 255) + k] + w6[(c >> 8 & 255) + k] + w1[(c & 255) + k]); }
 }
 static int s_open(R3BILD *b)
 {
     SCREENINFO si; static const WORD tiefen[] = { 0, 16, 15, 32, 24, 8 }; WORD i, r, n; DWORD k;
-    bl = b; hatbuf = 0; dbpp = 8;
+    bl = b; hatbuf = 0; dbpp = 8; wuerfel();
     if (b->art & R3_VOLL) {
         if (b->w == 320 && b->h == 200) { if (!ScreenMode(SM_13H, &si)) return 0; }
         else { for (i = 0; i < 6; i++) if (ScreenModeVesa(b->w, b->h, i ? tiefen[i] : b->bpp, &si)) break; if (i == 6) return 0; }
@@ -303,13 +312,13 @@ static void s_flip(WORD warten)
     WORD x, y; DWORD *q = farb; int rast = z_[R3Z_RASTER] != 0; BYTE *sp;
     (void)warten;
     if (hatbuf) {
-        HDC dc; BYTE *p = buf.pix; for (y = 0; y < H; y++) for (x = 0; x < W; x++) *p++ = nr8(*q++, x, y, rast);
+        HDC dc; BYTE *p = buf.pix; for (y = 0; y < H; y++, p += W, q += W) reihe8(p, q, y, rast);
         if ((dc = GetDC(bl->fenster)) != 0) { BufShow(&buf, dc, 0, 0); ReleaseDC(bl->fenster, dc); }
         return;
     }
     if (!(sp = ScreenPtr())) return;
     for (y = 0; y < H; y++, sp += zeile) switch (bl->bpp) {
-    case 8: for (x = 0; x < W; x++) sp[x] = nr8(*q++, x, y, rast); break;
+    case 8: reihe8(sp, q, y, rast); q += W; break;
     case 15: case 16: {
         WORD *p = (WORD *)sp; BYTE gr = (BYTE)(bl->bpp == 16);
         for (x = 0; x < W; x++) { DWORD c = *q++; int d = rast ? bayer[y & 3][x & 3] >> 1 : 0, r = (int)(c >> 16 & 255) + d, g = (int)(c >> 8 & 255) + (gr ? d >> 1 : d), b = (int)(c & 255) + d;

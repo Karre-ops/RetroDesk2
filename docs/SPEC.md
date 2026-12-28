@@ -1,4 +1,4 @@
-# RetroDesk 2: Spezifikation (Stand RD2 2.4 / API 2.7, 27.12.2026)
+# RetroDesk 2: Spezifikation (Stand RD2 2.4 / API 2.8, 28.12.2026)
 
 Stand: 19.10.2026, **freigegeben** am 19.10.2026. Grundlage: [ENTWURF_RD2.md](archiv/ENTWURF_RD2.md), [PLAN_RD2.md](archiv/PLAN_RD2.md)
 
@@ -173,7 +173,7 @@ Reihenfolge beim Start eines Fensters: `M_CREATE`, `M_SIZE`, `M_SHOW`, `M_ACTIVA
 ### 5.0 Schreibtisch und Shell (24.10.2026)
 
 - `SHELL.EXE` legt ein Fenster mit `WS_DESKTOP` über den ganzen Schirm unter der Menüleiste. RDUSER hält es immer ganz unten (`SetActive` holt es nicht nach oben), es bekommt aber Klicks und kann aktiv sein.
-- Das Menü **"RD"** gehört dem Schreibtisch: Klick auf "RD" oder **Alt+Leertaste** schickt `M_SYSMENU` an das `WS_DESKTOP`-Fenster, egal welches Programm aktiv ist. Die Shell öffnet es mit `MenuPopup`.
+- Das Menü **"RD"** gehört dem Schreibtisch: Klick auf "RD" oder **Alt+Leertaste** schickt `M_SYSMENU` an das `WS_DESKTOP`-Fenster, egal welches Programm aktiv ist. Die Shell öffnet es mit `MenuPopup`. Solange ein Menü offen ist, gehen alle Tasten dorthin (28.12.2026: auch bei „RD“ über einem fremden Fenster).
 - Teil 1: Laufwerke als Symbole links (Abfrage mit `DI_NURTYP`, keine Diskette wird angefasst), Ordnerfenster mit Symbolraster (Ordner zuerst, bis 240 Einträge), Rollbalken, Ordner wechseln, `..`, Programme starten (RD2-EXE mit `TaskExec`, sonst `RunDos`), RD: Info, Beenden. Tastatur: Pfeile, Eingabe, Rückschritt, Alt+F4.
 - Teil 2: Kopieren (F5), Verschieben (F6, auf demselben Laufwerk per Umbenennen), Umbenennen (F2), Neuer Ordner (F7), Löschen (Entf/F8), jeweils auch ganze Ordner. Markieren mit Einfg oder Strg+Klick, rechte Maustaste öffnet das Menü "Datei". Kopierziel vorgeschlagen: zuletzt aktives anderes Ordnerfenster. Rückfrage beim Ersetzen; Kopie in denselben Ordner oder Ordner in sich selbst wird abgelehnt. Test `test/desk2.sh`.
 - Systemdateien (Karsten, 24.10.2026): Löschen, Ersetzen beim Kopieren, Verschieben (auch per Ziehen) und Umbenennen fragen bei Systemdateien ein zweites Mal, „Nein“ ist vorgewählt (`MB_DEFNO`). Als Systemdatei gilt: CONFIG.SYS, AUTOEXEC.BAT, KERNEL.SYS, IO.SYS, MSDOS.SYS, IBMBIO.COM, IBMDOS.COM, COMMAND.COM, RD2.EXE und RD2.INI in der Wurzel eines Laufwerks, jede Datei mit Attribut System, das RD2-Verzeichnis samt Inhalt und die Ordner darüber. Text: „Achtung: … gehört zum System. Ohne sie startet der Rechner oder RD2 vielleicht nicht mehr. Trotzdem …?“ (DE/EN). Bei Nein bricht der ganze Vorgang ab, beim Ersetzen nur diese Datei. Test `test/sysdatei.sh`.
@@ -230,6 +230,7 @@ weder formatieren noch löschen.
 - Sanduhr (24.12.2026): `task_tick` zählt die Takte, in denen das vordere Programm bereit ist, aber keine Nachricht holt; `fetch` setzt den Zähler zurück. Ab 37 Takten (0,5 s) ruft der Kern `k_wnd(6, ...)` (RDUSER wählt die Form) und `k_mausget(0)` (RDGDI zeichnet sie), auch mitten in DOS-Aufrufen. `task_load` setzt den Zähler kurz vor die Grenze, damit sie beim Programmstart sofort kommt. Zeichnet RDGDI gerade, versucht es der nächste Takt, auch wenn das Programm bis dahin wieder Nachrichten holt (sonst blieb die Sanduhr stehen, 27.12.2026). Ohne Zeitscheiben (kooperativ) und ohne Maus gibt es sie nicht. Test `test/sanduhr.sh`.
 - Seit API 2.6: `REGISTER` (Karteikarten, in RDCTLX) und `DM_SEITE` (17.12.2026). Ein Rahmendialog mit Register und Knöpfen bleibt stehen, je Karte gibt es eine Vorlage nur mit dem Inhalt; `DM_SEITE` mit `p1` = Dialognummer tauscht die Elemente mit `WS_SEITE` aus. OPTIONEN und RDNET arbeiten so.
 - Gezeichnet wird nur, was sich ändert (17.12.2026): Liste die betroffenen Zeilen (Rollen per `ScrollWindow`), Eingabefeld ab der geänderten Stelle, Knopf nur die Umkehrung, Optionsfeld nur den Kreis, Fortschritt nur die Differenz. Die Klassen füllen ihren Grund selbst (`RD_NOBG`), außer `GROUP` und dem Dialog. Listen zeigen nur ganze Zeilen.
+- Tempo mit laufendem Schreibtisch misst `test/obench.sh` (28.12.2026): Fenster wechseln, Symbole, Flächen, Farbwechsel, Protokollzeile. `NURBILD=1` baut nur das Abbild für 86Box oder echte Rechner; Werte aus QEMU sagen nichts über das Tempo. 86Box (ASUS P55T2P4, Pentium MMX 233, Award 4.51PG, IBM VGA, `VGA16`), vorher und nachher: 16 Symbole weitere Runde 17006 → 11 ms, Fläche mit Schreibtischpinsel 23,08 → 7,83 ms, Protokollzeile 52,9 → 0 ms.
 - Tempo auf XT-Niveau misst `test/fenbench.sh` (DOSBox, 8086 mit 315 Takten je ms, CGA | Hercules | VGA s/w).
 - Zustand steht nur in den Fensterdaten (`data` 0..3) und in Speicher des Programms, damit das Modul zwischen zwei Aufrufen verworfen werden darf. `data[3]` = `'RC'` + Typ.
 - Nachrichten an Steuerelemente: `C_SETTEXT`, `C_GETTEXT`, `C_SETCHECK`, `C_GETCHECK`, `C_SETLIMIT`, `C_CLICK`, `C_MNEMO`, `C_SETPOS`, `C_SETRANGE`; Listen `L_ADD`, `L_CLEAR`, `L_COUNT`, `L_GETSEL`, `L_SETSEL`, `L_GETTEXT`, `L_DELETE`. Meldungen an die Eltern als `M_COMMAND` mit `N_CLICKED`, `N_CHANGE`, `N_SELECT`, `N_DBLCLK`.
@@ -298,6 +299,8 @@ Umgesetzt (20.10.2026):
 
 ## 8. Konfigurationsdateien
 
+**Protokoll auf COM1 (28.12.2026):** RD2 schreibt sein Protokoll nur noch auf die serielle Schnittstelle, wenn die Umgebung `RDLOG` enthält (`SET RDLOG=COM1` in `CONFIG.SYS`; ist RD2 die Shell, zusätzlich in `AUTOEXEC.BAT`, denn nach einem DOS-Programm gilt deren Umgebung). Vorher kostete jede Zeile Zeit, auch ohne Gegenstelle. `tools/mkdisk.sh` trägt es für die Tests ein (`OHNERDLOG=1` lässt es weg), `mkset.sh` und `mkverteil.sh` nur mit `TESTLOG=1`: solche Sätze sind nicht zum Verteilen.
+
 **`RD2.INI`** (Text, wie Windows-INI):
 
 ```ini
@@ -328,6 +331,8 @@ Programme=PROGRAMM.LST
 [Netz]
 Start=0
 DHCP=1
+[Fern]              ; Fernsteuerung (docs/FERN.md), fehlt = aus
+An=0                ; 1 = RDFERN.EXE mit RD2 starten
 ```
 
 Die **`.APP`**-Datei meldet ein Programm an (eine je Programm, oder alle in `PROGRAMM.LST` als Abschnitte):
@@ -383,13 +388,16 @@ Für DOS-Programme kommen dazu: `Parameter=`, `Ordner=`, `Grafik=1` (Programm sc
 ## 10. Netz
 
 - `NetStart` lädt `RDNET.MOD` (TCP/IP aus RetroDesk 1.x `mod/tcp.c`), sucht den Packet-Treiber und holt per DHCP eine Adresse. Das Ergebnis kommt als `M_NETSTATE`.
-- Seit 24.12.2026 geht es auch ohne Paketreiber: `[Netz] Adapter=NE2000.DRV` nennt einen Netztreiber von RD2 (`NETDRV`), `[Netz] EA=` den Port einer ISA-Karte. Ein geladener Paketreiber geht vor (`docs/HARDWARE.md`, Treiberschnittstelle).
+- Seit 24.12.2026 geht es auch ohne Paketreiber: `[Netz] Adapter=NE2000.DRV` (oder `EL90X.DRV` für 3Com 3C905B) nennt einen Netztreiber von RD2 (`NETDRV`), `[Netz] EA=` den Port einer ISA-Karte. Ein geladener Paketreiber geht vor (`docs/HARDWARE.md`, Treiberschnittstelle).
 - Alle Netzfunktionen kehren sofort zurück. Ergebnisse kommen als Nachricht an das Fenster, das bei `NetOpen`/`NetResolve` angegeben wurde: `M_NETCONNECT`, `M_NETDATA` (Bytes bereit, abholen mit `NetRecv`), `M_NETCLOSED`, `M_NETACCEPT`.
 - Der Stack arbeitet im Hintergrund, während die Programme `GetMessage` aufrufen. Ein Programm, das nicht abholt, bremst nur seine eigenen Verbindungen (TCP-Fenster).
 - Höchstens 8 Verbindungen gleichzeitig in Modus R, Puffer je Verbindung 2 KB Empfang und 1 KB Senden .
 - Stand 2.1: je Verbindung 4 KB Empfang und 2 KB Senden. `NetOpen(..., flags)`: `NO_TCP` (0), `NO_UDP` (1), `NO_GROSS` (2, 01.11.2026): TCP mit 8 KB Empfangsfenster für Datenkanäle (FTP-Laden), fällt bei Speichermangel auf 4 KB zurück. Seit 17.12.2026 (API 2.6): `NO_SENDEN` (4) gibt 4 KB Sendepuffer. Nimmt `NetSend` nicht alles an, kommt `M_NETSEND` (p1 = HSOCK, p2 = Bytes frei), sobald der Puffer wieder halb leer ist; ein eigener Zeitgeber ist höchstens Reserve. Das Empfangsfenster wächst nur in ganzen Schritten und wird nach `NetRecv` von selbst nachgemeldet. Empfangsring 9 KB (ganzes Fenster), gesammelte Bestätigungen (höchstens 4 Pakete), volle Pakete beim Senden. Messung: `test/ftpbench.sh`.
 - Verhalten bei Störungen (27.12.2026): Hält die Gegenseite das Empfangsfenster geschlossen, fragt RD2 nach 5 s und dann in wachsendem Abstand (höchstens 60 s) nach; nach 8 Fragen ohne Antwort endet die Verbindung mit Zeitgrenze. Eine geschlossene Verbindung, die 60 s keinen Fortschritt macht, wird mit RST abgebaut, ihr Platz ist wieder frei. RST gilt nur mit passender Folgenummer, Pakete ohne Verbindung werden mit RST beantwortet, höchstens 3 halbe Verbindungen je Rechner. DHCP-Adressen werden nach der halben Mietzeit verlängert; nimmt der Server sie zurück, enden die Verbindungen und RD2 holt eine neue. Eine gemerkte Adresse wird vor der Benutzung per ARP geprüft. UDP nimmt nur Datagramme der Gegenstelle an, `NetSend` höchstens 1472 Bytes je Datagramm. Prüfung: `test/netzfehler.sh`.
 - Fehlt der Paketreiber (`NetStart` liefert `RD_ERR_NOTFOUND`), lädt `RDNET.EXE L` ihn im laufenden Betrieb (fragt vorher; `LS` ohne Frage, z. B. Netzzeit beim Start) in den Platz, den der Kern dafür freihält (`[Netz] Platz=` in Paragraphen, schreibt RDNET beim Speichern). FTP und Uhr nutzen das und versuchen `NetStart` danach erneut.
+
+- `DiskAsk(FALSE)` (API 2.8): Programm ohne Bediener am Rechner; statt „Bitte Diskette einlegen“ liefert der Aufruf gleich `RD_ERR_NODISK`.
+- `NetPeer(s)` (API 2.8) nennt die Adresse der Gegenstelle, z. B. nach `M_NETACCEPT`. Fernsteuerung über das Netz mit `InputSend` und `SysReset`: [FERN.md](FERN.md).
 
 ## 11. 16 und 32 Bit
 
@@ -451,6 +459,7 @@ Ziel: RetroDesk 2 ist für den Benutzer ein eigenes Betriebssystem, das DOS-Prog
 - RD2 schreibt `RD2.STA` und lagert sich aus: mit XMS in den XMS-Speicher, sonst in eine Datei auf der Festplatte. Im Speicher bleibt nur ein Rest von 2 bis 3 KB, der das Programm startet und RD2 danach zurückholt. Alle Fenster sind danach wie vorher.
 - Ohne XMS und ohne Festplatte (reiner Diskettenbetrieb) beendet sich RD2 ganz und startet nach dem Programm mit `RD2.STA` neu.
 - Umsetzung (22.10.2026): Der Rest liegt als `RDSWAP.BIN` (1,2 KB) neben `RD2.EXE` und kostet so keinen Kernspeicher. Er läuft in einem Block von 1,5 KB ganz oben, mit eigenem Stack. Ausgelagert wird der Kern ab dem PSP und die Arena bis zum Ende ihres belegten Teils. Mit XMS in einen XMS-Block, sonst in `RD2SWAP.$$$` im RD2-Verzeichnis (nur auf Festplatte, die Datei wird danach gelöscht). Danach muss der Speicher wieder an derselben Adresse frei sein. Hat das DOS-Programm sich resident gemacht, meldet der Rest das und startet den Rechner neu.
+- Geht das Zurückholen schief, nennt `RDSWAP.BIN` den Schritt („RD2: Speicherfehler N“, 1 bis 8, Reihenfolge wie im Quelltext) und startet den Rechner nach 10 Sekunden selbst neu (28.12.2026). Speicherblöcke mit dem Besitzer 8 (DOS, zum Beispiel die Seitentabellen des DPMI-Hosts nach einem 32-Bit-Programm) sind kein Fehler; vorher endete RD2, wenn nach einem 32-Bit-Programm ein DOS-Programm lief.
 - `RunDos` liefert den Rückgabecode des Programms (0 bis 255) oder `0xFFFF` mit `LastError`: `RD_ERR_NOTFOUND` (Programm oder `RDSWAP.BIN` fehlt), `RD_ERR_NOMEM`, `RD_ERR_NOTSUP` (mit `RD_DOS_KEEP`, aber kein XMS und keine Festplatte). `RD_DOS_PAUSE` wartet nach dem Programm auf eine Taste. Den Bildschirm stellt RDGDI zurück, den Inhalt zeichnen die Programme neu (später schickt RDUSER die Neuzeichnen-Nachricht).
 - **Neustart (Diskettenbetrieb, ohne `RD_DOS_KEEP`):** Alle RD2-Programme enden, RD gibt seinen Speicher frei und beendet sich bis auf PSP und Rest. Der Rest startet das DOS-Programm und danach `RD2.EXE /W:seg` mit der alten Befehlszeile. Ruft dieses RD wieder `RunDos`, trägt es Programm und Befehlszeile im Rest ein und endet mit Code `0D5h`; der Rest startet dann das nächste Programm. So wächst der Speicherbedarf auch bei vielen Wechseln nicht. Den Zustand stellen die Programme selbst wieder her (später über `RD2.STA`). Endet RD normal, endet auch der Rest mit dessen Code.
 - **Startarten (PLAN_DOS, 22.11.2026):** Vor jedem Programm leert RD2 den Tastaturpuffer und verbirgt seine offenen Dateien vor dem Programm (Einträge 5 bis 24 der Dateitabelle im PSP auf `FFh`, danach zurück), damit FILES= nicht knapp wird. `.BAT` startet `RunDos` über `COMMAND.COM /C` (gesucht in `\`, `\DOS` und im RD2-Ordner), die Befehlszeile hängt hinten an. `RD_DOS_VOLL` ist Startart B: RD2 endet wie im Diskettenbetrieb ganz, das Programm hat XMS und den Speicher allein, residente Programme dürfen bleiben, danach startet RD2 mit `RD2.STA` neu. Vor Startart B und vor jedem Start ohne XMS und ohne Festplatte fragt die Shell nach, wenn noch andere Programme laufen: sie enden dabei. Startart A (schnell, Vorgabe) entfernt ein residentes Programm wie bisher, `RunDos` liefert dann den Rückgabecode und `LastError` = `RD_ERR_RESIDENT`. Die Shell fragt darauf, ob das Programm künftig allein starten soll, und merkt es in `RD2.INI [Startart] Pfad=Voll` (`Schnell` = nie fragen). `WIN.COM`, `KEYB`, `MSCDEX`, `DOSKEY`, `SMARTDRV` und `SHARE` starten immer allein. Test `test/dosstart.sh`.

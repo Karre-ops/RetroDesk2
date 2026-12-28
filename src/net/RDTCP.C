@@ -925,6 +925,7 @@ static WORD RDEXPORT n_NetState(HSOCK s)
     return NS_OPEN;
 }
 static DWORD RDEXPORT n_NetLocalIP(void) { return up ? ipd(my_ip) : 0; }
+static DWORD RDEXPORT n_NetPeer(HSOCK s) { SOCK *c = sock(s); return c && c->st != S_LISTEN ? ipd(c->rip) : 0; }   /* API 2.8: Gegenstelle, fuer Lauscher */
 static void RDEXPORT n_Ende(void)
 {
     WORD i; for (i = 0; i < NS; i++) if (so[i].st) frei(&so[i]);
@@ -940,6 +941,7 @@ void FAR * RDAPI RdModInit(void)
 {
     WORD i;
     for (i = 0; i < 10; i++) { alt[i] = _rd2api[RDO_NetCaps + i]; _rd2api[RDO_NetCaps + i] = ext.f[1 + i]; }   /* API NetCaps.. (10 Stueck) */
+    _rd2api[RDO_NetPeer] = (FARPROC)n_NetPeer;
     haken = (void (__far __pascal * FAR *)(WORD))_rd2api[RDO_NETHAKEN];
     if (haken) *haken = n_Haken;
     return &ext;

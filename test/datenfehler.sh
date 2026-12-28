@@ -6,7 +6,7 @@
 # Aufruf: datenfehler.sh [Fall ...], ohne Angabe alle. ALTBAU=Ordner: Programme und Module von dort (Gegenprobe mit altem Stand).
 cd "$(dirname "$0")/.."; F=0; T=obj/dfehl; mkdir -p $T; export MTOOLS_SKIP_CHECK=1 QMON=/tmp/qmon_dfehl.sock
 I=$T/a.img; H=$T/hd.img; S=$T/com1.txt; C="$H@@32256"
-pr() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
+pr() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; tr -d '\r' < $S | grep -a "FT \|Diskette" | tail -20 | sed 's/^/       /'; fi; }
 hat() { tr -d '\r' < $S | grep -aq -- "$1"; }
 Q() { timeout 20 python3 -I test/qemu/qmon.py "$@" >/dev/null 2>&1; }
 W() { for i in $(seq ${3:-150}); do [ "$(tr -d '\r' < $S 2>/dev/null | grep -ac -- "$1")" -ge "${2:-1}" ] && return 0; sleep 0.4; done; echo "       vergeblich gewartet: $1"; return 1; }

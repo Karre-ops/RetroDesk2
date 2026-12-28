@@ -45,6 +45,7 @@ static PKT fb[6];                                  /* lebende Farben am Stueck: 
 static BYTE pat[8], *patp, brnone;
 static BYTE bunt;
 static PKT weiss = 1;                              /* Ziel Schirm mit 16 Farben: Farbe = Index, weiss = 15 */
+#define PMU(r) (patp && (!bunt || patfg != patbg || (r) == ROP_MASK))   /* Muster noetig? Beide Farben gleich (bunter Schreibtisch): einfarbig mit brf */
 #define PATW ((WORD)((WORD)patfg | ((WORD)patbg << 8)))   /* Treiberfassung 1: beide Musterfarben in einem WORD (je 8 Bit) */
 
 /* ---- Bitmap als Geraet (1 Bit pro Pixel, Bit 7 links) ----------------------- */
@@ -125,7 +126,17 @@ static WORD lum(COLOR c)
     c = syscol(c);
     return (WORD)(((WORD)(BYTE)c * 30U + (WORD)(BYTE)(c >> 8) * 59U + (WORD)(BYTE)(c >> 16) * 11U) / 100U);
 }
-static PKT cbit(COLOR c) { if (!bunt) { if (c == C_BLACK) return 0; if (c == C_WHITE) return 1; } return bunt ? (PKT)((GFXDRVF FAR *)drv)->farbe(syscol(c)) : (PKT)(lum(c) >= 128); }   /* bunt: Treiber waehlt den Index */
+static COLOR vfa[8]; static BYTE vfi[8], vfn;     /* zuletzt umgerechnete Farben bis 8 Bit; vfn: gueltige Plaetze. 16/32 Bit merkt sich RDFB selbst (Nummern wandern) */
+static PKT cbit(COLOR c)                          /* bunt: Treiber waehlt den Index */
+{
+    BYTE k, b; WORD i;
+    if (!bunt) return (PKT)(c == C_BLACK ? 0 : c == C_WHITE ? 1 : lum(c) >= 128);
+    c = syscol(c);
+    if (gm.bpp > 8) return (PKT)((GFXDRVF FAR *)drv)->farbe(c);
+    k = (BYTE)(((BYTE)c ^ (BYTE)(c >> 8) >> 1 ^ (BYTE)(c >> 16) >> 2) >> 3 & 7); b = (BYTE)(1 << k);
+    if (vfn & b && vfa[k] == c) return vfi[k];
+    i = ((GFXDRVF FAR *)drv)->farbe(c); vfa[k] = c; vfi[k] = (BYTE)i; vfn |= b; return (PKT)i;
+}
 
 static const BYTE bayer[8][8] = {
     { 0, 32,  8, 40,  2, 34, 10, 42 }, { 48, 16, 56, 24, 50, 18, 58, 26 },
@@ -147,7 +158,7 @@ static void mkbrush(DCX *d)
     if (bunt) {                                   /* 16 Farben: einfarbig ohne Raster, Muster mit zwei Farben */
         if (d->pat == PAT_SOLID || d->pat > PAT_HATCH) { brf = cbit(d->brush); patp = 0; return; }
         for (y = 0; y < 8; y++) pat[y] = mus[d->pat][y];
-        patfg = cbit(d->brush); patbg = cbit(d->bk); patp = pat; return;
+        patfg = cbit(d->brush); patbg = cbit(d->bk); patp = pat; brf = patfg; return;
     }
     if (d->pat == PAT_SOLID || d->pat > PAT_HATCH) {
         lv = d->brush == C_WHITE ? 64 : d->brush == C_BLACK ? 0 : (WORD)((lum(d->brush) * 65U + 128U) >> 8);   /* 0..64 */
@@ -349,7 +360,7 @@ static void hs(short y, short x0, short x1, int brush, WORD rop)   /* x0..x1 ink
         if (a > b) continue;
         /* nahe Null wird beim Umwandeln zu DS:0000, deshalb ausdruecklich ferne Null */
         ex(a, y, (short)(b + 1), (short)(y + 1));
-        if (brush && patp) dv->span(y, a, b, PATW, (const BYTE FAR *)patp, rop);
+        if (brush && PMU(rop)) dv->span(y, a, b, PATW, (const BYTE FAR *)patp, rop);
         else dv->span(y, a, b, (WORD)(brush ? brf : penb), (const BYTE FAR *)0, rop);
     }
 }
@@ -526,7 +537,7 @@ static void fill(const RECT FAR *r, int inv)
             if (q.l >= q.r || q.t >= q.b) continue;
             ex(q.l, q.t, q.r, q.b);
             if (inv) dv->box(q.l, q.t, (short)(q.r - 1), (short)(q.b - 1), 0, (const BYTE FAR *)0, ROP_NOT);
-            else dv->box(q.l, q.t, (short)(q.r - 1), (short)(q.b - 1), patp ? PATW : (WORD)brf, patp ? (const BYTE FAR *)patp : (const BYTE FAR *)0, cd->rop);
+            else dv->box(q.l, q.t, (short)(q.r - 1), (short)(q.b - 1), PMU(cd->rop) ? PATW : (WORD)brf, PMU(cd->rop) ? (const BYTE FAR *)patp : (const BYTE FAR *)0, cd->rop);
         }
         return;
     }
@@ -757,7 +768,7 @@ void RDEXPORT g_StretchBlt(HDC d, const RECT FAR *dr, HDC s, const RECT FAR *sr,
              rop, (WORD)(sr->r - sr->l), (WORD)(sr->b - sr->t), (WORD)(dr->r - dr->l), (WORD)(dr->b - dr->t));
 }
 COLOR RDEXPORT g_ColorNearest(HDC h, COLOR c) { DCX *d = getdc(h); bunt = (BYTE)(d && !d->typ && gm.bpp > 1); return bunt ? ((GFXDRVF FAR *)drv)->rgb((WORD)cbit(c)) : cbit(c) ? C_WHITE : C_BLACK; }
-WORD  RDEXPORT g_PaletteSet(HDC h, WORD f, WORD n, const COLOR FAR *c) { (void)h; if (gm.bpp < 4 || gm.bpp > 8) { SetLastError(RD_ERR_NOTSUP); return 0; } drv->palette(f, n, c); return n; }   /* bunte Treiber haben palette */
+WORD  RDEXPORT g_PaletteSet(HDC h, WORD f, WORD n, const COLOR FAR *c) { (void)h; if (gm.bpp < 4 || gm.bpp > 8) { SetLastError(RD_ERR_NOTSUP); return 0; } drv->palette(f, n, c); vfn = 0; return n; }   /* bunte Treiber haben palette */
 
 /* ---- Schirm und Wahl der Grafikart ------------------------------------------
  * Kandidaten in der Reihenfolge der automatischen Wahl. Profil "Komfort" (386 und
@@ -802,7 +813,7 @@ static WORD probe(WORD i, GFXMODE *m, int setzen)
     if (m->bpp > 8) t->palette(0xFFFF, NFB, (const COLOR FAR *)fb);   /* Fassung 2: Lage der lebenden Farbnummern */
     if (!setzen) { t->h.done(); ModFree(h); return 0; }
     if (t->setmode(k == GFX_CGA ? cgamod() : 0)) { t->textmode(); t->h.done(); ModFree(h); return RD_ERR_NOTSUP; }   /* dann die naechste Art */
-    drv = t; drvmod = h; gfxtyp = k; kclip = 1;
+    drv = t; drvmod = h; gfxtyp = k; kclip = 1; vfn = 0;
     gk.kopie = (BYTE)(!t->copy ? 0 : m->bpp == 1 || (m->flags & GD_KOPIE1) ? 1 : (m->flags & GD_KOPIE8) ? 8 : 0);   /* fuer RDUSER: Verschieben und Rollen kopieren */
     return 0;
 }

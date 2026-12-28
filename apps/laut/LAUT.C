@@ -21,7 +21,7 @@ static void setz(short n)
     zahl(z, (WORD)n); ProfileSetStr(ini, "System", "Lautstaerke", z);
     SndVolume(0, l); SndVolume(2, l);
     InvalidateRect(fe, 0, FALSE);
-    if (desk) PostMessage(desk, M_TRAY, 1, 0);
+    if (desk) PostMessage(desk, M_TRAY, 1, MAKELONG(n, 1));
 }
 static void maus(short y) { short b, t = spur(&b); setz(y >= b ? 0 : y <= t ? 100 : (short)((WORD)(b - y) * 100U / (WORD)(b - t))); }
 static DWORD RDCALLBACK proc(HWND w, WORD msg, WORD p1, DWORD p2)

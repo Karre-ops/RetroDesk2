@@ -19,13 +19,13 @@ char *k_hpath(const char __far *n)                /* RD2-Verzeichnis + Name, in 
     *d = 0; return cmdline;
 }
 
-/* ---- Ausgabe: COM1 (immer) und Bildschirm (nur im Kern-Kontext) ---------- */
-static BYTE seraus;                               /* COM1 antwortet nicht: aus (PC10-III, 29.10.2026: je Zeichen ~0,5 s) */
+/* ---- Ausgabe: COM1 (nur mit SET RDLOG=COM1, 28.12.2026: bremst mit etwa 1 ms je Zeichen und stellt die Schnittstelle um) und Bildschirm (nur im Kern-Kontext) ---------- */
+static BYTE seran;                                /* 1 = an */
 static void ser(char c)
 {
-    WORD n = 0;
-    if (seraus) return;
-    while (!(inp(0x3FD) & 0x20)) if (++n == 2000) { seraus = 1; return; }
+    WORD n = 2000;
+    if (!seran) return;
+    while (!(inp(0x3FD) & 0x20) && --n) ;
     outp(0x3F8, c);
 }
 static void con(char c) { kr.ax = 0x0200; kr.dx = (BYTE)c; rd_int(0x21, &kr); }
@@ -76,7 +76,7 @@ static int kargs(void)
     kr.ax = 0x6200; rd_int(0x21, &kr); psp = kr.bx;
     argv[0] = d;
     if ((i = *(WORD __far *)MK_FP(psp, 0x2C)) != 0) {   /* Programmname hinter der Umgebung; die SHELL= von CONFIG.SYS hat */
-        for (p = (BYTE __far *)MK_FP(i, 0), n = 0; (p[0] | p[1]) && n < 0x7FFF; p++, n++) ;   /* bei manchem DOS keine */
+        for (p = (BYTE __far *)MK_FP(i, 0), n = 0; (p[0] | p[1]) && n < 0x7FFF; p++, n++) if (*(DWORD __far *)p == 0x4F4C4452UL) seran = 1;   /* "RDLO"G */   /* bei manchem DOS keine */
         if (n < 0x7FFF && *(WORD __far *)(p + 2) >= 1) for (p += 4; *p && d < kab + 66; ) *d++ = *p++;
     }
     *d++ = 0;
@@ -115,7 +115,7 @@ int main(void)
     static const WORD ux[] = { 0x46, RDO_SendMessage, 0x47, RDO_DispatchMessage, 0x48, RDO_MsgRegister, 0 };
     static const WORD gdix[] = { 0x3C + 1, RDO_GetDC, 0x3C + 2, RDO_ReleaseDC, 0x3C + 3, RDO_GfxList, 0x3C + 4, RDO_GfxSelect, 0 };
     char *s; int argc = kargs();
-    kr.ax = 0x00E3; kr.dx = 0; rd_int(0x14, &kr);           /* COM1 9600 8N1 */
+    if (seran) { kr.ax = 0x00E3; kr.dx = 0; rd_int(0x14, &kr); }   /* COM1 9600 8N1 */
     for (i = 0, s = argv[0]; *s && i < 64; s++) k_home[i++] = *s;
     while (i > 0 && k_home[i - 1] != '\\' && k_home[i - 1] != ':') i--;
     k_home[i] = 0;
@@ -171,7 +171,7 @@ int main(void)
     task_api();
     file_api();
     mod_api();
-    k_out("RetroDesk 2 Kern, API 2.7", 3);
+    k_out("RetroDesk 2 Kern, API 2.8", 3);
     if (a >= argc) {                              /* ohne Programm: SHELL.EXE aus dem RD2-Verzeichnis */
         static char ksh[80]; char *q = k_hpath("SHELL.EXE");
         for (i = 0; (ksh[i] = q[i]) != 0; i++) ;

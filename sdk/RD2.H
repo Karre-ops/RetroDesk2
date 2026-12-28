@@ -17,8 +17,9 @@
 #ifndef RD2_H
 #define RD2_H
 
+#define RD2_FASSUNG "2.4"                         /* RetroDesk selbst (Info, Fernsteuerung) */
 #define RD2_API_MAJOR 2
-#define RD2_API_MINOR 7
+#define RD2_API_MINOR 8
 #define RD2_API_VERSION ((RD2_API_MAJOR << 8) | RD2_API_MINOR)
 #define RD_DIRMAX 67                              /* DirGet: "X:\" + 64 Zeichen DOS-Pfad + 0 (Audit 24.11.) */
 
@@ -727,6 +728,14 @@ typedef struct { WORD id, symbol; } LEISTENKNOPF;
 #define KS_SHIFT 0x01
 #define KS_CTRL  0x04
 #define KS_ALT   0x08
+/* InputSend (API 2.8, RD2.LIB laedt RDEIN.MOD): Eingaben wie von Tastatur und Maus; 0 = ok, RD_ERR_BUSY = Tastaturpuffer voll, RD_ERR_NOTSUP = kein Maustreiber */
+#define IS_ENDE  0                                /* Modul wieder freigeben (vor dem Programmende) */
+#define IS_TASTE 1                                /* a = Scancode << 8 | Zeichen (CP437) wie INT 16h, b = KS_* */
+#define IS_SCAN  2                                /* a = Scancode (TS_*) fuer KeyState(KS_SCAN + a), b = 1 druecken, 0 loslassen */
+#define IS_MAUS  3                                /* Zeiger setzen: a = x, b = y in Bildpunkten */
+#define IS_AB    4                                /* Taste c (1 links, 2 rechts, 3 Mitte) bei a, b druecken; zweimal schnell = Doppelklick */
+#define IS_AUF   5                                /* ... loslassen */
+#define IS_RAD   6                                /* Rad bei a, b: c = Raststufen (short, + = nach unten) */
 #define KS_SCAN  0x100                            /* KeyState(KS_SCAN + TS_*): 1 = Taste gerade gedrueckt, alle Tasten zugleich */
 #define TS_ESC    0x01
 #define TS_ENTER  0x1C

@@ -161,7 +161,31 @@ static void eichen(void)                          /* an zwei RD2-Takten (je 6,87
 void pcis(WORD ort, WORD reg, WORD v);
 #pragma aux pcis = "push bp" "mov ax,0B10Ch" "int 1Ah" "pop bp" parm [bx] [di] [cx] modify [ax bx cx dx si di es]
 static WORD RDEXPORT t_pcilies(WORD ort, WORD reg) { return (tab.bus & RDB_PCI) ? pciw(ort, reg) : 0xFFFF; }
-static void RDEXPORT t_pcischr(WORD ort, WORD reg, WORD v) { if (tab.bus & RDB_PCI) pcis(ort, reg, v); }
+/* Karten, die selbst in den Speicher schreiben (Befehlsregister Bit 2, 28.12.2026): Strg+Alt+Entf ruft kein done(), das BIOS faengt gleich von vorn an.
+ * Solange eine Karte den Bus hat, haengt RDTREIB deshalb am INT 9 und nimmt ihn ihr vorher, sonst schreibt sie dem naechsten System in den Speicher */
+static WORD mst[2]; static VEK alt9; static BYTE an9;      /* mst: ort + 1, hoechstens zwei Karten; an9: haengt am INT 9 */
+#define VEK9 (*(VEK __far *)MK_FP(0, 9 * 4))
+static void bus9(WORD w) { WORD i; for (i = 0; i < 2; i++) if (mst[i]) pcis(mst[i] - 1, 4, pciw(mst[i] - 1, 4) & ~4 | w); }
+static void __interrupt __far isr9(void)
+{
+    BYTE c, k = 0;
+    if ((*(BYTE FAR *)MK_FP(0x40, 0x17) & 12) == 12) { c = (BYTE)inp(0x60); k = (BYTE)(c == 0x53 || c == 0xE0); }   /* E0: manche 8042 geben beim zweiten Lesen schon das 53 dahinter heraus */
+    if (k) bus9(0);
+    alt9();
+    if (k) bus9(4);                               /* war doch kein Neustart */
+}
+static void aus9(BYTE hart) { if (an9 && (hart || (!(mst[0] | mst[1]) && VEK9 == isr9))) { VEK9 = alt9; an9 = 0; } }   /* wie loesen() */
+static void RDEXPORT t_pcischr(WORD ort, WORD reg, WORD v)
+{
+    WORD i, k = 1, fl;
+    if (!(tab.bus & RDB_PCI)) return;
+    fl = flagsaus();
+    if (reg == 4) {
+        for (i = 0; i < 2; i++) { if (mst[i] == ort + 1) mst[i] = 0; if (!mst[i]) k = i; }
+        if (v & 4) { mst[k] = ort + 1; if (!an9) { alt9 = VEK9; VEK9 = isr9; an9 = 1; } }
+    }
+    pcis(ort, reg, v); aus9(0); flagszu(fl);
+}
 static WORD RDEXPORT t_pcisuche(WORD hst, WORD ger, WORD nr, RDPCI FAR *g)
 {
     WORD ort = 0xFFFF, i;
@@ -203,7 +227,7 @@ static void RDEXPORT t_Frei(DRVHEAD FAR *t)
 static void RDEXPORT t_Ende(void)                 /* RD2 endet: vergessene Leitungen zurueck, sonst zeigt der Vektor auf freien Speicher */
 {
     WORD i, fl; for (i = 1; i <= 8; i++) t_irqaus(i);
-    fl = flagsaus(); for (i = 0; i < 4; i++) loesen(i, 1); flagszu(fl);
+    fl = flagsaus(); for (i = 0; i < 4; i++) loesen(i, 1); aus9(1); flagszu(fl);
 }
 static RDDIENST tab = { { 'R', 'D', 'D', 'I' }, 0x0100, sizeof(RDDIENST), 0, 0,
     t_puffer, t_pufrei, t_irqan, t_irqaus, t_dmaan, t_dmaaus, t_warte, t_pcisuche, t_pcilies, t_pcischr };

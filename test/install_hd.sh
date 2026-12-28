@@ -2,7 +2,8 @@
 # Installation aus einem Festplattenordner (Weg ueber RD1-FTP, 29.10.2026): ${Z:-out/hdd}/RD2_HDD.ZIP liegt entpackt
 # in C:\RD2NEU (bestehendes DOS mit CONFIG.SYS/AUTOEXEC.BAT), RD2 wird von dort gestartet: Erster Start -> RD2SETUP,
 # "I" -> INSTALL.EXE, Ziel C:\RD2, ohne Diskettenwechsel, Fragen zu CONFIG.SYS, danach Start von C:\RD2.
-# Gestartet ueber C:\RD2NEU\RD2INST.BAT. INI=1: im Ordner liegt schon eine RD2.INI (RD2 startet mit /SETUP); sie bleibt, wie sie ist.
+# Gestartet ueber C:\RD2NEU\RD2INST.BAT. INI=1: im Ordner liegt schon eine RD2.INI (RD2 startet mit /SETUP); sie bleibt, wie sie ist,
+# und der dort eingetragene Netztreiber kommt mit (28.12.2026).
 cd "$(dirname "$0")/.."
 F=0; S=/tmp/qmon_ihd.sock; SER=obj/com1_ihd.txt; export QMON=$S
 Q() { timeout 10 python3 test/qemu/qmon.py "$@" >/dev/null 2>&1; }
@@ -23,7 +24,9 @@ printf '@ECHO OFF\r\nPATH A:\\\r\nLH C:\\TREIBER\\MOUSE.COM /S50\r\nREM Ende\r\n
 mmd $C ::/TREIBER; mcopy $C obj/FREMDMS.COM ::/TREIBER/MOUSE.COM
 printf 'x' > obj/io.tmp; mcopy $C obj/io.tmp ::/IO.SYS
 mmd $C ::/RD2NEU; mcopy -s $C obj/ihd/RD2/* ::/RD2NEU/
-[ "${INI:-0}" = 1 ] && { printf '[System]\r\nGrafik=VGA\r\n' > obj/ihd_ini.tmp; mcopy $C obj/ihd_ini.tmp ::/RD2NEU/RD2.INI; }
+[ "${INI:-0}" = 1 ] && { printf '[System]\r\nGrafik=VGA\r\n[Netz]\r\nAdapter=EL90X.DRV\r\n' > obj/ihd_ini.tmp; mcopy $C obj/ihd_ini.tmp ::/RD2NEU/RD2.INI; }
+# INI=1 zugleich: C:\RD2 ist schon da, mit Kartentreiber in alter Fassung (Pentium, 28.12.2026): Frage, dann bleibt er und wird erneuert
+[ "${INI:-0}" = 1 ] && { mmd $C ::/RD2 ::/RD2/TREIBER; printf '[System]\r\nGrafik=KARTE\r\nKarte=S3.DRV\r\nModus=1024x768x16\r\n' > obj/ihd_alt.tmp; mcopy $C obj/ihd_alt.tmp ::/RD2/RD2.INI; for f in TREIBER/S3.DRV RDFB.MOD; do mcopy $C obj/io.tmp ::/RD2/$f; done; }
 printf '@echo off\r\nCALL C:\\RD2NEU\\RD2INST.BAT\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ihd_boot.txt
 NUR="FREIMEM.EXE" bash tools/mkdisk.sh obj/ihd_a.img obj/ihd_boot.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
 rm -f $S $SER; touch $SER
@@ -34,6 +37,7 @@ waitscr "Einrichtung" 60 && echo "ok     RD2INST.BAT startet die Einrichtung (IN
 sleep 1; Q "sendkey i"
 if waitser "INSTALL: Start" 1 60; then echo "ok     INSTALL.EXE startet, Quelle $(tr -d '\r' < $SER | grep -a -A1 'INSTALL: Start' | tail -1)"; sleep 3; Q "sendkey ret"
 else echo "FEHLER INSTALL.EXE startet nicht"; F=1; fi
+[ "${INI:-0}" = 1 ] && { waitser "^Karte?" 1 60 && { echo "ok     Frage: Kartentreiber behalten"; sleep 1; Q "sendkey ret"; } || { echo "FEHLER keine Frage nach dem Kartentreiber"; F=1; }; }
 for q in "als Shell in CONFIG.SYS" "MOUSE.COM /S50"; do
   waitser "$q" 1 60 && { echo "ok     Frage: $q"; sleep 1; Q "sendkey ret"; } || { echo "FEHLER keine Frage: $q"; F=1; }
 done
@@ -52,4 +56,6 @@ grep -qi "SHELL=C:\\\\RD2\\\\RD2.EXE" obj/ihd_cfg.txt && echo "ok     CONFIG.SYS
 grep -qi "RD2NEU" obj/ihd_cfg.txt && { echo "FEHLER CONFIG.SYS zeigt auf C:\\RD2NEU"; F=1; }
 mtype $C ::/RD2/RD2.INI 2>/dev/null | grep -q "^Maus" && echo "ok     RD2.INI mit den Werten der Einrichtung" || { echo "FEHLER RD2.INI"; F=1; }
 if [ "${INI:-0}" = 1 ]; then mtype $C ::/RD2NEU/RD2.INI | cmp -s - obj/ihd_ini.tmp; else ! mdir $C ::/RD2NEU/RD2.INI >/dev/null 2>&1; fi && echo "ok     nichts in den Quellordner geschrieben" || { echo "FEHLER Quellordner: RD2.INI"; F=1; }
+[ "${INI:-0}" = 1 ] && { mtype $C ::/RD2/TREIBER/EL90X.DRV 2>/dev/null | cmp -s - out/EL90X.DRV && echo "ok     Netztreiber aus [Netz] Adapter installiert" || { echo "FEHLER EL90X.DRV fehlt"; F=1; }; }
+[ "${INI:-0}" = 1 ] && { mtype $C ::/RD2/RD2.INI | tr -d '\r' > obj/ihd_n.tmp; grep -q '^Grafik=KARTE' obj/ihd_n.tmp && grep -q '^Karte=S3.DRV' obj/ihd_n.tmp && grep -q '^Modus=1024x768x16' obj/ihd_n.tmp && mtype $C ::/RD2/TREIBER/S3.DRV | cmp -s - out/S3.DRV && mtype $C ::/RD2/SYSTEM/RDFB.MOD | cmp -s - out/RDFB.MOD && ! mdir $C ::/RD2/RDFB.MOD >/dev/null 2>&1 && echo "ok     Kartentreiber behalten und erneuert, alte Fassung weg" || { echo "FEHLER Kartentreiber nicht behalten oder nicht erneuert"; F=1; }; }
 exit $F

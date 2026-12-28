@@ -292,7 +292,8 @@ static void adr_felder(HWND d) { WORD i; for (i = 32; i <= 35; i++) en(d, i, !dh
 static void adr_status(HWND d)
 {
     NETINFO ni; char t[72], h[20]; WORD i;
-    if (NetCaps(&ni) == 0) {
+    ni.flags = 0;                                 /* ohne geladenes RDTCP bleibt ni unberuehrt */
+    if (NetCaps(&ni) == 0 && (ni.flags & NI_UP)) {
         scpy(t, StrGet(hi, 4), sizeof t); ipstr(h, ni.ip); scat(t, h, sizeof t); scat(t, StrGet(hi, (ni.flags & NI_DHCP) ? 5 : 6), sizeof t);
         scat(t, ", MAC ", sizeof t);
         for (i = 0; i < 6; i++) { hex2(h, ni.mac[i]); scat(t, h, sizeof t); if (i < 5) scat(t, ":", sizeof t); }

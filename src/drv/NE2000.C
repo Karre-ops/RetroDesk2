@@ -83,7 +83,7 @@ static WORD RDEXPORT n_init(WORD param)           /* param: Port der ISA-Karte, 
     if (!d) return RD_ERR_VERSION;                /* ohne RDTREIB geladen */
     an = 0;
     for (k = kenn(&n), j = 0; j < n; j++) if (k[j].bus == HK_PCI && !d->pcisuche(k[j].hst, k[j].ger, 0, &g) && (g.bar[0] & 1)) {
-        d->pcischr(g.ort, 4, d->pcilies(g.ort, 4) | 1);   /* Ports an, falls das BIOS sie nicht freigibt */
+        d->pcischr(g.ort, 4, d->pcilies(g.ort, 4) & ~4 | 1);   /* Ports an, falls das BIOS sie nicht freigibt; den Bus braucht sie nicht */
         if (karte((WORD)g.bar[0] & 0xFFE0)) break;
     }
     if (j == n && !karte(param ? param : 0x300)) return RD_ERR_NOTFOUND;

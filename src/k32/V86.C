@@ -228,7 +228,10 @@ da_: n = *p & 1 ? gross ? 4 : 2 : 1;
         if (f->fl & F_IF && p[1] != 0x1C && !(p[1] == 0x15 && (AH(f) & 0xFE) == 0x90)) lint = p[1];
         if (ki.wahl & 0x200 && (p[1] == 0x16 || p[1] == 0x28 || p[1] == 0x2F || p[1] == 0x33)) lebt = (u8)dos_bewaehrt();   /* wartet die Oberflaeche ohne DOS, raeumt der naechste Takt den Vermerk weg */
         if (p[1] == 0x2F && AH(f) == 0x15) { push(f, (u16)f->fl); push(f, (u16)f->cs); push(f, (u16)f->eip); f->cs = STUBS >> 4; f->eip = S_2FR * 4; im2f++; }   /* kommt ueber S_2FR zurueck */
-        springe(f, p[1]); return 1;
+        springe(f, p[1]);
+        /* Steht dort gleich der Einsprung des Kerns, ohne zweite Ausnahme weiter (INT 21h, 2Fh, 13h ...); hat jemand den Vektor verbogen, laeuft es wie sonst */
+        lin = (u32)LIN(f->cs, f->eip); if (lin >= STUBS && lin < STUBS + S_ZAHL * 4 && !(lin & 3) && *(u8 *)lin == 0xF4) dienst(f, (lin - STUBS) >> 2);
+        return 1;
     case 0xF4:
         if (!(f->fl & F_IF)) { if (fat_wart && !d_eigen && !i13da && !kdrv_wartet(0)) v86_sichern(); k_idle(); return 1; }   /* CLI und HLT: der Rechner steht, wie ohne Kern. Kein IRQ gilt als zugestellt */
         *(u16 *)&f->eip += (u16)(p + 1 - a); if (ki.wahl & 0x200) lebt = (u8)dos_bewaehrt(); if (!offen) k_idle(); return 2;

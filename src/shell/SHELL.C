@@ -17,7 +17,7 @@
 #define IC_DOK    5
 #define CM_INFO   1
 #define CM_ENDE   2
-#define CM_ZUB    3                             /* 3..17: Zubehoer Uhr, Notizblock, Rechner, Optionen, Netzwerk, FTP, IRC, DOS-Fenster, ..., Softwareverwaltung */
+#define CM_ZUB    3                             /* 3..20: Zubehoer Uhr, Notizblock, Rechner, Optionen, Netzwerk, FTP, IRC, DOS-Fenster, ..., Softwareverwaltung */
 #define CM_OEFFNEN 101
 #define CM_ZU     102
 #define CM_HOCH   103
@@ -68,7 +68,7 @@ static char lw[26], lt[26]; static short nlw, lsel;   /* Laufwerke: Buchstabe, T
 static BYTE ue, un; static WORD musb, mst, mdat;            /* RDUSB.SYS: erstes Laufwerk (0 = A:), Anzahl; Nachricht "RD2_USB" von RDUSB.EXE */
 extern DWORD u2f(WORD ax, WORD bx, void __far *p);   /* INT 2Fh AH=D5h; liefert DX:AX */
 #pragma aux u2f = "int 2Fh" parm [ax] [bx] [es di] value [dx ax] modify [cx];
-static const char *zn[] = { "UHR.EXE", "NOTIZ.EXE", "RECHNER.EXE", "OPTIONEN.EXE", "RDNET.EXE", "RDDATEI.EXE", "RDIRC.EXE", "RDSHELL.EXE", "PAPIERK.EXE", "TASKMAN.EXE", "MAUS.EXE", "SCHONER.EXE", "INSTALL.EXE", "RDEDIT.EXE", "RD2AVERW.EXE", "RDUSB.EXE", "CDSPIEL.EXE" };   /* Zubehoer ab CM_ZUB */
+static const char *zn[] = { "UHR.EXE", "NOTIZ.EXE", "RECHNER.EXE", "OPTIONEN.EXE", "RDNET.EXE", "RDDATEI.EXE", "RDIRC.EXE", "RDSHELL.EXE", "PAPIERK.EXE", "TASKMAN.EXE", "MAUS.EXE", "SCHONER.EXE", "INSTALL.EXE", "RDEDIT.EXE", "RD2AVERW.EXE", "RDUSB.EXE", "CDSPIEL.EXE", "RDFERN.EXE" };   /* Zubehoer ab CM_ZUB */
 static void lwlesen(void)                         /* Laufwerke, nur Typ; USB-Laufwerke nur mit lesbarem Stick (RDUSB.SYS Info Byte 0) */
 {
     DRIVEINFO di; short k; BYTE b[32];
@@ -928,7 +928,7 @@ static void info(void)                             /* Prozessor, Takt, Speicher,
     MemUnlock(h); MemFree(h);
 }
 /* ---- Lautstaerke (09.12.2026): Lautsprecher links neben der Uhr, Klick startet den Schieberegler LAUT.EXE.
-   RD2.INI [System] Lautstaerke= 0..100 (Prozent); RDSND liest sie beim Laden. LAUT meldet Aenderungen mit M_TRAY 1. */
+   RD2.INI [System] Lautstaerke= 0..100 (Prozent); RDSND liest sie beim Laden. LAUT meldet Aenderungen mit M_TRAY 1, p2 = MAKELONG(Prozent, 1). */
 static short lx = -100; static BYTE lproz = 100;
 static void lsym(HDC d)                            /* Lautsprecher: Kasten, Trichter, 0-3 Balken je nach Lautstaerke, bei 0 ein Kreuz */
 {
@@ -1010,7 +1010,7 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
         else return DefWindowProc(w, msg, p1, p2);
         return 0;
     case M_TRAY:                                  /* Leiste neu gezeichnet / rechts darin geklickt (RDUSER) */
-        if (p1 == 1) { char p[80]; short v = werkzeug(p, "RD2.INI") ? ProfileGetInt(p, "System", "Lautstaerke", 100) : 100; lproz = (BYTE)(v < 0 || v > 100 ? 100 : v); uhr(1); }   /* auch von LAUT.EXE */
+        if (p1 == 1) { if (HIWORD(p2)) lproz = (BYTE)p2; uhr(1); }   /* von LAUT.EXE mit dem neuen Wert, von RDUSER ohne: RD2.INI nicht bei jedem Fensterwechsel lesen (28.12.2026) */
         else if (p1 == 2 && (short)LOWORD(p2) >= lx && (short)LOWORD(p2) < lx + 18) lauf();
         return 0;
     case M_SYSMENU:
@@ -1035,7 +1035,7 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
         else if (p1 == CM_PSTART && lsel >= nlw) starten(prg[psy[lsel - nlw]]);
         else if (p1 == CM_PWEG && lsel >= nlw) pdesk(prgn[psy[lsel - nlw]], 0);
         else if (p1 == CM_FDISK) einrichten();
-        else if (p1 >= CM_ZUB && p1 < CM_ZUB + 17) { char p[80];
+        else if (p1 >= CM_ZUB && p1 < CM_ZUB + 18) { char p[80];
             if (werkzeug(p, zn[p1 - CM_ZUB])) starten(p); }
         else if (p1 == CM_SYMB || p1 == CM_LISTE) ansicht(p1 == CM_LISTE);
         else if (p1 >= CM_SORT && p1 < CM_SORT + 4) sortwahl((BYTE)(p1 - CM_SORT));
@@ -1086,8 +1086,9 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
     if (!desk) return 1;
     MenuSet(desk, mbar);
     TimerSet(desk, 1, 1000); PostMessage(desk, M_TRAY, 1, 0); prgladen(); sta_lesen(); mvoll = muellvoll();
-    { char p[80], u[80]; if (werkzeug(p, "RD2.INI")) szeit = (WORD)ProfileGetInt(p, "Schoner", "Zeit", 300);
-      if (werkzeug(p, "RD2.INI") && ProfileGetInt(p, "Netz", "Zeit", 0) && werkzeug(u, "UHR.EXE")) TaskExec(u, "N", SW_HIDE); }   /* Netzzeit beim Start */
+    { char p[80], u[80]; if (werkzeug(p, "RD2.INI")) { short v = ProfileGetInt(p, "System", "Lautstaerke", 100); lproz = (BYTE)(v < 0 || v > 100 ? 100 : v); szeit = (WORD)ProfileGetInt(p, "Schoner", "Zeit", 300); }
+      if (werkzeug(p, "RD2.INI") && ProfileGetInt(p, "Netz", "Zeit", 0) && werkzeug(u, "UHR.EXE")) TaskExec(u, "N", SW_HIDE);   /* Netzzeit beim Start */
+      if (werkzeug(p, "RD2.INI") && ProfileGetInt(p, "Fern", "An", 0) == 1 && werkzeug(u, zn[17])) TaskExec(u, "A", SW_SHOW); }   /* Fernsteuerung: nur ausdruecklich eingeschaltet (28.12.2026) */
     { SYSINFO si; char u[80]; HMOD h; WORD (RDAPI *mf)(void); KernInfo(&si);   /* ab 386: Formatieren nach Typwechsel FAT16/FAT32 fortsetzen (PLAN_FS 4) */
       if (si.cpu >= CPU_386 && werkzeug(u, "RDDISK.MOD") && (h = ModLoad("RDDISK.MOD")) != 0) {
           mf = (WORD (RDAPI *)(void))ModProc(h, 3);   /* RDDISK Export 3: Merker in Sektor 2 einer Platte */
@@ -1101,6 +1102,7 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
       MenuEnable(msys, CM_ZUB + 15, un && werkzeug(u, "RDUSB.EXE"));   /* USB-Sticks suchen (09.12.2026) */
       if (werkzeug(u, zn[3])) { MenuText(msys, CM_ZUB + 14, 0); MenuText(msys, CM_ZUB + 15, 0); }   /* steht im Optionen-Fenster (22.12.2026) */
       { WORD k = nlw; while (k && lt[k - 1] != DT_CDROM) k--; if (!k || !werkzeug(u, zn[16])) MenuText(msys, CM_ZUB + 16, 0); }   /* CD-Spieler nur mit CD-Laufwerk (22.12.2026) */
+      if (!werkzeug(u, zn[17])) MenuText(msys, CM_ZUB + 17, 0);   /* Fernsteuerung: nur ab 386 installiert */
       if ((si.home[0] | 0x20) >= 'c') MenuText(msys, CM_ZUB + 12, 0);   /* Installation: nur von Diskette sichtbar */
       if (fweiter) ;                              /* Formatieren laeuft weiter, INSTALL kommt danach von RDFORMAT */
       else if (instneu && werkzeug(u, "INSTALL.EXE")) TaskExec(u, "", SW_SHOW);

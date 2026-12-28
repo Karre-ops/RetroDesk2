@@ -45,13 +45,14 @@ static int lebt(WORD s)
 }
 static WORD nummer(DWORD v)                        /* Punktwert -> Nummer (vorhandene oder neue) */
 {
-    WORD i, n;
-    for (i = 0; i < 256; i++) if (pix[i] == v) return i;
+    static BYTE vor[16]; WORD i, n; BYTE k = (BYTE)(((BYTE)v ^ (BYTE)(v >> 8) ^ (BYTE)(v >> 16) ^ (BYTE)(v >> 4)) & 15);   /* zuletzt gefundene Nummern, vor Gebrauch geprueft */
+    if (pix[i = vor[k]] == v) return i;
+    for (i = 0; i < 256; i++) if (pix[i] == v) return vor[k] = (BYTE)i;
     for (n = 0; n < 240; n++) {
         i = naechst; naechst = (BYTE)(naechst == 255 ? 16 : naechst + 1);
         if (!lebt(i)) break;
     }
-    pix[i] = v; return i;
+    pix[i] = v; return vor[k] = (BYTE)i;
 }
 static WORD t_farbe(COLOR c) { return nummer(pack(c)); }
 static COLOR t_rgb(WORD i) { DWORD v = pix[i & 0xFF]; return v == 0xFFFFFFFFUL ? 0 : unpack(v); }

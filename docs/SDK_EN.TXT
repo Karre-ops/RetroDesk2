@@ -280,6 +280,11 @@ KeyState(KS_SCAN + TS_LINKS) is 1 while the key is held, for all keys at
 once (TS_* in RD2.H, otherwise the scan code). Arrow keys and keypad count
 the same.
 
+Injecting input (API 2.8): InputSend(IS_TASTE, 0x1E61, 0, 0) types "a",
+InputSend(IS_AB, x, y, 1) and IS_AUF click. It arrives like real input. At
+the end InputSend(IS_ENDE, 0, 0, 0). Needs RDEIN.MOD (disk RD2 32).
+DiskAsk(FALSE): never ask for a disk, return RD_ERR_NODISK at once.
+
 5c. Mixer (several sounds at once, Sound Blaster)
 ---------------------------------------------------------------
 k = SndMixPlay(window, block, rate, flags) plays a block on a free one of 8

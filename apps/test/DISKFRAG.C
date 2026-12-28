@@ -20,6 +20,7 @@ short RDAPI RdMain(HINST inst, LPCSTR cl, WORD show)
     DbgPrint("DISKFRAG: frage");
     e = DiskRequest(1, di.serial ^ 0x5A5A5A5AUL, "RD2 PROG");   /* falsche Diskette: Abfrage, Esc */
     DbgHex("DISKFRAG: Esc ->", e);
+    DiskAsk(FALSE); SetLastError(0); e = DiskRequest(1, di.serial ^ 0x5A5A5A5AUL, "RD2 STILL"); DbgHex("DISKFRAG: ohne Frage ->", e);   /* API 2.8: gleich der Fehler, kein Kasten */
     while (PeekMessage(&m, 1)) DispatchMessage(&m);
     DbgPrint("DISKFRAG: nach Esc");
     { DWORD t = TickCount(); while (TickCount() - t < 1500) { if (PeekMessage(&m, 1)) DispatchMessage(&m); else TaskYield(); } }

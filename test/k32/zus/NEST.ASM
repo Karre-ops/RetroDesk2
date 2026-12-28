@@ -80,16 +80,23 @@ attr: mov ax,4301h
     mov cx,21h
     int 21h
     ret
-h13: cmp ah,43h
+h13: cmp dl,80h
     jne .w
-    cmp dl,80h
+    cmp ah,3                ; CHS, so schreibt der Kern, so weit es reicht: Sektor 64 bei 63 je Spur ist Kopf 1, Sektor 2
+    jne .l
+    cmp cx,2
+    jne .w
+    cmp dh,1
+    je .j
+    jmp .w
+.l: cmp ah,43h
     jne .w
     push eax
     mov eax,[si+8]
     cmp eax,64
     pop eax
     jne .w
-    mov byte [cs:drin],1
+.j: mov byte [cs:drin],1
     push ax
     mov al,'w'
     call aus

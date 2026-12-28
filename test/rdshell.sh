@@ -66,7 +66,7 @@ E=$(mdir -i $IMG ::/ | sed -n 's/.* files *\([0-9 ]*\) bytes$/\1/p' | tr -d ' ')
 [ -n "$E" ] && [ "$g" = "$E $E " ] && echo "ok     DIR: Summe stimmt ($E)" || { echo "FEHLER Summe '$g', am Host $E"; F=1; }
 m=($(echo "$L" | LC_ALL=C sed -n 's/^RDSHELL: | \(Speicher gesamt\|Frei f.*RD2-Programme\|Gr.*ter freier Block\) \([0-9]*\) KB.*/\2/p'))
 [ ${#m[@]} = 3 ] && [ ${m[2]} -gt 0 ] && [ ${m[2]} -le ${m[1]} ] && [ ${m[1]} -le ${m[0]} ] && echo "ok     MEM: gesamt ${m[0]}, frei ${m[1]}, groesster Block ${m[2]} KB" || { echo "FEHLER MEM: ${m[*]}"; F=1; }
-export BV_MASKE="rdsh1:56,249,116,264;rdsh2:200,312,275,343;rdsh2:96,356,184,370;rdsh3:56,279,116,295;rdsh3:152,263,212,279"   # dazu das Datum von DATE
+export BV_MASKE="rdsh1:56,249,116,264;rdsh2:200,312,275,343;rdsh2:96,356,184,370;rdsh3:56,279,116,295;rdsh3:152,263,212,279;rdsh3:200,119,220,135"   # dazu das Datum von DATE und die Kernversion
 for b in rdsh1_vga rdsh2_vga rdsh3_cga; do
   python3 test/bildvergleich.py obj/$b.ppm test/ref/$b.png || F=1
 done

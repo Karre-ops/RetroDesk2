@@ -1,0 +1,115 @@
+; Ressourcen fuer RDFERN.EXE
+SPRACHE DE
+TEXTE
+  1 "Fernsteuerung"
+  3 "Lauscht auf "
+  4 "Kein Netz, neuer Versuch folgt."
+  5 "Aus: Kennwort fehlt (Einstellungen)."
+  6 "Netz startet..."
+  7 "Erlaubt: "
+  8 "eigenes Teilnetz"
+  9 "FERNGESTEUERT von "
+  10 "Niemand verbunden."
+  11 "Anmeldung von "
+  12 "Fernsteuerung beenden?\nDanach ist dieser Rechner aus der Ferne nicht mehr erreichbar, bis jemand sie hier wieder startet."
+  13 "Frei, zuletzt "
+  20 "Kennwort gesetzt; leer lassen: bleibt."
+  21 "Noch kein Kennwort: ohne lauscht nichts."
+  22 "Port: 1 bis 32767."
+  23 "Gegenstelle: IP-Adresse wie 10.0.0.5 oder leer."
+  24 "Das Kennwort braucht mindestens 8 Zeichen."
+  25 "Kennwort in RD2.INI zu kurz, entfernt."
+  26 "Kennwort nicht gespeichert (DatentrÑger voll oder schreibgeschÅtzt?)."
+  30 "Angemeldet: "
+  31 "Start: "
+  32 "Datei: "
+  33 "Anmeldung abgelehnt."
+  34 "öbertragung: "
+  35 "Gespeichert: "
+  36 "PrÅfsumme falsch: "
+  37 "Gesperrt: "
+  38 "Fremde Gegenstelle: "
+  39 "Schon verbunden, abgewiesen: "
+  40 "Nicht erlaubt: "
+  41 "Beenden, Art "
+  42 "Getrennt."
+ENDE
+MENU 1
+  POPUP "&Fern"
+    ITEM "&Einstellungen..."   101
+    ITEM "&Trennen"   102
+    TRENNER
+    ITEM "&Beenden"   109
+  ENDE
+ENDE
+DIALOG 10 "Fernsteuerung" 0 0 250 132
+  CHECK    "&Bei jedem Start von RD2 einschalten"  20  8  8 234 10
+  STATIC   "&Port:"         -1   8  26  76 10
+  EDIT                      21  88  24  50 12
+  STATIC   "&Gegenstelle:"  -1   8  42  76 10
+  EDIT                      22  88  40 110 12
+  STATIC   "empfohlen; leer: ganzes Teilnetz"  -1  88  54 158 10
+  STATIC   "&Kennwort:"     -1   8  70  76 10
+  EDIT                      23  88  68 110 12 ES_PASSWORD
+  STATIC   ""               24   8  86 234 10
+  BUTTON   "OK"              1  60 110  60 14 STANDARD
+  BUTTON   "Abbruch"         2 130 110  60 14
+ENDE
+SPRACHE EN
+TEXTE
+  1 "Remote control"
+  3 "Listening on "
+  4 "No network, will retry."
+  5 "Off: no password (Settings)."
+  6 "Network starting..."
+  7 "Allowed: "
+  8 "own subnet"
+  9 "REMOTE CONTROL by "
+  10 "Nobody connected."
+  11 "Login from "
+  12 "Quit remote control?\nThis computer can then no longer be reached remotely until someone starts it here again."
+  13 "Free, last "
+  20 "Password is set; empty: keep it."
+  21 "No password yet: will not listen."
+  22 "Port: 1 to 32767."
+  23 "Peer: IP address like 10.0.0.5 or empty."
+  24 "The password needs at least 8 characters."
+  25 "Password in RD2.INI too short, removed."
+  26 "Password not saved (disk full or write-protected?)."
+  30 "Logged in: "
+  31 "Run: "
+  32 "File: "
+  33 "Login refused."
+  34 "Transfer: "
+  35 "Saved: "
+  36 "Wrong checksum: "
+  37 "Locked: "
+  38 "Foreign peer: "
+  39 "Busy, refused: "
+  40 "Not allowed: "
+  41 "Exit, kind "
+  42 "Disconnected."
+ENDE
+MENU 1
+  POPUP "&Remote"
+    ITEM "&Settings..."   101
+    ITEM "&Disconnect"   102
+    TRENNER
+    ITEM "E&xit"   109
+  ENDE
+ENDE
+DIALOG 10 "Remote control" 0 0 250 132
+  CHECK    "&Enable at every start of RD2"  20  8  8 234 10
+  STATIC   "&Port:"         -1   8  26  76 10
+  EDIT                      21  88  24  50 12
+  STATIC   "Pee&r:"  -1   8  42  76 10
+  EDIT                      22  88  40 110 12
+  STATIC   "recommended; empty: whole subnet"  -1  88  54 158 10
+  STATIC   "Pass&word:"     -1   8  70  76 10
+  EDIT                      23  88  68 110 12 ES_PASSWORD
+  STATIC   ""               24   8  86 234 10
+  BUTTON   "OK"              1  60 110  60 14 STANDARD
+  BUTTON   "Cancel"         2 130 110  60 14
+ENDE
+SPRACHE ALLE
+SYMBOL 1 "RDFERN.ICO"

@@ -131,7 +131,7 @@ if [ "$1" != nur1 ]; then
 IMG=$T/rd2.img; SER=$T/rd2_com1.txt
 printf '@echo off\nA:\\RDMAUS.COM\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\SHELL.EXE\nA:\\FDAPM.COM POWEROFF\n' > $T/ae3.txt
 NUR="$(awk '$4=="S"{print $1}' tools/budget.txt | tr '\n' ' ') RDUSB.EXE" FMT=720 bash tools/mkdisk.sh $IMG $T/ae3.txt >/dev/null 2>&1
-printf 'DEVICE=A:\\RD2\\'$UT'\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS
+printf 'DEVICE=A:\\RD2\\'$UT'\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\nSET RDLOG=COM1\r\n' > $T/CONFIG.SYS
 [ -z "$KERN32" ] || printf 'RDKERN=COM1\r\n' >> $T/CONFIG.SYS   # Kernprotokoll in $SER
 mcopy -o -i $IMG $T/CONFIG.SYS out/RDMAUS.COM ::/; mcopy -o -i $IMG out/$UT ::/RD2/
 rm -f $SER $SOCK; touch $SER

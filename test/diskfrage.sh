@@ -29,6 +29,7 @@ wait $QP
 S=$(tr -d '\r' < $SER)
 echo "$S" | grep -E "DISKFRAG|Bitte Diskette|RD2: (Esc|Enter)" | head -12
 [[ "$S" == *"DISKFRAG: Esc -> 0x00000005"* ]] && echo "ok     Esc liefert RD_ERR_NODISK" || { echo "FEHLER Esc-Ergebnis"; F=1; }
+[ "$(grep -c "DISKFRAG: ohne Frage -> 0x00000005" <<< "$S")" = 2 ] && [[ "$S" != *"Bitte Diskette RD2 STILL"* ]] && echo "ok     DiskAsk(FALSE): RD_ERR_NODISK ohne Frage" || { echo "FEHLER DiskAsk(FALSE)"; F=1; }
 python3 - <<'PY' || F=1
 import sys
 def lies(p):

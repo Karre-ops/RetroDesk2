@@ -18,12 +18,14 @@ PY
 T=obj/disk.tmp.$$; trap 'rm -rf "$T"' EXIT   # je Aufruf eigener Ordner: Tests laufen gleichzeitig
 python3 -c "import shutil; shutil.rmtree('$T', True)"; mkdir -p $T
 mcopy -i $SRC ::/KERNEL.SYS $T/; mcopy -i $SRC ::/FREEDOS/BIN/COMMAND.COM $T/; mcopy -i $SRC ::/FREEDOS/BIN/FDAPM.COM $T/
-[ -z "$KERN32" ] || { cp out/RDLADER.SYS $T/KERNEL.SYS; mcopy -i $IMG out/RDKERN.SYS ::/; }   # KERN32=1: Lader und DOS-freier Kern statt FreeDOS (docs/KERN32.md)
+[ -z "$KERN32" ] || { cp out/RDLADER.SYS $T/KERNEL.SYS; mcopy -i $IMG out/RDKERN.SYS ::/ && mattrib +h +s -i $IMG ::/RDKERN.SYS; }   # KERN32=1: Lader und DOS-freier Kern statt FreeDOS (docs/KERN32.md)
 mcopy -i $IMG $T/KERNEL.SYS $T/COMMAND.COM ::/
 if [ -n "$SHELLZEILE" ]; then printf '%s\r\n' "$SHELLZEILE" > $T/CONFIG.SYS; else printf 'SHELL=A:\\COMMAND.COM A:\\ /E:512 /P\r\n' > $T/CONFIG.SYS; fi
+[ -n "$OHNERDLOG" ] || printf 'SET RDLOG=COM1\r\n' >> $T/CONFIG.SYS   # Protokoll von RD2 auf COM1 (28.12.2026: nur noch auf Wunsch): die Tests werten es aus
 [ -z "$KERN32" ] || [ -n "$OHNECOM1" ] || printf 'RDKERN=COM1\r\n' >> $T/CONFIG.SYS   # Kernprotokoll auf COM1: die Tests werten es aus
 [ "$KERN32" != NOXMS ] || printf 'RDKERN=NOXMS\r\n' >> $T/CONFIG.SYS   # Rechner ohne XMS und DPMI nachstellen
 sed 's/$/\r/' $AE > $T/AUTOEXEC.BAT
+case "$SHELLZEILE" in *RD2.EXE*) [ -n "$OHNERDLOG" ] || printf 'SET RDLOG=COM1\r\n' >> $T/AUTOEXEC.BAT;; esac   # RD2 als Shell: nach einem DOS-Programm gilt die Umgebung aus AUTOEXEC.BAT (RDSWAP.ASM)
 mcopy -i $IMG $T/CONFIG.SYS $T/AUTOEXEC.BAT $T/FDAPM.COM ::/
 mmd -i $IMG ::/RD2
 if [ -z "$NUR" ]; then   # Vorgabe: Systemdateien (S) + alle in AUTOEXEC/SHELL genannten Programme (360 KB reichen nicht fuer alles)

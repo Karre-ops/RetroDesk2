@@ -294,6 +294,11 @@ aufrufen. Tasten fuer Spiele: KeyState(KS_SCAN + TS_LINKS) ist 1, solange
 die Taste gedrueckt ist, fuer alle Tasten zugleich (TS_* in RD2.H, sonst
 der Scancode der Taste). Pfeiltasten und Ziffernblock zaehlen gleich.
 
+Eingaben einspeisen (API 2.8): InputSend(IS_TASTE, 0x1E61, 0, 0) tippt "a",
+InputSend(IS_AB, x, y, 1) und IS_AUF klicken. Kommt an wie echt. Am Ende
+InputSend(IS_ENDE, 0, 0, 0). Braucht RDEIN.MOD (Diskette RD2 32).
+DiskAsk(FALSE): keine Frage nach Disketten, gleich RD_ERR_NODISK.
+
 5c. Mischer (mehrere Klaenge zugleich, Sound Blaster)
 ------------------------------------------------------
 

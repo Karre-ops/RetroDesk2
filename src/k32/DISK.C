@@ -36,20 +36,22 @@ static int geo_(int b, u32 *spt, u32 *heads)
 /* CHS, so weit es reicht, wie DOS: Ein Award-BIOS (4.51PG, Modus LRG) liefert ueber 42h ab Sektor 1008 fremde Sektoren und meldet keinen
  * Fehler, ueber CHS die richtigen. Der letzte Zylinder fehlt manchmal in der Angabe von 08h */
 static int mitlba(int b, u32 lba) { u32 c = lba / G(b)->spt / G(b)->heads; return G(b)->lba && (c > 1023 || c > G(b)->zyl + 1); }
-/* n Sektoren, hoechstens 16 (BOUNCE), bei CHS nur bis zum Ende der Spur. 0 = ok */
-static int stueck(int b, u32 lba, u32 n, int wr)
+/* Liegt der Puffer so, dass BIOS und DMA ihn selbst erreichen? Unteres MB (dort ist linear gleich physisch), keine 64-KB-Grenze darin */
+static int direkt(const u8 *p, u32 n) { u32 a = (u32)p; return a >= 0x10000UL && a + n <= 0xA0000UL && (a & 0xFFFF) + n <= 0x10000UL; }
+/* n Sektoren von oder nach z: BOUNCE (hoechstens 16) oder ein Puffer, den direkt() erlaubt; bei CHS nur bis zum Ende der Spur. 0 = ok */
+static int stueck(int b, u32 lba, u32 n, u32 z, int wr)
 {
     FRAME r; int v; u32 c, h, s;
     for (v = 0; v < 4; v++) {
         fclr(&r); r.edx = b;
         if (mitlba(b, lba)) {
             u8 *p = (u8 *)(BOUNCE - 16);          /* Adresspaket, direkt unter dem Puffer */
-            W(p) = 16; W(p + 2) = (u16)n; W(p + 4) = 0; W(p + 6) = BOUNCE >> 4; D(p + 8) = lba; D(p + 12) = 0;
+            W(p) = 16; W(p + 2) = (u16)n; W(p + 4) = (u16)(z & 15); W(p + 6) = (u16)(z >> 4); D(p + 8) = lba; D(p + 12) = 0;
             r.eax = wr ? 0x4300 : 0x4200; r.esi = 0; r.ds = (BOUNCE - 16) >> 4;
         } else {
             s = lba % G(b)->spt + 1; h = lba / G(b)->spt; c = h / G(b)->heads; h %= G(b)->heads;
             if (c > 1023) return 4;
-            r.eax = (wr ? 0x0300 : 0x0200) | n; r.ecx = (c & 255) << 8 | c >> 8 << 6 | s; r.edx |= h << 8; r.es = BOUNCE >> 4;
+            r.eax = (wr ? 0x0300 : 0x0200) | n; r.ecx = (c & 255) << 8 | c >> 8 << 6 | s; r.edx |= h << 8; r.es = (u16)(z >> 4); r.ebx = z & 15;
         }
         k_int13(&r);
         if (!(r.fl & F_CF)) return 0;
@@ -64,22 +66,23 @@ static int stueck(int b, u32 lba, u32 n, int wr)
 int bios_geo(int b, u32 *spt, u32 *heads) { int e; if (WL(b)) { *spt = 63; *heads = 255; return 0; } d_eigen++; e = geo_(b, spt, heads); d_eigen--; return e; }
 static int rw_(int b, u32 lba, u32 n, void *buf, int wr)
 {
-    u8 *p = buf; u32 k, m, einz = 0; int e;       /* einz: so viele Sektoren einzeln lesen */
+    u8 *p = buf; u32 k, m, z, einz = 0; int e;    /* einz: so viele Sektoren einzeln lesen */
     if (WL(b)) return kdrv_wrw(b, lba, n, buf, wr);
     if (!G(b)->da) return 1;
     if (kdrv_platte(b)) return kdrv_rw(b, lba, n, buf, wr);
     while (n) {
-        k = n > 16 ? 16 : n;
+        k = n > 64 ? 64 : n;
         if (!mitlba(b, lba)) { m = G(b)->spt - lba % G(b)->spt; if (k > m) k = m; }
+        z = (u32)p; if (!direkt(p, k << 9)) { z = BOUNCE; if (k > 16) k = 16; }   /* ohne Umweg: eine ganze Spur je Umdrehung */
         if (einz) { k = 1; einz--; }
-        if (wr) kcpy((u8 *)BOUNCE, p, k << 9);
-        if ((e = stueck(b, lba, k, wr)) == 6 && !(b & 0x80) && !d_wechsel) {   /* Diskette gewechselt: nur weiter, wenn es dieselbe ist */
+        if (wr && z == BOUNCE) kcpy((u8 *)BOUNCE, p, k << 9);
+        if ((e = stueck(b, lba, k, z, wr)) == 6 && !(b & 0x80) && !d_wechsel) {   /* Diskette gewechselt: nur weiter, wenn es dieselbe ist */
             if ((e = fat_wechsel(b)) != 0) return e < 0 ? -e : 6;
-            if (wr) kcpy((u8 *)BOUNCE, p, k << 9); d_wechsel++; e = stueck(b, lba, k, wr); d_wechsel--;
+            if (wr && z == BOUNCE) kcpy((u8 *)BOUNCE, p, k << 9); d_wechsel++; e = stueck(b, lba, k, z, wr); d_wechsel--;
         }
         if (e == 0x11 && !wr) { einz = k; continue; }
         if (e) return e;
-        if (!wr) kcpy(p, (u8 *)BOUNCE, k << 9);
+        if (!wr && z == BOUNCE) kcpy(p, (u8 *)BOUNCE, k << 9);
         lba += k; n -= k; p += k << 9;
     }
     return 0;

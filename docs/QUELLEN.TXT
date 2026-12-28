@@ -8,6 +8,7 @@ Unveraendert:
   RDSYS.EXE    FreeDOS SYS: github.com/FDOS/kernel, Ordner sys
   COMMAND.COM  FreeCOM 0.85a: github.com/FDOS/freecom
   CWSDPMI.EXE  r7: csdpmi7s.zip, delorie.com/pub/djgpp/current/v2misc
+Netztreiber EL90X.*: Quellen im Kopf von src/drv/EL90X.H
 
 Angebot nach Abschnitt 3 b der GPL v2: Mindestens drei Jahre ab der
 Weitergabe dieser Disketten liefert der Autor jedem Dritten auf Anfrage

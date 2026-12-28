@@ -10,12 +10,14 @@ static GER g[4]; static u16 id[256]; static GER *drin;   /* drin: mitten in eine
 #define ANLAUF 30000                              /* ms: laengste Zeit bis zu den ersten Daten (Platte laeuft aus der Ruhe an) */
 #define KRANK  2000                               /* dasselbe nach einer Zeitueberschreitung */
 static void kurz(GER *x) { kd_in8(x->st); kd_in8(x->st); kd_in8(x->st); kd_in8(x->st); }   /* 400 ns */
+static u32 zu;                                    /* us seit dem letzten luft(), ueber alle Bloecke und Befehle: so lange kam kein IRQ durch (86Box, 28.12.2026: sonst sammelten sich beim Schreiben ueber 55 ms) */
+static void atem(void) { if (zu >= 2000 && drin) { zu = 0; d->luft(50); } }
 static int warte(GER *x, u8 m, u8 soll, u32 ms)   /* 0 = ok, 1 = Fehlerbit, 2 = Zeit um */
 {
     u32 i, t; u8 s; if (x->krank && ms > KRANK) ms = KRANK;
-    for (i = 0; i < 2000; i++) { s = kd_in8(x->st); if (!(s & 0x80)) { if (s & 0x21) return 1; if ((s & m) == soll) return 0; } }
-    for (t = 0; t < ms * 1000; ) {                /* us; nur 2 ms ohne IRQs, sonst gehen Takte verloren (KMESS, 28.12.2026). Beim Suchen (drin 0) immer: der Kern haelt dann niemanden vom Anschluss fern */
-        if (t < 2000 || !drin) { d->warte(50); t += 50; } else if (t < 50000UL) { d->luft(100); t += 100; } else { d->luft(1000); t += 1000; }
+    for (i = 0; i < 2000; i++) { s = kd_in8(x->st); if (!(s & 0x80)) { if (s & 0x21) { zu += i; return 1; } if ((s & m) == soll) { zu += i; return 0; } } }
+    zu += i; for (t = 0; t < ms * 1000; ) {                /* us; nur 2 ms ohne IRQs (zu), sonst gehen Takte verloren (KMESS, 28.12.2026). Beim Suchen (drin 0) immer: der Kern haelt dann niemanden vom Anschluss fern */
+        if (zu < 2000 || !drin) { d->warte(50); t += 50; zu += 50; } else if (t < 50000UL) { d->luft(100); t += 100; } else { d->luft(1000); t += 1000; }
         s = kd_in8(x->st); if (!(s & 0x80)) { if (s & 0x21) return 1; if ((s & m) == soll) return 0; }
     }
     return 2;
@@ -72,7 +74,8 @@ static int lauf(GER *x, u32 lba, u32 n, u8 *p, int wr)
             if ((w = warte(x, 8, 8, ANLAUF)) != 0) { e = fehler(x, w); break; }
             m = x->multi > 1 ? x->multi : 1; if (m > k) m = k;
             if (wr) { if (x->b32) kd_outs32(x->io, p, m << 7); else kd_outs16(x->io, p, m << 8); } else if (x->b32) kd_ins32(x->io, p, m << 7); else kd_ins16(x->io, p, m << 8);
-            p += m << 9; k -= m; kurz(x);
+            p += m << 9; k -= m; kurz(x); zu += m << 6;   /* etwa 8 MB/s */
+            if (k) atem();
         }
         if (!e && (w = warte(x, 8, 0, ANLAUF)) != 0) e = fehler(x, w);
     }

@@ -6,9 +6,11 @@
  * Export 1: Ende. Export 2: WORD RddInt(WORD nr, union REGS FAR *ein, union REGS FAR *aus, struct SREGS FAR *s)
  *   wie int86x; liefert aus->x.ax, aus->x.cflag = Carry.
  * Export 3: WORD RddMerker(void): 1 = RDFORMAT soll nach einem Typwechsel weiterformatieren (PLAN_FS 4).
- * Export 4: WORD RddOffen(WORD lw): Zahl der offenen Dateien auf dem Laufwerk (0 = A:), vor dem Formatieren und Reparieren. */
+ * Export 4: WORD RddOffen(WORD lw): Zahl der offenen Dateien auf dem Laufwerk (0 = A:), vor dem Formatieren und Reparieren.
+ * Export 5: WORD RddXms(WORD was, DWORD ab, void FAR *p, WORD n): ein Zwischenlager in XMS fuer DKOPIE, siehe RDDISK.H. */
 #include <i86.h>
 #include "RD2.H"
+#include "RDDISK.H"
 
 static union REGS r; static struct SREGS sr;      /* statisch: Module laufen mit SS != DS (-zu) */
 
@@ -55,7 +57,33 @@ static WORD erlaubt(WORD nr, WORD ax)
     return 0;
 }
 
-static void RDEXPORT d_schluss(void) { }
+static DWORD xent; static WORD xh;                /* XMS: Einsprung (0 = keiner), Block (0 = keiner) */
+#pragma pack(push, 1)
+static struct { DWORD len; WORD sh; DWORD so; WORD dh; DWORD dof; } mv;
+#pragma pack(pop)
+extern DWORD xc(WORD ax, WORD dx, WORD si, WORD di);   /* wie in RDAUSL.C */
+#pragma aux xc = "call dword ptr [di]" parm [ax] [dx] [si] [di] value [dx ax] modify [bx cx]
+extern WORD x43(void);
+#pragma aux x43 = "mov ax, 4300h" "int 2Fh" "xor ah, ah" value [ax] modify [bx cx dx si di es]
+extern DWORD x4310(void);
+#pragma aux x4310 = "mov ax, 4310h" "int 2Fh" "mov dx, es" "mov ax, bx" value [dx ax] modify [bx cx si di es]
+static WORD RDEXPORT d_Xms(WORD was, DWORD ab, void FAR *p, WORD n)
+{
+    DWORD e;
+    if (was == RDX_HOLEN) {
+        if (xh) return 0;                         /* schon vergeben */
+        if (x43() != 0x80) return 0;
+        xent = x4310(); e = xc(0x0900, n, 0, (WORD)&xent);
+        if ((WORD)e != 1) return 0;
+        xh = (WORD)(e >> 16); return 1;
+    }
+    if (!xh) return 0;
+    if (was == RDX_FREI) { xc(0x0A00, xh, 0, (WORD)&xent); xh = 0; return 1; }
+    mv.len = n;
+    if (was == RDX_HIN) { mv.sh = 0; mv.so = (DWORD)p; mv.dh = xh; mv.dof = ab; } else { mv.sh = xh; mv.so = ab; mv.dh = 0; mv.dof = (DWORD)p; }
+    return (WORD)((WORD)xc(0x0B00, 0, (WORD)&mv, (WORD)&xent) == 1);
+}
+static void RDEXPORT d_schluss(void) { if (xh) d_Xms(RDX_FREI, 0, 0, 0); }   /* auch wenn das Programm abgebrochen wurde */
 static WORD RDEXPORT d_Int(WORD nr, union REGS FAR *ein, union REGS FAR *aus, struct SREGS FAR *s)
 {
     unsigned long e;
@@ -108,5 +136,5 @@ static WORD RDEXPORT d_Offen(WORD lw)
     }
     return n;
 }
-static struct { WORD n; FARPROC f[4]; } ext = { 4, { (FARPROC)d_schluss, (FARPROC)d_Int, (FARPROC)d_Merker, (FARPROC)d_Offen } };
+static struct { WORD n; FARPROC f[5]; } ext = { 5, { (FARPROC)d_schluss, (FARPROC)d_Int, (FARPROC)d_Merker, (FARPROC)d_Offen, (FARPROC)d_Xms } };
 void FAR * RDAPI RdModInit(void) { return &ext; }

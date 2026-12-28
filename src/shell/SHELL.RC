@@ -17,6 +17,7 @@ MENU 1
     ITEM "&Softwareverwaltung..." 17
     ITEM "USB-Speic&her suchen" 18
     ITEM "CD-S&pieler"       19
+    ITEM "&Fernsteuerung"    20
     ITEM "Instal&lation auf Festplatte..." 15
     TRENNER
     ITEM "&Beenden..."         2
@@ -168,6 +169,7 @@ MENU 1
     ITEM "&Software manager..." 17
     ITEM "USB stora&ge"         18
     ITEM "CD &Player"         19
+    ITEM "Re&mote control"   20
     ITEM "Insta&ll to hard disk..." 15
     TRENNER
     ITEM "E&xit..."            2

@@ -47,6 +47,10 @@ plan, soll = ['M C:\\D0'], [('M', 0, None)]
 def op(z, e, erw=None): plan.append(z); soll.append((z[0], e, erw))
 platz(wurz, 'D0'); wurz.e['D0'] = D(wurz); frei[0] -= 1
 hd = [None] * 12       # (Datei, pos, mode, verz, name)
+nass = [0] * 12        # geschrieben: beim Schliessen setzt DOS das Archivbit, ausser das Programm hat danach die Zeit gesetzt
+def fest(h):
+    if nass[h]: hd[h][0].a |= 0x20
+    nass[h] = 0
 NAMEN = [f'{a}{i}{b}' for i in range(10) for a, b in (('A', ''), ('DATEI', '.TXT'), ('\x99L', '.\x8eX'), ('\xe5E', '.E'), ('LANGNAM', '.BIN'), ('X-Y_', '.C'))]
 def pfad(p, n): s = p + '\\' + n; return s if R.random() < .7 else s.lower().replace('\x99', '\x94').replace('\x8e', '\x84')
 seq = 0
@@ -84,13 +88,13 @@ while len(plan) < N:
             else: frei[0] -= soll_k - E.k; E.k = soll_k
             if P < E.gr: del E.b[P:]; del E.m[P:]
             else: E.b.extend(bytes(P - E.gr)); E.m.extend(bytes(P - E.gr))
-            E.gr = P; op(z, 0, ['0']); E.zeit = None; continue
+            E.gr = P; op(z, 0, ['0']); E.zeit = None; nass[h] = 1; continue
         if P > E.gr and P // BPC + 1 - E.k > frei[0]: op(z, 0, ['0']); continue
         geht = (E.k + frei[0]) * BPC - P; g = min(l, max(0, geht)); k = max(E.k, (P + g + BPC - 1) // BPC)
         frei[0] -= k - E.k; E.k = k
         if P > E.gr: E.b.extend(bytes(P - E.gr)); E.m.extend(bytes(P - E.gr))
         E.b[P:P + g] = bytes((v + i * 7 + (i >> 8)) & 255 for i in range(g)); E.m[P:P + g] = b'\1' * g
-        E.gr = len(E.b); H[1] = P + g; E.zeit = None; op(z, 0, [str(g)])
+        E.gr = len(E.b); H[1] = P + g; E.zeit = None; op(z, 0, [str(g)]); nass[h] = 1
     elif x < .62 and H:                                          # lesen
         E = H[0]; l = R.choice([R.randrange(1, 700), R.randrange(1, 20000)]); z = f'R {h} {l} {R.randrange(4)}'
         if H[2] == 1: op(z, 5); continue
@@ -100,7 +104,7 @@ while len(plan) < N:
     elif x < .70 and H:                                          # Zeiger
         E = H[0]; m = R.randrange(3); z0 = R.choice([R.randrange(0, E.gr + 1), R.randrange(0, E.gr + 1), E.gr, E.gr + R.randrange(30000), R.randrange(0, E.gr + 1) // 512 * 512]) if R.random() < .97 else 200000000
         H[1] = z0; op(f'S {h} {m} {z0 - [0, None, E.gr][m] if m != 1 else z0 - H[3] if len(H) > 3 else z0}' if m != 1 else f'S {h} 0 {z0}', 0, [str(z0)])
-    elif x < .78 and H: H[0].offen -= 1; hd[h] = None; op(f'X {h}', 0)
+    elif x < .78 and H: fest(h); H[0].offen -= 1; hd[h] = None; op(f'X {h}', 0)
     elif x < .83:                                                # loeschen
         z = f'D {pfad(p, n)}'
         if E is None: op(z, 2)
@@ -135,11 +139,11 @@ while len(plan) < N:
         a = R.choice([0, 0x20, 1, 2, 0x21, 0x26]); E.a = (E.a & 0x10) | a if isinstance(E, D) else a; op(f'A {pfad(p, n)} {a}', 0)
     elif x < .965: op(f'Q C:' if FT != 32 else 'q C:\\', 0, [str(frei[0] * (SPC if FT != 32 else 1))])
     elif x < .985: k, c = liste(d); op(f'F {p}\\*.* 22', 18, [str(k), str(c)] if not any(isinstance(q, F) and q.offen for q in d.e.values()) else [str(k)])
-    elif x < .99 and H: t = R.randrange(1, 40000), R.randrange(33, 20000); H[0].zeit = None; op(f'J {h} {t[0]} {t[1]}', 0)
-    elif x < .995 and H: op(f'E {h}', 0)
+    elif x < .99 and H: t = R.randrange(1, 40000), R.randrange(33, 20000); H[0].zeit = None; nass[h] = 0; op(f'J {h} {t[0]} {t[1]}', 0)
+    elif x < .995 and H: fest(h); op(f'E {h}', 0)
     elif x < .998: op(R.choice(['Z', 'B 25']), 0)
 for h in range(12):
-    if hd[h]: op(f'X {h}', 0)
+    if hd[h]: fest(h); op(f'X {h}', 0)
 op('Q C:' if FT != 32 else 'q C:\\', 0, [str(frei[0] * (SPC if FT != 32 else 1))])
 plan = [x.encode('latin-1').decode('latin-1') for x in plan]
 import builtins

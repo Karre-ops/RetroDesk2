@@ -1,4 +1,4 @@
-# RD2 API 2.7: Funktionsliste (Stand 27.12.2026)
+# RD2 API 2.8: Funktionsliste (Stand 28.12.2026)
 
 Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Hand ändern.
 
@@ -59,6 +59,9 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x152 | Kern | `WORD HomePath(WORD n, LPCSTR name, LPSTR ziel, WORD len)` |
 | 0x153 | Kern | `void TaskAllein(BOOL an)` |
 | 0x154 | Kern | `WORD ProfileSave(void)` |
+| 0x155 | Kern | `WORD InputSend(WORD art, WORD a, WORD b, WORD c)` |
+| 0x156 | Kern | `WORD SysReset(void)` |
+| 0x158 | Kern | `void DiskAsk(BOOL an)` |
 | 0x037 | Speicher | `HMEM MemAlloc(DWORD size, WORD flags)` |
 | 0x038 | Speicher | `HMEM MemFree(HMEM h)` |
 | 0x039 | Speicher | `LPLOW MemLock(HMEM h)` |
@@ -241,6 +244,7 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x140 | Netz | `WORD NetClose(HSOCK s)` |
 | 0x141 | Netz | `WORD NetState(HSOCK s)` |
 | 0x142 | Netz | `DWORD NetLocalIP(void)` |
+| 0x157 | Kern | `DWORD NetPeer(HSOCK s)` |
 | 0x145 | Netz | `WORD VollOpen(HWND w, SCREEN2D FAR *s)` |
 | 0x146 | Netz | `void ScreenFill(short x, short y, short w, short h, DWORD farbe)` |
 | 0x147 | Netz | `void ScreenCopy(short sx, short sy, short w, short h, short dx, short dy)` |
@@ -254,4 +258,4 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x14D | Drucker | `WORD PrnPage(HDC dc)` |
 | 0x14E | Drucker | `WORD PrnClose(HDC dc)` |
 | 0x14F | Drucker | `void PrnAbort(HDC dc)` |
-252 Funktionen, 0 Fehler
+256 Funktionen, 0 Fehler

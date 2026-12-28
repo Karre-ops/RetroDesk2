@@ -74,7 +74,7 @@ sleep 2; Q quit; wait $QP 2>/dev/null
 md5sum -c --quiet obj/inst_md5.txt >/dev/null 2>&1 && echo "ok     nichts auf die Disketten geschrieben" || { echo "FEHLER Diskette veraendert: $(md5sum -c --quiet obj/inst_md5.txt 2>/dev/null | tr '\n' ' ')"; F=1; }
 P=$HD@@32256
 K=KERNEL.SYS; [ $FALL = 2 ] && K=
-for f in $K CONFIG.SYS RD2/RD2.EXE RD2/SHELL.EXE RD2/RD2.INI RD2/TREIBER/RDMAUS.COM RD2/SYSTEM/FARBSYM.DAT RD2/TREIBER/VGA16.DRV RD2/PROG/RDFDISK.EXE RD2/PROG/RDNET.EXE RD2/PROG/RDDATEI.EXE RD2/SYSTEM/DATFTP.MOD RD2/SYSTEM/RDPACK.MOD RD2/PROG/INSTALL.EXE RD2/TREIBER/EPSON9.DRV RD2/DEMO/VOLL2D.EXE; do
+for f in $K CONFIG.SYS RD2/RD2.EXE RD2/SHELL.EXE RD2/RD2.INI RD2/TREIBER/RDMAUS.COM RD2/SYSTEM/FARBSYM.DAT RD2/TREIBER/VGA16.DRV RD2/PROG/RDFDISK.EXE RD2/PROG/RDNET.EXE RD2/PROG/RDDATEI.EXE RD2/SYSTEM/DATFTP.MOD RD2/SYSTEM/RDPACK.MOD RD2/PROG/INSTALL.EXE RD2/TREIBER/EPSON9.DRV; do
   mdir -i $P ::/$f >/dev/null 2>&1 || { echo "FEHLER C:\\$f fehlt"; F=1; }
 done
 [ $F = 0 ] && echo "ok     Dateien aller drei Disketten${K:+ und KERNEL.SYS} auf C:"

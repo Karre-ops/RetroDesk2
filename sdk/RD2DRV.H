@@ -212,6 +212,29 @@ typedef struct {
     WORD  (RDAPI *send)(const BYTE FAR *frame, WORD n);
     WORD  (RDAPI *recv)(BYTE FAR *frame, WORD max);           /* 0 = nichts da */
 } NETDRV;
+/* Auskunft fuer NETPRUEF.EXE (freiwillig, 28.12.2026): h.groesse >= sizeof(NETDRVS). Geht auch nach einem gescheiterten init():
+ * schritt sagt dann, woran es lag. Aufruf nur, solange weder send noch recv laeuft. */
+#define NZ_OK       0
+#define NZ_KEINE    1                             /* keine passende Karte */
+#define NZ_PORT     2                             /* Karte ohne Ports */
+#define NZ_STUMM    3                             /* antwortet nicht */
+#define NZ_RESET    4                             /* Ruecksetzen wird nicht fertig */
+#define NZ_EEPROM   5
+#define NZ_ADRESSE  6                             /* keine gueltige Netzadresse im EEPROM */
+#define NZ_SPEICHER 7
+typedef struct {
+    WORD  groesse;                                /* setzt der Rufer; der Treiber fuellt hoechstens so viel */
+    WORD  schritt;                                /* NZ_* */
+    char  karte[24];                              /* "3Com 3C905B-TX" */
+    WORD  ort, ea, irq;                           /* PCI: Bus << 8 | Geraet << 3 | Funktion, sonst FFFFh */
+    BYTE  verb, voll;                             /* verb: 0 unbekannt, 1 keine Verbindung, 2 Verbindung; voll: 1 = Vollduplex */
+    WORD  mbit;                                   /* 10, 100; 0 = noch nicht bekannt */
+    DWORD gesendet, empfangen, sfehler, efehler;  /* Rahmen seit dem Laden */
+    WORD  neu;                                    /* so oft musste der Treiber die Karte neu einrichten */
+    WORD  nreg;                                   /* so viele Eintraege in reg[] */
+    struct { char name[12]; WORD wert; } reg[20]; /* Register und Zaehler der Karte */
+} NETSTAND;
+typedef struct { NETDRV n; WORD (RDAPI *stand)(NETSTAND FAR *s); } NETDRVS;   /* 0 = ok */
 
 /* ---- Dienste fuer Treiber: RDTREIB.MOD (docs/HARDWARE.md, Treiberschnittstelle, 24.12.2026) ----------------------------
  * Neue Treiber rufen weder DOS noch BIOS und fassen Interruptvektoren, PIC, DMA-Baustein und PCI-Konfiguration nicht selbst an,
@@ -238,7 +261,7 @@ typedef struct {
     void  (RDAPI *warte)(WORD us);                /* mindestens so lange; auch im Interrupt */
     WORD  (RDAPI *pcisuche)(WORD hst, WORD ger, WORD nr, RDPCI FAR *g); /* nr-tes Geraet mit dieser Kennung, 0 = gefunden */
     WORD  (RDAPI *pcilies)(WORD ort, WORD reg);   /* Konfigurationswort, reg gerade */
-    void  (RDAPI *pcischr)(WORD ort, WORD reg, WORD v);
+    void  (RDAPI *pcischr)(WORD ort, WORD reg, WORD v);   /* reg 4 mit Bit 2 (Karte schreibt selbst): done() loescht es wieder; bei Strg+Alt+Entf tut es RDTREIB */
 } RDDIENST;
 typedef WORD (RDAPI *DRVDIENST)(const RDDIENST FAR *d);
 typedef DRVHEAD FAR * (RDAPI *TRLADEN)(LPCSTR datei, WORD typ);   /* laden, Tabelle pruefen, Dienste uebergeben; init() ruft der Aufrufer. 0 = LastError */

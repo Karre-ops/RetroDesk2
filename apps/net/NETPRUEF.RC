@@ -1,0 +1,105 @@
+; Ressourcen fuer NETPRUEF.EXE
+SPRACHE DE
+TEXTE
+  1 "Netzkarte prÅfen"
+  2 "Kein Treiber angegeben."
+  3 "RDTREIB.MOD fehlt."
+  4 " nicht geladen (Fehler "
+  5 "In der Hardwareverwaltung die Karte wÑhlen: Sie holt den Treiber."
+  6 "Treiber "
+  7 "Start gescheitert, Fehler "
+  8 "gestartet"
+  9 "Adresse der Karte: "
+  10 "Verbindung: "
+  12 "kein Signal (Kabel, Gegenstelle?)"
+  13 "unbekannt, die Karte gibt keine Auskunft"
+  14 "voll duplex"
+  15 "halb duplex"
+  16 "da, Tempo noch nicht ausgehandelt"
+  17 "Gesendet "
+  18 ", empfangen "
+  19 ", Fehler "
+  20 ", neu eingerichtet "
+  21 "Eigene IP: "
+  22 " (laufendes Netz)"
+  23 " (RD2.INI)"
+  24 " (DHCP-Angebot von "
+  25 "keine: kein DHCP-Angebot"
+  26 "Keine Gegenstelle: bitte eine IP eintragen."
+  27 " antwortet nicht"
+  28 "Ping entfÑllt: keine eigene IP."
+  29 " von "
+  31 "Keine passende Karte am PCI-Bus."
+  32 "Das BIOS hat der Karte keine Ports gegeben."
+  33 "Die Karte antwortet nicht."
+  34 "Die Karte wird mit einem Befehl nicht fertig."
+  35 "Das EEPROM der Karte antwortet nicht."
+  36 "Keine gÅltige Netzadresse im EEPROM."
+  37 "Zu wenig Speicher unter 640 KB."
+  38 "Angekommene Rahmen: "
+  39 " (Rundrufe: "
+  40 "Fertig."
+  41 "Abgebrochen."
+ENDE
+DIALOG 10 "Netzkarte prÅfen" 0 0 300 206
+  STATIC   "Treiber:"  -1   8  10  36 10
+  EDIT     ""    41  44   8  72 12
+  STATIC   "Ziel (leer: Gateway):"  -1 124  10  90 10
+  EDIT     ""    42 214   8  78 12
+  TEXT           40   8  26 284 156 WS_VSCROLL ES_READONLY
+  BUTTON   "&PrÅfen"   1   8 188  80 14 STANDARD
+  BUTTON   "Schlie·en"   2 212 188  80 14
+ENDE
+SPRACHE EN
+TEXTE
+  1 "Check network card"
+  2 "No driver given."
+  3 "RDTREIB.MOD is missing."
+  4 " not loaded (error "
+  5 "Choose the card in Hardware management: it fetches the driver."
+  6 "Driver "
+  7 "start failed, error "
+  8 "started"
+  9 "Card address: "
+  10 "Link: "
+  12 "no signal (cable, other end?)"
+  13 "unknown, the card does not tell"
+  14 "full duplex"
+  15 "half duplex"
+  16 "up, speed not negotiated yet"
+  17 "Sent "
+  18 ", received "
+  19 ", errors "
+  20 ", set up again "
+  21 "Own IP: "
+  22 " (running network)"
+  23 " (RD2.INI)"
+  24 " (DHCP offer from "
+  25 "none: no DHCP offer"
+  26 "No target: please enter an IP."
+  27 " does not answer"
+  28 "No ping: no own IP."
+  29 " of "
+  31 "No matching card on the PCI bus."
+  32 "The BIOS gave the card no ports."
+  33 "The card does not answer."
+  34 "The card does not finish a command."
+  35 "The EEPROM of the card does not answer."
+  36 "No valid network address in the EEPROM."
+  37 "Not enough memory below 640 KB."
+  38 "Frames received: "
+  39 " (broadcasts: "
+  40 "Done."
+  41 "Cancelled."
+ENDE
+DIALOG 10 "Check network card" 0 0 300 206
+  STATIC   "Driver:"  -1   8  10  36 10
+  EDIT     ""    41  44   8  72 12
+  STATIC   "Target (none: gateway)"  -1 124  10  90 10
+  EDIT     ""    42 214   8  78 12
+  TEXT           40   8  26 284 156 WS_VSCROLL ES_READONLY
+  BUTTON   "&Check"   1   8 188  80 14 STANDARD
+  BUTTON   "Close"   2 212 188  80 14
+ENDE
+SPRACHE ALLE
+SYMBOL 1 "NETPRUEF.ICO"

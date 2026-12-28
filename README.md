@@ -58,7 +58,7 @@ Tests enden mit 0 (bestanden), 1 (Fehler) oder 77 (ausgelassen, weil ein Emulato
 
 Dokumentation: [Spezifikation](docs/SPEC.md), [Funktionsliste](docs/FUNKTIONEN.md), [SDK](docs/SDK.TXT)
 ([English](docs/SDK_EN.TXT)), [Hilfe-Format](docs/HILFE.md), [Softwareverwaltung und RDP-Pakete](docs/SOFTWAREVERWALTUNG.md),
-[Hardwareverwaltung](docs/HARDWARE.md), [Kartentreiber](docs/TREIBER2.md), [S3-Karten](docs/S3.md), [Zeichnen im Vollbild](docs/VOLLBILD.md), [CD-ROM](docs/CDROM.md),
+[Hardwareverwaltung](docs/HARDWARE.md), [Kartentreiber](docs/TREIBER2.md), [S3-Karten](docs/S3.md), [Zeichnen im Vollbild](docs/VOLLBILD.md), [CD-ROM](docs/CDROM.md), [Fernsteuerung](docs/FERN.md),
 offene Pläne [DOS-Fenster per V86](docs/PLAN_V86.md), [Speicherverwaltung](docs/PLAN_SPEICHER.md).
 
 ## Lizenz

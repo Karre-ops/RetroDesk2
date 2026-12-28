@@ -134,7 +134,9 @@ typedef struct {
 extern DRV drv[MAXDRV]; extern int ndrv, bootdrv;
 typedef struct { u32 lba; u16 off; u32 start, size; u8 attr; u16 zeit, datum; u8 name[11]; } DENT;   /* gefundener Eintrag */
 typedef struct { u8 ref, art, drv, attr, mode, neu, lose, wart, port, fcb, lang;   /* port: Nummer des Anschlusses (art 3, 4); fcb: ueber einen FCB geoeffnet; lang: hinter dem Dateiende koennen nach einem Fehler Cluster haengen; neu: 1 geaendert, 2 dazu Zeit gesetzt, 3 Aenderung nach Schreibfehler verloren; lose: kein Eintrag nennt die Kette; wart: eingetragen, aber noch nicht dauerhaft */
-    u16 zeit, datum; u32 lba; u16 off; u32 start, size, pos, cl, cli, gen; u8 name[11]; } SFT;   /* art 0 Datei, 1 CON, 2 NUL, 3 AUX, 4 PRN, 5 Netzlaufwerk */
+    u16 zeit, datum; u32 lba; u16 off; u32 start, size, pos, cl, cli, gen; u8 name[11];
+    u32 ak, as, an[16]; } SFT;   /* an: Stuetzpunkte der Clusterkette, an[i] ist Cluster (i + 1) * as der Datei, ak Stueck; gelten nur, solange cl nicht 0 ist */
+      /* art 0 Datei, 1 CON, 2 NUL, 3 AUX, 4 PRN, 5 Netzlaufwerk */
 #define MAXSFT 128
 extern SFT sft[MAXSFT];
 void fat_init(void); void lw_suchen(void); int drv_bereit(int d);       /* 0 oder DOS-Fehler */

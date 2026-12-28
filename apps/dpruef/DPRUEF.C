@@ -10,6 +10,7 @@
  * Die Merkliste belegter Cluster deckt hoechstens 48 KB ab; groessere FAT32-Laufwerke gehen in mehreren Durchgaengen.
  * Befehlszeile: "X:" Laufwerk, "T X:" Testmodus (pruefen, reparieren, pruefen). */
 #include <dos.h>
+#include <string.h>
 #include "RD2.H"
 #include "../../src/disk/RDDISK.H"
 
@@ -17,7 +18,8 @@
 #define ID_BALKEN 41
 #define ID_TEXT 42
 #define ID_REP  21
-#define NC 6                                      /* FAT-Sektor-Zwischenspeicher */
+#define NC 24                                     /* FAT-Sektor-Zwischenspeicher */
+#define NB 8                                      /* so viele Sektoren am Stueck, NC ist ein Vielfaches davon */
 #define TIEFE 64                                  /* Ordnerebenen: mehr passen in keinen DOS-Pfad */
 #define KEIN 0xFFFFFFFFUL
 #define SCHLECHT 0x0FFFFFF7UL                       /* auch die reservierten Werte ab ..F0: FORMAT aus FreeDOS sperrte damit */
@@ -26,7 +28,7 @@ static HINST hi; static RDD_INT_F dInt; static RDD_OFFEN_F dOffen; static BYTE l
 static WORD spc, rootn, nkop, nfund, fatgleich, quer, kette, groesse, ungueltig, infos;
 static WORD unvoll, fatfehl, sfehl, kfehl;        /* Ordnerbaum nicht ganz gelesen; FAT nicht lesbar; Schreiben gescheitert; letzte Kette war fehlerhaft */
 static DWORD ncl, spf, fat0, tot, data0, root0, rootcl, verloren, frei, wa, wn, wv, nord;   /* Fenster der Merkliste: Anfang, Laenge, volle Laenge */
-static HMEM hmk, hsek; static BYTE FAR *mk, FAR *sek; static DWORD cs[NC]; static WORD clru;
+static HMEM hmk, hsek; static BYTE FAR *mk, FAR *sek, FAR *einz; static DWORD cs[NC]; static WORD clru;
 static HWND dlg; static char z[80]; static BYTE bu[512];
 #define NDOP 8                                    /* mehr entstehen bei einem Stromausfall nicht: der Kern ordnet jedes Verschieben einzeln */
 typedef struct { DWORD sek[3], st; WORD ein; short gleich; BYTE rest[20]; char pf[64]; } DOP; static DOP dop[NDOP], *dn;   /* Eintrag, dessen Kette schon ein anderer nennt; sek: sein Sektor und die zwei davor; gleich: so viele Eintraege nennen sie, < 0: auch ein anders lautender; dn: hinter dem letzten */
@@ -41,9 +43,10 @@ static WORD abs(BYTE wr, DWORD s, WORD n, void FAR *p)    /* 0 = ok; Disketten u
 {
     union REGS r; struct SREGS sr; struct { DWORD s; WORD n; void FAR *p; } pk; WORD v, c, h, t, e = 0;
     if (lw < 2) {
+        WORD m = spt ? spt - (WORD)(s % spt) : 1; if (m < n) { if ((e = abs(wr, s, m, p)) != 0) return e; return abs(wr, s + m, n - m, (BYTE FAR *)p + m * 512); }   /* nicht ueber das Spurende */
         if (!spt) { c = 0; h = 0; t = 1; } else { t = (WORD)(s % spt + 1); h = (WORD)(s / spt % kpf); c = (WORD)(s / spt / kpf); }
         for (v = 0; v < 3; v++) {
-            r.x.ax = (WORD)((wr ? 0x0300 : 0x0200) | 1); r.x.cx = (WORD)((c << 8) | ((c >> 2) & 0xC0) | t); r.x.dx = (WORD)((h << 8) | lw);
+            r.x.ax = (WORD)((wr ? 0x0300 : 0x0200) | n); r.x.cx = (WORD)((c << 8) | ((c >> 2) & 0xC0) | t); r.x.dx = (WORD)((h << 8) | lw);
             r.x.bx = FP_OFF(p); sr.es = FP_SEG(p); sr.ds = 0; dInt(0x13, &r, &r, &sr);
             if (!r.x.cflag) return 0;
             e = r.x.ax >> 8; r.x.ax = 0; r.x.dx = lw; dInt(0x13, &r, &r, &sr);
@@ -58,7 +61,13 @@ static WORD abs(BYTE wr, DWORD s, WORD n, void FAR *p)    /* 0 = ok; Disketten u
     else { r.x.ax = lw; dInt(wr ? 0x26 : 0x25, &r, &r, &sr); }
     return r.x.cflag ? (r.x.ax ? r.x.ax : 0xFF) : 0;
 }
-static WORD bsek(BYTE wr, DWORD s) { return abs(wr, s, 1, (void FAR *)bu); }   /* ein Sektor von oder nach bu */
+static WORD bsek(BYTE wr, DWORD s)                /* ein Sektor von oder nach bu */
+{
+    WORD i, e; if (lw >= 2) return abs(wr, s, 1, (void FAR *)bu);
+    if (wr) for (i = 0; i < 512; i++) einz[i] = bu[i];   /* Disketten: bu kann ueber einer 64-KB-Grenze liegen, das kann die DMA nicht */
+    e = abs(wr, s, 1, einz); if (!wr && !e) for (i = 0; i < 512; i++) bu[i] = einz[i];
+    return e;
+}
 static int box(WORD t, WORD art) { return MsgBox(dlg, StrGet(hi, t), StrGet(hi, 1), art); }
 static void balken(DWORD w) { SendMessage(DlgItem(dlg, ID_BALKEN), C_SETPOS, 0, w); }
 static void zeile(WORD t) { DlgSetText(dlg, ID_TEXT, StrGet(hi, t)); }
@@ -66,11 +75,14 @@ static void dosleer(void) { union REGS r; struct SREGS sr; r.h.ah = 0x0D; sr.ds 
 static void hinaus(WORD i) { WORD k; if (!schmutz[i]) return; for (k = 0; k < nkop; k++) if (abs(1, cs[i] + (DWORD)k * spf, 1, sek + i * 512)) sfehl = 1; schmutz[i] = 0; }
 static BYTE FAR *fsek(DWORD s)                    /* FAT-Sektor aus dem Zwischenspeicher */
 {
-    WORD i;
+    WORD i, k, n = NB; DWORD b;
     for (i = 0; i < NC; i++) if (cs[i] == s) return sek + i * 512;
-    i = clru; clru = (WORD)((clru + 1) % NC);
-    hinaus(i); cs[i] = s; if (!abs(0, s, 1, sek + i * 512)) return sek + i * 512;
-    cs[i] = KEIN; return 0;
+    b = s - ((WORD)(s - fat0) & (NB - 1)); if (b + n > fat0 + nkop * spf) n = (WORD)(fat0 + nkop * spf - b);
+    i = clru; clru = (WORD)((clru + NB) % NC);
+    for (k = 0; k < NC; k++) if (k - i < NB || cs[k] - b < n) { hinaus(k); cs[k] = KEIN; }   /* Platz machen; kein Sektor steht zweimal da */
+    if (!abs(0, b, n, sek + i * 512)) { for (k = 0; k < n; k++) cs[i + k] = b + k; return sek + (i + (WORD)(s - b)) * 512; }
+    if (abs(0, s, 1, sek + i * 512)) return 0;    /* ein schlechter Sektor im Stueck: nur den verlangten */
+    cs[i] = s; return sek + i * 512;
 }
 static BYTE FAR *fpos(DWORD c, WORD *o, DWORD *s) /* Lage des Eintrags c */
 {
@@ -214,7 +226,8 @@ static void gleiche(void)                         /* FAT-Kopien vergleichen */
     for (k = 1; k < nkop; k++) for (i = 0; i < spf; i++) {
         BYTE FAR *p = fsek(fat0 + i);
         if (!p) { fatfehl = 1; return; }
-        if (bsek(0, fat0 + (DWORD)k * spf + i)) { fatgleich = 0; return; }
+        _fmemcpy((void FAR *)bu, p, 512);         /* der naechste Zugriff darf das Stueck verdraengen */
+        if (!(p = fsek(fat0 + (DWORD)k * spf + i))) { fatgleich = 0; return; }
         if (!i && vbyte) bu[vbyte] = (BYTE)((bu[vbyte] & ~vbit) | (p[vbyte] & vbit));   /* der Vermerk darf abweichen */
         for (m = 0; m < 512; m++) if (p[m] != bu[m]) { fatgleich = 0; return; }
     }
@@ -353,7 +366,8 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     { BYTE b = (BYTE)((*cmd | 0x20) - 'a'); if (b < 26) lw = b; }
     if (!(hm = ModLoad("RDDISK.MOD"))) { box(2, MB_OK | MB_ERROR); return 1; }
     dInt = (RDD_INT_F)ModProc(hm, RDD_INT); dOffen = (RDD_OFFEN_F)ModProc(hm, RDD_OFFEN);
-    if (!(hsek = MemAlloc(NC * 512, MEM_MOVABLE)) || !(sek = (BYTE FAR *)MemLock(hsek))) { ModFree(hm); return 1; }
+    if (!(hsek = MemAlloc(NC * 512 + 512 + 4096, MEM_MOVABLE)) || !(sek = (BYTE FAR *)MemLock(hsek))) { ModFree(hm); return 1; }
+    sek += (WORD)(0 - (((WORD)FP_SEG(sek) << 4) + FP_OFF(sek))) & 4095; einz = sek + NC * 512;   /* auf 4 KB ausgerichtet: kein Stueck liegt ueber einer 64-KB-Grenze */
     DialogRun(inst, 10, 0, dproc, 0);
     if (hmk) MemFree(hmk); MemFree(hsek); ModFree(hm);
     return 0;
