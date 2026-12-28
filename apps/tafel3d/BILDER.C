@@ -105,13 +105,13 @@ static void kugel(void)
 #define T_TAST 2
 static BYTE eff, nurform, spiegel; static float lx, ly, lz; static R3MAT wm;   /* eff: Effekte bis zu dieser Nummer; nurform: Schatten; Licht im Raum; Lage des PCs */
 #define TEILE 4                                    /* je Flaeche 4 x 4 Vierecke: Licht wird je Ecke gerechnet */
-static void feld(const float *a, const float *b, const float *d, R3TEX *tex, BYTE art)   /* a links oben, b rechts oben, d links unten */
+static void feld(const float *a, const float *b, const float *c, const float *d, R3TEX *tex, BYTE art)   /* a links oben, b rechts oben, c rechts unten, d links unten; auch Trapeze (Monitorgehaeuse) */
 {
-    static R3ECKE e[(TEILE + 1) * (TEILE + 1)]; static WORD ix[TEILE * TEILE * 6]; float p[3], q[3], n[3], l; int i, j, k, m = 0, bump = eff >= 7 && art == T_GEH && !nurform && R3Kann(R3K_DOT3) != R3_FEHLT;
-    for (i = 0; i < 3; i++) { p[i] = b[i] - a[i]; q[i] = d[i] - a[i]; }
+    static R3ECKE e[(TEILE + 1) * (TEILE + 1)]; static WORD ix[TEILE * TEILE * 6]; float p[3], q[3], o[3], n[3], l; int i, j, k, m = 0, bump = eff >= 7 && art == T_GEH && !nurform && R3Kann(R3K_DOT3) != R3_FEHLT;
+    for (i = 0; i < 3; i++) { p[i] = b[i] - a[i]; q[i] = d[i] - a[i]; o[i] = c[i] - b[i] - q[i]; }
     n[0] = p[1] * q[2] - p[2] * q[1]; n[1] = p[2] * q[0] - p[0] * q[2]; n[2] = p[0] * q[1] - p[1] * q[0]; l = 1 / (float)sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]); for (i = 0; i < 3; i++) n[i] *= l;
     for (j = 0; j <= TEILE; j++) for (i = 0; i <= TEILE; i++) { R3ECKE *z = &e[j * (TEILE + 1) + i]; float s = (float)i / TEILE, t = (float)j / TEILE;
-        z->x = a[0] + p[0] * s + q[0] * t; z->y = a[1] + p[1] * s + q[1] * t; z->z = a[2] + p[2] * s + q[2] * t; z->nx = n[0]; z->ny = n[1]; z->nz = n[2]; z->farbe = nurform ? 0x80000000UL : (tex ? 0xFFFFFFFFUL : 0xFFCEC4AAUL) & (spiegel ? 0x40FFFFFFUL : 0xFFFFFFFFUL); z->u0 = z->u1 = s; z->v0 = z->v1 = t; }
+        z->x = a[0] + p[0] * s + q[0] * t + o[0] * s * t; z->y = a[1] + p[1] * s + q[1] * t + o[1] * s * t; z->z = a[2] + p[2] * s + q[2] * t + o[2] * s * t; z->nx = n[0]; z->ny = n[1]; z->nz = n[2]; z->farbe = nurform ? 0x80000000UL : (tex ? 0xFFFFFFFFUL : 0xFFCEC4AAUL) & (spiegel ? 0x40FFFFFFUL : 0xFFFFFFFFUL); z->u0 = z->u1 = s; z->v0 = z->v1 = t; }
     for (j = 0; j < TEILE; j++) for (i = 0; i < TEILE; i++) { k = j * (TEILE + 1) + i; ix[m++] = (WORD)k; ix[m++] = (WORD)(k + 1); ix[m++] = (WORD)(k + TEILE + 1); ix[m++] = (WORD)(k + 1); ix[m++] = (WORD)(k + TEILE + 2); ix[m++] = (WORD)(k + TEILE + 1); }
     if (nurform) { R3Draw3Index(R3P_DREIECKE, e, (TEILE + 1) * (TEILE + 1), ix, m); return; }
     R3Tex(0, tex);
@@ -134,7 +134,7 @@ static void kasten(float x0, float x1, float y0, float y1, float z0, float z1, f
 {
     float v[4][3], h[4][3]; int i;
     for (i = 0; i < 4; i++) { float x = i == 0 || i == 3 ? x0 : x1, y = i < 2 ? y1 : y0; v[i][0] = x; v[i][1] = y; v[i][2] = z0; h[i][0] = x + (i == 0 || i == 3 ? ein : -ein); h[i][1] = y + (i > 1 ? ein : -ein); h[i][2] = z1; }
-    feld(v[0], v[1], v[3], vorn, av); feld(h[1], h[0], h[2], 0, T_GEH); feld(h[0], h[1], v[0], oben, ao); feld(v[3], v[2], h[3], 0, T_GEH); feld(h[0], v[0], h[3], seite, T_GEH); feld(v[1], h[1], v[2], seite, T_GEH);
+    feld(v[0], v[1], v[2], v[3], vorn, av); feld(h[1], h[0], h[3], h[2], 0, T_GEH); feld(h[0], h[1], v[1], v[0], oben, ao); feld(v[3], v[2], h[2], h[3], 0, T_GEH); feld(h[0], v[0], v[3], h[3], seite, T_GEH); feld(v[1], h[1], h[2], v[2], seite, T_GEH);
 }
 static void glas(void)                             /* Bildroehre: gewoelbte Normalen, der Raum spiegelt sich (Kugeltextur, addiert) */
 {

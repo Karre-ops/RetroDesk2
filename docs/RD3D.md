@@ -295,7 +295,9 @@ prüft das mit 200 Texturen bei 32 Blöcken.
   jedem Programmende aus, auch nach Absturz oder `TaskKill`. Bei Alt+Tab ruft das Programm auf `M_SCREENLOST` hin `R3Park()`, auf `M_SCREENBACK` hin `R3Neu()`.
 - **Sicherheitsnetz:** Selbsttest (Dreieck, Tiefe, Bildspeicher, Textur), beim zweiten Versuch mit anderer Verzögerung zwischen den Chips, dann Software. Zeitgrenze bei jedem Warten.
 - **Quellen:** Datenblatt SST-1 r1.60. Startfolge, Taktgeber und Verzögerungen stehen dort nicht; sie sind als Fakten aus `sstfb` (Linux) und den Glide-Quellen entnommen, kein Code.
-- **Geprüft** nur in DOSBox-X 2026.12.01 (`test/voodoo.sh`), nie auf einer echten Karte.
+- **Geprüft** in DOSBox-X 2026.12.01 (`test/voodoo.sh`) und seit 28.12.2026 auf einer echten Karte: Voodoo 1, FBI-Revision 2, Taktgeber ICS 5342, 4 MB Texturspeicher, Pentium auf ASUS SP97-V (SiS 5598, Award 4.51PG), Schreibtisch auf ELSA Winner 1000 Trio/V (S3, PCI 5333:8811). Testtafel und Retro-PC laufen im Chip, der Retro-PC mit rund 30 Bildern/s.
+- **Bildspeicher in Bänken:** Karten mit 4 MB Bildspeicher brauchen `fbiInit2` Bit 20 und 1. Ohne Bit 20 liegen alle Speicherzeilen aufeinander (298 von 300 Kacheln falsch, bei jedem Takt von 16 bis 50 MHz gleich). Der Emulator bildet das nicht nach. Der Treiber versucht erst mit, dann ohne Bänke; der Selbsttest prüft jede Kachel in Vorder-, Rück- und Tiefenspeicher.
+- **Oberer Rand** bei 640x480: 33 Zeilen wie VGA. Mit 25 saß das Bild 8 Zeilen zu hoch.
 
 **Zu klären, auf der echten Karte:**
 - Startfolge ohne Vorarbeit eines 3dfx-Programms. DOSBox-X nimmt dort fast alles hin.

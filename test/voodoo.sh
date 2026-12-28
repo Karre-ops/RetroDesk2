@@ -45,7 +45,7 @@ for n, name in enumerate(N):
 d = ab(raw('e')[130:450, 130:], bild('e8')[130:450, 130:]); p(d < 7, 'Retro-PC, alle Effekte: Farbabstand %.1f' % d)
 d = ab(raw('k')[20:440], raw('s')[20:440]); p(d < 4, 'Retro-PC, Stufe 1: Chip gegen Software, Farbabstand %.1f' % d)
 for k, (w, h), f, t in (('x', (640, 480), (0, 170, 170), ''), ('y', (800, 600), (0, 128, 128), ', Schreibtisch auf dem Trio64')):
-    b = sorted(glob.glob('%s/%s/b/*.bmp' % (T, k))); karte = any(Image.open(x).size == (640, 480) and len(Image.open(x).convert('RGB').getcolors(400000)) > 200 for x in b[::3])
+    b = sorted(glob.glob('%s/%s/b/*.bmp' % (T, k))); karte = any(Image.open(x).size == (640, 480) and len(Image.open(x).convert('RGB').getcolors(400000)) > 200 for x in b)
     l = np.array(Image.open(b[-1]).convert('RGB')).astype(int); p(karte, 'Absturz%s: vorher zeigte der Monitor die Voodoo' % t)
     p(l.shape == (h, w, 3) and (abs(l - f) < 10).all(2).mean() > 0.5 and (l > 245).all(2).mean() > 0.05, 'Absturz%s: danach steht der Schreibtisch mit der Meldung da' % t)
     for x in b: os.remove(x)

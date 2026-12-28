@@ -3,7 +3,7 @@
  * Reine 3D-Karte: Der Monitor haengt an ihr, das Bild der VGA-Karte schleift sie durch. Nur Vollbild, 640x480 oder (4 MB Bildspeicher)
  * 800x600, 16 Bit mit Streuraster, Tiefe 16 Bit, eine Textur je Durchgang, bis 256x256.
  * Register nach dem Datenblatt "SST-1 Graphics Engine" r1.60. Was dort offen ist (Startfolge, Taktgeber, Verzoegerungen), als Fakten aus dem
- * Linux-Treiber sstfb und den Glide-Quellen; kein Code uebernommen. Geprueft nur in DOSBox-X, nie auf einer echten Karte.
+ * Linux-Treiber sstfb und den Glide-Quellen; kein Code uebernommen. Geprueft in DOSBox-X und auf Karstens Karte (28.12.2026).
  * Sicherheitsnetz: Zeitgrenze bei jedem Warten, Selbsttest beim Oeffnen; bei jedem Programmende (auch Absturz) schaltet RD32.MOD den
  * Monitor zurueck (TB_RUECK). */
 #include "RD3DDRV.H"
@@ -111,7 +111,7 @@ static void dac16(void) { if (dacart == 1) { BYTE c0 = verdeckt(5); verdeckt(4);
 
 /* ---- Startfolge ------------------------------------------------------------------------------------------------------------------------------- */
 static void durch(int karte) { DWORD w = L(INIT0) & ~1UL; EIN(3); M(INIT0) = w | (DWORD)(karte ? !passinv : passinv); ruhe0(); EIN(2); }   /* wer den Monitor bekommt */
-static int start(WORD w, WORD h, BYTE verz)        /* verz: Verzoegerung zwischen den Chips, falls die Vorgabe nicht passt */
+static int start(WORD w, WORD h, BYTE verz, BYTE bank)   /* verz: Verzoegerung zwischen den Chips, falls die Vorgabe nicht passt; bank: Bildspeicher in zwei Baenken (4 MB) */
 {
     DWORD i1, i2, i3; WORD i; BYTE ft = (BYTE)(verz ? 10 : rev == 2 ? 5 : 10), tf = (BYTE)(verz ? 15 : rev == 2 ? 5 : 6); int gr = w == 800;
     tot = 0; psetz(0xE0, 0); EIN(1); lesen0(4);
@@ -125,9 +125,9 @@ static int start(WORD w, WORD h, BYTE verz)        /* verz: Verzoegerung zwische
     log_("Taktgeber", dacart); takt(50000UL, 0); EIN(3); log_("Chiptakt gesetzt, Status", L(STATUS));
     M(TREX0) = 0x5441UL; ruhe0(); M(TREX1) = (DWORD)tf << 12 | 8UL << 7 | 8UL << 2; lesen0(100);
     i3 = 8UL << 17 | (DWORD)ft << 13 | (gr ? 14UL : 23UL) << 1 | (DWORD)(h - 1) << 22; M(INIT3) = i3; ruhe0();
-    M(BACKPORCH) = gr ? 23UL << 16 | 86 : 25UL << 16 | 38; M(DIMENS) = (DWORD)h << 16 | (w - 1);
+    M(BACKPORCH) = gr ? 23UL << 16 | 86 : 33UL << 16 | 38; M(DIMENS) = (DWORD)h << 16 | (w - 1);
     M(HSYNC) = gr ? 927UL << 16 | 127 : 704UL << 16 | 96; M(VSYNC) = gr ? 624UL << 16 | 4 : 523UL << 16 | 2;
-    i2 = 0x18000040UL | (gr ? 247UL : 150UL) << 11 | 0xA0UL | 1UL << 21; M(INIT2) = i2; ruhe0();   /* 16 ms Auffrischung, schnelle Zugriffe */
+    i2 = 0x18000040UL | (gr ? 247UL : 150UL) << 11 | 0xA0UL | 1UL << 21 | (bank ? 1UL << 20 | 2 : 0); M(INIT2) = i2; ruhe0();   /* 16 ms Auffrischung, schnelle Zugriffe */
     i1 = 0x0020E10AUL | 1UL << 16 | (DWORD)(gr ? 13 : 10) << 4; M(INIT1) = i1; ruhe0();
     EIN(5); dac16(); takt(gr ? 40000UL : 25175UL, 1); EIN(3); log_("Bildtakt gesetzt, Status", L(STATUS));
     psetz(0xC0, 0); kurz(20000);
@@ -345,6 +345,16 @@ static int einfarbig(DWORD off, DWORD farbe, int nurlesen)   /* Texturspeicher b
     if (!nurlesen) { ruhe(); hoch_(&tx[0]); ruhe(); return 1; }
     tz.tex[0] = &tt; if (!v_zustand(&tz)) return 0; v_clear(R3C_FARBE | R3C_TIEFE, 0, 0xFFFFFFFFUL, 0); probedreieck(0.1f, 0xFFFFFFFFUL); return nah(punkt(12, 12), farbe & 0xFFFFFFUL);
 }
+/* Jede Kachel (64x16) in Vorder-, Rueck- und Tiefenspeicher einzeln beschreiben und zuruecklesen. Mit falscher Aufteilung in Baenke liegen alle
+   Speicherzeilen aufeinander (Karstens Karte, 28.12.2026: 298 von 300 Kacheln falsch), mit zu wenig Speicher die drei Bilder. */
+static int kacheln(void)
+{
+    WORD p, x, y, n, k = 0; static const WORD schr[3] = { 0, 1 << 4, 15 };   /* Rueckspeicher; 15 = Tiefe */
+    for (p = 0; p < 3; p++) { M(LFBMODE) = schr[p]; if (ruhe()) return 0; for (n = p * 5000 + 1, y = 4; y < hoehe; y += 16) for (x = 6; x < breite; x += 64, n++) { if (!(k++ & 7) && platz(16)) return 0; LFB(x, y) = n; } }
+    if (ruhe()) return 0;
+    for (k = 0, p = 0; p < 3; p++) { M(LFBMODE) = (DWORD)p << 6; if (ruhe()) return 0; for (n = p * 5000 + 1, y = 4; y < hoehe; y += 16) for (x = 6; x < breite; x += 64, n++) if (LFB(x, y) != n) k++; }
+    M(LFBMODE) = 0; if (k) log_("Selbsttest Bildspeicher, falsche Kacheln", k); return !k && !ruhe();
+}
 static int selbsttest(void)
 {
     WORD i; int ok; DWORD f = R3C_FARBE | R3C_TIEFE;
@@ -388,7 +398,9 @@ static int v_open(R3BILD *b)
     { R32 r; r.eax = 0x0006; r.ebx = sel; rd32_int31(&r); lin_ = (r.ecx & 0xFFFF) << 16 | (r.edx & 0xFFFF); } ruecklage(1); log_("Zugriff frei, Status", L(STATUS));
     for (w = (WORD)(b->w > 640 ? 800 : 640); w >= 640; w -= 160) {
         h = (WORD)(w == 800 ? 600 : 480);
-        for (v = 0; v < 2; v++) if (start(w, h, (BYTE)v) && selbsttest()) { log_("Texturspeicher", texmem); log_("laeuft, Breite", w);
+        for (v = 0; v < 4; v++) {                   /* erst mit Baenken, dann ohne; stimmt schon der Bildspeicher nicht, hilft die andere Verzoegerung nicht */
+            if (!start(w, h, (BYTE)(v & 1), (BYTE)(v < 2))) continue; if (!kacheln()) { v |= 1; continue; } if (!selbsttest()) continue;
+            log_("Speicher in Baenken", v < 2); log_("Texturspeicher", texmem); log_("laeuft, Breite", w);
             b->w = w; b->h = h; b->bpp = 16; v_clear(R3C_FARBE | R3C_TIEFE, 0, 0xFFFFFFFFUL, 0); v_flip(0); v_clear(R3C_FARBE, 0, 0, 0); durch(1); return 1; }
     }
     return 0;
