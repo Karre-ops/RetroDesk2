@@ -31,6 +31,14 @@ mcopy -i $IMG obj/XB8.EXE ::/PAKET/; mcopy -i $IMG obj/rs_DATEN.dat ::/PAKET/DAT
 mcopy -i $IMG obj/rs_FARB.dat ::/PAKET/FARB.DAT; mcopy -i $IMG obj/rs_GLIDE.dat ::/PAKET/GLIDE.DXE; mcopy -i $IMG obj/rs_KLANG.dat ::/PAKET/KLANG.DAT
 printf '[Paket]\r\nName=Testpaket\r\nVersion=1.0\r\nZiel=C:\\SPIELE\\TESTPAK\r\nProgramm=XB8.EXE\r\nSchreibtisch=1\r\n[Dateien]\r\n1=XB8.EXE\r\n2=DATEN.DAT\r\n3=XB386.EXE 386\r\n4=FARB.DAT FARBE\r\n5=GLIDE.DXE 3D\r\n6=KLANG.DAT KLANG\r\n' > obj/rs_setup.inf
 mcopy -i $IMG obj/rs_setup.inf ::/PAKET/SETUP.INF
+# ---- 0. PROGRAMM.LST schreibgeschuetzt: Rueckfrage, "Nein": nicht als installiert gemeldet ----
+printf '[Alt]\r\nDatei=X.EXE\r\n' > obj/rs_plst.txt; mcopy -o -i $IMG obj/rs_plst.txt ::/RD2/PROGRAMM.LST; mattrib -i $IMG +r ::/RD2/PROGRAMM.LST
+( waitn "RDSETUP: Paket" && sleep 3 && $Q "sendkey ret" >/dev/null 2>&1; waitn "PROGRAMM.LST nicht gespeichert" 60 && sleep 2 && $Q "sendkey esc" >/dev/null 2>&1   # Meldung des Kerns
+  waitn "PROGRAMM.LST nicht geschrieben" 60 && sleep 2 && $Q "sendkey tab" sleep0.3 "screendump obj/rdsetup_nein.ppm" sleep0.3 "sendkey ret" >/dev/null 2>&1 ) & T0=$!
+printf '@echo off\r\nA:\\RD2\\RD2.EXE /NOMAUS A:\\RD2\\RDSETUP.EXE A:\\PAKET\\SETUP.INF\r\nA:\\FDAPM.COM POWEROFF\r\n' > obj/ae_rdsetup.txt; mcopy -o -i $IMG obj/ae_rdsetup.txt ::/AUTOEXEC.BAT
+rm -f $SOCK $SER; touch $SER; timeout 60 qemu-system-i386 -cpu 486 -m 4 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -drive file=$HD,format=raw,index=0,media=disk -boot a -serial file:$SER -monitor unix:$SOCK,server,nowait >/dev/null 2>&1; wait $T0
+pruef "PROGRAMM.LST nicht beschreibbar: gemeldet, nicht 'installiert'" "grep -aq 'PROGRAMM.LST nicht geschrieben' $SER && ! grep -aq 'RDSETUP: installiert' $SER"
+mattrib -i $IMG -r ::/RD2/PROGRAMM.LST; mdel -i $IMG ::/RD2/PROGRAMM.LST; mdeltree $C ::/SPIELE 2>/dev/null
 # ---- 1. installieren ----
 lauf 'A:\RD2\RDSETUP.EXE A:\PAKET\SETUP.INF' "RDSETUP: Paket" "RDSETUP: installiert"
 L=$(tr -d '\r' < $SER)

@@ -69,6 +69,19 @@ def fehler():
         ok(f'{art}: Schreibfehler gemeldet', e(r, 5) or e(r, 6) or e(r, 7), r); rc, s = fsck(f); ok(f'{art}: fsck ohne Befund', not rc, s[-300:])
         ok(f'{art}: alte Datei heil', subprocess.run(['mtype', '-i', f'{f}@@{V}', '::/A.TXT'], capture_output=True).stdout == alt)
         if art == 'datenschreiben': ok('ein defekter Datensektor sperrt das Laufwerk nicht', [e(r, k) for k in (9, 10, 11, 12)] == [0] * 4, r)
+    zu()
+def zu():
+    """Eine Datei verlaengern, ein Datensektor nimmt nichts an; beim Schliessen ist ihr Verzeichnissektor erst nicht zu lesen, beim zweiten Mal schon"""
+    f = O + 'zu.hd'; c = O + 'zu.conf'; g = O + 'zu.dat'; platte(f, 20, 16, 2); open(g, 'wb').write(b'A' * 5000); m = f'{f}@@{V}'
+    subprocess.run(['mmd', '-i', m, '::/U'], check=True); subprocess.run(['mcopy', '-i', m, g, '::/U/X.DAT'], check=True); open(g, 'wb').write(b'G' * 8000000); subprocess.run(['mcopy', '-i', m, g, '::/GROSS.DAT'], check=True)
+    i = Bild(f); u = next(struct.unpack_from('<H', i.b, i.wz + k * 32 + 26)[0] for k in range(16) if i.b[i.wz + k * 32:][:11] == b'U'.ljust(11)); frei = next(k for k in range(2, i.ncl) if not i.b[i.fat + 2 * k] and not i.b[i.fat + 2 * k + 1])
+    open(c, 'w').write(f'[set-state]\nevent = "write_aio"\nstate = "1"\nnew_state = "2"\n[inject-error]\nevent = "write_aio"\nerrno = "5"\nsector = "{i.cl(frei + 10) // 512}"\n'
+                       + f'[inject-error]\nstate = "2"\nevent = "read_aio"\nerrno = "5"\nsector = "{i.cl(u) // 512}"\nonce = "on"\n' * 20)
+    r, t = lauf('zu', f, ['O 0 C:\\U\\X.DAT 2', 'O 1 C:\\GROSS.DAT 0', 'S 0 2 0', 'W 0 4000 1 0', 'W 0 60000 1 0'] + ['R 1 3584 0'] * 2200 + ['X 0', 'X 0', 'Q C 0'], hds=[f'file=blkdebug:{c}:{f},format=raw,if=ide,index=0,werror=report,rerror=report'])
+    rc, s = fsck(f); ok('zu: Schreiben und Schliessen melden den Fehler', e(r, 5) and e(r, 2206), (r.get(5), r.get(2206))); ok('zu: kein Cluster verloren', 'Reclaimed' not in s and 'X.DAT' in s, s[-400:])
+    ok('zu: der Vermerk "sauber beendet" fehlt', 'Dirty bit is set' in s, s[-400:])
+    i = Bild(f); i.b[i.fat + 3] |= 0x80; i.zu()   # mtools weist den Datentraeger ohne Vermerk ab
+    ok('zu: der alte Inhalt ist da', subprocess.run(['mtype', '-i', m, '::/U/X.DAT'], capture_output=True).stdout == b'A' * 5000)
 
 def zufall():
     for a in (('12', '1', '1200'), ('16', '2', '1200'), ('32', '3', '1200'), ('12', '4', '1000', 'bios')):

@@ -94,14 +94,17 @@ static char *mit(WORD id, const char *name)       /* Text id, %s = name */
     while (*q && n < sizeof t - 1) if (q[0] == '%') { const char *a = name; while (*a && n < sizeof t - 1) t[n++] = *a++; q += 2; } else t[n++] = *q++;
     t[n] = 0; return t;
 }
+static BOOL nochmal(const char *name)             /* name ging nicht: auf Wunsch noch einmal, sonst zaehlen */
+{
+    BOOL j;
+    DbgPrint("INSTALL: Fehler"); DbgPrint(name);
+    if (!(j = (BOOL)(!test && MsgBox(dl, mit(27, name), StrGet(hi, 1), MB_YESNO | MB_WARN) == ID_YES))) nfehl++;
+    malen(); return j;
+}
 static BOOL kop(const char *von, const char *nach, const char *name)   /* kopieren, bei Fehler auf Wunsch noch einmal; zaehlt */
 {
     DWORD f = fertig;
-    while (!kopieren(von, nach)) {
-        DbgPrint("INSTALL: Fehler"); DbgPrint(name); fertig = f;
-        if (test || MsgBox(dl, mit(27, name), StrGet(hi, 1), MB_YESNO | MB_WARN) != ID_YES) { nfehl++; malen(); return FALSE; }
-        malen();
-    }
+    while (!kopieren(von, nach)) { fertig = f; if (!nochmal(name)) return FALSE; }
     ndat++; return TRUE;
 }
 static void suchfehler(WORD e) { if (e != RD_ERR_NOTFOUND) { nfehl++; DbgHex("INSTALL: Lesefehler im Ordner", e); } }   /* nicht fuer leer halten */
@@ -250,23 +253,36 @@ static BOOL mische1(const char *b, const char FAR *q, WORD n)   /* Installation 
     return TRUE;
 }
 static BOOL mische(const char *b, const char FAR *q, WORD n) { BOOL r; ProfileSave(); r = mische1(b, q, n); return (BOOL)(ProfileSave() == 0 && r); }   /* auch geschrieben */
-static void ini(void)
+static BOOL ini(void)                             /* FALSE = nicht gelesen oder nicht geschrieben */
 {
     char a[80], b[80]; short f; WORD n; BOOL da;
     cpy(a, quelle); cat(a, "RD2.INI"); cpy(b, ziel); cat(b, "RD2.INI");
     da = gibts(b);
     if (da) {
         DbgPrint("INSTALL: RD2.INI ergaenzt");
-        if (INIRAM[0] == INIRAM_DA) { if (!mische(b, MK_FP(INIRAM[1], 0), INIRAM[2])) nfehl++; return; }
-        if (!gibts(a)) return;
-        if ((f = FileOpen(a, FO_READ)) < 0) { nfehl++; return; }
+        if (INIRAM[0] == INIRAM_DA) return mische(b, MK_FP(INIRAM[1], 0), INIRAM[2]);
+        if (!gibts(a)) return TRUE;
+        if ((f = FileOpen(a, FO_READ)) < 0) return FALSE;
         n = FileRead(f, pu, puf); if (LastError() || n == puf) n = 0;
-        FileClose(f); if (!n || !mische(b, pu, n)) nfehl++;
-        return;
+        FileClose(f); return (BOOL)(n && mische(b, pu, n));
     }
-    if (INIRAM[0] == INIRAM_DA) { if (FileSaveSafe(b, MK_FP(INIRAM[1], 0), INIRAM[2])) nfehl++; return; }
-    if (!gibts(a)) { DbgPrint("INSTALL: ohne RD2.INI (Einrichtung beim ersten Start)"); return; }
-    if (!kopieren(a, b)) nfehl++;
+    if (INIRAM[0] == INIRAM_DA) return (BOOL)!FileSaveSafe(b, MK_FP(INIRAM[1], 0), INIRAM[2]);
+    if (!gibts(a)) { DbgPrint("INSTALL: ohne RD2.INI (Einrichtung beim ersten Start)"); return TRUE; }
+    return kopieren(a, b);
+}
+static BOOL erst;                                 /* PROGRAMM.LST ist neu; vor dem ersten Versuch bestimmt, der legt sie vielleicht schon halb an */
+static WORD ein(const char *sec, const char *key, const char *val)   /* eine volle Liste ist kein Grund, die Installation abzubrechen: der Eintrag laesst sich nachholen */
+{
+    WORD e = ProfileSetStr(z2, sec, key, val); if (e != RD_ERR_FULL) return e;
+    DbgPrint("INSTALL: PROGRAMM.LST ist voll"); return 0;
+}
+static BOOL liste(void)                           /* PROGRAMM.LST: Optionen eintragen, auf einer neuen Liste auch Papierkorb und Schreibtisch */
+{
+    static const char sch[] = "Schreibtisch"; WORD e = 0;
+    ProfileSave(); cpy(z2, ziel); cat(z2, "PROGRAMM.LST");   /* fremde Fehler von vorher zaehlen nicht */
+    zpfad(pfad, "PAPIERK.EXE"); if (erst && gibts(pfad)) { e = ein("Papierk", "Datei", pfad); e |= ein("Papierk", sch, "1"); }
+    zpfad(pfad, "OPTIONEN.EXE"); if (gibts(pfad)) { e |= ein("Optionen", "Datei", pfad); if (erst) e |= ein("Optionen", sch, "1"); }
+    return (BOOL)!(ProfileSave() | e);
 }
 
 #include "../../src/cd/CDDA.H"
@@ -460,7 +476,7 @@ static void install2(void)
     treibernamen();
     diskette();                                   /* Diskette 1 (oder alles, wenn die Quelle eine Festplatte ist) */
     sdk();                                        /* Festplattenordner, 2,88-MB-Abzug (CD): SDK und SDK32 liegen schon da */
-    ini();
+    while (!ini() && nochmal("RD2.INI")) ;
     if ((quelle[0] & 0xDF) <= 'B') {
         static const char *const mk[] = { "RDFDISK.EXE", "RDNET.EXE", "RD32.MOD" };   /* RD2 32 nur ab 386 */
         BOOL da32;                                /* 1,44-MB-Satz: RD32.MOD schon auf Diskette A */
@@ -481,15 +497,11 @@ static void install2(void)
     }
     else treiber();                               /* Festplattenordner: quelle\TREIBER\ */
     dnr = 3; gesamt = fertig = 0; balken();
+    cpy(z2, ziel); cat(z2, "PROGRAMM.LST"); erst = !gibts(z2);
+    while (!liste() && nochmal("PROGRAMM.LST")) ;   /* vor der CONFIG.SYS: die bleibt bei einem Fehler, wie sie ist */
     c = nfehl ? -3 : DlgChecked(dl, ID_CFG) ? config() : -2;   /* unvollstaendig: der Rechner muss mit der alten CONFIG.SYS starten koennen */
     CursorBusy(FALSE);
     SendMessage(DlgItem(dl, ID_BALKEN), C_SETPOS, 0, 4L * TEIL);   /* fertig: Balken ganz voll */
-    ProfileSave(); zpfad(pfad, "PAPIERK.EXE");    /* Papierkorb auf den Schreibtisch (nur neue PROGRAMM.LST) */
-    cpy(z2, ziel); cat(z2, "PROGRAMM.LST");
-    n = !gibts(z2); if (n && gibts(pfad)) { ProfileSetStr(z2, "Papierk", "Datei", pfad); ProfileSetStr(z2, "Papierk", "Schreibtisch", "1"); }
-    zpfad(pfad, "OPTIONEN.EXE");
-    if (gibts(pfad)) { ProfileSetStr(z2, "Optionen", "Datei", pfad); if (n) ProfileSetStr(z2, "Optionen", "Schreibtisch", "1"); }   /* vorhandene Liste: nur der neue Name */
-    if (ProfileSave()) nfehl++;
     cpy(t, StrGet(hi, 11)); zahl(t, ndat); cat(t, StrGet(hi, nfehl ? 12 : 20));
     if (c == 1) cat(t, StrGet(hi, 19)); else if (c == 3) cat(t, StrGet(hi, 21)); else if (c == 0 || c == -1) cat(t, StrGet(hi, 22));
     text(t);

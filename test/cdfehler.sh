@@ -3,7 +3,8 @@
 # 1 probe:  ATAPI-Teil von RDCD.C und CDDA.H gegen ein nachgebildetes Laufwerk (test/cd/CDPROBE.C): stehende Uhr, Mitternacht, unsinnige
 #           Bytezahlen, Ruecksetzen nach Zeitfehler, belegte Anschluesse, fremde Karte an 1E8h
 # 2 iso:    beschaedigte Verzeichnisse: DIR und TYPE enden, unversehrte Dateien bleiben lesbar
-# 3 wechsel: CD-Wechsel bei offener Datei und laufender Suche: Fehler 34 statt Daten der neuen CD; dieselbe CD wieder eingelegt: weiter
+# 3 wechsel: CD-Wechsel bei offener Datei und laufender Suche: Fehler 34 statt Daten der neuen CD; dieselbe CD wieder eingelegt: weiter.
+#           Auch mit CDs, die sich nur in den Unterordnern oder in der Laenge unterscheiden
 # 4 kopf:   Geraetekopf: im Zeitgeberinterrupt gerufen, waehrend der Treiber arbeitet: Fehler im Statuswort; am DOS-freien Kern
 #           schreibt der Kern dabei nicht auf die Platte am selben Kabel
 # 5 anschluss: Laufwerk am dritten Anschluss (1E8h) gefunden
@@ -48,7 +49,7 @@ probe() {
   ok "fremde Karte an 1E8h wird nicht beschrieben" "hat '^FALL 11: .*: 0, beschrieben 0, Befehle bei gleichem Status 0'"
 }
 abbilder() {   # 1, 2: gleiche Lage, gleicher Name, anderer Inhalt, zu anderer Zeit gebrannt; k: beschaedigt; g: Groesse unsinnig
-  [ -s $T/g.iso ] && return
+  [ -s $T/g.iso ] && [ -s $T/l2.iso ] && return
   python3 - $T <<'P'
 import sys, io, struct, time, pycdlib
 T = sys.argv[1]
@@ -62,6 +63,13 @@ def iso(name, vol, dateien):
         i.add_fp(io.BytesIO(d), len(d), p + ';1')
     i.write(T + '/' + name); i.close()
 for cd in (0, 1): time.sleep(1.1 * cd); iso('%d.iso' % (cd + 1), 'GLEICH', {'/GROSS.BIN': bytes((i * 7 + i // 512 + 85 * cd) & 255 for i in range(300000)), '/ANDERE.TXT': b'x', '/ZWEI.TXT': b'CD %d\r\n' % (cd + 1)})
+# o1, o2, l1, l2: Sektoren der Beschreibung und des Hauptverzeichnisses sind gleich (auch die Zeiten), der Inhalt der Dateien nicht
+for cd, n in ((0, 'ALPHA'), (1, 'BETAX')): iso('o%d.iso' % (cd + 1), 'ZWILLING', {'/GROSS.BIN': bytes((i * 7 + i // 512 + 85 * cd) & 255 for i in range(300000)), '/ANDERE.TXT': b'x', '/ZWEI.TXT': b'CD %d\r\n' % (cd + 1), '/DATEN/%s/X.TXT' % n: b'x'})
+a, b = (bytearray(open(T + '/o%d.iso' % k, 'rb').read()) for k in (1, 2)); w = struct.unpack_from('<I', a, 16 * 2048 + 158)[0]
+for k in (16, w): b[k * 2048:(k + 1) * 2048] = a[k * 2048:(k + 1) * 2048]
+assert len(a) == len(b); open(T + '/o2.iso', 'wb').write(b); a = bytearray(open(T + '/1.iso', 'rb').read()); b = bytearray(open(T + '/2.iso', 'rb').read()); w = struct.unpack_from('<I', a, 16 * 2048 + 158)[0]
+for k in (16, w): b[k * 2048:(k + 1) * 2048] = a[k * 2048:(k + 1) * 2048]
+assert len(a) == len(b); open(T + '/l1.iso', 'wb').write(a); open(T + '/l2.iso', 'wb').write(b + bytes(300 * 2048))
 iso('k.iso', 'KAPUTT', {'/HEIL.TXT': b'Datei ist heil\r\n', '/LANG/DRIN.TXT': b'im langen Ordner\r\n', '/KURZ/AAA.TXT': b'a\r\n', '/KURZ/BBB.TXT': b'b\r\n', '/KURZ/CCC.TXT': b'c\r\n', '/VOLL/X.TXT': b'x\r\n'})
 b = bytearray(open(T + '/k.iso', 'rb').read()); b[80 + 32768:88 + 32768] = struct.pack('<I', 100000) + struct.pack('>I', 100000)
 def saetze(s):
@@ -97,15 +105,20 @@ iso() {
   ok "unsinnige Groesse der CD: DIR endet" "hat '^ENDE' && hat '^GROSS    BIN'"
 }
 wechsel() {
-  echo "=== CD-Wechsel bei offener Datei"; abbilder; bau CDWECHS; cp $T/1.iso $T/1b.iso
+  echo "=== CD-Wechsel bei offener Datei"; abbilder; bau CDWECHS; local p
+  # o1, o2: Beschreibung und Hauptverzeichnis gleich, nur ein Unterordner heisst anders; l1, l2: bis auf den Inhalt der Dateien gleich, l2 aber laenger
+  for p in "1 2" "o1 o2" "l1 l2"; do wechsel2 $p; done
+}
+wechsel2() {
+  local a=$1 b=$2 n=; [ $a = 1 ] || n="$a/$b: "; cp $T/$a.iso $T/1b.iso
   disk "ctty aux\nA:\\\\RDCD.COM /L:D\nA:\\\\CDWECHS.EXE\necho ENDE" $CD $T/CDWECHS.EXE
-  start -drive id=cdr,file=$T/1.iso,format=raw,media=cdrom,if=ide,index=2
-  W '^WARTE 1'; Q "change cdr $T/1b.iso raw" >/dev/null; W '^WARTE 2'; Q "change cdr $T/2.iso raw" >/dev/null; W '^WARTE 3'; Q "change cdr $T/1.iso raw" >/dev/null; W '^ENDE'; Q quit >/dev/null; wait $QP 2>/dev/null
+  start -drive id=cdr,file=$T/$a.iso,format=raw,media=cdrom,if=ide,index=2
+  W '^WARTE 1'; Q "change cdr $T/1b.iso raw" >/dev/null; W '^WARTE 2'; Q "change cdr $T/$b.iso raw" >/dev/null; W '^WARTE 3'; Q "change cdr $T/$a.iso raw" >/dev/null; W '^ENDE'; Q quit >/dev/null; wait $QP 2>/dev/null
   tr -d '\r' < $SER | grep -a 'CD\|WARTE' | sed 's/^/       /'
-  ok "dieselbe CD wieder eingelegt: weiterlesen und weitersuchen" "hat '^vorher: 5000 Bytes von CD 1' && hat '^gleiche CD: 5000 Bytes von CD 1' && hat '^Suche gleiche CD: 0'"
-  ok "andere CD: Fehler statt fremder Daten" "hat '^andere CD: Fehler' && hat '^Suche andere CD: [1-9]'"
-  ok "auf der neuen CD neu geoeffnet" "hat '^neu geoeffnet: 5000 Bytes von CD 2'"
-  ok "erste CD zurueck: weiterlesen" "hat '^erste CD zurueck: 5000 Bytes von CD 1'"
+  ok "${n}dieselbe CD wieder eingelegt: weiterlesen und weitersuchen" "hat '^vorher: 5000 Bytes von CD 1' && hat '^gleiche CD: 5000 Bytes von CD 1' && hat '^Suche gleiche CD: 0'"
+  ok "${n}andere CD: Fehler statt fremder Daten" "hat '^andere CD: Fehler' && hat '^Suche andere CD: [1-9]'"
+  ok "${n}auf der neuen CD neu geoeffnet" "hat '^neu geoeffnet: 5000 Bytes von CD 2'"
+  ok "${n}erste CD zurueck: weiterlesen" "hat '^erste CD zurueck: 5000 Bytes von CD 1'"
 }
 kopf() {
   echo "=== Geraetekopf"; abbilder; bau CDKOPF; bash tools/mkhd.sh $T/hd.img >/dev/null

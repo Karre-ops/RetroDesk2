@@ -5,8 +5,13 @@ abgebrochene Aufrufe und mehrere Laufwerke. GPL v2 oder spaeter. Aufruf im Haupt
   wechsel   INT 8 schaltet zwischen zwei Aufgaben um, waehrend Gesammeltes faellig wird     rueck  DPMI-Rueckruf mit offenen Interrupts, ebenso
   leeren    zwei Laufwerke auf einer Platte, ein Leeren scheitert: beide melden es           frei   Schreibfehler auf D:, waehrend C: Cluster freigibt
   im13      Programm endet mitten in INT 13h, danach muss die Platte weiter gehen
+  stapel    ein Taktbehandler wechselt mitten in INT 13h den Stapel im selben Segment und ruft DOS und INT 13h: das ist kein Sprung aus dem Aufruf
   krit:ata krit:bios   Sprung aus INT 24h heraus, danach muss Gesammeltes trotzdem hinaus     tief:ata tief:bios  Aufrufe schachteln, bis der Kern abweist
   roh:ata roh:bios   unformatierte Partition mit INT 21h AX=7305h roh lesen und beschreiben
+  nest      waehrend das BIOS den Vermerk von C: schreibt, schreibt der Takt auf eine Platte an ATA.K32: beide FATs von C: bleiben gleich
+  rohfat:7:bios ...   FAT-Sektor 0 roh lesen (7 INT 21h AX=7305h, 4 INT 13h AH=42h, 2 AH=02h) und so zurueckschreiben: der Vermerk bleibt
+  setz:0 setz:1   Sektor 0 von FAT 1 oder 2 wird beim Setzen des Vermerks unbeschreibbar: sofort nur noch lesbar, nichts gilt faelschlich als gelungen;
+              setz:0:R: auch nicht, wenn danach ein anderer Sektor roh geschrieben wird
   warte     zwei Interrupts zugleich, das Programm wartet mit HLT: der unwichtigere darf nicht liegen bleiben (langsame CPU)"""
 import os, re, struct, subprocess, sys
 B, KOUT, VOR, schlecht = os.path.abspath(sys.argv[1]), os.environ.get('KOUT', 'out'), 63, 0
@@ -39,7 +44,7 @@ def start(T, zeilen, progs, drv, ata=False, zeit=60, mb=16, nurles=False):
 
 def ide(f, mehr=''): return ['-drive', f'file={f},format=raw,if=ide,index=0{mehr}']
 def fehler(f, regel): return ['-blockdev', f'{{"driver":"blkdebug","node-name":"d","image":{{"driver":"file","filename":"{f}"}},"inject-error":[{{"event":"none","errno":5,{regel}}}]}}', '-device', 'ide-hd,drive=d,bus=ide.0,werror=report,rerror=report']
-def hol(f, name, o=VOR): return subprocess.run(['mtype', '-i', f'{f}@@{o * 512}', '::/' + name], capture_output=True).stdout
+def hol(f, name, o=VOR): return subprocess.run(['mtype', '-i', f'{f}@@{o * 512}', '::/' + name], capture_output=True, env=dict(os.environ, MTOOLS_SKIP_CHECK='1')).stdout   # ohne die Pruefung liest mtools kein FAT16 ohne den Vermerk "sauber beendet"
 
 
 def heil(was, T, f, o, n):
@@ -82,6 +87,12 @@ def fall(x):
         with open(f'{T}/x', 'wb') as h: h.write(b'da')
         lauf('mcopy', '-i', f'{f}@@{VOR * 512}', f'{T}/x', '::/DA.DAT'); s = start(T, 'A:\\IM13.COM\nA:\\LIES.COM\n' + AUS, ['IM13', 'LIES'], ide(f, ',throttling.iops-read=30'))
         ok(w + 'mitten im Aufruf beendet, danach Lesen und Anlegen', 'IM13 beendet' in s and 'LIES 0000 0000' in s, (re.findall('LIES.*', s) or ['danach nichts mehr'])[0]); ruhig(w, s)
+    elif a[0] == 'stapel':
+        platte(f, 20000)
+        with open(f, 'r+b') as h: h.seek(400 * 512); h.write(b''.join(struct.pack('<I', i * 2654435761 & 0xFFFFFFFF) for i in range(19600 * 128)))
+        s = start(T, 'A:\\STAPEL.COM\n' + AUS, ['STAPEL'], ide(f, ',throttling.iops-read=30')); z = [int(y, 16) for y in (re.search('STAPEL (.*)', s) or ['', ''])[1].split()]
+        ok(w + 'der Takt traf den Zugriff', len(z) == 5 and z[4] == 2, str(z)); ok(w + 'innen als belegt abgewiesen, DOS antwortet', len(z) == 5 and z[1] >> 8 == 0x80 and z[2] & 255 >= 5)
+        ok(w + 'der unterbrochene Zugriff geht heil zu Ende', len(z) == 5 and z[0] >> 8 == 0 and z[3] == 0); ruhig(w, s)
     elif a[0] == 'krit':
         platte(f, 20000); s = start(T, 'A:\\KRIT.COM\n', ['KRIT'], ide(f), ata=ata, zeit=16, nurles=True)
         ok(w + 'aus INT 24h herausgesprungen, Datei nach 6 s auf der Platte', 'KRIT 6 s um' in s and hol(f, 'X.DAT') != b'', f'{len(hol(f, "X.DAT"))} Bytes'); heil(w, T, f, VOR, 20000); ruhig(w, s)
@@ -95,11 +106,32 @@ def fall(x):
         ok(w + 'unformatiert: Lesen, Schreiben und Zuruecklesen gehen', z[:4] == ['0000', '0000', '0000', '5AA5'], ' '.join(z) or 'keine Meldung'); ok(w + 'hinter dem Ende und ohne Laufwerk abgewiesen', len(z) == 6 and '0000' not in z[4:])
         with open(f, 'rb') as h: h.seek(o * 512); d = h.read(64 * 512); ok(w + 'genau Sektor 5 beschrieben', d == bytes(5 * 512) + b'\xA5\x5A' * 256 + bytes(58 * 512))
         heil(w + 'C: ', T, f, VOR, 20000); ruhig(w, s)
+    elif a[0] == 'nest':
+        fs = [f'{T}/{y}.img' for y in 'cxd']; [platte(y, 20000) for y in fs]; open(f'{T}/k', 'wb').write(b'x' * 3000); lauf('mcopy', '-i', f'{fs[0]}@@{VOR * 512}', f'{T}/k', '::/X.DAT'); lauf('cp', fs[0], fs[1])   # zwei gleiche Platten: ATA.K32 kann sie nicht zuordnen, das BIOS behaelt sie
+        with open(f'{T}/k', 'wb') as h: h.write(b'y' * 90000)
+        lauf('mcopy', '-i', f'{fs[2]}@@{VOR * 512}', f'{T}/k', '::/Y.DAT')
+        s = start(T, 'A:\\NEST.COM\n' + AUS, ['NEST'], ['-global', 'isa-fdc.bootindexA=0'] + [y for i, (k, g, bus) in enumerate((('c', ',throttling.iops-total=2', 'ide.1,unit=0'), ('x', '', 'ide.1,unit=1'), ('d', '', 'ide.0,unit=0'))) for y in ('-drive', f'file={T}/{k}.img,format=raw,if=none,id={k}{g}', '-device', f'ide-hd,drive={k},bus={bus},bootindex={i + 1}')], ata=True)
+        ok(w + 'der Takt traf das Schreiben des Vermerks', 'NEST Treffer 1' in s, (re.findall('NEST.*', s) or ['keine Meldung'])[0])
+        for k, y in zip('CDE', fs): heil(f'{w}{k}: ', T, y, VOR, 20000)
+        ruhig(w, s)
+    elif a[0] == 'rohfat':
+        platte(f, 20000); s = start(T, f'A:\\ROHFAT.COM {a[1]}\n' + AUS, ['ROHFAT'], ide(f), ata=ata); z = (re.search('ROHFAT (.*)', s) or ['', ''])[1].split()
+        with open(f, 'rb') as h: h.seek(VOR * 512); b = h.read(20000 * 512)
+        o, n = 512 * struct.unpack_from('<H', b, 14)[0], 512 * struct.unpack_from('<H', b, 22)[0]
+        ok(w + 'gelesen und zurueckgeschrieben', len(z) == 3 and z[0] == z[2] == '0000', str(z)); ok(w + 'gilt danach noch als sauber beendet', b[o + 3] & 0x80 and b[o + n + 3] & 0x80, b[o:o + 4].hex()); heil(w, T, f, VOR, 20000); ruhig(w, s)
+    elif a[0] == 'setz':
+        platte(f, 20000)
+        with open(f, 'rb') as h: h.seek(VOR * 512); b = h.read(512)
+        sek = VOR + struct.unpack_from('<H', b, 14)[0] + int(a[1]) * struct.unpack_from('<H', b, 22)[0]
+        with open(f'{T}/regel', 'w') as h: h.write(''.join(f'[set-state]\nevent = "write_aio"\nstate = "{i}"\nnew_state = "{i + 1}"\n' for i in range(1, 12)) + f'[inject-error]\nevent = "write_aio"\nerrno = "5"\nstate = "12"\nsector = "{sek}"\n')   # bis zum 11. Schreibzugriff geht alles
+        s = start(T, f'A:\\SETZ.COM {a[2] if len(a) > 2 else ""}\n' + AUS, ['SETZ'], ['-drive', f'file=blkdebug:{T}/regel:{f},format=raw,if=ide,index=0,werror=report,rerror=report'], zeit=90)
+        ok(w + 'erste Datei gut, Fehler erst beim Setzen des Vermerks', 'SETZ 1 g g g' in s and 'nur noch lesbar' in s and s.index('SETZ 1') < s.index('nur noch lesbar')); z = re.sub(r'K32: [^\n]*\n', '', s.replace('\r', '')); da = [i for i in '123' if f'SETZ {i} g g g' in z]   # Meldungen des Kerns stehen mitten in der Zeile
+        ok(w + 'was als gelungen gemeldet wurde, ist da', da == ['1'] and len(hol(f, 'NEU1.DAT')) == 3000 and hol(f, 'NEU1.DAT')[:200] == open(f'{B}/SETZ.COM', 'rb').read()[:200], f'gelungen {da}'); ruhig(w, s)
     elif a[0] == 'warte':
         s = start(T, 'A:\\WARTE.COM\n' + AUS, ['WARTE'], ['-icount', 'shift=9,sleep=on'], zeit=200); m = re.search(r'WARTE (\w+) (\w+) (\w+)', s)
         ok(w + 'Echtzeituhr meldet sich immer, neben dem Takt', bool(m) and int(m[1], 16) <= 4, f'laengste Pause {int(m[1], 16)} von {int(m[2], 16)} Takten, {int(m[3], 16)} Interrupts' if m else 'keine Meldung'); ruhig(w, s)
     else: ok(f'unbekannter Fall {x}', False)
 
 
-for x in sys.argv[2:] or 'indos:2 indos:L wechsel rueck leeren frei im13 krit:ata krit:bios tief:ata tief:bios roh:ata roh:bios warte'.split(): fall(x)
+for x in sys.argv[2:] or 'indos:2 indos:L wechsel rueck leeren frei im13 stapel krit:ata krit:bios tief:ata tief:bios roh:ata roh:bios nest rohfat:7:bios rohfat:4:bios rohfat:2:bios rohfat:7:ata rohfat:4:ata rohfat:2:ata setz:0 setz:1 setz:0:R warte'.split(): fall(x)
 sys.exit(schlecht)

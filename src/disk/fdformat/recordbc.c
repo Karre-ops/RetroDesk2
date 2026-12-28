@@ -286,26 +286,6 @@ void Record_Bad_Clusters_FAT16(void)
     } while (current_fat_sector <= parameter_block.bpb.sectors_per_fat);
 }
 
-#define FAT32_READ 0xffffffffUL
-/* RD2: read a FAT32 entry and, unless value is FAT32_READ, replace it in all FATs; returns the old one. Uses sector_buffer */
-static unsigned long FAT32_Entry(unsigned long first_fat_sector, unsigned long fat_size_32, unsigned long cluster, unsigned long value)
-{
-  unsigned long sector = first_fat_sector + cluster / (512 >> 2);
-  unsigned long __far *p = (unsigned long __far *)&sector_buffer[((unsigned)cluster & ((512 >> 2) - 1)) << 2];
-  unsigned long old;
-
-  Drive_IO(READ, sector, 1);
-  old = *p & 0x0fffffffUL;
-  if (value != FAT32_READ)
-    {
-    *p = value;
-    Drive_IO(WRITE, sector, 1);
-    if (parameter_block.bpb.number_of_fats == 2)
-      Drive_IO(WRITE, sector + fat_size_32, 1);
-    }
-  return old;
-}
-
 void Record_Bad_Clusters_FAT32(void) /* added actual FAT writing in 0.91j */
 {
   unsigned bad_sector_map_index = 0;
@@ -324,8 +304,7 @@ void Record_Bad_Clusters_FAT32(void) /* added actual FAT writing in 0.91j */
   first_data_sector = first_fat_sector;
   first_data_sector += parameter_block.bpb.number_of_fats * fat_size_32;
 
-  /* after this there are some CLUSTERS used by the root directory, but   */
-  /* we do not try to relocate the root directory if it has broken parts! */
+  /* RD2: the root directory uses good clusters only, see Choose_Root_Clusters */
 
   if (bad_sector_map[0] < first_data_sector)
     {
@@ -380,19 +359,6 @@ void Record_Bad_Clusters_FAT32(void) /* added actual FAT writing in 0.91j */
 
     if ( (fat_value < 0x0ffffff0UL) || (fat_value > 0x0ffffff7UL) ) /* not yet marked? */
       {
-      if (fat_value != 0) /* RD2: in a new file system only the root directory is in use (up to 32 clusters): end it before the bad one */
-        {
-        if (FAT32_Entry(first_fat_sector, fat_size_32, bad_cluster - 1, FAT32_READ) != bad_cluster)
-          {
-          printf(catgets(catalog, 25, 6, "\nRoot directory sector broken.\n"));
-          unusable_wimp();
-          }
-        FAT32_Entry(first_fat_sector, fat_size_32, bad_cluster - 1, 0x0fffffffUL);
-        while ( (fat_value >= 2) && (fat_value < file_sys_info.total_clusters + 2) ) /* the rest becomes free */
-          fat_value = FAT32_Entry(first_fat_sector, fat_size_32, fat_value, 0);
-        Drive_IO(READ, fat_sector, 1);
-        }
-
       drive_statistics.allocation_units_with_bad_sectors++;
 
       sector_buffer[fat_index+0] = 0xf7; /* mark cluster as bad (RD2: f7 like everyone else, f0..f6 are only reserved) */

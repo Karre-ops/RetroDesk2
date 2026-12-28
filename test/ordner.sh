@@ -47,7 +47,7 @@ SHZ='SHELL=C:\\RD2\\RD2.EXE /NOMAUS /P C:\\RD2\\SHELL.EXE\r\n'
   rm -f $S $SER; touch $SER
   timeout 200 qemu-system-i386 -cpu pentium -m 4 -display none -no-reboot -drive file=$W/a.img,format=raw,if=floppy,index=0 -drive file=$HD,format=raw,if=ide,index=0 $D2 -boot a \
     -serial file:$SER -monitor unix:$S,server,nowait >/dev/null 2>&1 & QP=$!
-  waitser "INSTALL: Start" 1 90; sleep 3; [ $fall = 3 ] && { Q "sendkey home" "sendkey delete" "sendkey d"; sleep 1; }; Q "sendkey ret"; waitser "INSTALL: Dateien" 1 120; waitser "ist installiert" 1 60; sleep 1; Q "sendkey esc"; sleep 3; Q quit; wait $QP 2>/dev/null
+  waitser "INSTALL: Start" 1 90; sleep 3; [ $fall = 3 ] && { Q "sendkey home" "sendkey delete" "sendkey d"; sleep 1; }; Q "sendkey ret"; waitser "INSTALL: Dateien" 1 120; waitser "ist installiert" 1 60; sleep 1; Q "sendkey esc"; sleep 8; Q quit; wait $QP 2>/dev/null
   tr -d '\r' < $SER | grep -a "INSTALL: \(Dateien\|Fehler\|CONFIG\)\|RDORDNER" | sed 's/^/       /'
   ok "Kopieren ohne Fehler" "tr -d '\r' < $SER | grep -qa 'INSTALL: Fehler 0x00000000'"
   if [ $fall = 3 ]; then

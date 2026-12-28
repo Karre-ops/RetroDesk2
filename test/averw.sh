@@ -11,7 +11,8 @@
 #    b) ZWEI durch ein beschaedigtes Paket ersetzen  c) ZWEI ersetzen, Zieldialog mit Esc abbrechen -> alte Fassung unversehrt
 #    d) heiles Paket in nicht leeren Ordner -> abgelehnt, Dateien unveraendert  e) vorhandener leerer Ordner ist erlaubt
 #    f) Ersetzen in einen Unterordner der alten Fassung -> abgelehnt  g) ZWEI.ALT gibt es schon -> Meldung, nichts geaendert
-#    h) Ersetzen in denselben Ordner  i) in einen anderen Ordner -> kein alter Ordner, kein .ALT  j) altes Symbol verschwindet.
+#    h) Ersetzen in denselben Ordner  i) in einen anderen Ordner -> kein alter Ordner, kein .ALT  j) altes Symbol verschwindet
+#    k) l) Ersetzen und Verschieben, waehrend sich RD2AVERW.INI nicht schreiben laesst -> alte Fassung bleibt, wo sie war.
 cd "$(dirname "$0")/.."
 IMG=obj/averw.img; HD=obj/averw_hd.img; SER=obj/averw_com1.txt; SOCK=/tmp/qmon_averw.sock; F=0
 Q="python3 test/qemu/qmon.py"; export QMON=$SOCK; C="-i $HD@@32256"
@@ -194,6 +195,16 @@ lauf 'A:\RD2\RD2AVERW.EXE T A:\TESTAPP.RDP'
 pruef "7j Vorprobe: Symbol TESTAPP eingetragen" "mtype -i $IMG ::/RD2/APPS2SYM.DAT 2>/dev/null | grep -aq TESTAPP"
 lauf 'A:\RD2\RD2AVERW.EXE T A:\TESTAPP3.RDP'
 pruef "7j ersetzt durch Fassung ohne Symbol: Symbol weg" "echo \"\$L\" | grep -aq 'installiert 0x' && ! mtype -i $IMG ::/RD2/APPS2SYM.DAT 2>/dev/null | grep -aq TESTAPP"
+
+# RD2AVERW.INI laesst sich nicht schreiben (schreibgeschuetzt): nichts Altes darf weg sein
+gesperrt() {   # wie lauf, der Kern meldet den Schreibfehler selbst und will eine Taste
+  mattrib -i $IMG +r ::/RD2/RD2AVERW.INI; start "$1"; while kill -0 $QP 2>/dev/null; do sleep 2; $Q "sendkey ret" >/dev/null 2>&1; done & ende; wait; mattrib -i $IMG -r ::/RD2/RD2AVERW.INI; zeig; }
+zwei_neu; gesperrt 'A:\RD2\RD2AVERW.EXE T A:\ZWEI3.RDP'
+pruef "7k Ersetzen, Liste nicht beschreibbar: gemeldet, nicht installiert" "echo \"\$L\" | grep -aq 'Meldung .*RD2AVERW.INI: Schreiben fehlgeschlagen' && ! echo \"\$L\" | grep -aq 'installiert 0x'"
+zwei_heil "7k Ersetzen, Liste nicht beschreibbar"
+gesperrt 'A:\RD2\RD2AVERW.EXE T /M ZWEI C:\SPIELE\ZWEI'
+pruef "7l Verschieben, Liste nicht beschreibbar: gemeldet, neuer Ordner wieder weg" "echo \"\$L\" | grep -aq 'Die Anwendung bleibt' && ! gibt /SPIELE/ZWEI"
+zwei_heil "7l Verschieben, Liste nicht beschreibbar"
 
 [ $F = 0 ] && echo "RD2AVERW: alles ok" || echo "RD2AVERW: FEHLER"
 exit $F

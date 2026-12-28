@@ -66,7 +66,7 @@ UHR.EXE          9216 12   P  Zubehoer (4 KB Stapel: Nachladen laeuft darauf), N
 NOTIZ.EXE       10240   10   P  Zubehoer
 RECHNER.EXE      8192   10   P  Zubehoer, kleiner Rechner (4 KB Stapel wie UHR, Rechenkern Dezimalziffern)
 SCHONER.EXE      3072    8   P  Bildschirmschoner (Sterne, Uhr, Schwarz; RD2.INI [Schoner] Zeit= Sekunden, Art=; Einstellungen seit 29.10. in OPTIONEN)
-DPRUEF.EXE      12288 16   P  Datentraeger pruefen (wie CHKDSK, FAT12/16/32, INT 25h/26h ueber RDDISK.MOD); 12.11.2026: eigenes Symbol; 26.12.2026: FAT32, Merkliste fuer Kreise und bis 64 Ordnerebenen, offene Dateien
+DPRUEF.EXE      12288 16   P  Datentraeger pruefen (wie CHKDSK, FAT12/16/32, INT 25h/26h ueber RDDISK.MOD); 12.11.2026: eigenes Symbol; 26.12.2026: FAT32, Merkliste fuer Kreise und bis 64 Ordnerebenen, offene Dateien; 27.12.2026: doppelte Eintraege, Vermerk sauber
 DKOPIE.EXE       6144    8   P  Diskette kopieren (wie DISKCOPY, RDDISK.MOD/INT 13h), Zylinderpuffer beim Lauf; 26.12.2026: prueft jede eingelegte Diskette, Startsektor zuletzt
 JOYSTICK.EXE    14336   16   N  Joystick anzeigen, kalibrieren, Protokoll (Optionen > Maus, 16.12.2026)
 RDUSB.EXE        5120    8   Z  USB-Sticks suchen/auswerfen (RD-Menue, Laufwerksmenue), INT 2Fh AH=D5h zu RDUSB.SYS (09.12.2026)

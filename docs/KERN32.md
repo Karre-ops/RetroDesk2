@@ -63,7 +63,7 @@ und FAT12, stehen unten.
   auf eine Länge über 0, Verschieben (der neue Eintrag steht vor dem Löschen des alten), lange Namen über zwei Sektoren, ein gerade gelöschter Name
   wird an anderer Stelle neu angelegt.
 - Verschieben: bei Stromausfall dazwischen gibt es beide Einträge auf dieselbe Kette, bei einem Schreibfehler bleibt der alte, der neue kann auch
-  schon dastehen.
+  schon dastehen. `DPRUEF.EXE` erkennt das und nimmt einen der beiden Einträge weg.
 - Über das BIOS gibt es keinen Aufruf zum Leeren: dort stimmt nur die Reihenfolge, in der die Platte die Daten bekommt.
 
 Wann ein Abschnitt auf die Platte geht:
@@ -96,7 +96,9 @@ Wann ein Abschnitt auf die Platte geht:
 - Springt ein Programm aus INT 24h heraus, statt zurückzukehren, gilt der Fehler mit dem nächsten Dateiaufruf als erledigt (wie bei DOS). Der nächste
   Fehler fragt wieder über INT 24h.
 - Endet ein Programm mitten in einem INT 13h, gilt der Aufruf als beendet. Springt es nur heraus und läuft weiter, bekommen bis zu seinem Ende alle
-  Aufrufe über das BIOS Fehler 80h.
+  Aufrufe über das BIOS Fehler 80h. Das bleibt so: Der Kern kann den Sprung nicht sicher erkennen. Ein Interrupt-Behandler, der mitten im Zugriff
+  auf einen eigenen Stapel im selben Segment wechselt oder den Stapel des unterbrochenen Programms auslagert und später zurückholt, sieht bis dahin
+  genauso aus. Gäbe der Kern die Laufwerke dann frei, liefe das BIOS mitten in einem Zugriff ein zweites Mal an, und Daten könnten verloren gehen.
 - Bemerkt der Kern einen Schreibfehler erst dabei, meldet ihn der nächste Aufruf auf dem Laufwerk, auch wenn er nur liest, einmal über INT 24h und mit
   Fehlercode. Offene Dateien, deren Änderungen noch nicht sicher waren, melden danach Fehler 29, auch wenn sie nur zum Lesen offen sind.
 - Nicht erkannt wird ein Neustart über Port CF9h oder, aus dem Schutzmodus, über Port 64h und 92h, und Ausschalten über ACPI ohne vorheriges AH=0Dh.
@@ -111,6 +113,26 @@ Wann ein Abschnitt auf die Platte geht:
   formatiert `RDFORMAT.EXE`.
 - INT 13h fremder Programme: der Kern erkennt seine eigenen Aufrufe. Schreibt ein anderes Programm, liest er das Laufwerk neu ein. Ruft ein residentes
   Programm auf, während das BIOS schon für den Kern arbeitet, bekommt es Fehler 80h und muss es wieder versuchen.
+
+### Vermerk „sauber beendet“
+Festplatten (nicht Wechseldatenträger) mit eigener Partition und FAT16 oder FAT32 tragen in FAT[1] den üblichen Vermerk: FAT16 Bit 15, FAT32 Bit 27, 1 = sauber, in
+allen Kopien der FAT gleich. FAT12 hat keinen.
+- Vor dem ersten Schreiben von FAT oder Verzeichnis nimmt der Kern ihn weg und leert den Schreibcache. Er fehlt also in jedem Zustand, in dem auf der
+  Platte etwas unstimmig sein kann. Weitere Abschnitte kosten nichts, solange er fehlt.
+- Er kommt zurück, wenn alles sicher auf der Platte ist, 5 s nichts geändert wurde und keine Datei mit Änderungen offen ist. Sofort geschieht das bei
+  AH=0Dh, AX=7304h, Neustart, Ausschalten, Strg+Alt, vor INT 26h, vor rohem Lesen der FAT (INT 25h, AX=7305h) und bevor ein Programm mit INT 13h
+  liest oder schreibt, sofern keine geänderte Datei offen ist. Ist eine offen, liest das Programm die FAT ohne den Vermerk; schreibt es sie erst nach dem
+  Schließen zurück, bleibt das Laufwerk bis zu `DPRUEF` als unsauber stehen.
+- Fehlte er schon beim Einlesen, bleibt das so, und der Kern meldet beim Start „C: nicht sauber beendet, bitte mit DPRUEF pruefen“ (2 s). Zurück nimmt es
+  nur ein Prüfprogramm: `DPRUEF.EXE`, wenn es keine Fehler findet oder alle behoben hat und keine Datei offen ist.
+  Nach einem Stromausfall sollte `DPRUEF` laufen, bevor weitergearbeitet wird: War gerade eine Datei verschoben worden, nennen vielleicht zwei Einträge
+  dieselben Daten. Solange beide unverändert sind, behebt `DPRUEF` das ohne Verlust; wird einer geändert oder gelöscht, trifft das auch den anderen.
+- Nach einem endgültigen Lese- oder Schreibfehler in FAT oder Verzeichnis setzt der Kern ihn bis zum Neustart nicht wieder. Scheitert das Setzen des Vermerks selbst,
+  ist FAT-Sektor 0 defekt: Das Laufwerk ist sofort nur noch lesbar. Beides endet auch, wenn ein Programm Sektor 0 oder FAT-Sektor 0
+  roh schreiben konnte (`FORMAT`, `DPRUEF`); andere rohe Schreibzugriffe ändern daran nichts.
+- Der Vermerk wird immer von der Platte gelesen, nie aus dem Zwischenspeicher zurückgeschrieben. So bleibt gültig, was ein Prüfprogramm einträgt.
+- `mtools` weist FAT16 ohne den Vermerk ab („Error reading FAT“); `fsck.fat` meldet „Dirty bit is set“.
+- FreeDOS beachtet den Vermerk nicht und ändert ihn nicht.
 
 ## Dateisysteme und Dateifunktionen
 Maßstab ist FreeDOS, verglichen Funktion für Funktion.
@@ -136,7 +158,8 @@ Maßstab ist FreeDOS, verglichen Funktion für Funktion.
 - **Geräte:** `NUL`, `CON`, `AUX`, `PRN`, `CLOCK$`, `COM1` bis `COM4`, `LPT1` bis `LPT3` gibt es in jedem vorhandenen Ordner, auch mit Endung und für
   `IF EXIST ORDNER\NUL`. Anlegen als Ordner und Umbenennen darauf weist der Kern ab.
 - **FCB** (0Fh bis 17h, 21h bis 24h, 27h, 28h): auch erweitert, mit Platzhaltern und für den Datenträgernamen. Höchstens 24 Dateien bleiben zugleich
-  offen; der Kern schließt dann die am längsten unbenutzte und öffnet sie bei Bedarf wieder. Auf Netzlaufwerken gehen sie nicht.
+  offen; der Kern schließt dann die am längsten unbenutzte und öffnet sie bei Bedarf wieder. Auf Netzlaufwerken und CDs ebenso; lässt sich eine Datei nur zum
+  Lesen öffnen, scheitert erst das Schreiben. Den Datenträgernamen ändern sie dort nicht.
 - **INT 23h:** Kehrt der Behandler mit IRET zurück, beginnt der Aufruf von vorn; mit RETF und CF=1 endet das Programm. Er darf auch herausspringen: InDOS
   steht vorher auf 0, und Gesammeltes geht wie sonst auf die Platte.
 - **INT 24h** läuft auf dem Stapel des Programms, darunter liegen wie bei DOS die neun Register des Aufrufers; 59h nennt schon den neuen Fehler. Drucker und
@@ -274,19 +297,25 @@ CF und Fehler in AX wie bei DOS. Unter DOS kommt AX unverändert zurück.
   `sammel`: über 500 Befehle auf FAT12, FAT16 und FAT32, bis zu 120 davon in einem Abschnitt. `hoechst`, `ende`: wann geschrieben wird, auch bei
   Neustart, Ausschalten und rechnenden Programmen. `ende:panik`: das Programm stürzt ab. `ende:halt`: ein residentes Programm stürzt bei jedem Takt ab,
   bis der Kern anhält; eine offene Datei muss danach da sein. `ende:kern`, `ende:tief`: Fehler im Kern und Überlauf seines Stapels, danach darf kein
-  Schreibzugriff mehr kommen. `spaet`: später Schreibfehler. `cd`: CD-Dienste am selben Kabel, auch aus
+  Schreibzugriff mehr kommen. In jedem Stand mit einer Unstimmigkeit muss der Vermerk „sauber beendet“ fehlen, am Ende muss er da sein; `fehler:vermerk`:
+  er lässt sich nicht schreiben. `pruef`: `DPRUEF.EXE` löst einen echten Stand mitten im Verschieben auf. `spaet`: später Schreibfehler. `cd`: CD-Dienste am selben Kabel, auch aus
   dem Schutzmodus.
+- `test/dpruef.sh`: `DPRUEF.EXE`, mit und ohne `KERN32=1`. `doppelt16`, `doppelt32`, `doppeltw`, `doppeltr`: zwei Einträge auf einer Kette, auch mit langen Namen und über das Fenster der Merkliste hinaus; `anders`:
+  Querverweis verschiedener Dateien, nichts wird geändert; `unsauber`: nur der Vermerk fehlt; `unoffen`: eine Datei ist offen, der Vermerk bleibt weg. `anker`: ein Kreis nur in FAT 1 darf
+  die heile FAT 2 nicht verderben; `fremd`: eine fremde Kette läuft in zwei gleiche Einträge, beide bleiben; `voll16`: FAT16 mit 65524 Clustern, Nummern ab FFF0h.
 - `test/einlw.sh`: ein Diskettenlaufwerk, Diskettenwechsel über den QEMU-Monitor: `COPY` in beide Richtungen, liegen gelassene und falsche Diskette,
   Programm mit offenen Dateien auf beiden Seiten, 440Eh/440Fh, INT 2Fh AX=4A00h. `rd2` und `rd2roh`: RD2 fragt im Grafikbetrieb selbst, auch bei DOS-Aufrufen
   am RD2-Kern vorbei, mit Esc und Stapelbedarf. Prüfung der Disketten am Host.
 - `test/kernrest.sh`: Ränder von DOS und DPMI: Debugger, INT 23h und 24h, BREAK, Strg+Pause, Tabulatoren, umgeleitete Eingabe, Druckerfehler, CALL 5, 52h, EXEPACK
   (nachgebildeter Vorspann), Interruptcontroller auf 08h und 68h, CLI+HLT, seltene Befehle, DPMI-Ausnahmen, -Blöcke und -Haltepunkte. `ALTKERN=Datei` nimmt einen
-  anderen Kern, `ALTKERN=DOS` FreeDOS mit CWSDPMI zum Vergleich.
+  anderen Kern, `ALTKERN=DOS` FreeDOS mit CWSDPMI zum Vergleich. `bios88`: ein BIOS, das nur AH=88h kennt und CF dabei stehen lässt.
 - `test/datei32.sh`: `api` (FCB, Geräte, INT 23h, Uhr), `kaputt` (Startcluster, Kreise, Startsektor, FAT32 ohne Spiegelung), `teile` (aktive Partition, Kette
-  im Kreis), `fehler` (Lese- und Schreibfehler mit `blkdebug`), `zufall` (4600 Befehle gegen ein Modell, FAT12, FAT16, FAT32). `KERN=Pfad` nimmt einen anderen Kern.
+  im Kreis), `fehler` (Lese- und Schreibfehler mit `blkdebug`, auch beim Schließen), `zufall` (4600 Befehle gegen ein Modell, FAT12, FAT16, FAT32). `KERN=Pfad` nimmt einen anderen Kern.
+- `test/fcbnetz.sh`: FCB auf einer CD mit `RDCD.COM`, verglichen mit FreeDOS. `KERNSYS=Datei` nimmt einen anderen Kern.
 - `test/zusammen.sh`: gesammeltes Schreiben gegen residente Programme, Aufgabenwechsel am Timer, DPMI-Rückrufe, abgebrochene Aufrufe (INT 13h, INT 24h),
   zu tiefe Schachtelung und Fehler auf einem von zwei Laufwerken. `roh`: unformatierte Partition mit AX=7305h.
-  `warte`: zwei Interruptquellen auf langsamer CPU, das Programm wartet mit HLT.
+  `stapel`: ein Taktbehandler wechselt mitten in INT 13h den Stapel und ruft DOS und INT 13h; der Zugriff muss heil bleiben. `nest`: ein residentes Programm schreibt auf eine zweite Platte, während das BIOS den Vermerk der ersten schreibt; `setz`: FAT-Sektor 0 wird erst beim Setzen des Vermerks unbeschreibbar (`R`: danach schreibt ein Programm einen anderen Sektor roh); `rohfat`: FAT roh lesen und
+  unverändert zurückschreiben. `warte`: zwei Interruptquellen auf langsamer CPU, das Programm wartet mit HLT.
 - `test/platten.sh`: vier Platten mit verschiedener Geometrie, mit `ATA.K32`, über das BIOS und mit einem Treiber alter Struktur.
 - `test/tsr13.sh`: residentes Programm, das am Timer hängt und INT 13h schreibt, während der Kern arbeitet; Uhrzeit und Länge der Einträge.
 - `test/k32wechsel.sh`: Schnittstelle 1.1 mit einem Testtreiber (`test/k32`): FAT12, FAT16, FAT32 mit und ohne Partition, Wechsel mit offenen Dateien
@@ -316,10 +345,11 @@ CF und Fehler in AX wie bei DOS. Unter DOS kommt AX unverändert zurück.
 
 ## Offen
 - Springt ein Programm aus einem INT 13h heraus und läuft weiter, bleiben die Laufwerke über das BIOS bis zu seinem Ende gesperrt (Fehler 80h).
+  Nicht sicher erkennbar, siehe „Schreibregeln“.
 - Solange ein USB-Zugriff wartet (am xHCI hinter einem Hub bis etwa 5 s), schreibt der Kern auch für andere Platten nichts Gesammeltes.
 - DOS-Treiber (`.SYS`); UMB; INT 2Fh/12xxh.
-- Platten ohne FLUSH CACHE: der Schreibcache wird nicht abgeschaltet. Kein Vermerk „unsauber“ und keine Prüfung beim Start; nach einem Stromausfall
-  hilft ein Prüfprogramm wie `chkdsk`. Schreibregeln auf echter Hardware noch nicht geprüft.
+- Platten ohne FLUSH CACHE: der Schreibcache wird nicht abgeschaltet. Beim Start wird nur gemeldet, dass ein Laufwerk nicht sauber
+  beendet wurde; die Prüfung mit `DPRUEF.EXE` ruft der Benutzer auf. Schreibregeln auf echter Hardware noch nicht geprüft.
 - USB: `USB.K32` ist auf echter Hardware noch nicht geprüft. Unter DOS bleibt `RDUSB.SYS`; dazu kommt ein 16-Bit-Treiber ab 8088 für 8-Bit-ISA-Karten mit
   CH375 (geplant). Der Teil für den Chip soll in beiden Treibern derselbe sein.
 - Laufwerke hinter `RDCD.COM` laufen über die Redirector-Schnittstelle, einen eigenen CD-Treiber gibt es noch nicht.

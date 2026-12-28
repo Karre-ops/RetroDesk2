@@ -824,10 +824,10 @@ static int msc_an(DEV *d);
 static void hub_ports(DEV *h);
 static DEV *neu(void) { WORD i; for (i = 0; i < MAXDEV; i++) if (dev[i].frei) { DEV *d = &dev[i]; BYTE *r0 = d->ring[0], *r1 = d->ring[1], *r2 = d->ring[2]; DWORD cp = d->ctxp; nfill(d, 0, sizeof *d); d->ring[0] = r0; d->ring[1] = r1; d->ring[2] = r2; d->ctxp = cp; return d; } return 0; }
 static WORD w16(BYTE *p) { return p[0] | ((WORD)p[1] << 8); }
-static WORD paket(BYTE speed, WORD n)             /* Paketgroesse eines Bulk-Endpunkts: 0 oder mehr, als das Tempo erlaubt, meldet nur ein defektes Geraet */
+static WORD paket(BYTE speed, WORD n)             /* Paketgroesse eines Bulk-Endpunkts; was das Tempo nicht erlaubt (0, zu gross, keine Zweierpotenz), wird die groesste erlaubte */
 {
     WORD m = speed == S_SS ? 1024 : speed == S_HS ? 512 : 64;
-    n &= 0x7FF; return n && n <= m ? n : m;
+    n &= 0x7FF; return n >= 8 && n <= m && !(n & (n - 1)) ? n : m;
 }
 static void geraet(HC *h, BYTE speed, BYTE port, DEV *eltern, BYTE hport)
 {
@@ -847,7 +847,7 @@ static void geraet(HC *h, BYTE speed, BYTE port, DEV *eltern, BYTE hport)
     if (h->typ == T_XHCI) { if (xadresse(d) < 0) goto weg; mdelay(2); }
     dbg("Geraet Tempo", speed);
     if (ctrl(d, 0x80, 6, 0x100, 0, 8) < 8) { mdelay(100); if (ctrl(d, 0x80, 6, 0x100, 0, 8) < 8) goto weg; }   /* Geraetedeskriptor, erste 8 Bytes */
-    if (speed != S_SS && kb[7] >= 8 && kb[7] <= 64 && kb[7] != d->mps0) { if (h->typ == T_XHCI) { if (xmps0(d, kb[7]) < 0) goto weg; } else d->mps0 = kb[7]; }
+    if (speed == S_FS && kb[7] >= 8 && kb[7] <= 64 && !(kb[7] & (kb[7] - 1)) && kb[7] != d->mps0) { if (h->typ == T_XHCI) { if (xmps0(d, kb[7]) < 0) goto weg; } else d->mps0 = kb[7]; }
     if (h->typ != T_XHCI) {
         BYTE a = ++h->naddr; if (a > 127) goto weg;
         if (ctrl(d, 0x00, 5, a, 0, 0) < 0) goto weg;
@@ -857,20 +857,21 @@ static void geraet(HC *h, BYTE speed, BYTE port, DEV *eltern, BYTE hport)
     if (kb[4] == 9) d->hub = 1;
     if (ctrl(d, 0x80, 6, 0x200, 0, 9) < 9) goto weg;  /* Konfiguration: erst der Kopf, dann alles (hoechstens 255) */
     tl = w16(kb + 2); if (tl > 255) tl = 255;
-    if (ctrl(d, 0x80, 6, 0x200, 0, tl) < 9) goto weg;
+    i = (WORD)ctrl(d, 0x80, 6, 0x200, 0, tl); if ((int)i < 9) goto weg;
+    if (i < tl) tl = i;                           /* dahinter steht Altes */
     d->cfg = kb[5];
     for (p = kb, i = 0; i + 2 <= tl && p[0] >= 2 && i + p[0] <= tl; i += p[0], p += p[0]) {
-        if (p[1] == 4) {                          /* Schnittstelle: nur die erste mit Alternative 0 */
+        if (p[1] == 4 && p[0] >= 9) {           /* Schnittstelle: nur die erste mit Alternative 0 */
             if (gut) break;
             if (p[3] == 0) { d->ifn = p[2]; ifc = p[5]; ifs = p[6]; ifp = p[7]; gut = 1; }
             if (ifc == 9) d->hub = 1;
             if (ifc == 8 && (ifs == 6 || ifs == 2 || ifs == 5) && ifp == 0x50) d->msc = 1;
-        } else if (p[1] == 5 && gut && (p[3] & 3) == 2) {   /* Bulk-Endpunkt */
+        } else if (p[1] == 5 && p[0] >= 7 && gut && (p[3] & 3) == 2) {   /* Bulk-Endpunkt */
             if (p[2] & 0x80) { d->epin = p[2] & 15; d->mpsin = paket(speed, w16(p + 4)); }
             else { d->epout = p[2] & 15; d->mpsout = paket(speed, w16(p + 4)); }
         }
     }
-    if (d->msc && (!d->epin || !d->epout)) d->msc = 0;
+    if (speed == S_LS || !d->epin || !d->epout) d->msc = 0;   /* Low Speed kennt kein Bulk */
     if (!d->msc && !d->hub) goto weg;             /* anderes Geraet (Tastatur ...): in Ruhe lassen */
     if (ctrl(d, 0x00, 9, d->cfg, 0, 0) < 0) goto weg;
     if (d->hub) {

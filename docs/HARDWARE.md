@@ -90,6 +90,8 @@ hat (SB/AdLib setzen den FM-Chip zurück, Covox schreibt an den Druckerport).
 | COVOX.DRV | Klang | von Hand | `Sound=COVOX`, `Covox=1..3` | Treiber |
 | EPSON9, ESCP24, PCL | Drucker | von Hand | `[Drucker] Treiber=EPSON9` usw. | Treiber |
 
+SVGA16 prüft beim Einschalten außerdem, ob der Bildspeicher etwas annimmt. In QEMU meldet das BIOS Modus 102h, geschrieben wird aber nichts; RD2 nimmt dann den nächsten Treiber (Test `test/svga16.sh`).
+
 - Bei einer Grafikart (`Grafik=`) hält die Hardwareverwaltung sich an die Rangfolge der automatischen Wahl in RDGDI;
   „sicher erkannt“ heißt nur, dass die Art auf dieser Karte geht.
 - RDFB.MOD ist kein eigenes Gerät. Die Verwaltung kopiert es mit, sobald ein Kartentreiber installiert wird.
@@ -310,10 +312,11 @@ die Makros in `src/drv/HWB.H`, das Muster ist `src/drv/NE2000.C`.
 ### Maustreiber `RDMAUS.COM` (27.12.2026)
 
 - **Interrupt:** erst quittieren, dann den Zeiger zeichnen. In 0Dh bis 12h zeichnet das BIOS, das dauert auf einem 8088 lange; Uhr und
-  Tastatur laufen dabei weiter. Kommt inzwischen neue Bewegung, zeichnet der laufende Durchgang den Zeiger noch einmal. Ausnahme: Bei PS/2-Mäusen über das BIOS (ohne Rad oder mit `/N`)
+  Tastatur laufen dabei weiter. Kommt inzwischen neue Bewegung, zeichnet der laufende Durchgang den Zeiger noch einmal. Ausnahme: Bei PS/2-Mäusen über das BIOS (mit `/N`, ohne zweiten Interruptcontroller oder wenn die Maus nicht direkt antwortet)
   quittiert das BIOS selbst, SeaBIOS in QEMU erst nach dem Zeichnen: Uhr und Tastatur laufen weiter, nachrangige Interrupts (COM, Diskette) warten so lange.
-- **Umstecken (PS/2-Radmaus):** eine neu gesteckte Maus meldet `AAh 00h`. RDMAUS erkennt das nach einer Pause im Datenstrom und stellt Rad und
-  Datenmeldung wieder ein. Meldet sie kein Rad, geht es mit drei Bytes weiter. Mäuse ohne Rad hängen am BIOS und bleiben nach dem Umstecken aus.
+- **Umstecken (PS/2):** eine neu gesteckte Maus meldet `AAh 00h`. RDMAUS erkennt das nach einer Pause im Datenstrom und stellt Rad und
+  Datenmeldung wieder ein. Meldet sie kein Rad, geht es mit drei Bytes weiter. Das gilt auch für Mäuse ohne Rad. Hängt die Maus am BIOS (siehe oben),
+  bleibt sie nach dem Umstecken aus.
 - **Suche an COM:** nur Ports, die sich wie ein UART verhalten und die niemand benutzt (Interrupts an, oder DTR mit Träger). Findet
   sich keine Maus, stehen Baudrate, Format, Interrupts und Leitungen danach wie vorher. Mit `/S1` bis `/M4` nimmt RDMAUS den Anschluss ohne Prüfung.
 - **Suche nach der Busmaus:** ab dem AT wird an 23Ch bis 23Fh erst gelesen; steht dort nichts, wird nichts geschrieben. Auf XT-Rechnern

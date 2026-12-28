@@ -25,7 +25,7 @@ lauf() {   # $1 Bildname, $2 SYSK
 lauf schmal 1; lauf schmalg ""
 tr -d '\r' < $SER | grep -E "RD2: (SPEICHER|Fehler|Modul)"
 for b in 1 2 3 4; do
-  BV_MASKE="schmal4:236,78,424,95;schmal4:236,114,304,167" python3 test/bildvergleich.py obj/schmal$b.ppm test/ref/schmal$b.png || F=1
+  BV_MASKE="schmal4:236,80,424,97;schmal4:236,114,304,169" python3 test/bildvergleich.py obj/schmal$b.ppm test/ref/schmal$b.png || F=1
   if [ -s obj/schmal$b.ppm ] && [ -s obj/schmalg$b.ppm ] && ! cmp -s obj/schmal$b.ppm obj/schmalg$b.ppm; then echo "ok     Bild $b ohne SYSK.FNT anders"; else echo "FEHLER Bild $b mit und ohne SYSK.FNT gleich oder fehlt"; F=1; fi
 done
 exit $F

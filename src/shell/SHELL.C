@@ -919,7 +919,10 @@ static void info(void)                             /* Prozessor, Takt, Speicher,
     if (!h || !(t = (LPSTR)MemLock(h))) return;
     wh[0] = W; wh[1] = H;
     if (shx(1, (LPSTR)wh, t, 640) != 0xFFFF) {
-        if (W < 480) MsgBox(GetActive(), t, StrGet(inst, 5), MB_OK | MB_INFO);   /* 320 Punkte: kein Platz neben dem Text */
+        if (W < 480) {                             /* 320 Punkte: kein Platz neben dem Text; ohne Leerzeilen, sonst verdeckt die Menueleiste den Titel */
+            LPSTR p = t, q = t; while ((*q = *p++) != 0) if (*q != '\n' || *p != '\n') q++;
+            MsgBox(GetActive(), t, StrGet(inst, 5), MB_OK | MB_INFO);
+        }
         else { itext = t; DialogRun(inst, 10, GetActive(), 0, 0); itext = 0; }
     }
     MemUnlock(h); MemFree(h);

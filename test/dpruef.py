@@ -51,6 +51,12 @@ class Fat:
                 if tief < 100 and a: r.update(s.baum(a, n, tief + 1))
             else: r[n] = (a, b''.join(s.lies(s.sek(k), s.spc * 512) for k in s.kette(a))[:g])
         return r
+    def verm(s, an=None):
+        """Vermerk "sauber beendet" (FAT[1]); an 0/1: in allen FATs setzen"""
+        o, m = (3, 0x80) if s.ft == 16 else (7, 8)
+        if an is not None:
+            for k in range(s.nf): s.tab[k][o] = s.tab[k][o] | m if an else s.tab[k][o] & ~m; s.schreib(s.fat + k * s.fs, s.tab[k])
+        return [bool(t[o] & m) for t in s.tab]
     def eintrag(s, name):
         """Sektor und Versatz eines Eintrags der Wurzel"""
         for q in [s.sek(k) + i for k in s.kette(s.wcl) for i in range(s.spc)] if s.ft == 32 else range(s.wz, s.dat):
@@ -145,6 +151,69 @@ def schutz():
 def verschieden():
     """FAT 1 mit unterbrochener Kette, FAT 2 heil: keine von beiden anfassen"""
     f = O + 'versch_b.img'; diskette(f); fuellen(f, 2); a = Fat(f); c = a.baum()['/ORDNER00/ORDNER01/WICHTIG.TXT'][0]; a.st(c + 3, 0, (0,)); a.f.close(); v = open(f, 'rb').read(); t = lauf('verschieden', f); ok('verschieden: FAT 1 beschaedigt, nichts geaendert', 'Kette unterbrochen' in t and v == open(f, 'rb').read(), t[-300:])
-ALLE = [tief, ebenen, kreis, rueck, null, falsch, ende, lesefehler, fatfehler, fat32, fenster, spiegel, offen, heim, schutz, verschieden]
-for fn in [x for x in ALLE if x.__name__ in sys.argv[1:]] or ALLE: fn()
-sys.exit(schlecht != 0)
+def lfn(kurz, name):
+    """Eintraege eines langen Namens zu den 11 Zeichen kurz"""
+    p = 0
+    for c in kurz: p = ((p & 1) << 7 | p >> 1) + c & 255
+    u = name.encode('utf-16-le') + b'\0\0'; n = (len(u) + 25) // 26 if len(u) % 26 else len(u) // 26; u = u.ljust(n * 26, b'\xFF'); r = []
+    for i in range(n, 0, -1): t = u[i * 26 - 26:i * 26]; r.append(bytes([i | (0x40 if i == n else 0)]) + t[:10] + b'\x0F\0' + bytes([p]) + t[10:22] + b'\0\0' + t[22:])
+    return r
+def fsckrein(f, n):
+    p = O + n + '.teil'; sh('dd', 'if=' + f, 'of=' + p, 'bs=512', 'skip=63', 'conv=sparse'); r = subprocess.run(['fsck.fat', '-n', p], capture_output=True, text=True); os.remove(p); return not r.returncode, r.stdout[-300:]
+def doppelt(ft, anders=0):
+    """Stromausfall beim Verschieben: D0.TXT steht auch in ORDNER01, dort mit langem Namen ueber die Sektorgrenze; anders: die Laengen weichen ab, dann darf nichts geschehen"""
+    n = f'doppelt{ft}' + ('x' if anders else ''); f = O + n + '.hd'; platte(f, 40 if ft == 32 else 20, ft, 2 if ft == 16 else 1); w = f + '@@32256'; fuellen(w); a = Fat(f, 63); b0 = a.baum(); d, i = b0['/ORDNER00'][0], b0['/ORDNER00/ORDNER01'][0]
+    o = a.ordner(d); k = o.index(b'D0      TXT'); neu = bytearray(o[k:k + 32]); neu[:11] = b'NEUDA   TXT'
+    if anders: struct.pack_into('<I', neu, 28, 100)
+    if ft == 32:                                  # der Ordner bekommt einen zweiten Cluster, damit es eine Grenze gibt
+        c = next(c for c in range(2, a.ncl) if not a.g(c)); a.st(i, c); a.st(c, 0x0FFFFFFF); a.schreib(a.sek(c), bytes(512))
+    o = bytearray(a.ordner(i)); ende_ = next(x for x in range(0, len(o), 32) if not o[x]); l = lfn(neu[:11], 'Ein recht langer Name fuer die Datei.txt'); assert len(l) == 4 and ende_ < 13 * 32
+    for x in range(ende_, 13 * 32, 32): o[x:x + 32] = b'\xE5' + b'WEG    TXT' + bytes(21)
+    o[13 * 32:18 * 32] = b''.join(l) + neu; [a.schreib(a.sek(c) + x, bytes(o[(m * a.spc + x) * 512:][:512])) for m, c in enumerate(a.kette(i)) for x in range(a.spc)]
+    a.st(9000, 0xFFFF if ft == 16 else 0x0FFFFFFF); a.verm(0); vor = a.baum(); a.f.close(); roh = open(f, 'rb').read(); assert '/ORDNER00/ORDNER01/NEUDA.TXT' in vor; t = lauf(n, f, 1); a = Fat(f, 63); nach = a.baum()
+    if anders: ok(f'{n}: kein Verschiebestand, beide Eintraege bleiben, weiter unsauber', nach == vor and 'Querverweis' in t and 'Doppelter Eintrag' not in t and not any(a.verm()), funde(t)); return
+    del vor['/ORDNER00/ORDNER01/NEUDA.TXT']; ok(f'{n}: ein Eintrag weg, alle Inhalte da', nach == vor, sorted(set(nach) ^ set(vor))); ok(f'{n}: gemeldet, danach keine Funde', 'Doppelter Eintrag, gleiche Datei: C:\\ORDNER00\\ORDNER01\\NEUDA.TXT' in t and 'Querverweis' not in t and funde(t) and funde(t)[0] == 2 and funde(t)[-1] == 0, t[-400:])
+    ok(f'{n}: in allen FATs sauber vermerkt', all(a.verm()) and a.tab[0] == a.tab[1] and not a.g(9000), a.verm()); ok(f'{n}: fsck ohne Befund, auch kein Rest des langen Namens', *fsckrein(f, n))
+def doppelt16(): doppelt(16)
+def doppelt32(): doppelt(32)
+def anders(): doppelt(16, 1)
+def doppeltw(rueck=0):
+    """doppelter Eintrag, dessen Kette ueber das Fenster der Merkliste reicht (393216 Cluster): nur als doppelt gemeldet. rueck: sie faengt am Ende der Platte an
+    und geht vorn weiter, dazu ein verlorener Cluster und eine abweichende FAT 2: alles in einem Lauf behoben"""
+    n = 'doppeltr' if rueck else 'doppeltw'; f = O + n + '.hd'; platte(f, 260, 32, 1); w = f + '@@32256'; fuellen(w, 2); a = Fat(f, 63); i = bytearray(a.lies(1, 512)); struct.pack_into('<I', i, 492, (a.ncl + 2 if rueck else 393216) - 60); a.schreib(1, i); a.f.close()
+    open(O + 'q', 'wb').write(os.urandom(60000)); sh('mcopy', '-i', w, O + 'q', '::/A.DAT'); a = Fat(f, 63); b0 = a.baum(); k = a.kette(b0['/A.DAT'][0]); d = b0['/ORDNER00'][0]; assert k[-1] < 1000 < 393218 < k[0] if rueck else k[0] < 393216 + 2 <= k[-1]
+    o = a.ordner(0); e = o.index(b'A       DAT'); e = b'A2      DAT' + bytes(o[e + 11:e + 32]); o = a.ordner(d); x = next(x for x in range(0, len(o), 32) if not o[x]); o = bytearray(o[x // 512 * 512:][:512]); o[x % 512:x % 512 + 32] = e; a.schreib(a.sek(a.kette(d)[x // 512]), bytes(o))
+    if rueck: a.st(300000, 0x0FFFFFFF); a.st(300500, 0x0FFFFFFF, (1,))
+    a.verm(0); vor = a.baum(); a.f.close(); t = lauf(n, f, 1, zeit=300); a = Fat(f, 63); nach = a.baum(); del vor['/A.DAT']   # der Ordner kommt zuerst dran
+    ok(f'{n}: ein Eintrag weg, alle Inhalte da, sauber vermerkt', nach == vor and all(a.verm()), sorted(set(nach) ^ set(vor))); ok(f'{n}: als doppelt gemeldet, kein Querverweis, danach keine Funde', 'Doppelter Eintrag' in t and 'Querverweis' not in t and funde(t)[-1] == 0, funde(t)); ok(f'{n}: fsck ohne Befund', *fsckrein(f, n))
+def doppeltr(): doppeltw(1)
+def unsauber():
+    """nur der Vermerk fehlt, in der zweiten FAT nicht: kein Fund, danach sauber, sonst aendert sich nichts"""
+    f = O + 'unsauber.hd'; platte(f, 20, 16, 2); fuellen(f + '@@32256'); v = open(f, 'rb').read(); a = Fat(f, 63); a.verm(0); a.tab[1][3] |= 0x80; a.schreib(a.fat + a.fs, a.tab[1]); a.f.close(); t = lauf('unsauber', f, 1)
+    ok('unsauber: kein Fund, sauber vermerkt, sonst unveraendert', set(funde(t)) == {0} and 'DPRUEF: sauber vermerkt' in t and v == open(f, 'rb').read(), t[-300:])
+    if os.environ.get('KERN32'): ok('unsauber: der Kern meldet es beim Start', 'K32: C: nicht sauber beendet' in t)
+def unoffen():
+    """dasselbe mit einer offenen Datei: der Vermerk bleibt weg"""
+    f = O + 'unoffen.hd'; platte(f, 20, 16, 2); fuellen(f + '@@32256'); a = Fat(f, 63); a.verm(0); a.f.close(); v = open(f, 'rb').read(); t = lauf('unoffen', f, 1, prog='DOPPFMT.EXE O{}:\\ORDNER00\\D0.TXT DPRUEF.EXE T {}:'); ok('unoffen: nichts geaendert', 'Dateien offen' in t and v == open(f, 'rb').read(), t[-300:])
+def anker():
+    """Kreis in FAT 1, den die Schleifenbremse zuerst bemerkt (Einstieg an zweiter Stelle), FAT 2 heil: gemeldet, nichts geaendert"""
+    f = O + 'anker_b.img'; diskette(f); fuellen(f, 2); a = Fat(f); k = a.kette(a.baum()['/ORDNER00/ORDNER01/WICHTIG.TXT'][0]); a.st(k[1], k[1], (0,)); [a.st(c, 0, (0,)) for c in k[2:]]; a.f.close(); v = open(f, 'rb').read(); t = lauf('anker', f)
+    ok('anker: Kreis gemeldet, heile FAT 2 nicht ueberschrieben', 'Querverweis' in t and 'Kopien bleiben' in t and v == open(f, 'rb').read(), t[-300:])
+def fremd():
+    """eine fremde Kette laeuft in den Anfang zweier gleicher Eintraege: keiner davon darf geloescht werden"""
+    f = O + 'fremd_b.img'; diskette(f); q = O + 'q'
+    for n, g in (('X.DAT', 1500), ('A.DAT', 1500)): open(q, 'wb').write(os.urandom(g)); sh('mcopy', '-i', f, q, '::/' + n)
+    a = Fat(f); b = a.baum(); a.st(a.kette(b['/X.DAT'][0])[-1], b['/A.DAT'][0]); w = bytearray(a.lies(a.wz, 512)); i = w.index(b'A       DAT'); w[i + 32:i + 64] = b'B' + w[i + 1:i + 32]; a.schreib(a.wz, w); vor = a.baum(); a.f.close(); t = lauf('fremd', f); nach = Fat(f).baum()
+    ok('fremd: beide Eintraege bleiben, Querverweis gemeldet', nach == vor and len(nach) == 3 and 'Querverweis' in t and 'Doppelter Eintrag' not in t, sorted(nach))
+def voll16():
+    """FAT16 mit 65524 Clustern: Clusternummern ab FFF0h sind gueltig, eine Datei dort bleibt heil"""
+    f = O + 'voll16.hd'; n = 1 + 2 * 256 + 32 + 65524; d = bytearray(512); d[446:462] = bytes([0x80, 1, 1, 0, 6, 15, 63, 65]) + struct.pack('<II', 63, n); d[510:] = b'\x55\xAA'
+    with open(f, 'wb') as h: h.write(d); h.truncate((n + 63 + 1007) // 1008 * 1008 * 512)
+    p = f + '.teil'; open(p, 'wb').truncate(n * 512); sh('mformat', '-i', p, '-c', '1', '-T', str(n), '-h', '16', '-s', '63', '-H', '63', '-r', '32', '-d', '2', '::'); sh('dd', 'if=' + p, 'of=' + f, 'bs=512', 'seek=63', 'conv=notrunc,sparse'); os.remove(p); fuellen(f + '@@32256')
+    a = Fat(f, 63); assert a.ncl == 65524, a.ncl; i = bytearray(a.lies(a.wz, 512)); x = next(x for x in range(0, 512, 32) if not i[x]); e = bytearray(32); e[:12] = b'LETZTE  DAT '; struct.pack_into('<HI', e, 26, 65519, 1500); i[x:x + 32] = e; a.schreib(a.wz, bytes(i))
+    a.st(65519, 65520); a.st(65520, 65521); a.st(65521, 0xFFFF); [a.schreib(a.sek(c), bytes([c & 255]) * 512) for c in (65519, 65520, 65521)]; vor = a.baum(); a.f.close(); v = open(f, 'rb').read(); t = lauf('voll16', f, 1)
+    ok('voll16: kein Fund, nichts geaendert', set(funde(t)) == {0} and v == open(f, 'rb').read() and len(vor['/LETZTE.DAT'][1]) == 1500, (funde(t), t[-300:]))
+ALLE = [anker, fremd, voll16, doppelt16, doppelt32, doppeltw, doppeltr, anders, unsauber, unoffen, tief, ebenen, kreis, rueck, null, falsch, ende, lesefehler, fatfehler, fat32, fenster, spiegel, offen, heim, schutz, verschieden]
+if __name__ == '__main__':
+    for fn in [x for x in ALLE if x.__name__ in sys.argv[1:]] or ALLE: fn()
+    sys.exit(schlecht != 0)

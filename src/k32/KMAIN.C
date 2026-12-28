@@ -74,7 +74,7 @@ static int retten(int mitten, int i13)            /* 0 = alles gespeichert */
     int d, e = 0; FRAME r;
     if (mitten) { k_zu = 2; for (d = 0; d < ndrv; d++) if (kdrv_platte(drv[d].bios)) fat_flush(d); return 1; }
     if (i13) { fclr(&r); r.edx = 0x80; k_int13(&r); }   /* ein Programm war selbst im BIOS: dessen angefangenen Befehl abbrechen */
-    for (d = 0; d < ndrv; d++) if (drv_gibt(d) && drv[d].offen) e |= fat_alles(d); return fat_flush(-1) | e;
+    for (d = 0; d < ndrv; d++) if (drv_gibt(d) && drv[d].offen) e |= fat_alles(d); return fat_ruhe(-1) | e;
 }
 void panik(const char *g, FRAME *f)
 {

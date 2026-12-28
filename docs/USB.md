@@ -85,7 +85,9 @@ trotzdem langsam (etwa 1 MB/s), an EHCI/xHCI deutlich schneller. Das Protokoll (
   (`/D`-Protokoll: „Zeitfaktor“, auf echten Rechnern 1, in QEMU deutlich mehr).
   Wechselt das dafür benutzte Bit 4 von Port 61h nie, zählt der Treiber stattdessen seine Abfragen.
 - Überträgt der Speicher weniger Daten als verlangt, gilt das als Fehler.
-- **Unsinnige Angaben eines defekten Speichers:** Eine Paketgröße 0 oder über dem Erlaubten (64, 512 oder 1024 Bytes je nach Tempo) ersetzt der Treiber durch den höchsten erlaubten Wert.
+- **Unsinnige Angaben eines defekten Speichers:** Eine Paketgröße 0, unter 8, über dem Erlaubten (64, 512 oder 1024 Bytes je nach Tempo) oder keine Zweierpotenz ersetzt der Treiber durch den höchsten erlaubten Wert, auch `USB.K32`.
+  Für Endpunkt 0 gelten bei Full Speed 8, 16, 32 und 64, bei Low Speed immer 8, bei High Speed immer 64, bei SuperSpeed immer 512.
+  Kleinere Bulk-Größen, als die Norm bei High Speed (512) und SuperSpeed (1024) verlangt, nimmt der Treiber an, solange sie Zweierpotenzen ab 8 sind. Zu kurze Beschreibungen, Bulk-Endpunkt 0 und Bulk an einem Low-Speed-Gerät: Der Speicher wird nicht benutzt.
 - **Zugriff während der Suche:** Greift ein residentes Programm aus einem Interrupt auf ein USB-Laufwerk zu, während der Treiber arbeitet, bekommt es „nicht bereit“.
 - Auswerfen, Neusuchen und das Ende von RD2 leeren den Schreibcache des Speichers (wichtig bei USB-Festplatten).
   Bestätigt er das nicht, meldet `RDUSB.EXE` es beim Auswerfen.
@@ -181,4 +183,5 @@ Suche die Nachricht `RD2_USB` (MsgRegister) an alle Tasks; die Shell liest dann 
 Treiber, Datenträgerwechsel ohne neue Suche, gescheitertes Leeren vor einer Suche, vier Hubs an xHCI ohne und mit HIMEM.
 `test/usblangsam.sh`: langsame und hängende Sticks, auch im Betrieb angesteckt, an allen vier Controllern.
 `test/usbprobe.sh`: stehender Port 61h, unsinnige Paketgrößen, Start auf 8086, 286 und 386 (DOSBox-X), Zugriff während der Suche.
+`test/usbdeskr.sh`: Stick mit unsinnigen Beschreibungen (nachgebildet in `test/usb/deskr.py`) an allen vier Controllern; prüft auch, welche Paketgrößen am Controller ankommen.
 `test/usbk32.sh`: `USB.K32` am DOS-freien Kern; benutzt die drei anderen mit `KERN32=1` mit. Getestet in QEMU, auf echter Hardware noch nicht abschließend.

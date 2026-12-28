@@ -135,8 +135,8 @@ static void dienst(FRAME *f, u32 n)
     case S_15: if (AX(f) == 0x5307 && BX(f) == 1 && !d_eigen) { v86_sichern(); if (CX(f) == 3) kdrv_ende(2); }   /* APM: Rechner aus oder schlafen */
         if (int15(f)) f->eip++; else weiter(f, 0x15); return;
     case S_13: {
-        int b = DL(f), a = AH(f), art = a == 3 || a == 5 || a == 0x43 || a == 0x0B ? 1 : a == 2 || a == 4 ? 2 : 0; u8 *s = LIN(f->ss, f->esp); u16 fl;
-        if (kdrv_platte(b)) { fat_bios13(b, 0); f->eip++; kdrv_13(f); if (art == 1) fat_bios13(b, 1); return; }   /* wartet der Treiber gerade, lehnt kdrv_13() ab */
+        int b = DL(f), a = AH(f), art = a == 3 || a == 5 || a == 0x43 || a == 0x0B ? 1 : a == 2 || a == 4 || a == 0x42 ? 2 : 0; u8 *s = LIN(f->ss, f->esp); u16 fl;
+        if (kdrv_platte(b)) { fat_bios13(b, art == 1 ? 3 : art); f->eip++; kdrv_13(f); if (art == 1) fat_bios13(b, 1); return; }   /* wartet der Treiber gerade, lehnt kdrv_13() ab */
         if (i13da) {                              /* das BIOS ist nicht wiedereintrittsfaehig: Behandler, die dazwischenkommen, abweisen; nicht, wenn es sich selbst ruft */
             if (W(s + 2) >= 0xC000) { weiter(f, 0x13); return; }
             f->eip++; AX(f) = 0x8000; setcf(f, 1); return;

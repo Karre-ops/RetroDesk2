@@ -662,6 +662,11 @@ static int msc_an(DEV *d)
 /* ======================================================================== Aufzaehlen */
 static u32 w16(const u8 *p) { return p[0] | (u32)p[1] << 8; }
 static int hub_ports(DEV *h, int neu);
+static u32 paket(int speed, u32 n)                /* Paketgroesse eines Bulk-Endpunkts; was das Tempo nicht erlaubt (0, zu gross, keine Zweierpotenz), wird die groesste erlaubte. 0 = Low Speed kennt kein Bulk */
+{
+    u32 m = speed == S_SS ? 1024 : speed == S_HS ? 512 : speed == S_FS ? 64 : 0;
+    n &= 0x7FF; return n >= 8 && n <= m && !(n & n - 1) ? n : m;
+}
 static void geraet(HC *h, int speed, u32 port, DEV *eltern, u32 hport)
 {
     DEV *d = 0; u32 tl, i, ifn = 0; u8 *p, gut = 0;
@@ -679,7 +684,7 @@ static void geraet(HC *h, int speed, u32 port, DEV *eltern, u32 hport)
     if (h->typ == T_XHCI) { if (xadresse(d) < 0) goto weg; ms(2); }
     dbg("Geraet Tempo", speed);
     if (ctrl(d, 0x80, 6, 0x100, 0, 8) < 8) { ms(100); if (ctrl(d, 0x80, 6, 0x100, 0, 8) < 8) goto weg; }   /* Geraetedeskriptor, erste 8 Bytes */
-    if (speed != S_SS && kb[7] >= 8 && kb[7] != d->mps0) { if (h->typ == T_XHCI) { if (xmps0(d, kb[7]) < 0) goto weg; } else d->mps0 = kb[7]; }
+    if (speed == S_FS && kb[7] >= 8 && kb[7] <= 64 && !(kb[7] & kb[7] - 1) && kb[7] != d->mps0) { if (h->typ == T_XHCI) { if (xmps0(d, kb[7]) < 0) goto weg; } else d->mps0 = kb[7]; }
     if (h->typ != T_XHCI) {
         u8 a;                                     /* reihum, damit eine noch lebende Adresse von frueher nicht doppelt vorkommt */
         do { if (++h->naddr > 127) h->naddr = 1; a = h->naddr; for (i = 0; i < MAXDEV && !(dev[i].da && dev[i].hc == h && dev[i].addr == a); i++) ; } while (i < MAXDEV);
@@ -697,7 +702,7 @@ static void geraet(HC *h, int speed, u32 port, DEV *eltern, u32 hport)
             if (gut) break;
             if (!p[3]) { gut = 1; ifn = p[2]; if (p[5] == 9) d->hub = 1; if (p[5] == 8 && (p[6] == 6 || p[6] == 2 || p[6] == 5) && p[7] == 0x50) d->msc = 1; }
         } else if (p[1] == 5 && p[0] >= 7 && gut && (p[3] & 3) == 2) {   /* Bulk-Endpunkt */
-            if (p[2] & 0x80) { d->epin = (u8)(p[2] & 15); d->mpsin = w16(p + 4) & 0x7FF; } else { d->epout = (u8)(p[2] & 15); d->mpsout = w16(p + 4) & 0x7FF; }
+            if (p[2] & 0x80) { d->epin = (u8)(p[2] & 15); d->mpsin = paket(speed, w16(p + 4)); } else { d->epout = (u8)(p[2] & 15); d->mpsout = paket(speed, w16(p + 4)); }
         }
     }
     if (d->msc && (!d->epin || !d->epout || !d->mpsin || !d->mpsout)) d->msc = 0;

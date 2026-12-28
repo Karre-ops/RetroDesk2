@@ -42,8 +42,8 @@
 
 ## Fehler und CD-Wechsel
 - **Andere CD bei offener Datei:** Lesen und Weitersuchen enden mit Fehler 34 (falscher Datenträger). Liegt die erste CD wieder im Laufwerk, geht es weiter.
-  Der Treiber vergleicht dazu eine Prüfsumme über Beschreibungssektor und Anfang des Hauptverzeichnisses. Zwei CDs, die sich darin nicht unterscheiden
-  (gleicher Name, gleiche Zeiten, gleiche Dateigrößen), hält er für dieselbe.
+  Der Treiber vergleicht dazu eine Prüfsumme über Beschreibungssektor, Anfang des Hauptverzeichnisses, Anfang der Ordnerliste (Path Table), Titelzahl und Ende der CD
+  (Lead-out). Zwei CDs, die in allem übereinstimmen und sich nur im Inhalt der Dateien oder innerhalb von Unterordnern unterscheiden, hält er für dieselbe.
 - **Dieselbe CD wieder eingelegt** oder Laufwerk nur zurückgesetzt: offene Dateien bleiben gültig.
 - **Laufwerk antwortet nicht:** Nach gut 15 s setzt der Treiber es zurück (nur das CD-Laufwerk, nicht die Festplatte am selben Kabel) und versucht es noch einmal.
   Dann meldet er einen Fehler. Die Grenzen gelten auch um Mitternacht und bei stehendem BIOS-Takt.

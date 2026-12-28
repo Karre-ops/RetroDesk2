@@ -102,6 +102,19 @@ static void bedarfstext(WORD m, char *d, WORD n)
     WORD i; d[0] = 0;
     for (i = 0; i < 8; i++) if (m & (1 << i)) { if (d[0]) scat(d, ",\n", n); scat(d, StrGet(hi, 10 + i), n); }
 }
+static BOOL eintragen(LPCSTR p, LPCSTR datei, LPCSTR tisch)   /* Abschnitt sec in PROGRAMM.LST, 0 = austragen; bei Schreibfehlern auf Wunsch noch einmal */
+{
+    WORD e;
+    ProfileSave();                                /* fremde Fehler von vorher zaehlen nicht */
+    for (;;) {
+        e = ProfileSetStr(p, sec, "Datei", datei);
+        if (tisch || !datei) e |= ProfileSetStr(p, sec, "Schreibtisch", tisch);
+        if (!(e | ProfileSave())) break;
+        DbgPrint("RDSETUP: PROGRAMM.LST nicht geschrieben");
+        if (frage(7, p, 0, MB_YESNO | MB_ERROR) != ID_YES) return FALSE;
+    }
+    melden(); return TRUE;
+}
 static short installieren(void)
 {
     WORD k, nd = 0, i, l, alt; int e; char key[6], nr[6], datei[16], bed[8]; static char p[80], liste[80];
@@ -148,11 +161,9 @@ static short installieren(void)
     if (prog[0]) {
         for (i = 0; i < 8 && prog[i] && prog[i] != '.'; i++) sec[i] = prog[i];
         sec[i] = 0;
-        ProfileSetStr(lst, pk, "Abschnitt", sec);
+        if (ProfileSetStr(lst, pk, "Abschnitt", sec)) { frage(7, lst, 0, MB_OK | MB_ERROR); return 1; }
         plst(p); scpy(liste, ziel, sizeof liste); scat(liste, prog, sizeof liste);
-        ProfileSetStr(p, sec, "Datei", liste);
-        if (ProfileGetInt(inf, pk, "Schreibtisch", 0)) ProfileSetStr(p, sec, "Schreibtisch", "1");
-        melden();
+        if (!eintragen(p, liste, ProfileGetInt(inf, pk, "Schreibtisch", 0) ? "1" : 0)) return 1;
     }
     zahl(nr, nd); DbgHex("RDSETUP: installiert", nd);
     frage(6, name, nr, MB_OK | MB_INFO);
@@ -171,7 +182,7 @@ static short entfernen(void)
         scpy(p, ziel, sizeof p); scat(p, wert, sizeof p); FileDelete(p);
     }
     if (ProfileGetStr(lst, pk, "Abschnitt", "", sec, sizeof sec) && sec[0]) {
-        plst(p); ProfileSetStr(p, sec, "Datei", 0); ProfileSetStr(p, sec, "Schreibtisch", 0); melden();
+        plst(p); eintragen(p, 0, 0);
     }
     FileDelete(lst);
     if (l > 3) { ziel[l - 1] = 0; DirRemove(ziel); }   /* nur wenn leer */

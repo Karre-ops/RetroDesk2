@@ -2,6 +2,9 @@
  * Liest ueber RDDISK.MOD (Disketten INT 13h, sonst INT 25h/26h, FAT32 INT 21h 7305h), prueft: FAT-Kopien gleich, alle Ordner und
  * Dateiketten (ungueltige Cluster, Querverweise, Schleifen, Groesse passt nicht zur Kette), verlorene Cluster.
  * Reparieren: verlorene Cluster freigeben, FAT 1 auf die anderen Kopien schreiben. Querverweise und Groessenfehler werden nur gemeldet.
+ * Ausnahme: zwei Eintraege, die ausser Name und Attribut gleich sind und dieselbe Kette nennen. Die hinterlaesst ein Stromausfall beim Verschieben;
+ * der zuerst gefundene bleibt, der andere geht weg, die Kette bleibt, wie sie ist.
+ * Vermerk "sauber beendet" (FAT[1], FAT16 Bit 15, FAT32 Bit 27, nur Platten): fehlt er und ist nichts (mehr) zu finden, setzt ihn das Programm.
  * Freigegeben wird nur, wenn jeder Ordner ganz gelesen ist: sonst gelten lebende Dateien als verloren. Vorher prueft das Programm neu,
  * denn zwischen Pruefung und Rueckfrage laufen andere Programme. Nichts geschieht, solange auf dem Laufwerk Dateien offen sind.
  * Die Merkliste belegter Cluster deckt hoechstens 48 KB ab; groessere FAT32-Laufwerke gehen in mehreren Durchgaengen.
@@ -25,6 +28,11 @@ static WORD unvoll, fatfehl, sfehl, kfehl;        /* Ordnerbaum nicht ganz geles
 static DWORD ncl, spf, fat0, tot, data0, root0, rootcl, verloren, frei, wa, wn, wv, nord;   /* Fenster der Merkliste: Anfang, Laenge, volle Laenge */
 static HMEM hmk, hsek; static BYTE FAR *mk, FAR *sek; static DWORD cs[NC]; static WORD clru;
 static HWND dlg; static char z[80]; static BYTE bu[512];
+#define NDOP 8                                    /* mehr entstehen bei einem Stromausfall nicht: der Kern ordnet jedes Verschieben einzeln */
+typedef struct { DWORD sek[3], st; WORD ein; short gleich; BYTE rest[20]; char pf[64]; } DOP; static DOP dop[NDOP], *dn;   /* Eintrag, dessen Kette schon ein anderer nennt; sek: sein Sektor und die zwei davor; gleich: so viele Eintraege nennen sie, < 0: auch ein anders lautender; dn: hinter dem letzten */
+static BYTE still;                                /* der Eintrag steht schon in dop[]: reicht seine Kette ueber das Fenster, ist das kein neuer Querverweis */
+static BYTE nur;                                  /* bei such 2: von dieser Kette zaehlt nur der erste Cluster */
+static BYTE such, zweit, unsauber, vbyte, vbit;   /* such: 1 Durchgang, der nur zu dop[] die anderen Eintraege sucht, 2 dop[] vorab fuellen; zweit: folge() traf schon den ersten Cluster belegt an; vbyte, vbit: Vermerk "sauber beendet" im ersten FAT-Sektor, vbyte 0 = keiner */
 typedef struct { DWORD st, cl, rest; WORD sek, ein, len; } EBENE;   /* Ordner: Anfang (0 = feste Wurzel), Cluster, noch zu lesende; Sektor, Eintrag, Laenge des Pfads */
 static EBENE eb[TIEFE];
 
@@ -50,6 +58,10 @@ static WORD abs(BYTE wr, DWORD s, WORD n, void FAR *p)    /* 0 = ok; Disketten u
     else { r.x.ax = lw; dInt(wr ? 0x26 : 0x25, &r, &r, &sr); }
     return r.x.cflag ? (r.x.ax ? r.x.ax : 0xFF) : 0;
 }
+static WORD bsek(BYTE wr, DWORD s) { return abs(wr, s, 1, (void FAR *)bu); }   /* ein Sektor von oder nach bu */
+static int box(WORD t, WORD art) { return MsgBox(dlg, StrGet(hi, t), StrGet(hi, 1), art); }
+static void balken(DWORD w) { SendMessage(DlgItem(dlg, ID_BALKEN), C_SETPOS, 0, w); }
+static void zeile(WORD t) { DlgSetText(dlg, ID_TEXT, StrGet(hi, t)); }
 static void dosleer(void) { union REGS r; struct SREGS sr; r.h.ah = 0x0D; sr.ds = sr.es = 0; dInt(0x21, &r, &r, &sr); }   /* DOS-Puffer schreiben und verwerfen */
 static void hinaus(WORD i) { WORD k; if (!schmutz[i]) return; for (k = 0; k < nkop; k++) if (abs(1, cs[i] + (DWORD)k * spf, 1, sek + i * 512)) sfehl = 1; schmutz[i] = 0; }
 static BYTE FAR *fsek(DWORD s)                    /* FAT-Sektor aus dem Zwischenspeicher */
@@ -57,8 +69,8 @@ static BYTE FAR *fsek(DWORD s)                    /* FAT-Sektor aus dem Zwischen
     WORD i;
     for (i = 0; i < NC; i++) if (cs[i] == s) return sek + i * 512;
     i = clru; clru = (WORD)((clru + 1) % NC);
-    hinaus(i); cs[i] = s; if (abs(0, s, 1, sek + i * 512)) { cs[i] = KEIN; return 0; }
-    return sek + i * 512;
+    hinaus(i); cs[i] = s; if (!abs(0, s, 1, sek + i * 512)) return sek + i * 512;
+    cs[i] = KEIN; return 0;
 }
 static BYTE FAR *fpos(DWORD c, WORD *o, DWORD *s) /* Lage des Eintrags c */
 {
@@ -68,14 +80,15 @@ static BYTE FAR *fpos(DWORD c, WORD *o, DWORD *s) /* Lage des Eintrags c */
     return fsek(*s);
 }
 static DWORD norm(DWORD v) { return v >= 0x0FFFFFF0UL && v < ENDE ? SCHLECHT : v; }
+static DWORD klein(WORD v, WORD g) { return v >= g && v >= (WORD)ncl + 2 ? norm(v + (0x0FFFFFF0UL - g)) : v; }   /* FAT12, FAT16: auf fast vollen Groessen gibt es Cluster ab ..F0 */
 static DWORD fat(DWORD c)                         /* 0 frei, SCHLECHT, ab ENDE Kettenende, KEIN = nicht lesbar */
 {
     WORD o, v; DWORD s; BYTE FAR *p = fpos(c, &o, &s);
     if (!p) { fatfehl = 1; return KEIN; }
     if (ftyp == 32) return norm(*(DWORD FAR *)(p + o) & 0x0FFFFFFFUL);
-    if (ftyp == 16) { v = *(WORD FAR *)(p + o); return norm(v >= 0xFFF0 ? v | 0x0FFF0000UL : v); }
+    if (ftyp == 16) return klein(*(WORD FAR *)(p + o), 0xFFF0);
     v = p[o]; if (o == 511) { if (!(p = fsek(s + 1))) { fatfehl = 1; return KEIN; } v |= (WORD)p[0] << 8; } else v |= (WORD)p[o + 1] << 8;
-    v = (WORD)(c & 1 ? v >> 4 : v & 0xFFF); return norm(v >= 0xFF0 ? v | 0x0FFFF000UL : v);
+    return klein((WORD)(c & 1 ? v >> 4 : v & 0xFFF), 0xFF0);
 }
 static void dreckig(DWORD s) { WORD i; for (i = 0; i < NC; i++) if (cs[i] == s) schmutz[i] = 1; }
 static void loesche(DWORD c)                      /* Eintrag c auf frei */
@@ -97,19 +110,21 @@ static void melde(WORD t, LPCSTR a)
     *p = 0; SendMessage(DlgItem(dlg, ID_LISTE), L_ADD, 0, (DWORD)(LPCSTR)z); nfund++;
     DbgPrint("DPRUEF:"); DbgPrint(z);
 }
-#define ERST (wa == 2)                            /* erster Durchgang: hier meldet sich, was nicht vom Fenster abhaengt */
+#define ERST (wa == 2 && !such)                            /* erster Durchgang: hier meldet sich, was nicht vom Fenster abhaengt */
+static void querv(LPCSTR pf);
 static DWORD folge(DWORD c, LPCSTR wo)            /* Kette ab c markieren, liefert Zahl der Cluster */
 {
     DWORD n = 0, v, w, anker = 0, hoch = 1; WORD b; BYTE m;
-    kfehl = 0; if (!c) return 0;
+    kfehl = zweit = 0; if (!c) return 0;
     for (;;) {
         if (c < 2 || c >= ncl + 2) { kfehl = 1; if (ERST) { melde(4, wo); ungueltig++; } break; }
-        if (c == anker) { kfehl = 1; break; }     /* Kreis ausserhalb des Fensters */
         if ((w = c - wa) < wn) {
             b = (WORD)(w >> 3); m = (BYTE)(1 << ((WORD)w & 7));
-            if (mk[b] & m) { kfehl = 1; melde(5, wo); quer++; break; }
+            if (mk[b] & m) { kfehl = 1; if (!n) zweit = 1; else if (!such && !still) querv(wo); break; }
             mk[b] |= m;
         }
+        if (such == 2 && nur) break;              /* nicht bei 1: reparieren() braucht danach die volle Merkliste */
+        if (c == anker) { kfehl = 1; break; }     /* Kreis ausserhalb des Fensters; den im Fenster meldet die Merkliste, also muss sie zuerst kommen */
         if (n++ == hoch) { anker = c; hoch <<= 1; }
         v = fat(c); if (v == KEIN) { kfehl = 1; unvoll = 1; break; }
         if (v >= ENDE) break;
@@ -118,11 +133,24 @@ static DWORD folge(DWORD c, LPCSTR wo)            /* Kette ab c markieren, liefe
     }
     return n;
 }
+static void kop(void *z, const void *q, WORD n) { char *a = z; const char *b = q; while (n--) *a++ = *b++; }
+static WORD gleich(const BYTE *a, const BYTE *b) { WORD i; for (i = 0; i < 20; i++) if (a[i] != b[i]) return 0; return 1; }
+static void querv(LPCSTR pf) { melde(5, pf); quer++; }
+static void merke(WORD ein, const BYTE *d, DWORD st, const DWORD *sk, const char *pf)   /* Eintrag mit schon belegtem Anfang */
+{
+    if ((d[11] & 0x10) || dn == dop + NDOP) { if (!such) querv(pf); return; }
+    dn->st = st; dn->ein = ein; dn->gleich = 0; kop(dn->sek, sk, 12); kop(dn->rest, d + 12, 20); kop(dn->pf, pf, 63); dn++;
+}
+static void suche(const BYTE *d, DWORD st)        /* nennt dieser Eintrag eine Kette aus dop[]? */
+{
+    DOP *p; for (p = dop; p < dn; p++) if (p->st == st) if ((d[11] & 0x10) || !gleich(d + 12, p->rest)) p->gleich = -999; else p->gleich++;
+}
+static DWORD anfang(const BYTE *d) { return ftyp == 32 ? (DWORD)(*(WORD *)(d + 20) & 0xFFF) << 16 | *(WORD *)(d + 26) : *(WORD *)(d + 26); }
 static void baum(void)                            /* alle Ordner, ohne Rekursion; pf ist nur fuer die Anzeige und wird bei tiefen Ordnern gekuerzt */
 {
-    static char pf[80]; static const char pkt[] = ".          "; EBENE *e = eb; WORD t = 0, i, l; DWORD s, bs = KEIN, st, gr, q, cb = (DWORD)spc * 512; BYTE *d; char *p; BYTE a;
+    static char pf[80]; EBENE *e = eb; WORD t = 0, i, l; DWORD s, bs = KEIN, sk[3], st, gr, q, cb = (DWORD)spc * 512; BYTE *d; char *p; BYTE a;
     pf[0] = (char)('A' + lw); pf[1] = ':'; pf[2] = '\\'; pf[3] = 0; nord = 0;
-    e->st = e->cl = rootcl; e->sek = e->ein = 0; e->len = 3; e->rest = 1;
+    sk[0] = sk[1] = KEIN; e->st = e->cl = rootcl; e->sek = e->ein = 0; e->len = 3; e->rest = 1;
     if (rootcl) { e->rest = folge(rootcl, pf); if (kfehl) unvoll = 1; if (!e->rest) return; }
     for (;;) {
         if (e->ein == 16) {
@@ -134,23 +162,26 @@ static void baum(void)                            /* alle Ordner, ohne Rekursion
         }
         s = (e->st ? data0 + (e->cl - 2) * spc : root0) + e->sek;
         if (s != bs) {
-            bs = KEIN; if (abs(0, s, 1, (void FAR *)bu)) { unvoll = 1; pf[e->len] = 0; if (ERST) melde(7, pf); goto hoch; }
+            sk[2] = sk[1]; sk[1] = bs; sk[0] = s; if (bs == KEIN) sk[2] = KEIN;   /* nach einem Unterordner beginnt die Folge neu */
+            bs = KEIN; if (bsek(0, s)) { unvoll = 1; pf[e->len] = 0; if (ERST) melde(7, pf); goto hoch; }
             bs = s;
         }
         d = bu + e->ein * 32; a = d[11];
         if (e->st && e->st != rootcl && !e->ein && !e->sek && e->cl == e->st) {   /* erster Eintrag "." mit dem eigenen Cluster? Sonst ist es kein Ordner oder ein anderer */
-            for (i = 0; i < 11 && d[i] == pkt[i]; i++) ;
-            st = *(WORD *)(d + 26); if (ftyp == 32) st |= (DWORD)(*(WORD *)(d + 20) & 0xFFF) << 16;
+            for (i = 0; i < 11 && d[i] == (i ? ' ' : '.'); i++) ;
+            st = anfang(d);
             if (i < 11 || !(a & 0x10) || st != e->st) { unvoll = 1; pf[e->len] = 0; if (ERST) melde(17, pf); goto hoch; }
         }
         e->ein++;
         if (!d[0]) goto hoch;
         if (d[0] == 0xE5 || d[0] == '.' || (a & 0x08)) continue;
-        st = *(WORD *)(d + 26); if (ftyp == 32) st |= (DWORD)(*(WORD *)(d + 20) & 0xFFF) << 16; gr = *(DWORD *)(d + 28);
+        st = anfang(d); gr = *(DWORD *)(d + 28);
         p = pf + e->len; for (i = 0; i < 8 && d[i] != ' '; i++) *p++ = d[i];
         if (d[8] != ' ') { *p++ = '.'; for (i = 8; i < 11 && d[i] != ' '; i++) *p++ = d[i]; }
         *p = 0;
-        q = folge(st, pf);
+        if (such == 1) suche(d, st);
+        { DOP *o; for (still = 0, o = dop; o < dn; o++) if (o->ein == e->ein - 1 && o->sek[0] == s) still = 1; }
+        nur = (BYTE)!(a & 0x10); q = folge(st, pf); nur = 0; if (zweit && such != 1 && !still) merke((WORD)(e->ein - 1), d, st, sk, pf);
         if (!(a & 0x10)) { if (!kfehl && ERST && q != gr / cb + (gr % cb != 0)) { melde(8, pf); groesse++; } continue; }
         if (!st && ERST) { melde(4, pf); ungueltig++; }
         if (kfehl || !q) unvoll = 1;
@@ -161,9 +192,9 @@ static void baum(void)                            /* alle Ordner, ohne Rekursion
         l = e->len;
         if (p < pf + 62) { *p++ = '\\'; *p = 0; l = (WORD)(p - pf); }
         else { if (pf[l - 2] != '.' || pf[l - 3] != '.') { pf[l++] = '.'; pf[l++] = '.'; pf[l++] = '\\'; } pf[l] = 0; }
-        e = &eb[++t]; e->st = e->cl = st; e->rest = q; e->sek = e->ein = 0; e->len = l; continue;
+        bs = KEIN; e = &eb[++t]; e->st = e->cl = st; e->rest = q; e->sek = e->ein = 0; e->len = l; continue;
 hoch:   if (!t) return;
-        e = &eb[--t];
+        e = &eb[--t]; bs = KEIN;
     }
 }
 static void verlorene(BYTE weg)                   /* im Fenster: belegt, aber von nichts genannt */
@@ -183,14 +214,15 @@ static void gleiche(void)                         /* FAT-Kopien vergleichen */
     for (k = 1; k < nkop; k++) for (i = 0; i < spf; i++) {
         BYTE FAR *p = fsek(fat0 + i);
         if (!p) { fatfehl = 1; return; }
-        if (abs(0, fat0 + (DWORD)k * spf + i, 1, (void FAR *)bu)) { fatgleich = 0; return; }
+        if (bsek(0, fat0 + (DWORD)k * spf + i)) { fatgleich = 0; return; }
+        if (!i && vbyte) bu[vbyte] = (BYTE)((bu[vbyte] & ~vbit) | (p[vbyte] & vbit));   /* der Vermerk darf abweichen */
         for (m = 0; m < 512; m++) if (p[m] != bu[m]) { fatgleich = 0; return; }
     }
 }
 static BYTE aufbau(void)                          /* Bootsektor lesen und Lage berechnen; 0 = unbekannt */
 {
     WORD nfat, res; DWORD n; BYTE *b = bu;
-    spt = 0; for (zugriff = 0; abs(0, 0, 1, (void FAR *)b); ) if (lw < 2 || ++zugriff > 2) return 0;
+    spt = 0; for (zugriff = 0; bsek(0, 0); ) if (lw < 2 || ++zugriff > 2) return 0;
     spt = *(WORD *)(b + 24); kpf = *(WORD *)(b + 26); if (lw < 2 && (!spt || spt > 63 || !kpf || kpf > 2)) return 0;
     spc = b[13]; res = *(WORD *)(b + 14); nfat = b[16]; rootn = *(WORD *)(b + 17);
     tot = *(WORD *)(b + 19); if (!tot) tot = *(DWORD *)(b + 32);
@@ -208,57 +240,93 @@ static BYTE aufbau(void)                          /* Bootsektor lesen und Lage b
         n = ftyp == 12 ? spf * 1024 / 3 : spf * 256; if (ncl > 65524UL || !rootn || ncl + 2 > n) return 0;
         if (tot > 65535UL && !zugriff) zugriff = 1;   /* ohne Paket reicht die Sektornummer nicht */
     }
+    vbyte = 7; vbit = 8; if (ftyp == 16) { vbyte = 3; vbit = 0x80; } if (lw < 2 || ftyp == 12) vbyte = 0;
     return ncl != 0;
+}
+static void doppelte(void)                        /* zu jedem Eintrag aus dop[] den Partner suchen */
+{
+    DOP *p, *q, *e = dn; if (dn == dop) return; such = 1; durchgang(2); such = 0;
+    for (p = dop; p < e; p++) for (q = dop; q < e; q++) if (q->st == p->st) p->gleich--;   /* einer ausserhalb von dop[] muss bleiben */
+    for (dn = p = dop; p < e; p++) if (p->gleich < 1) querv(p->pf); else { melde(21, p->pf); *dn++ = *p; }
+}
+static void trenne(void)                          /* die Eintraege aus dop[] samt langen Namen davor loeschen */
+{
+    DOP *p; WORD n; BYTE *d;
+    for (p = dop; p < dn; p++) for (n = 0; n < 3 && p->sek[n] != KEIN; n++) {
+        if (bsek(0, p->sek[n])) { sfehl = 1; break; }
+        d = bu + 512; if (!n) *(d = bu + p->ein * 32) = 0xE5;
+        while (d > bu && d[-21] == 15 && d[-32] != 0xE5) *(d -= 32) = 0xE5;
+        if (bsek(1, p->sek[n])) { sfehl = 1; break; }
+        if (d > bu) break;
+    }
+}
+static BYTE vermerk(BYTE an)                      /* an 0: 1 = der Vermerk "sauber beendet" fehlt; 1: in allen FATs setzen, 1 = gelungen */
+{
+    WORD k; if (!vbyte || bsek(0, fat0)) return 0; if (!an) return (BYTE)!(bu[vbyte] & vbit);
+    bu[vbyte] |= vbit; for (k = 0; k < nkop; k++) if (bsek(1, fat0 + (DWORD)k * spf)) return 0;
+    dosleer(); return 1;
 }
 static BYTE pruefen(void)                         /* 0 = Lesefehler/unbekannt */
 {
     WORD i; DWORD c;
-    SendMessage(DlgItem(dlg, ID_LISTE), L_CLEAR, 0, 0); nfund = quer = kette = groesse = ungueltig = unvoll = fatfehl = sfehl = 0; verloren = frei = 0; fatgleich = 1;
+    SendMessage(DlgItem(dlg, ID_LISTE), L_CLEAR, 0, 0); dn = dop; nfund = quer = kette = groesse = ungueltig = unvoll = fatfehl = sfehl = 0; verloren = frei = 0; fatgleich = 1;
     for (i = 0; i < NC; i++) { cs[i] = KEIN; schmutz[i] = 0; }
     dosleer(); if (!aufbau()) { melde(9, 0); return 0; }
     if (hmk) MemFree(hmk); mk = 0;
     for (wv = ncl > 393216UL ? 393216UL : ncl; !(hmk = MemAlloc((WORD)((wv + 7) >> 3), MEM_MOVABLE)) && wv > 32768UL; wv >>= 1) ;
     if (!hmk || !(mk = (BYTE FAR *)MemLock(hmk))) { melde(10, 0); return 0; }
-    DbgHex("DPRUEF: Cluster", ncl);
-    CursorBusy(TRUE); DlgSetText(dlg, ID_TEXT, StrGet(hi, 11));
+    unsauber = vermerk(0);
+    CursorBusy(TRUE); zeile(11);
     gleiche(); if (!fatgleich) melde(3, 0);
+    if (wv < ncl) { such = 2; for (c = 2; c < ncl + 2; c += wv) durchgang(c); such = 0; }   /* eine Kette kann hinten anfangen und vorn weitergehen */
     for (c = 2; c < ncl + 2; c += wv) {
-        SendMessage(DlgItem(dlg, ID_BALKEN), C_SETPOS, 0, 20 + c / (ncl / 80 + 1));
+        balken(20 + c / (ncl / 80 + 1));
         durchgang(c); verlorene(0);
     }
+    doppelte();
     if (fatfehl) { unvoll = 1; melde(16, 0); }
-    if (verloren && !unvoll) { char t[12], *p = t; DWORD v = verloren; char r[11]; short m = 0; do r[m++] = (char)('0' + v % 10); while (v /= 10); while (m) *p++ = r[--m]; *p = 0; melde(12, t); }
+    if (verloren && !unvoll) { char t[12], *p = t + 11; DWORD v = verloren; *p = 0; do *--p = (char)('0' + v % 10); while (v /= 10); melde(12, p); }
     if (unvoll) DbgPrint("DPRUEF: Baum unvollstaendig");
-    DbgHex("DPRUEF: verloren", verloren);
-    SendMessage(DlgItem(dlg, ID_BALKEN), C_SETPOS, 0, 100); CursorBusy(FALSE);
-    DlgSetText(dlg, ID_TEXT, StrGet(hi, unvoll ? 18 : nfund ? 13 : 14));
+    balken(100); CursorBusy(FALSE);
+    zeile(unvoll ? 18 : nfund ? 13 : 14);
     DbgHex("DPRUEF: Funde", nfund);
     return 1;
+}
+static void sauber(void)                          /* gleich nach pruefen(), solange kein anderes Programm laeuft */
+{
+    if (!unsauber || nfund || unvoll || fatfehl) return;
+    if (vermerk(1)) { DbgPrint("DPRUEF: sauber vermerkt"); zeile(22); } else melde(20, 0);
+}
+static void erste(void)                           /* Pruefung ohne Reparatur. War das Laufwerk nicht sauber beendet, laeuft solange nichts anderes, damit das Ergebnis den Vermerk traegt */
+{
+    BYTE a; dosleer(); a = (BYTE)(aufbau() && vermerk(0)); if (a) TaskAllein(TRUE);
+    if (a && dOffen && dOffen(lw)) { TaskAllein(FALSE); a = 0; }
+    pruefen(); if (a) { sauber(); TaskAllein(FALSE); }
 }
 static void reparieren(void)
 {
     WORD k, heil; DWORD c, i;
-    if (!test && MsgBox(dlg, StrGet(hi, 15), StrGet(hi, 1), MB_YESNO | MB_WARN | MB_DEFNO) != ID_YES) return;
+    if (!test && box(15, MB_YESNO | MB_WARN | MB_DEFNO) != ID_YES) return;
     TaskAllein(TRUE);                             /* bis zum letzten Schreiben laeuft kein anderes Programm */
-    if (dOffen && dOffen(lw)) { TaskAllein(FALSE); DbgPrint("DPRUEF: Dateien offen"); if (!test) MsgBox(dlg, StrGet(hi, 19), StrGet(hi, 1), MB_OK | MB_WARN); return; }
+    if (dOffen && dOffen(lw)) { TaskAllein(FALSE); DbgPrint("DPRUEF: Dateien offen"); if (!test) box(19, MB_OK | MB_WARN); return; }
     if (!pruefen()) { TaskAllein(FALSE); return; }   /* der Stand von eben gilt nicht mehr */
     CursorBusy(TRUE);
+    if (!unvoll && !fatfehl) trenne();
     heil = !(quer || kette || ungueltig || groesse || unvoll);   /* weichen die FATs ab und ist die erste fehlerhaft, hat vielleicht die andere recht: nichts anfassen */
     if (verloren && !unvoll && (fatgleich || heil)) {
         if (wv >= ncl) { frei = 0; verlorene(1); }   /* ein Fenster: die Merkliste stimmt noch */
         else for (frei = 0, c = 2; c < ncl + 2 && !unvoll; c += wv) { durchgang(c); verlorene(1); }
         for (k = 0; k < NC; k++) hinaus(k);
-        if (infos && !unvoll && !fatfehl && !abs(0, infos, 1, (void FAR *)bu) && *(DWORD *)bu == 0x41615252UL && *(DWORD *)(bu + 484) == 0x61417272UL) { *(DWORD *)(bu + 488) = frei; if (abs(1, infos, 1, (void FAR *)bu)) sfehl = 1; }
+        if (infos && !unvoll && !fatfehl && !bsek(0, infos) && *(DWORD *)bu == 0x41615252UL && *(DWORD *)(bu + 484) == 0x61417272UL) { *(DWORD *)(bu + 488) = frei; if (bsek(1, infos)) sfehl = 1; }
     }
-    if (!fatgleich && !heil) DbgPrint("DPRUEF: FAT 1 fehlerhaft, Kopien bleiben");
+    if (!fatgleich && !heil) DbgPrint("DPRUEF: Kopien bleiben");
     else if (!fatgleich) for (i = 0; i < spf; i++) {   /* FAT 1 (in sich stimmig) auf alle Kopien */
-        if (abs(0, fat0 + i, 1, (void FAR *)bu)) break;
-        for (k = 1; k < nkop; k++) if (abs(1, fat0 + (DWORD)k * spf + i, 1, (void FAR *)bu)) sfehl = 1;
+        if (bsek(0, fat0 + i)) break;
+        for (k = 1; k < nkop; k++) if (bsek(1, fat0 + (DWORD)k * spf + i)) sfehl = 1;
     }
     dosleer();                                    /* DOS liest die FAT danach neu */
-    TaskAllein(FALSE);
     CursorBusy(FALSE); k = sfehl; DbgPrint(k ? "DPRUEF: Schreibfehler" : "DPRUEF: repariert");
-    pruefen(); if (k) melde(20, 0);
+    pruefen(); if (k) melde(20, 0); sauber(); TaskAllein(FALSE);
 }
 static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
 {
@@ -269,7 +337,7 @@ static BOOL RDCALLBACK dproc(HWND d, WORD msg, WORD p1, DWORD p2)
         return FALSE;
     }
     if (msg == M_COMMAND && p1 == ID_OK) {
-        pruefen();
+        erste();
         if (test) { reparieren(); DbgPrint("DPRUEF: Test fertig"); DialogEnd(d, ID_CANCEL); }
         return TRUE;
     }
@@ -280,13 +348,13 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
 {
     HMOD hm;
     (void)show; hi = inst; lw = 2;
-    while (cmd && *cmd == ' ') cmd++;
-    if (cmd && *cmd == 'T') { test = 1; cmd++; while (*cmd == ' ') cmd++; }
-    if (cmd && ((*cmd | 0x20) >= 'a' && (*cmd | 0x20) <= 'z')) lw = (BYTE)((*cmd | 0x20) - 'a');
-    if (!(hm = ModLoad("RDDISK.MOD"))) { MsgBox(0, StrGet(inst, 2), StrGet(inst, 1), MB_OK | MB_ERROR); return 1; }
+    if (!cmd) cmd = ""; while (*cmd == ' ') cmd++;
+    if (*cmd == 'T') { test = 1; cmd++; while (*cmd == ' ') cmd++; }
+    { BYTE b = (BYTE)((*cmd | 0x20) - 'a'); if (b < 26) lw = b; }
+    if (!(hm = ModLoad("RDDISK.MOD"))) { box(2, MB_OK | MB_ERROR); return 1; }
     dInt = (RDD_INT_F)ModProc(hm, RDD_INT); dOffen = (RDD_OFFEN_F)ModProc(hm, RDD_OFFEN);
     if (!(hsek = MemAlloc(NC * 512, MEM_MOVABLE)) || !(sek = (BYTE FAR *)MemLock(hsek))) { ModFree(hm); return 1; }
     DialogRun(inst, 10, 0, dproc, 0);
-    if (hmk) MemFree(hmk); MemUnlock(hsek); MemFree(hsek); ModFree(hm);
+    if (hmk) MemFree(hmk); MemFree(hsek); ModFree(hm);
     return 0;
 }

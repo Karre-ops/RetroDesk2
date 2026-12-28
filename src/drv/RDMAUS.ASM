@@ -7,13 +7,13 @@
 ;         RDMAUS /S1../S4 serielle Microsoft- oder Logitech-Maus an COMn (1200 Baud 7N1)
 ;         RDMAUS /M1../M4 serielle Mouse-Systems-Maus an COMn (1200 Baud 8N1, 5 Bytes)
 ;         /N              kein Mausrad (PS/2 bleibt ganz beim BIOS)
-; Mausrad (09.12.2026): PS/2-Radmaus (IntelliMouse, Kennung 3) direkt am Tastaturcontroller (IRQ 12, 4 Bytes),
+; Mausrad (09.12.2026): PS/2 direkt am Tastaturcontroller (IRQ 12, 4 Bytes mit Rad = Kennung 3, sonst 3),
 ; serielle Microsoft-Radmaus (viertes Byte). Schnittstelle wie CuteMouse (WheelAPI): AX=0011h liefert
 ; AX=574Dh, CX Bit 0 = Rad da; Funktion 3 liefert in BH die Raststufen seit der letzten Abfrage (+ = zum
 ; Benutzer hin); Handler (Funktion 0Ch) mit Maskenbit 80h bekommt Radereignisse, BH = Raststufen.
-; Umstecken: meldet sich die PS/2-Radmaus nach einer Pause mit AAh 00h, werden Rad und Datenmeldung neu eingerichtet.
+; Umstecken: meldet sich die PS/2-Maus nach einer Pause mit AAh 00h, werden Rad und Datenmeldung neu eingerichtet.
 ; Interrupts werden quittiert, bevor der Zeiger gezeichnet wird (das BIOS braucht dafuer auf einem 8088 lange). Ausnahme: PS/2 ueber
-; das BIOS (ohne Rad oder /N), dort quittiert das BIOS selbst, manches erst danach; Uhr und Tastatur laufen auch dann weiter. Die Suche
+; das BIOS (/N, kein zweiter PIC, keine direkte Antwort), dort quittiert das BIOS selbst, manches erst danach; Uhr und Tastatur laufen auch dann weiter. Die Suche
 ; laesst benutzte COM-Anschluesse in Ruhe, stellt die uebrigen zurueck und schreibt ab dem AT nicht an leere Ports 23Ch-23Fh.
 ; Auch als INSTALL= in CONFIG.SYS. Ist schon ein Maustreiber geladen, bleibt RDMAUS draussen.
 ; INT 33h 00-10 (10h: Zeiger in einem Bereich aus, bis Funktion 1), 13-17, 1A-1E, 21, 24. Zeiger im Textmodus und in den Grafikmodi 4, 5, 6 (CGA direkt), 13h
@@ -84,7 +84,12 @@ p4len   db 4                    ; Bytes je Paket: 4 mit Rad, 3 ohne (nach dem Um
 p4zeit  dw 0                    ; Takt des letzten Bytes
 p4ruhe  db 0                    ; Paket begann nach einer Pause
 p4i     db 0                    ; 0 = Pakete, sonst Nummer des naechsten Befehls beim Einrichten nach dem Umstecken
-p4bef   db 0F3h, 200, 0F3h, 100, 0F3h, 80, 0F2h, 0F3h, 100, 0F4h     ; Rad einschalten, Kennung lesen, 100 Hz, senden
+ifdef OHNERAD
+RATE3   equ 81                  ; Test: so meldet auch eine Radmaus Kennung 0
+else
+RATE3   equ 80
+endif
+p4bef   db 0F3h, 200, 0F3h, 100, 0F3h, RATE3, 0F2h, 0F3h, 100, 0F4h     ; Rad einschalten, Kennung lesen, 100 Hz, senden
 alt74   dd 0
 pkt     db 5 dup (0)            ; serielles Paket
 pn      db 0
@@ -1745,9 +1750,22 @@ pa1: mov  ax, 0C200h             ; einschalten
     mov  bh, 1
     int  15h
     jc   pa9
-    cmp  radda, 0
+    cmp  byte ptr eigen, 0
     je   pa2
-    cli                         ; IRQ 12 selbst nehmen (das BIOS hat ihn eben freigegeben)
+    cmp  radda, 0
+    jne  pa3
+    mov  p4len, 3               ; ohne Rad: nur mit zweitem PIC, sonst beim BIOS lassen
+    push es
+    mov  ah, 0C0h
+    stc
+    int  15h
+    jc   pa4
+    test byte ptr es:[bx+5], 40h
+    jnz  pa4
+    stc
+pa4: pop es
+    jc   pa2
+pa3: cli                         ; IRQ 12 selbst nehmen (das BIOS hat ihn eben freigegeben)
     push es
     xor  ax, ax
     mov  es, ax
@@ -1771,6 +1789,7 @@ ps2an endp
 
 qirq    db 0                    ; vorgegebener IRQ (0 = suchen)
 norad   db 0                    ; /N: kein Rad
+eigen   db 0                    ; Maus antwortet direkt am Controller: IRQ 12 selbst bedienen
 ; ---- PS/2-Rad suchen: Abtastrate 200, 100, 80 setzen, dann meldet eine IntelliMouse Kennung 3 (direkt am 8042)
 kbrd proc near                  ; AL = naechstes Byte der Maus. CF = keins
     push cx
@@ -1829,7 +1848,7 @@ radprobe proc near
     mov  ah, 100
     call radsetz
     jc   rp8
-    mov  ah, 80
+    mov  ah, RATE3
     call radsetz
     jc   rp8
     mov  ah, 0F2h               ; Kennung lesen
@@ -1837,9 +1856,13 @@ radprobe proc near
     jc   rp8
     call kbrd
     jc   rp8
+    mov  ah, 1
+    or   al, al                 ; Kennung 0: ohne Rad
+    jz   rp6
     cmp  al, 3
     jne  rp7
-    mov  radda, 1
+    mov  radda, ah
+rp6: mov eigen, ah
 rp7: mov  ah, 100               ; Abtastrate wieder 100
     call radsetz
 rp8: sti

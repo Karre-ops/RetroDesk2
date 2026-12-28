@@ -28,7 +28,7 @@ static int boot(int d)                            /* Bootsektor nach sek */
     fat_flush(d); e = bios_geo(drv[d].bios, &s, &h); if (!e) e = bios_rw(drv[d].bios, drv[d].lba0, 1, sek, 0);
     return e ? e == 0x80 ? 21 : 31 : 0;
 }
-static void neu(int d) { fat_flush(d); fat_weg(d); drv[d].da = drv[d].nurles = 0; drv[d].summe = 0; }
+static void neu(int d) { fat_ruhe(d); fat_weg(d); drv[d].da = drv[d].nurles = 0; drv[d].summe = 0; }
 
 void dpb_bau(int d, u8 *p)                        /* 61 Bytes; das Laufwerk ist bereit */
 {
@@ -43,7 +43,7 @@ static int spur(int d, u8 *p, int wr)             /* Paket: Fkt, Kopf, Zylinder,
 {
     DRV *v = &drv[d]; u32 s = v->spt ? v->spt : 9, h = v->heads ? v->heads : 2; int e;
     if (bios_geo(v->bios, &s, &h)) return 21;
-    fat_flush(d); e = bios_rw(v->bios, ((u32)W(p + 3) * h + W(p + 1)) * s + W(p + 5), W(p + 7), LIN(W(p + 11), W(p + 9)), wr);
+    fat_ruhe(d); e = bios_rw(v->bios, ((u32)W(p + 3) * h + W(p + 1)) * s + W(p + 5), W(p + 7), LIN(W(p + 11), W(p + 9)), wr);
     if (wr) neu(d);
     return e ? e == 3 ? 19 : e == 0x80 ? 21 : 31 : 0;
 }

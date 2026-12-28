@@ -143,11 +143,16 @@ pm_preempt:                           ; vom Zeitgeber eingeschoben: TaskYield, d
         push eax                      ; Platz fuer die Rueckkehradresse
         pushad
         pushfd
-        push gs                       ; unterbrochener Code kann GS gerade benutzen
+        push gs                       ; der unterbrochene Code kann jedes Segmentregister gerade benutzen: pm_back laedt
+        push ds                       ; DS und ES neu, der Moduswechsel leert FS
+        push es
+        push fs
+        push ss                       ; DS kann woanders stehen, SS ist immer der Datenselektor
+        pop  ds
         cld
         tbz
         mov  eax, gs:[ebp+120]
-        mov  [esp+40], eax
+        mov  [esp+52], eax            ; hinter vier Segmentregistern, Flags und pushad
         push dword ptr gs:[ebp+8]        ; laufenden Aufruf (Nummer, Woerter, Ergebnis) sichern
         push dword ptr gs:[ebp+12]
         mov  dword ptr gs:[ebp+8], 3     ; TaskYield, keine Woerter
@@ -155,6 +160,9 @@ pm_preempt:                           ; vom Zeitgeber eingeschoben: TaskYield, d
         tbz
         pop  dword ptr gs:[ebp+12]
         pop  dword ptr gs:[ebp+8]
+        pop  fs
+        pop  es
+        pop  ds
         pop  gs
         popfd
         popad

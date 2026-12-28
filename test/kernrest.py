@@ -19,14 +19,15 @@ def bauen():
     exe('ETSR.EXE', bytes(30) + b'RB' + bytes.fromhex('B80031 BA2000 CD21'), 1, 0x10)
     exe('KMAX.EXE', bytes.fromhex('B8434C CD21'), 0, 0, 0x100, 0x10); exe('GROSS.EXE', bytes.fromhex('B8004C CD21') + b'\x90' * 340000, 0, 0)
     f = T + '/leer.img'; open(f, 'wb').write(bytes(1474560))
-def lauf(name, ae, dateien=(), sek=40, shell=None, qemu=(), wenn=(), ende=None, mb=16):
-    """wenn: (Text auf COM1, Monitorbefehl); ende: so viele Sekunden nach diesem Text ist Schluss (Text, Sekunden)"""
+def lauf(name, ae, dateien=(), sek=40, shell=None, qemu=(), wenn=(), ende=None, mb=16, vor=None):
+    """wenn: (Text auf COM1, Monitorbefehl); ende: so viele Sekunden nach diesem Text ist Schluss (Text, Sekunden); vor: aendert das fertige Abbild"""
     img = f'{T}/{name}.img'; ser = f'{T}/{name}.txt'; open(f'{T}/ae.txt', 'w').write('@echo off\n' + ae + '\nA:\\FDAPM.COM POWEROFF\n')
     env = dict(os.environ, FMT='1440', NUR='RD2.EXE', KERN32='1', SHELLZEILE=shell or 'SHELL=A:\\COMMAND.COM A:\\ /E:512 /P')
     if ALT == 'DOS': env.pop('KERN32')
     subprocess.run(['bash', 'tools/mkdisk.sh', img, f'{T}/ae.txt'], env=env, check=True, stdout=subprocess.DEVNULL)
     subprocess.run(['mcopy', '-o', '-i', img, *(d if '/' in d else f'{T}/{d}' for d in dateien), '::/'], check=True)
     if ALT and ALT != 'DOS': subprocess.run(['mcopy', '-o', '-i', img, ALT, '::/KERNEL.SYS'], check=True)
+    if vor: vor(img)
     for f in (ser, os.environ['QMON']):
         if os.path.exists(f): os.remove(f)
     q = subprocess.Popen(['qemu-system-i386', '-cpu', 'pentium', '-m', str(mb), '-display', 'none', '-no-reboot', '-drive', f'file={img},format=raw,if=floppy', '-boot', 'a', '-serial', 'file:' + ser,
@@ -93,4 +94,12 @@ if will('dpmi'):
     m = re.search(r'Zahl der 64-KB-Bloecke BX \d \w+ (\w+)', t); m = int(m[1], 16) if m else 0; ok(f'0501h: {m} Bloecke zu 64 KB', m > 600)
     zeile(t, '0503h auf die Haelfte verkleinern', '0 ', '0503h verkleinert'); zeile(t, '0503h um 64 KB vergroessern (falls Handle noch gilt)', '0 ', '0503h vergroessert'); zeile(t, '0503h um 1 MB verkleinern', '0 ', '0503h verkleinert einen Block mit 80 Prozent des Speichers')
     zeile(t, '0503h aus Stuecken verkleinert: AX = Seiten, CX = falsche', '0 000D 0000 0000', '0503h: Block aus mehreren Stuecken behaelt beim Verkleinern seinen Inhalt')
+if will('bios88'):                              # Speichergroesse von einem alten BIOS, das nur AH=88h kennt
+    for cf, was in ((0, 'AH=88h laesst CF stehen'), (1, 'kein AH=88h')):
+        def vor(img):                           # BIOS88.COM in den Startsektor (Werte des Datentraegers bleiben), der echte in den letzten Sektor
+            d = bytearray(open(img, 'rb').read()); n = bytearray(open(T + '/BIOS88.COM', 'rb').read()); d[-512:] = d[:512]; n[3:62] = d[3:62]; n[509] = cf; d[:512] = n; open(img, 'wb').write(d)
+        t = lauf(f'bios88_{cf}', '', ['LAGE.COM'], sek=15, vor=vor, ende=('mindestens 3 MB', 1) if cf else ('XMS', 3))
+        m = re.search(r'XMS (\d+) KB', t)
+        if cf: ok(f'BIOS: {was}: Meldung statt Start', 'mindestens 3 MB' in t and not m)
+        else: ok(f'BIOS: {was}: der Kern startet mit dem gemeldeten Speicher ({m[1] if m else "kein Start"})', 'BIOS88' in t and bool(m) and int(m[1]) > 4000)
 print(f'{N} Pruefungen'); sys.exit(F)

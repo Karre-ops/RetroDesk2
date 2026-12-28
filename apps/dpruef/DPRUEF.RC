@@ -13,14 +13,16 @@ TEXTE
   10 "Zu wenig Speicher."
   11 "PrÅfe ..."
   12 "Verlorene Cluster: "
-  13 "Fehler gefunden. Reparieren behebt verlorene Cluster und FAT-Kopien."
+  13 "Fehler gefunden. Reparieren behebt verlorene Cluster, doppelte EintrÑge und FAT-Kopien."
   14 "Keine Fehler gefunden."
-  15 "Reparieren schreibt auf den DatentrÑger. Vorher sichern ist ratsam. Jetzt reparieren?"
+  15 "Reparieren schreibt auf den DatentrÑger. Besser vorher sichern. Reparieren?"
   16 "FAT nicht lesbar."
   17 "Ordner beschÑdigt: "
-  18 "Ordner nicht vollstÑndig lesbar. Verlorene Cluster werden deshalb weder gezÑhlt noch freigegeben."
-  19 "Auf diesem Laufwerk sind Dateien offen. Bitte zuerst die Programme schlie·en."
+  18 "Nicht alle Ordner lesbar, verlorene Cluster bleiben belegt."
+  19 "Auf diesem Laufwerk sind Dateien offen. Bitte Programme schlie·en."
   20 "Schreiben fehlgeschlagen."
+  21 "Doppelter Eintrag, gleiche Datei: "
+  22 "Keine Fehler. Wieder als sauber vermerkt."
 ENDE
 DIALOG 10 "DatentrÑger prÅfen" 0 0 280 150
   LIST                  40   8   8 264 84 WS_VSCROLL
@@ -44,14 +46,16 @@ TEXTE
   10 "Not enough memory."
   11 "Checking ..."
   12 "Lost clusters: "
-  13 "Errors found. Repair fixes lost clusters and FAT copies."
+  13 "Errors found. Repair fixes lost clusters, duplicate entries and FAT copies."
   14 "No errors found."
-  15 "Repair writes to the disk. A backup first is advisable. Repair now?"
+  15 "Repair writes to the disk. Better back up first. Repair?"
   16 "FAT not readable."
   17 "Folder damaged: "
-  18 "Not all folders are readable. Lost clusters are therefore neither counted nor freed."
-  19 "Files are open on this drive. Please close the programs first."
+  18 "Not all folders readable, lost clusters stay in use."
+  19 "Files are open on this drive. Please close the programs."
   20 "Writing failed."
+  21 "Duplicate entry, same file: "
+  22 "No errors. Marked as clean again."
 ENDE
 DIALOG 10 "Check disk" 0 0 280 150
   LIST                  40   8   8 264 84 WS_VSCROLL

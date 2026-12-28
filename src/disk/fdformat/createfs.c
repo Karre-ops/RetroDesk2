@@ -63,6 +63,57 @@ unsigned long Create_Serial_Number(void);
 
 FSI file_sys_info;
 
+/* RD2: clusters of the FAT32 root directory, all of them writable and without a known bad sector. The chain skips bad ones */
+static unsigned char root_clusters[125];
+static unsigned root_cluster_count;
+
+/* bad sector map entry at or behind sector (0: none). The map is in ascending order */
+static unsigned Bad_Map_Index(unsigned long sector)
+{
+  unsigned i;
+  for (i = 0; (i < MAX_BAD_SECTORS) && (bad_sector_map[i] != 0) && (bad_sector_map[i] < sector); i++) ;
+  return i;
+}
+
+static void Choose_Root_Clusters(void)
+{
+  unsigned spc = BPB_SECTORS_PER_CLUSTER(parameter_block.bpb);
+  unsigned long want = file_sys_info.number_root_dir_sect / spc;
+  unsigned long sector;
+  unsigned cluster, i, k;
+
+  if (want > sizeof(root_clusters)) want = sizeof(root_clusters);
+  root_cluster_count = 0;
+  Clear_Sector_Buffer();
+  /* clusters 2 to 127: their entries are in the first FAT sector */
+  for (cluster = 2; (cluster < 128) && (cluster < file_sys_info.total_clusters + 2) && (root_cluster_count < want); cluster++)
+    {
+    sector = file_sys_info.start_root_dir_sect + (unsigned long)(cluster - 2) * spc;
+    i = Bad_Map_Index(sector);
+    if ( (i < MAX_BAD_SECTORS) && (bad_sector_map[i] != 0) && (bad_sector_map[i] < sector + spc) ) continue;
+    for (k = 0; (k < spc) && (Drive_IO(WRITE, sector + k, -1) == 0); k++) ;
+    if (k < spc) /* not known so far: remember it, Record_Bad_Clusters marks the cluster */
+      {
+      k = Bad_Map_Index(0xffffffffUL);
+      if (k < MAX_BAD_SECTORS)
+        {
+        for ( ; k > i; k--) bad_sector_map[k] = bad_sector_map[k - 1];
+        bad_sector_map[i] = sector;
+        }
+      continue;
+      }
+    root_clusters[root_cluster_count++] = (unsigned char)cluster;
+    }
+  if (root_cluster_count == 0)
+    {
+    printf("\nNo usable cluster for the root directory. Format terminated.\n");
+    Exit(4,30);
+    }
+  file_sys_info.number_root_dir_sect = (unsigned long)root_cluster_count * spc;
+  parameter_block.xbpb.root_dir_start_low = root_clusters[0];
+  parameter_block.xbpb.root_dir_start_high = 0;
+}
+
 
 void Create_File_System()
 {
@@ -79,6 +130,8 @@ void Create_File_System()
 
 
 
+
+  if (param.fat_type==FAT32) Choose_Root_Clusters(); /* RD2: the boot sector names the first one */
 
   /* Create boot sector structures. */
   Create_Boot_Sect_Start();	/* the initial jump and OEM id */
@@ -286,6 +339,9 @@ void Create_FS_Info_Sector()
   fs_info_sector.free_count         = file_sys_info.total_clusters -
     ( file_sys_info.number_root_dir_sect
       / BPB_SECTORS_PER_CLUSTER(parameter_block.bpb) ); /* root dir consumes clusters! */
+
+  if (bad_sector_map[0] != 0) /* RD2: bad clusters are marked later: unknown, DOS counts */
+    fs_info_sector.free_count = 0xffffffffUL;
 
 #if 0 /* more correct but not even MS FORMAT seems to use that value! */
   fs_info_sector.next_free          = 2UL + /* 2 based counting */
@@ -702,8 +758,7 @@ void Write_FAT_Tables()
 
   if (param.fat_type==FAT32)
     {
-    int sbp, cnum;
-    unsigned long nclust;
+    unsigned sbp, cnum;
 
     sector_buffer[3] = 0x0f;
 
@@ -712,36 +767,22 @@ void Write_FAT_Tables()
     sector_buffer[6] = 0xff;
     sector_buffer[7] = 0x0f;
     
-    /* WE always start ROOT DIR CLUSTER CHAIN at 1st cluster! */
-    /* ADDED CLUSTER CHAIN CREATION - 0.91e, fixed 0.91i+ */
-    sbp = 8;
-    nclust = file_sys_info.number_root_dir_sect;
-    nclust /= BPB_SECTORS_PER_CLUSTER(parameter_block.bpb);
+    /* RD2: chain of the clusters chosen above */
     printf(catgets(catalog, 18, 3, " Optimized initial Root Directory size: %lu clusters.\n"),
-      nclust);
-    cnum = 2; /* first data cluster has number 2, not 0...: 2 based counting */
-
-    for ( ; (nclust > 0) && (sbp <= 508) ; nclust--)
+      (unsigned long)root_cluster_count);
+    for (cnum = 0; cnum < root_cluster_count; cnum++)
       {
-      if (nclust == 1) /* last cluster of root dir? Write End Of Chain! */
+      sbp = (unsigned)root_clusters[cnum] << 2;
+      if (cnum + 1 < root_cluster_count)
+        sector_buffer[sbp] = root_clusters[cnum + 1]; /* the other bytes are 0 */
+      else
         {
         sector_buffer[sbp]   = 0xff;	/* end of chain (>= 0x0ffffff8)   */
         sector_buffer[sbp+1] = 0xff;    /* MS uses 0x0fffffff for example */
         sector_buffer[sbp+2] = 0xff;
         sector_buffer[sbp+3] = 0x0f;
         }
-      else
-        {
-        sector_buffer[sbp] = cnum+1;	/* 1 byte is enough here */
-        sector_buffer[sbp+1] = 0;	/* +1 because we POINT to the */
-        sector_buffer[sbp+2] = 0;	/* NEXT cluster in the chain! */
-        sector_buffer[sbp+3] = 0;
-        }
-      sbp += 4;
-      cnum++;
-      if (sbp >= 508)
-        printf(catgets(catalog, 18, 4, "Root Directory clipped to 125 clusters!\n"));
-      } /* for loop for chain creation */
+      }
     } /* FAT32 */
 
   if (debug_prog==TRUE)
@@ -786,6 +827,7 @@ void Write_Root_Directory()
     root_directory_first_sector,
     root_directory_first_sector + root_directory_num_sectors - 1);
 
+  if (param.fat_type != FAT32) /* RD2: Choose_Root_Clusters did it for FAT32 */
   do
     {
     /* if (debug_prog==TRUE) printf("\r %5lu ",sector); */
@@ -801,6 +843,8 @@ void Write_Root_Directory()
     {
     Clear_Sector_Buffer();
     sector = file_sys_info.start_root_dir_sect; /* *** set by Get_FS_Info *** */
+    if (param.fat_type == FAT32)
+      sector += (unsigned long)(root_clusters[0] - 2) * BPB_SECTORS_PER_CLUSTER(parameter_block.bpb);
     index = 0;
     space_fill = FALSE;
     do

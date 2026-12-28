@@ -114,11 +114,15 @@ static void liste_lesen(void)
     char z[4];
     for (nk = 0; nk < MAXA; nk++) { zahl(z, nk + 1); if (!ProfileGetStr(ini, an, z, "", kl[nk], 9) || !kl[nk][0]) break; }
 }
+static WORD ifeh;                                 /* Fehler seit ini_neu() */
+static void ini_neu(void) { ProfileSave(); ifeh = 0; }   /* fremde Fehler von vorher zaehlen nicht */
+static void iset(LPCSTR sec, LPCSTR k, LPCSTR v) { ifeh |= ProfileSetStr(ini, sec, k, v); }
+static BOOL ini_ok(void) { ifeh |= ProfileSave(); if (ifeh) pr("nicht geschrieben ", ini); return (BOOL)!ifeh; }
 static void liste_schreiben(WORD alt)             /* alt: bisherige Anzahl (ueberzaehlige Schluessel weg) */
 {
     char z[4]; WORD i;
-    for (i = 0; i < nk; i++) { zahl(z, i + 1); ProfileSetStr(ini, an, z, kl[i]); }
-    for (; i < alt; i++) { zahl(z, i + 1); ProfileSetStr(ini, an, z, 0); }
+    for (i = 0; i < nk; i++) { zahl(z, i + 1); iset(an, z, kl[i]); }
+    for (; i < alt; i++) { zahl(z, i + 1); iset(an, z, 0); }
 }
 static WORD finde(LPCSTR k) { WORD i; for (i = 0; i < nk && !gleich(kl[i], k); i++) ; return i; }
 static void abschnitt_weg(LPCSTR sec)             /* [sec] samt Inhalt aus RD2AVERW.INI (Profile kennt das nicht) */
@@ -630,21 +634,25 @@ static WORD installieren(HWND o)
         return 1;
     }
     FileDelete(tini);
-    ohne_schraeg(ziel);
-    ProfileSetStr(ini, kurz, "Name", name);
-    ProfileSetStr(ini, kurz, "Kurzname", kurz);
-    ProfileSetStr(ini, kurz, "Version", vers);
-    ProfileSetStr(ini, kurz, "Hersteller", herst);
-    ProfileSetStr(ini, kurz, "Ordner", ziel);
+    ohne_schraeg(ziel); ini_neu();
+    iset(kurz, "Name", name);
+    iset(kurz, "Kurzname", kurz);
+    iset(kurz, "Version", vers);
+    iset(kurz, "Hersteller", herst);
+    iset(kurz, "Ordner", ziel);
     scpy(p, ziel, sizeof p); schraeg(p, sizeof p); scat(p, prog, sizeof p);
-    ProfileSetStr(ini, kurz, "Programm", p);
-    symname(p, prog); ProfileSetStr(ini, kurz, "Symbol", symb[0] ? p : "");
-    ProfileSetStr(ini, kurz, "Paket", arch);
-    zahl(z, nd); ProfileSetStr(ini, kurz, "Dateien", z);
+    iset(kurz, "Programm", p);
+    symname(p, prog); iset(kurz, "Symbol", symb[0] ? p : "");
+    iset(kurz, "Paket", arch);
+    zahl(z, nd); iset(kurz, "Dateien", z);
     if (!ers) scpy(kl[nk++], kurz, 9);            /* ersetzt: Platz in der Liste bleibt */
     liste_schreiben(nk);
+    if (!ini_ok()) {                              /* die Liste nennt noch den alten Stand: alles wieder weg, eine alte Fassung zurueck */
+        frage(o, 36, ini, 0, 0, MB_OK | MB_ERROR);
+        baum_weg(ziel); zurueck(o); if (symb[0]) { symname(p, prog); symweg(p); }
+        return 1;
+    }
     if (as[0]) symweg(as);                        /* Symbol der alten Fassung, wenn das neue anders heisst */
-    TaskYield();                                  /* INI schreiben, bevor die Shell sie liest */
     if (altd[0]) { pr("alte Fassung loeschen ", altn); if (baum_weg(altn)) frage(o, 52, altn, 0, 0, MB_OK | MB_WARN); }
     melden();
     DbgHex("RD2AVERW: installiert", nd);
@@ -670,8 +678,9 @@ static WORD deinst(HWND o, LPCSTR k)
     alt = nk;
     for (j = i; j + 1 < nk; j++) scpy(kl[j], kl[j + 1], 10);
     nk--;
+    ini_neu(); liste_schreiben(alt);
+    if (!ini_ok()) { frage(o, 36, ini, 0, 0, MB_OK | MB_ERROR); melden(); return 1; }   /* der Eintrag bleibt: noch einmal deinstallieren geht */
     if (s[0]) symweg(s);
-    liste_schreiben(alt);
     abschnitt_weg(k2);
     melden();
     pr("deinstalliert ", k2);
@@ -700,10 +709,10 @@ static WORD verschieben(HWND o, LPCSTR k, LPCSTR wohin)   /* wohin = 0: fragen *
     scpy(nach, ziel, sizeof nach); schraeg(nach, sizeof nach);
     if (kopieren()) { CursorBusy(0); MemUnlock(hio); baum_weg(ziel); frage(o, 56, ziel, 0, 0, MB_OK | MB_ERROR); return 1; }
     MemUnlock(hio);
-    ProfileGetStr(ini, k2, "Programm", "", p, sizeof p);   /* Programm = Ordner\Rest */
-    if (vorn(p, alt) && p[l] == '\\') { scpy(t, ziel, sizeof t); scat(t, p + l, sizeof t); ProfileSetStr(ini, k2, "Programm", t); }
-    ProfileSetStr(ini, k2, "Ordner", ziel);
-    TaskYield();
+    ini_neu(); ProfileGetStr(ini, k2, "Programm", "", p, sizeof p);   /* Programm = Ordner\Rest */
+    if (vorn(p, alt) && p[l] == '\\') { scpy(t, ziel, sizeof t); scat(t, p + l, sizeof t); iset(k2, "Programm", t); }
+    iset(k2, "Ordner", ziel);
+    if (!ini_ok()) { CursorBusy(0); baum_weg(ziel); frage(o, 56, ziel, 0, 0, MB_OK | MB_ERROR); return 1; }   /* erst wenn die Liste stimmt, den alten Ordner loeschen */
     baum_weg(alt);
     CursorBusy(0);
     melden();

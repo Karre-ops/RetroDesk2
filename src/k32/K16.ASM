@@ -102,6 +102,7 @@ e801b:  or   eax, eax
         mov  [i_ext], eax
         jmp  short sp_ok
 e88:    mov  ah, 88h
+        clc                             ; alte BIOS lassen CF stehen, hier noch von E801 gesetzt
         int  15h
         jnc  e88a                       ; das BIOS kennt die Funktion nicht: kein Speicher ueber 1 MB
         xor  ax, ax

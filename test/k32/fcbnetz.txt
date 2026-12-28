@@ -1,0 +1,84 @@
+FCB auf: AL 00 lw 0 satz 128 gr 43900 datum 1 block 0
+FCB fehlt: AL FF Fehler 2
+FCB Ordner auf: AL FF
+FCB Muster auf: AL FF
+FCB klein geschrieben: AL 00 gr 43900 zu 00
+FCB lesen 0: AL 00 summe CE71883D dahinter EE block 0 cr 1
+FCB lesen 1: AL 00 summe 520F7BCA dahinter EE block 0 cr 2
+FCB lesen 2: AL 00 summe CE71883D dahinter EE block 0 cr 3
+FCB Ende 0: AL 00 summe 52CE631B dahinter EE block 2 cr 86
+FCB Ende 1: AL 03 summe 26D61377 dahinter EE block 2 cr 87
+FCB Ende 2: AL 01 summe E7FFFFFF dahinter EE block 2 cr 87
+FCB Ende 3: AL 01 summe E7FFFFFF dahinter EE block 2 cr 87
+FCB wahlfrei: AL 00 summe 12C97D97 dahinter EE block 0 cr 17 rr 17
+FCB wahlfrei, letzter: AL 03 summe 8206C605 dahinter EE
+FCB wahlfrei, hinter dem Ende: AL 01
+FCB zweite auf: AL 00 gr 14
+FCB zweite: AL 00 CX 5 [ZWEIT] rr 5
+FCB Block 5: AL 03 CX 6
+FCB Block 6: AL 01 CX 0
+FCB Bloecke: summe 829B5950 rr 86
+FCB 24h: rr 86
+FCB Block 0 Saetze: AL 00 CX 0
+FCB kopiert: AL 00 summe 520F7BCA
+FCB 23h: AL 00 rr 343
+FCB 23h fehlt: AL FF
+FCB schreiben 15h: AL 01
+FCB schreiben 22h: AL 01
+FCB schreiben 28h: AL 01 CX 0
+FCB kuerzen 28h: AL 01
+FCB danach lesen: AL 00 summe CE71883D gr 43900
+FCB zu: AL 00
+FCB zweite zu: AL 00
+FCB 64 KB auf: AL 00 gr 150000
+FCB 64 KB, 0: AL 00 CX 512 summe 653A70F1 rr 512
+FCB 64 KB, 1: AL 00 CX 512 summe 012B8523 rr 1024
+FCB 64 KB, 2: AL 03 CX 148 summe 6516A9C7 rr 1172
+FCB 64 KB, 3: AL 01 CX 0 summe A01CA521 rr 1172
+FCB anlegen: AL FF
+FCB leeren: AL FF
+FCB loeschen: AL FF
+FCB loeschen mit Muster: AL FF
+FCB umbenennen: AL FF
+FCB Name der CD anlegen: AL FF
+FCB Name der CD loeschen: AL FF
+FCB ZWEI.TXT noch da: AL 00 gr 14 zu 00
+FCB alle: lw 0 [DRITT   TXT] attr 01 gr 3 datum 1
+FCB alle: lw 0 [GROSS   BIN] attr 01 gr 43900 datum 1
+FCB alle: lw 0 [ZWEI    TXT] attr 01 gr 14 datum 1
+FCB alle: 3 Treffer, Ende AL FF
+FCB Muster: lw 0 [ZWEI    TXT] attr 01 gr 14 datum 1
+FCB Muster: 1 Treffer, Ende AL FF
+FCB nichts: 0 Treffer, Ende AL FF
+FCB mit Ordnern: lw 0 [DRITT   TXT] attr 01 gr 3 datum 1
+FCB mit Ordnern: lw 0 [GROSS   BIN] attr 01 gr 43900 datum 1
+FCB mit Ordnern: lw 0 [ORDNER     ] attr 11 gr 0 datum 1
+FCB mit Ordnern: lw 0 [TIEF       ] attr 11 gr 0 datum 1
+FCB mit Ordnern: lw 0 [ZWEI    TXT] attr 01 gr 14 datum 1
+FCB mit Ordnern: 5 Treffer, Ende AL FF
+FCB Name: lw 0 [FCBTEST    ] attr 08 gr 0 datum 0
+FCB Name: 1 Treffer, Ende AL FF
+FCB verschraenkt 1: 00 DRITT   TXT
+FCB verschraenkt 2: 00 DRITT   TXT
+FCB verschraenkt A: 00
+FCB verschraenkt 1: 00 GROSS   BIN
+FCB verschraenkt 2: 00 ZWEI    TXT
+FCB verschraenkt A: 00
+FCB verschraenkt 1: 00 ZWEI    TXT
+FCB verschraenkt 2: FF 
+FCB verschraenkt A: 00
+FCB verschraenkt 1: FF 
+FCB verschraenkt 2: FF 
+FCB verschraenkt A: 00
+FCB CD ORDNER: 0
+FCB Vorgabe auf: AL 00 lw 0 gr 7
+FCB Vorgabe lesen: AL 03 [INNEN]
+FCB Vorgabe zu: AL 00
+FCB im Ordner: lw 0 [.          ] attr 11 gr 0 datum 1
+FCB im Ordner: lw 0 [..         ] attr 11 gr 0 datum 1
+FCB im Ordner: lw 0 [INNEN   TXT] attr 01 gr 7 datum 1
+FCB im Ordner: 3 Treffer, Ende AL FF
+FCB nur in der Wurzel: AL FF
+FCB dreissig offen: 0 gescheitert
+FCB dreissig gelesen: 0 gescheitert
+FCB ENDE

@@ -4,13 +4,14 @@
  * der Inhalt neuer Ordner (darauf zeigt noch nichts), ab + 1 = Verzeichnisse. Freigegebene Cluster bleiben belegt und stehen in fr[], bis die
  * Verzeichnisse dauerhaft sind; erst schreibe() traegt sie aus, danach duerfen sie wieder vergeben werden. bis() schreibt der Reihe nach, auch
  * beim Verdraengen, und leert zwischen den Stufen den Schreibcache des Geraets. Was mehr Ordnung braucht, setzt eine schranke().
+ * Vor dem ersten Schreiben von FAT oder Verzeichnis verliert eine Festplatte den Vermerk "sauber beendet", nach LANGE Takten Ruhe bekommt sie ihn wieder.
  * Wechseldatentraeger schreiben beim Schliessen, Festplatten nach RUHE oder HOECHST Takten und bei allem, was Dauerhaftigkeit verspricht. */
 #include "K.H"
 DRV drv[MAXDRV]; int ndrv, bootdrv; SFT sft[MAXSFT];
 #define NWEG 4
 typedef struct { u32 lba, zeit, ab; u8 bios, da, schmutz, d; } SEKT;   /* schmutz: 1 Verzeichnis, 2 FAT; ab: Abschnitt und Stufe */
 static SEKT *sk; static u8 *sd; static u32 nset, uhr_; static u8 *lauf;   /* lauf: 8 KB Vorauslesen */
-static u8 dreckig[MAXDRV]; static u8 *pruef;   /* pruef: 8 KB zum Vergleichen von Disketten */
+static u8 dreckig[MAXDRV]; static u8 *pruef;   /* pruef: 8 KB zum Vergleichen von Disketten, dahinter ein Sektor fuer VPUF() */
 /* Ein Diskettenlaufwerk, zwei Buchstaben: immer nur die Diskette eines Buchstabens (phantom) gilt als eingelegt, nur fuer ihn gibt es
  * Gepuffertes. zwilling: beide Buchstaben meinen gerade dieselbe Diskette; unsicher: mit 440Fh umgeschaltet, noch nicht geprueft; stumm: PSP des
  * Programms, das dabei selbst gefragt hat; falschd: es liegt die Diskette des anderen Buchstabens, der Aufruf ist zu wiederholen */
@@ -27,6 +28,7 @@ static u32 fremdz;     /* fremdz: zaehlt fremdes Schreiben ueber INT 13h */
 #define TICKS D(0x46C)
 #define RUHE 18                                   /* 1 s ohne Aenderung */
 #define HOECHST 91                                /* 5 s seit der ersten */
+#define LANGE 91                                  /* 5 s ohne Aenderung: der Vermerk "sauber beendet" kommt zurueck */
 #define STILL 1024                                /* so viele Zeitgeberinterrupts, ohne dass sich die Uhr des BIOS bewegt: ein Programm haelt sie an */
 #define ALLE 0xFFFFFFFEUL
 #define NFR 512
@@ -34,7 +36,7 @@ static struct { u32 c; u8 d, gez; } fr[NFR]; static u32 nfr;   /* freigegebene K
 #define NNAM 128
 static struct { u32 h, lba; u8 d; } nam[NNAM]; static u32 nnam;   /* in diesem Abschnitt verschwundene Namen: derselbe Name an anderer Stelle darf nicht vor dem Loeschen stehen */
 u32 fat_wart; static u32 stand, stand0;           /* zuletzt gesehene Uhr des BIOS und irq0 dazu */
-static void gemerkt(int d) { DRV *v = &drv[d]; if (TAUSCH(v->bios)) return; v->letzt = TICKS; if (!(fat_wart >> d & 1)) { fat_wart |= 1UL << d; v->seit = v->letzt; } }
+static void gemerkt(int d) { DRV *v = &drv[d]; if (TAUSCH(v->bios)) return; v->letzt = TICKS; if (!(fat_wart >> d & 1) || v->still) { fat_wart |= 1UL << d; v->seit = v->letzt; v->still = 0; } }
 static int hatfrei(int d) { u32 i; for (i = 0; i < nfr; i++) if (fr[i].d == d) return 1; return 0; }
 #define LEER 0xFF                                 /* unbenutzter Platz in fr[] */
 static void frkurz(void) { while (nfr && fr[nfr - 1].d == LEER) nfr--; }
@@ -72,7 +74,7 @@ static void defekt(int d, int e)
     for (i = 0; i < nset * NWEG; i++) if (sk[i].schmutz && sk[i].d == d) sk[i].da = sk[i].schmutz = 0;
     for (i = 0; i < MAXSFT; i++) if (sft[i].ref && !sft[i].art && sft[i].drv == d && sft[i].gen == v->gen && (sft[i].neu || sft[i].wart))
         for (k = 0; k < MAXSFT; k++) { s = &sft[k]; if (s->ref && !s->art && s->drv == d && s->lba == sft[i].lba && s->off == sft[i].off) { s->neu = 3; s->wart = 0; } }
-    v->nurles = 1; v->befreit = 0; v->nass = v->nassd = 0; v->frei = 0xFFFFFFFFUL; v->such = 2; dreckig[d] = 0;
+    v->nurles = 1; v->verm = 4; v->befreit = 0; v->nass = v->nassd = 0; v->frei = 0xFFFFFFFFUL; v->such = 2; dreckig[d] = 0;
 }
 /* Fehler 3, 6 und 80h heilt bei Wechseldatentraegern der Benutzer: dort bleibt alles vorgemerkt */
 static int endlich(int d, int e) { return !i13da && !(TAUSCH(drv[d].bios) && (e == 19 || e == 21 || e == 34)); }
@@ -82,10 +84,37 @@ static int zwischen(int d)                        /* Leeren zwischen zwei Stufen
     DRV *v = &drv[d]; int e = leer(d); if (!e) return 0;
     if (!TAUSCH(v->bios) || e == 21 || e == 34) return e | NLEER; v->lfehl = (u8)e; v->nass = v->nassd = 0; return 0;
 }
+/* Vermerk "sauber beendet": FAT[1], bei FAT16 Bit 15, bei FAT32 Bit 27, 1 = sauber; nur auf Festplatten. Er ist nie gesetzt, solange auf der Platte etwas
+ * unstimmig sein kann. verm: Bit 0 er steht vielleicht dort und muss vor dem naechsten Schreiben weg; Bit 1 er fehlt nur unsertwegen und kommt wieder;
+ * Bit 2 nicht wieder setzen (Lese- oder Schreibfehler); 0 keiner, oder er fehlte schon beim Einlesen: dann nimmt erst ein Pruefprogramm das zurueck.
+ * vneu: Laufwerk neu eingelesen, der Stand auf der Platte gilt */
+#define UNSER(v) (((v)->verm & 6) == 2)
+#define VBIT(v) ((v)->ft == 16 ? 0x80 : 8)
+static int hatverm(DRV *v) { return v->pn && !TAUSCH(v->bios) && v->ft != 12; }
+#define VPUF(v) (pruef + (kdrv_platte((v)->bios) ? 8192 : 0))   /* eigener Sektor je Ebene: waehrend das BIOS schreibt, kann ein residentes Programm auf eine Platte mit Treiber schreiben, und deren Vermerk kommt dazwischen */
+static u8 *vlies(DRV *v)                          /* FAT-Sektor 0 von der Platte, nicht aus dem Zwischenspeicher: dort steht vielleicht mehr. Ergebnis: das Byte mit dem Vermerk */
+{
+    u32 l = v->lba0 + v->fat0; u8 *b = VPUF(v); if (bios_rw(v->bios, l, 1, b, 0) && (v->nfat < 2 || bios_rw(v->bios, l + v->fatsz, 1, b, 0))) return 0;
+    return b + (v->ft == 16 ? 3 : 7);
+}
+static int vermerk(int d, int an)                 /* 0 oder DOS-Fehler, NLEER wie bei raus() */
+{
+    DRV *v = &drv[d]; u32 i, l = v->lba0 + v->fat0; int e; u8 *p, *b = VPUF(v); SEKT *x;
+    if (an && !UNSER(v)) return 0; if (!an && !v->vneu && !(v->verm & 1)) return 0;
+    if (!hatverm(v)) { v->verm = v->vneu = 0; return 0; }
+    if (!(p = vlies(v))) { if (i13da || kdrv_belegt(v->bios)) return 21; v->verm = v->vneu = 0; return 0; }   /* nicht lesbar: ohne Vermerk weiter wie bisher */
+    if (v->vneu) { v->vneu = 0; v->verm = (u8)(*p & VBIT(v) ? 1 | v->verm & 4 : UNSER(v) ? 2 : 0); if (an ? !UNSER(v) : !(v->verm & 1)) return 0; }
+    if (an) *p |= VBIT(v); else *p &= ~VBIT(v); v->verm |= 3;
+    for (i = 0; i < v->nfat; i++) if ((e = bios_rw(v->bios, l + i * v->fatsz, 1, b, 1)) != 0) return fehl(e);
+    if ((x = finde(v->bios, l)) != 0) { p = dat(x) + (p - b); if (an) *p |= VBIT(v); else *p &= ~VBIT(v); }
+    v->nass = 1; if ((e = leer(d)) != 0) return e | NLEER; v->verm = (u8)(an ? 1 : v->verm & 4 | 2); return 0;
+}
+int fat_unsauber(int d) { DRV *v = &drv[d]; u8 *p; return !drv_bereit(d) && hatverm(v) && (p = vlies(v)) != 0 && !(*p & VBIT(v)); }   /* beim Start: das letzte Mal nicht sauber beendet? */
 static int raus(SEKT *s)                          /* schmutzigen Sektor schreiben; FAT auch in die Kopien */
 {
     DRV *v = &drv[s->d]; u32 i; int e;
     if (!s->schmutz) return 0;
+    if ((v->vneu || v->verm & 1) && (e = vermerk(s->d, 0)) != 0) return e;
     if (v->nass && v->nass <= s->ab || s->schmutz == 1 && v->nassd && v->nassd <= s->ab) { if ((e = zwischen(s->d)) != 0) return e; }
     if (!v->nass || s->ab + 1 < v->nass) v->nass = s->ab + 1;
     merk(s->d, s->lba - v->lba0, 0); if ((e = bios_rw(s->bios, s->lba, 1, dat(s), 1)) != 0) return fehl(e); merk(s->d, s->lba - v->lba0, dat(s));
@@ -124,7 +153,7 @@ static u8 *hole(int d, u32 sek, u32 vor, int *e)
     if (v->ft != 32 && !(v->bios & 0x80)) { i = v->spt - lba % v->spt; if (n > i) n = i; }
 nochmal:
     z = fremdz; if (bios_rw(v->bios, lba, n, lauf, 0)) { n = 1; if ((*e = bios_rw(v->bios, lba, 1, lauf, 0)) != 0) {
-        *e = fehl(*e); if (v->nfat < 2 || sek < v->fat0 || sek - v->fat0 >= v->fatsz || !endlich(d, *e)) return 0;   /* FAT nicht lesbar: die Kopie nehmen */
+        *e = fehl(*e); if (!TAUSCH(v->bios) && endlich(d, *e) && !kdrv_belegt(v->bios)) v->verm |= 4; if (v->nfat < 2 || sek < v->fat0 || sek - v->fat0 >= v->fatsz || !endlich(d, *e)) return 0;   /* FAT nicht lesbar: die Kopie nehmen */
         if (bios_rw(v->bios, lba + v->fatsz, 1, lauf, 0)) return 0; *e = 0; kop = 1; kprintf("K32: %c: FAT-Sektor %u aus der Kopie\n", 'A' + d, sek - v->fat0);
     } }
     for (i = n; i-- > 0; ) {                      /* der gewuenschte Sektor zuletzt, damit ihn keiner verdraengt */
@@ -158,43 +187,55 @@ static void verwerfen(int b)                      /* anderer Datentraeger: auch 
     for (d = 0; d < ndrv; d++) if (drv[d].bios == b && aktiv(d)) { if (d < 2) kset(kz[d], 0, sizeof kz[d]); drv[d].ordw = 1; drv[d].da = drv[d].prf = 0; drv[d].gen++; drv[d].summe = 0; drv[d].spt = 0; drv[d].nurles = drv[d].befreit = drv[d].alt = drv[d].lfehl = drv[d].sfehl = 0; drv[d].nass = drv[d].nassd = 0; dreckig[d] = 0; vergiss(d); }
 }
 static int freigeben(int d);
-static int schreibe(int d, int ganz)              /* 0 oder der erste Fehler; Ungeschriebenes bleibt dann vorgemerkt. ganz: zuletzt auch den Schreibcache leeren */
+static int geaendert(int d)                       /* offene Datei, deren Eintrag noch nicht stimmt: ihre Cluster gelten bis zum Schliessen als verloren */
+{
+    int i; for (i = 0; i < MAXSFT; i++) if (sft[i].ref && !sft[i].art && sft[i].drv == d && sft[i].neu && sft[i].gen == drv[d].gen) return 1; return 0;
+}
+static void ruhig(int d) { if (UNSER(&drv[d])) drv[d].still = 1; else fat_wart &= ~(1UL << d); }   /* alles ist dauerhaft */
+static int schreibe(int d, int ganz)              /* 0 oder der erste Fehler; Ungeschriebenes bleibt dann vorgemerkt. ganz: zuletzt auch den Schreibcache leeren, 2: und als sauber vermerken */
 {
     int a, k, e, erg = 0; u8 *p; stand0 = irq0;
     for (k = 0; k < ndrv; k++) {
         if (d >= 0 && k != d) continue;
-        if (drv[k].bios == KEINLW || drv[k].nurles || !dreckig[k] && !WL(drv[k].bios) && !kdrv_platte(drv[k].bios)) { fat_wart &= ~(1UL << k); continue; }
+        if (drv[k].bios == KEINLW || drv[k].nurles) { fat_wart &= ~(1UL << k); continue; }
+        if (!dreckig[k] && !WL(drv[k].bios) && !kdrv_platte(drv[k].bios) && !(ganz == 2 && UNSER(&drv[k]))) { ruhig(k); continue; }
         e = 0;
         if (hatfrei(k) && (e = bis(k, ALLE)) == 0) { schranke(k); e = freigeben(k); }
         if (!e && dreckig[k] && drv[k].ft == 32 && drv[k].infos && (p = heb(k, drv[k].infos, 1, 1, 0, &a)) != 0) { D(p + 488) = drv[k].frei; D(p + 492) = drv[k].such; }   /* davon haengt nichts ab */
         if (!e && dreckig[k]) e = bis(k, ALLE);
         if (!e) {
             dreckig[k] = 0;
-            if (ganz) { if ((e = leer(k)) == 0) { for (a = 0; a < MAXSFT; a++) if (sft[a].drv == k) sft[a].wart = 0; if (!ohneleeren) { drv[k].befreit = 0; fat_wart &= ~(1UL << k); } } else if (!TAUSCH(drv[k].bios)) defekt(k, e); }
+            if (ganz) { if ((e = leer(k)) == 0) { for (a = 0; a < MAXSFT; a++) if (sft[a].drv == k) sft[a].wart = 0; if (!ohneleeren) {
+                drv[k].befreit = 0; if (ganz == 2 && drv[k].da && !geaendert(k) && (e = vermerk(k, 1)) != 0) { a = e & NLEER || endlich(k, e); e &= ~NLEER; if (a) defekt(k, e); }   /* FAT-Sektor 0 ist nicht mehr beschreibbar: gleich nur noch lesbar, sonst gelten die naechsten Aenderungen als gelungen und gehen beim Austragen verloren */
+                if (!drv[k].nurles) ruhig(k);
+            } } else if (!TAUSCH(drv[k].bios)) defekt(k, e); }
             if (!e) e = drv[k].lfehl; drv[k].lfehl = 0;
         }
         else if (e == 19 && TAUSCH(drv[k].bios)) verwerfen(drv[k].bios);   /* schreibgeschuetzt: nichts davon darf auf die naechste Diskette */
-        if (fat_wart >> k & 1) drv[k].seit = drv[k].letzt = TICKS;   /* ging noch nicht: nicht bei jedem Takt wieder */
+        if (fat_wart >> k & 1 && (e || !drv[k].still)) drv[k].seit = drv[k].letzt = TICKS;   /* ging noch nicht: nicht bei jedem Takt wieder */
         if (!erg) erg = e;
     }
     return erg;
 }
 int fat_flush(int d) { return schreibe(d, 1); }
+int fat_ruhe(int d) { return schreibe(d, 2); }
 int fat_halb;                                     /* Laufwerk + 1: der Vorgang ist fertig, nur das Schreiben ging noch nicht. Zum Wiederholen genuegt fat_flush() */
 static int fertig(int d, int ganz) { int e = TAUSCH(drv[d].bios) ? schreibe(d, ganz) : 0; if (e && dreckig[d]) fat_halb = d + 1; return e; }   /* Ende eines Vorgangs: Festplatten sammeln weiter */
-static int faellig(int d)                         /* auch sofort, solange Strg und Alt gedrueckt sind: gleich kommt vielleicht Entf */
+static int faellig(int d)                         /* 1 schreiben, 2 dazu als sauber vermerken; auch sofort, solange Strg und Alt gedrueckt sind: gleich kommt vielleicht Entf */
 {
-    if (!(fat_wart >> d & 1)) return 0; if (TICKS != stand) { stand = TICKS; stand0 = irq0; }
-    return TICKS - drv[d].letzt >= RUHE || TICKS - drv[d].seit >= HOECHST || irq0 - stand0 >= STILL || (*(u8 *)0x417 & 12) == 12;
+    DRV *v = &drv[d]; int s = (*(u8 *)0x417 & 12) == 12; if (!(fat_wart >> d & 1)) return 0; if (TICKS != stand) { stand = TICKS; stand0 = irq0; }
+    if (!v->still) return s ? 2 : TICKS - v->letzt >= RUHE || TICKS - v->seit >= HOECHST || irq0 - stand0 >= STILL;
+    if (!s && TICKS - v->letzt < LANGE && irq0 - stand0 < STILL * 4) return 0;
+    if (!v->da || geaendert(d)) { v->letzt = TICKS; return 0; } return 2;
 }
 int fat_reif(void) { int d; for (d = 0; d < ndrv; d++) if (faellig(d)) return 1; return 0; }
 void fat_faellig(int nurtreiber)                  /* nurtreiber: ohne BIOS-Aufruf, also auch mitten in einem Programm */
 {
-    int d; for (d = 0; d < ndrv; d++) if (faellig(d) && (!nurtreiber || kdrv_platte(drv[d].bios))) schreibe(d, 1);
+    int d, k; for (d = 0; d < ndrv; d++) if ((k = faellig(d)) != 0 && (!nurtreiber || kdrv_platte(drv[d].bios))) schreibe(d, k);
 }
 void fat_ende(void)                               /* Neustart, Ausschalten, Halt: Platten mit Treiber stehen nie mitten in einem Vorgang, die uebrigen nur, wenn das BIOS frei ist */
 {
-    int d; for (d = 0; d < ndrv; d++) if (fat_wart >> d & 1 && (kdrv_platte(drv[d].bios) || !d_eigen && !i13da && !kdrv_wartet(0))) schreibe(d, 1);
+    int d; for (d = 0; d < ndrv; d++) if (fat_wart >> d & 1 && (kdrv_platte(drv[d].bios) || !d_eigen && !i13da && !kdrv_wartet(0))) schreibe(d, 2);
 }
 int fat_cache(int d) { return leer(d); }
 void fat_leerfehl(int b, int e)                   /* Leeren der Platte gescheitert: das kann Geschriebenes jedes Laufwerks darauf treffen, das naechste Leeren meldet trotzdem Erfolg */
@@ -208,7 +249,8 @@ void fat_bios13(int b, int art)
     int d; if (kdrv_belegt(b)) return;            /* der Zugriff wird abgelehnt */
     if (art == 1) fremdz++;                       /* das Dateisystem kann mitten in der Arbeit sein: eingelesen wird erst vor dem naechsten Aufruf neu */
     for (d = 0; d < ndrv; d++) if (drv[d].bios == b && aktiv(d)) {
-        if (dreckig[d]) { if (!d_eigen) fat_flush(d); else if (kdrv_platte(b)) bis(d, ALLE); }   /* d_eigen: Lesepuffer und BIOS sind gerade belegt */
+        if (dreckig[d] || UNSER(&drv[d]) && (art & 1 || art == 2 && !geaendert(d))) { if (!d_eigen) schreibe(d, art ? 2 : 1);   /* auch vor dem Lesen: sonst schreibt das Programm die FAT spaeter ohne den Vermerk zurueck */
+            else if (kdrv_platte(b)) bis(d, ALLE); }   /* d_eigen: Lesepuffer und BIOS sind gerade belegt */
         if (art == 1) { fat_weg(d); drv[d].alt = 1; if (kdrv_platte(b)) gemerkt(d); } else if (art == 2 && b < 0x80) drv[d].prf = 1;
     }
 }
@@ -407,8 +449,8 @@ static int bpb(int d)
     v->serial = b[n + 2] == 0x29 || b[n + 2] == 0x28 ? D(b + n + 3) : 0;
     if (!(v->bios & 0x80)) { v->spt = W(b + 24) ? W(b + 24) : 9; v->heads = W(b + 26) ? W(b + 26) : 2; bios_geo(v->bios, &v->spt, &v->heads); }
     else { v->spt = s; v->heads = h; }
-    if (alt && alt != aufbau(v) && fat_hat(d)) { v->gen++; vergiss(d); kprintf("K32: %c: neues Dateisystem, offene Dateien ungueltig\n", 'A' + d); }   /* jemand hat formatiert */
-    v->frei = 0xFFFFFFFFUL; v->such = 2; v->da = 1;
+    if (alt && alt != aufbau(v) && fat_hat(d)) { v->gen++; v->verm = 0; vergiss(d); kprintf("K32: %c: neues Dateisystem, offene Dateien ungueltig\n", 'A' + d); }   /* jemand hat formatiert */
+    v->frei = 0xFFFFFFFFUL; v->such = 2; v->da = v->vneu = 1;
     if (v->infos && v->infos < res && !bios_rw(v->bios, v->lba0 + v->infos, 1, b, 0) && D(b) == 0x41615252UL && D(b + 484) == 0x61417272UL) {
         if (D(b + 488) <= v->ncl) v->frei = D(b + 488);
         if (D(b + 492) >= 2 && D(b + 492) < v->ncl + 2) v->such = D(b + 492);
@@ -501,7 +543,7 @@ static u8 diskart(int b) { FRAME r; fclr(&r); r.eax = 0x0800; r.edx = b; k_int13
 void fat_init(void)
 {
     nset = ki.ext > 7168 ? 256 : 128;             /* 512 bzw. 256 KB */
-    sk = (SEKT *)kalloc(nset * NWEG * sizeof(SEKT)); sd = kalloc(nset * NWEG * 512); lauf = kalloc(8192); pruef = kalloc(8192);
+    sk = (SEKT *)kalloc(nset * NWEG * sizeof(SEKT)); sd = kalloc(nset * NWEG * 512); lauf = kalloc(8192); pruef = kalloc(8192 + 512);
 }
 void lw_suchen(void)                              /* nach v86_init: Disketten, dann Partitionen wie DOS (primaer je Platte, dann logische) */
 {
@@ -872,7 +914,8 @@ int fat_close(SFT *s)                             /* Laenge und Start eintragen 
     u8 *p; int e; u32 c = 0;
     if (!s->neu) return 0; stempel();
     if ((e = drv_bereit(s->drv)) != 0) return e; if (s->gen != drv[s->drv].gen) { s->neu = 0; return 34; }
-    if (s->neu == 3) return 29; if (s->lang) { s->lang = 0; kappen(s, &c); }
+    if (s->neu == 3) return 29;
+    if (s->lang) { if ((e = laenge(s, s->size ? s->start : 0, s->size)) != 0) return e; s->lang = 0; kappen(s, &c); }   /* erst der Eintrag: scheitert er, haengt noch alles an der Datei */
     if ((e = laenge(s, s->start, s->size)) != 0 || (e = losen(s->drv, c)) != 0 || (e = eintrag(s->drv, s->lba, s->off, &p)) != 0) return e;
     if (s->neu == 2) { W(p + 22) = s->zeit; W(p + 24) = s->datum; } else { W(p + 22) = jzeit; W(p + 24) = jdatum; p[11] |= 0x20; }
     if ((e = fertig(s->drv, 1)) == 0) { s->neu = 0; s->wart = 1; } return e;

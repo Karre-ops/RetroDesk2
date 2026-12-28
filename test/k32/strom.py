@@ -11,8 +11,11 @@ Aufruf im Hauptordner: strom.py ORDNER FALL ...    ORDNER: Arbeitsordner mit STR
                 kern, tief: der Kern selbst stuerzt ab (Treiber TESTB.K32, Kernstapel laeuft ueber): dann darf nichts mehr geschrieben werden
   spaet:ORT     Schreibfehler, den erst das spaetere Leeren bemerkt; einmal: nur das erste Leeren scheitert; leser: die neue Datei ist schon wieder zum Lesen offen
   cd            INT 2Fh AH=15h an RDCD.COM, waehrend Gesammeltes faellig wird; cd:dpmi dasselbe ueber INT 31h AX=0300h, mit Blick auf den Anschluss
-  fehler:ORT    ORT = eintrag, fat, daten, leeren: Schreibfehler auf einem Sektor (blkdebug)"""
-import collections, os, random, re, socket, struct, subprocess, sys, time
+  fehler:ORT    ORT = eintrag, fat, daten, leeren, vermerk: Schreibfehler auf einem Sektor (blkdebug)
+  pruef:16 pruef:32   DPRUEF.EXE an einem Stand mitten im Verschieben, den strom:..:ata aufgehoben hat; vorher meldet der Kern ihn beim Start
+In jedem geprueften Stand mit verlorenen Clustern, zwei Eintraegen auf einer Kette oder zu langer Kette muss der Vermerk in FAT[1] "unsauber" sein;
+FAT12 hat keinen, dort bleibt FAT[1] unberuehrt."""
+import array, collections, os, random, re, socket, struct, subprocess, sys, time
 B, KOUT = os.path.abspath(sys.argv[1]), os.environ.get('KOUT', 'out')
 VOR, schlecht = 63, 0
 
@@ -76,7 +79,14 @@ class Platte:
     def __init__(s, d, ft):
         s.d, s.ft, s.marke, s.geteilt, o = d, ft, 0, None, VOR * 512; w = lambda x: struct.unpack_from('<H', d, o + x)[0]
         s.fat = o + w(14) * 512; fs = w(22) or struct.unpack_from('<I', d, o + 36)[0]; s.wurzel = s.fat + d[o + 16] * fs * 512; s.nw = w(17)
+        s.vb = {12: None, 16: (s.fat + 3, 0x80), 32: (s.fat + 7, 8)}[ft]; s.unstimmig = []
         s.dat = s.wurzel + s.nw * 32; s.bpc = d[o + 13] * 512; n = w(19) or struct.unpack_from('<I', d, o + 32)[0]; s.ncl = (o + n * 512 - s.dat) // s.bpc; s.rcl = struct.unpack_from('<I', d, o + 44)[0] if ft == 32 else 0
+
+    def sauber(s): return s.vb is None or bool(s.d[s.vb[0]] & s.vb[1])   # Vermerk "sauber beendet" in FAT[1]; FAT12 hat keinen
+
+    def verloren(s):                              # Zahl der belegten Cluster, die zu nichts gehoeren
+        if s.ft == 12: return sum(s.fatwert(c) != 0 for c in range(2, s.ncl + 2)) - len(s.belegt)
+        w = array.array('H' if s.ft == 16 else 'I'); w.frombytes(s.d[s.fat + 2 * w.itemsize:s.fat + (s.ncl + 2) * w.itemsize]); return s.ncl - w.count(0) - len(s.belegt)
 
     def fatwert(s, c):
         if s.ft == 12: w = struct.unpack_from('<H', s.d, s.fat + c * 3 // 2)[0]; return w >> 4 if c & 1 else w & 0xFFF
@@ -94,7 +104,7 @@ class Platte:
             if c >= ende: return r
 
     def lies(s, namen, doppelt=()):               # {Pfad: (Kennung, Fassung, Laenge) oder None}, Fehlerliste. doppelt: Paare, die beim Verschieben dieselbe Kette haben duerfen
-        fehl, belegt, da, anf = [], {}, {}, {}
+        fehl, belegt, da, anf = [], {}, {}, {}; s.unstimmig = []
 
         def ordner(pfad, c):
             if c == 0 and s.ft != 32: orte = [s.wurzel + i * 32 for i in range(s.nw)]
@@ -117,10 +127,11 @@ class Platte:
                     if st == 0: fehl.append(f'{p}: Ordner ohne Cluster')
                     else: ordner(p, st)
                     continue
-                if st in anf and frozenset((anf[st], p)) in doppelt: da[p] = da[anf[st]]; continue
+                if st in anf and frozenset((anf[st], p)) in doppelt: da[p] = da[anf[st]]; s.unstimmig.append(f'{anf[st]} und {p} auf derselben Kette'); continue
                 k = s.kette(st, p, belegt, fehl) if st else []
                 if st: anf[st] = p
                 if gr > len(k) * s.bpc: fehl.append(f'{p}: {gr} Bytes, Kette nur {len(k)} Cluster'); da[p] = ('?', 0, gr); continue
+                if len(k) > (gr + s.bpc - 1) // s.bpc: s.unstimmig.append(f'{p}: Kette laenger als die Datei')
                 sek = [s.dat + (x - 2) * s.bpc + i * 512 for x in k for i in range(s.bpc // 512)][:(gr + 511) // 512]; kenn, ver = '', 0
                 if gr:
                     try: t = s.d[sek[0]:sek[0] + 23].decode('ascii').split(); kenn, ver = t[0], int(t[1])
@@ -130,7 +141,11 @@ class Platte:
                         m = min(512, gr - i * 512)
                         if s.d[x:x + m] != inhalt(kenn, ver, i)[:m]: fehl.append(f'{p}: falscher Inhalt in Sektor {i} von {len(sek)}'); break
                 da[p] = (kenn, ver, gr)
-        s.geteilt = None; ordner('', 0); s.belegt = belegt; return da, fehl
+        s.geteilt = None; ordner('', 0); s.belegt = belegt; n = s.verloren()
+        if n: s.unstimmig.append(f'{n} verlorene Cluster')
+        if s.vb and s.unstimmig and s.sauber(): fehl.append(f'Vermerk sauber, aber {s.unstimmig[0]}')
+        if not s.vb and (s.d[s.fat + 1] >> 4 | s.d[s.fat + 2] << 4) != 0xFFF: fehl.append('FAT12: FAT[1] veraendert')   # dort gibt es den Vermerk nicht
+        return da, fehl
 
 
 def vergleich(da, soll, neu, c):                  # soll: Stand vor Befehl c, neu: danach; c None = nichts in Arbeit
@@ -151,7 +166,7 @@ def vergleich(da, soll, neu, c):                  # soll: Stand vor Befehl c, ne
     return f
 
 
-HARMLOS = re.compile(r'^(fsck\.fat|Checking|Leaving|Reclaim|Reclaimed|\S+: \d+ files|FATs differ|There are differences|Free cluster summary|  (File size is .*cluster chain length is >|Truncating)|.* file\(s\)|\s*$|/|  Free cluster|Orphan|  \(|.*unused cluster|Dirty bit|Automatically|  Using first FAT|  Auto-correcting)')
+HARMLOS = re.compile(r'^(fsck\.fat|Checking|Leaving|Reclaim|Reclaimed|\S+: \d+ files|FATs differ|There are differences|Free cluster summary|  (File size is .*cluster chain length is >|Truncating)|.* file\(s\)|\s*$|/|  Free cluster|Orphan|  \(|.*unused cluster|Dirty bit|\s*Automatically|  Using first FAT|  Auto-correcting)')
 
 
 def fsck(f, zieht=False):                         # zieht: beim Verschieben duerfen zwei Eintraege auf dieselbe Kette zeigen, die einzige Ausnahme
@@ -220,18 +235,22 @@ def strom(ft, weg):
 
     def marke(x): m = re.match(rb'RDMARKE (\d+)', x[1]) if x and x[0] < VOR else None; return int(m[1]) if m else None
     # 1: der Reihe nach
-    h = open(f'{T}/stand.img', 'w+b'); h.write(d[VOR * 512:]); tief, je = [], max(1, (len(log) - leer) // 60)
+    h = open(f'{T}/stand.img', 'w+b'); h.write(d[VOR * 512:]); tief, je = [], max(1, (len(log) - leer) // 60); unst = dopp = 0
     for i, x in enumerate(log):
         if not x: continue
         d[x[0] * 512:x[0] * 512 + len(x[1])] = x[1]; m = marke(x)
         if m is not None: nr = m
         elif x[0] >= VOR: h.seek((x[0] - VOR) * 512); h.write(x[1])
         if nr < 0: continue
-        anz += 1; fehler += pruefe(nr, f'Zugriff {i}', x)
+        anz += 1; fehler += pruefe(nr, f'Zugriff {i}', x); unst += bool(pl.unstimmig)
+        if any('derselben Kette' in y for y in pl.unstimmig):
+            dopp += 1
+            if dopp == 1: open(f'{B}/doppelt_{ft}_{weg}.img', 'wb').write(d)   # fuer pruef:
         if anz % je == 0: h.flush(); tief += [f'Zugriff {i}: {y}' for y in fsck(h.name, nr < len(z) and z[nr][0] == 'M')]
     h.close(); os.unlink(h.name); ok(f'{was}Stand nach jedem von {anz} Zugriffen', not fehler and anz > 100, f'{len(fehler)} Befunde' if fehler else '')
     zeige(fehler)
     ok(f'{was}fsck.fat an {anz // je} Staenden, nur verlorene Cluster', not tief, f'{len(tief)} Zeilen' if tief else ''); [print('info     ' + y) for y in tief[:4]]
+    ok(f'{was}unstimmige Staende kamen vor und waren alle als unsauber vermerkt', unst and dopp and not any('Vermerk' in y for y in fehler), f'{unst}, davon {dopp} mit zwei Eintraegen auf einer Kette'); ok(was + 'am Ende sauber vermerkt', pl.sauber() and not pl.unstimmig)
     # 2: zwischen zwei Leerbefehlen kommt nur ein Teil an
     if weg == 'ata':
         d[:] = vorher; letzt[0] = None; rnd = random.Random(1); fehler, anz, offen, nr = [], 0, [], -1; proben = 4 if ft == 16 else 3
@@ -332,7 +351,7 @@ def sammel(ft, weg):
     h.close(); os.unlink(h.name); ok(f'{was}Stand nach jedem von {anz} Zugriffen', not fehler and anz > 100, f'{len(fehler)} Befunde' if fehler else ''); zeige(fehler)
     ok(f'{was}fsck.fat an {anz // jed} Staenden, nur verlorene Cluster', not tief, f'{len(tief)} Zeilen' if tief else ''); [print('info     ' + y) for y in tief[:4]]
     if ft == 12: ok(f'{was}Verweis ueber zwei FAT-Sektoren halb geschrieben: hoechstens 1 % der Staende', grenze[0] * 100 <= anz, f'{grenze[0]}, bekannte Grenze von FAT12')
-    letzt[0] = None; fe = pruefe(len(z), len(z), 'Programmende'); ok(was + 'nach dem Programmende alles da', not fe, '; '.join(fe[:3]))
+    letzt[0] = None; fe = pruefe(len(z), len(z), 'Programmende'); ok(was + 'nach dem Programmende alles da', not fe, '; '.join(fe[:3])); ok(was + 'am Ende sauber vermerkt', pl.sauber() and not pl.unstimmig, '; '.join(pl.unstimmig))
     if weg != 'ata': return
     d[:] = vorher; letzt[0] = None; rnd = random.Random(2); fehler, anz, offen, nr, fest = [], 0, [], -1, 0
     for i, x in enumerate(log + [None]):
@@ -356,7 +375,7 @@ def hoechst(weg):                                 # ein Programm schreibt alle 5
     T = f'{B}/hoechst_{weg}'; os.makedirs(T, exist_ok=True); z = [('H', 40)]; f = anlegen(T, 16, weg, z, 'M'); pl = Platte(bytearray(open(f, 'rb').read()), 16); pl.lies(set()); mlba = pl.marke
     with open(f'{T}/log', 'wb'): pass
     s = qemu(T, '-blockdev', f'driver=file,filename={f},node-name=f', '-blockdev', f'driver=file,filename={T}/log,node-name=l', '-blockdev', 'driver=blklogwrites,node-name=d,file=f,log=l,log-sector-size=512', '-device', 'ide-hd,drive=d,bus=ide.0')
-    log = mitschnitt(f'{T}/log'); os.unlink(f'{T}/log'); takte, t, wurz = [], None, pl.wurzel >> 9   # Takt der letzten Marke bei jedem Schreiben des Ordners
+    log = mitschnitt(f'{T}/log'); os.unlink(f'{T}/log'); verm = [bool(x[1][pl.vb[0] & 511] & pl.vb[1]) for x in log if x and x[0] == pl.fat >> 9]; takte, t, wurz = [], None, pl.wurzel >> 9   # Takt der letzten Marke bei jedem Schreiben des Ordners
     for x in log:
         if not x: continue
         m = re.match(rb'RDMARKE (\d+) (\d+) ', x[1]) if x[0] == mlba else None
@@ -365,6 +384,7 @@ def hoechst(weg):                                 # ein Programm schreibt alle 5
     abst = [(b - a) & 0xFFFF for a, b in zip([start] + takte, takte)]; was = f'Hoechstzeit ({weg}): '
     print(f'info   {was}Ordner geschrieben nach {abst} Takten'); ok(was + 'Programm bis zum Ende', 'STROM ENDE' in s and 'FEHL' not in s); heil(was, s)
     ok(was + 'trotz laufender Arbeit spaetestens nach gut 5 s, nicht dauernd', len(abst) >= 2 and max(abst) <= 105 and min(abst[:2]) >= 80)
+    ok(was + 'Vermerk nur einmal weg und am Ende einmal wieder da', verm and not verm[0] and verm[-1] and sum(a != b for a, b in zip(verm, verm[1:])) == 1, ''.join('US'[x] for x in verm))
 
 
 def entf(T, n, *a):                               # sofort nach dem n-ten Befehl Strg+Alt+Entf druecken; Ausgabe und ob der Rechner neu startet
@@ -392,7 +412,7 @@ def ende(art, weg='ata'):                         # nach dem letzten Schliessen 
     if art in ('kern', 'tief'):                   # Fehler im Kern: danach geht nichts mehr hinaus, auch nicht vom Zeitgeber aus; der letzte heile Stand bleibt
         fe += spielraum(da, z, st, 0, len(z)); ok(was + 'Befehle gelungen, danach steht der Kern', len(re.findall('^GUT', s, re.M)) == len(z) and 'STROM ENDE' not in s and 'nicht Gespeichertes ist verloren' in s)
         ok(was + 'Dateisystem heil, nach dem Fehler nichts mehr geschrieben', not fe and 'NEU.DAT' not in da, '; '.join(fe[:3]) or f'{sorted(da)}'[:80]); heil(was, s, ['HALT']); return
-    fe += spielraum(da, z, st, len(z), len(z)); ok(was + 'Befehle gelungen, kein geordnetes Programmende', len(re.findall('^GUT', s, re.M)) == len(z) and 'STROM ENDE' not in s); ok(was + 'alles auf der Platte', not fe, '; '.join(fe[:3]))
+    fe += spielraum(da, z, st, len(z), len(z)); ok(was + 'Befehle gelungen, kein geordnetes Programmende', len(re.findall('^GUT', s, re.M)) == len(z) and 'STROM ENDE' not in s); ok(was + 'alles auf der Platte', not fe, '; '.join(fe[:3])); ok(was + 'sauber vermerkt', pl.sauber() and not pl.unstimmig, '; '.join(pl.unstimmig))
     if art == 'dpmi': ok(was + 'Schutzmodus erreicht', 'SCHUTZMODUS' in s)
     if art == 'halt': ok(was + 'auch die noch offene Datei in voller Laenge', offen == ('OFFEN', 5, 3000) and 'Alles Gepufferte ist gespeichert' in s, f'{offen}')
     heil(was, s, {'panik': ['ABSTURZ'], 'halt': ['HALT', 'ABSTURZ']}.get(art, ()))
@@ -449,11 +469,13 @@ def fehlerfall(ort, spaet=False):                              # erst ohne Fehle
     f = f'{T}/hd.img'; open(f, 'wb').write(vorbereitet[0])
     pl = Platte(bytearray(open(f, 'rb').read()), 16); z2 = [('M', 'EINS\\A.DAT', 'ZWEI\\A.DAT'), ('N', 'C.DAT', 'C', 3, 3000, 4096), ('D', 'EINS\\B.DAT'), ('K', 'EINS\\B.DAT', 100)]
     if spaet: z2 = [('N', 'C.DAT', 'C', 3, 3000, 4096), ('W', 45), ('G', 'EINS'), ('G', 'EINS'), ('G', 'EINS\\A.DAT'), ('D', 'EINS\\B.DAT'), ('N', 'E.DAT', 'E', 4, 10, 10)]
+    if ort == 'fat' and not spaet:                # schon unsauber: den Sektor schreibt erst Befehl 2. Sonst, im Fall vermerk, scheitert schon das Austragen des Vermerks
+        with open(f, 'r+b') as h: h.seek(pl.vb[0]); h.write(bytes([pl.d[pl.vb[0]] & ~pl.vb[1]]))
     startdisk(T, z2, 'ata', 'U' if spaet else True); da, _ = pl.lies({x for y in z + z2 for x in y}); frei = 2 + 1 + 1 + 10 + 18   # hinter EINS, ZWEI, A.DAT und B.DAT
-    sek = {'eintrag': pl.ordnersektor('ZWEI'), 'fat': pl.fat >> 9, 'wurzel': pl.wurzel >> 9, 'daten': (pl.dat >> 9) + frei + 3 - 2, 'leeren': 0}[ort]
+    sek = {'eintrag': pl.ordnersektor('ZWEI'), 'fat': pl.fat >> 9, 'vermerk': pl.fat >> 9, 'wurzel': pl.wurzel >> 9, 'daten': (pl.dat >> 9) + frei + 3 - 2, 'leeren': 0}[ort]
     regel = f'{{"event":"none","iotype":"write","errno":5,"sector":{sek}}}' if sek else '{"event":"none","iotype":"flush","errno":5}'
     s = qemu(T, '-blockdev', f'{{"driver":"blkdebug","node-name":"d","image":{{"driver":"file","filename":"{f}"}},"inject-error":[{regel}]}}', '-device', 'ide-hd,drive=d,bus=ide.0,werror=report,rerror=report')
-    d = bytearray(open(f, 'rb').read()); da, fe = Platte(d, 16).lies({x for y in z + z2 for x in y if isinstance(x, str)}, set() if spaet else {frozenset(z2[0][1:])} if ort == 'leeren' else ())
+    d = bytearray(open(f, 'rb').read()); pe = Platte(d, 16); da, fe = pe.lies({x for y in z + z2 for x in y if isinstance(x, str)}, set() if spaet else {frozenset(z2[0][1:])} if ort == 'leeren' else ())
     with open(f'{T}/fs.img', 'wb') as h: h.write(d[VOR * 512:])
     fe += fsck(f'{T}/fs.img', ort == 'leeren'); os.unlink(f'{T}/fs.img')
     gut = [int(x) for x in re.findall(r'^GUT (\d+)', s, re.M)]; fehl = [int(x) for x in re.findall(r'^FEHL (\d+)', s, re.M)]; dat = {k: v for k, v in da.items() if v}
@@ -465,8 +487,19 @@ def fehlerfall(ort, spaet=False):                              # erst ohne Fehle
     ok(was + 'keine Datei verloren', any(dat.get(o + '\\A.DAT') == ('A', 1, 5000) for o in ('EINS', 'ZWEI')) and dat.get('EINS\\B.DAT') == ('B', 2, 9000))
     if spaet:
         ok(was + 'der naechste Aufruf meldet ihn, einmal; dann Lesen ja, Schreiben nein', gut == [1, 2, 4, 5] and fehl == [3, 6, 7] and 'nur noch lesbar' in s, f'{gut} {fehl}'); return
-    erst = {'eintrag': 1, 'fat': 2, 'leeren': 1}[ort]; ok(was + f'Befehl {erst} meldet ihn, danach nur noch lesbar', fehl == list(range(erst, 5)) and 'nur noch lesbar' in s)
+    ok(was + 'nicht als sauber vermerkt, ausser nichts wurde geaendert', not pe.sauber() or ort == 'vermerk' and not pe.unstimmig); erst = {'eintrag': 1, 'fat': 2, 'leeren': 1, 'vermerk': 1}[ort]; ok(was + f'Befehl {erst} meldet ihn, danach nur noch lesbar', fehl == list(range(erst, 5)) and 'nur noch lesbar' in s)
     if ort != 'leeren': ok(was + 'Verschieben ganz oder gar nicht', (dat.get('EINS\\A.DAT') is None) == (erst > 1) and (dat.get('ZWEI\\A.DAT') is None) == (erst == 1))
+
+
+def pruef(ft):                                    # echter Zwischenstand: zwei Eintraege auf derselben Kette
+    sys.path.insert(0, 'test'); import dpruef as dp
+    v = f'{B}/doppelt_{ft}_ata.img'; f = f'{B}/pruef_{ft}.img'; was = f'DPRUEF nach Stromausfall beim Verschieben, FAT{ft}: '
+    if not os.path.exists(v): ok(was + 'Stand aus strom:' + str(ft) + ':ata da', False); return
+    d = open(v, 'rb').read(); open(f, 'wb').write(d); z = plan(ft); namen = {p for s in staende(z) for p in s}; paare = {frozenset(c[1:3]) for c in z if c[0] == 'M'}; a = Platte(bytearray(d), ft); vor, _ = a.lies(namen, paare); print(f'info   {was}{a.unstimmig}')
+    t = dp.lauf(f'strom{ft}', f, 1); n = Platte(bytearray(open(f, 'rb').read()), ft); da, fe = n.lies(namen); fehlt = sorted(set(vor) - set(da)); zwei = [set(p) for p in paare if p <= set(vor)]
+    ok(was + 'alles stimmt, sauber vermerkt', not fe and not n.unstimmig and n.sauber() and not a.sauber(), '; '.join(fe[:3] + n.unstimmig[:2])); ok(was + 'nur der doppelte Name ist weg, alle Inhalte da', len(zwei) == 1 and len(fehlt) == 1 and fehlt[0] in zwei[0] and all(da[p] == vor[p] for p in da), str(fehlt))
+    if os.environ.get('KERN32'): ok(was + 'Kern meldet beim Start das unsaubere Ende', 'K32: C: nicht sauber beendet' in t)
+    os.unlink(f)
 
 
 def ordnersektor(s, name):
@@ -479,6 +512,7 @@ Platte.ordnersektor = ordnersektor
 for a in sys.argv[2:]:
     a = a.split(':')
     if a[0] in ('strom', 'sammel'): globals()[a[0]](int(a[1]), a[2])
+    elif a[0] == 'pruef': pruef(int(a[1])); os.unlink(f'{B}/doppelt_{a[1]}_ata.img')
     elif a[0] in ('hoechst', 'ende'): globals()[a[0]](*a[1:])
     elif a[0] == 'cd': cd_dpmi() if a[1:] else cd()
     elif a[0] == 'spaet' and a[1] in ('einmal', 'leser'): spaet_mehr(a[1])

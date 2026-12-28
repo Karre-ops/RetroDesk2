@@ -118,6 +118,14 @@ static BYTE vb[256];                              /* VBE-Infoblock */
 #endif
 #if !defined(SVGA16)
 static void vrinit(void);
+#else
+static BYTE taub(void)                            /* Modus gesetzt, aber der Bildspeicher nimmt nichts an (QEMU, Modus 102h). Zeichnen liest dieselben Adressen: was hier faellt, zeigte nur Schwarz */
+{
+    volatile BYTE __far *p = (volatile BYTE __far *)MK_FP(0xA000, 0); BYTE i, n = 0;
+    m0(); GC(4, 0);
+    for (i = 0; i < 4; i++) { BYTE v = (BYTE)(i & 1 ? 0xA5 : 0x5A); p[0] = v; p[1] = (BYTE)~v; if (p[0] == v && p[1] == (BYTE)~v) n++; }
+    p[0] = p[1] = 0; return (BYTE)!n;             /* nur ablehnen, wenn es nie klappt */
+}
 #endif
 static WORD RDEXPORT d_init(WORD param)
 {
@@ -158,7 +166,7 @@ static WORD RDEXPORT d_setmode(WORD nr)
 #endif
     (void)nr;
 #if defined(SVGA16)
-    if (vmode(MODUS) != 0x004F) return RD_ERR_NOTSUP;
+    if (vmode(MODUS) != 0x004F || taub()) return RD_ERR_NOTSUP;   /* RDGDI nimmt dann die naechste Art */
 #else
     int10(MODUS);
 #endif

@@ -6,8 +6,9 @@
 # Lauf 3 (grafik): Treiberzeiger in DOS-Programmen (ZTEST.COM aus test/dos, Modus 3, 6, 4, 13h, 12h, dann Funktion 10h).
 # Lauf 4 (bios): waehrend der Zeiger im Modus 12h ueber das BIOS gezeichnet wird, ist der Interrupt quittiert und IF an (ZMESS.COM).
 # Lauf 5 (umstecken): PS/2-Radmaus zurueckgesetzt wie beim Umstecken: Bewegung und Rad gehen weiter.
+# Lauf 5b (ohnerad): dasselbe mit einer Maus ohne Rad.
 # Lauf 6 (suche): Suche an COM ohne Maus: Einstellungen von COM2 danach wie vorher, benutzte COM3 unberuehrt.
-# Aufruf: test/rdmaus.sh [ps2|seriell|grafik|bios|umstecken|suche]   (ohne Angabe alle, je ca. 20-60 s)
+# Aufruf: test/rdmaus.sh [ps2|seriell|grafik|bios|umstecken|ohnerad|suche]   (ohne Angabe alle, je ca. 20-60 s)
 cd "$(dirname "$0")/.."
 F=0
 diffpx() { python3 -c "
@@ -78,7 +79,7 @@ mess() {   # $1 Lauf, $2 Befehle, $3 Meldung vor den Bewegungen (leer: keine), d
   nasm -f bin -o obj/ZMESS.COM test/dos/ZMESS.ASM || exit 1
   printf "@echo off\r\n$b\r\nA:\\\\FDAPM.COM POWEROFF\r\n" > obj/ae_rdmm.txt
   NUR="RD2.EXE" bash tools/mkdisk.sh $IMG obj/ae_rdmm.txt >/dev/null 2>&1 || { echo "FEHLER: mkdisk.sh"; exit 1; }
-  mcopy -o -i $IMG out/RDMAUS.COM obj/ZMESS.COM ::/; rm -f $SER $SOCK; touch $SER
+  mcopy -o -i $IMG ${RDM:-out/RDMAUS.COM} ::/RDMAUS.COM; mcopy -o -i $IMG obj/ZMESS.COM ::/; rm -f $SER $SOCK; touch $SER
   timeout 60 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,format=raw,if=floppy,index=0 -boot a -serial file:$SER "$@" \
     -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 & QP=$!
   if [ -n "$m" ]; then
@@ -100,12 +101,18 @@ umstecken() {
   pr "umstecken: Rad wieder erkannt" "grep -q '^UM bereit rad=1' $A" $A
   pr "umstecken: Bewegung (80) und 3 Raststufen kommen an" "grep -q '^UM x=80 rad=3' $A" $A
 }
+ohnerad() {   # dieselbe Maus, aber der Treiber fragt so, dass sie sich ohne Rad meldet (Kennung 0): 3 Bytes je Paket
+  local w=${WATCOM:-/opt/ow}/binl64; (cd obj && $w/wasm -q -0 -dOHNERAD=1 -fo=rdmaus0.obj ../src/drv/RDMAUS.ASM && PATH=$w:$PATH WATCOM=${WATCOM:-/opt/ow} wlink option quiet format dos com name RDMAUS0.COM file rdmaus0.obj) || { F=1; return; }
+  RDM=obj/RDMAUS0.COM mess ohne 'A:\\RDMAUS.COM\r\nA:\\ZMESS.COM U' "UM bereit"; local A=obj/rdm_ohne_aus.txt
+  pr "ohnerad: kein Rad gemeldet" "grep -q '^UM bereit rad=0' $A" $A
+  pr "ohnerad: nach dem Umstecken kommt die Bewegung (80) an" "grep -q '^UM x=80 rad=0' $A" $A
+}
 suche() {
   mess suche 'A:\\ZMESS.COM T1\r\nA:\\ZMESS.COM S\r\nA:\\ZMESS.COM R\r\nA:\\RDMAUS.COM\r\nA:\\ZMESS.COM R' "" -serial null -chardev null,id=s3 -device isa-serial,index=2,chardev=s3
   local A=obj/rdm_suche_aus.txt
   pr "suche: COM2 wie vorher eingestellt" "grep '^COM2 0 27 [0-9]* 12' $A | uniq -c | grep -q ' 2 COM2'" $A
   pr "suche: benutzte COM3 unberuehrt" "[ \$(grep -c '^COM3 1 3 11 12' $A) = 2 ]" $A
 }
-case "$1" in bios|umstecken|suche) $1;; ps2) lauf ps2 "" "";; seriell) lauf seriell "/S2" "-serial msmouse";; grafik) grafik;;
-  *) lauf ps2 "" ""; lauf seriell "/S2" "-serial msmouse"; grafik; bios; umstecken; suche;; esac
+case "$1" in bios|umstecken|ohnerad|suche) $1;; ps2) lauf ps2 "" "";; seriell) lauf seriell "/S2" "-serial msmouse";; grafik) grafik;;
+  *) lauf ps2 "" ""; lauf seriell "/S2" "-serial msmouse"; grafik; bios; umstecken; ohnerad; suche;; esac
 [ $F = 0 ] && echo "RDMAUS: alles ok"; exit $F

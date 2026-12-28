@@ -11,6 +11,8 @@
    Speicher (Bild, Stapel, rd32_alloc, im LFB-Modus bis zum Bildspeicher). Zugriff auf DOS, BIOS, A0000h, Taskblock
    oder 16-Bit-Programme ergibt eine Ausnahme, die nur dieses Programm beendet. Speicher unter 1 MB gibt es nur ueber
    __far-Zeiger: BiosPtr, LowPtr, MemLock/MemFixed (LPLOW). Vollzugriff wie frueher (4 GB): RD32C0V.OBJ statt RD32C0.OBJ.
+   Eigener Assembler: Zeitscheiben erhalten alle Register, auch DS, ES, FS, GS. Ein API-Aufruf erhaelt nur GS; danach
+   ist ES = DS, FS unbestimmt. Beim Aufruf muss DS der eigene Datenselektor sein, SS immer.
    13h und Textmodus: ScreenPtr ist ein Schattenpuffer, ScreenUpdate bringt ihn auf den Schirm. */
 void *rd32_lin(DWORD lin);                        /* lineare Adresse als naher Zeiger: nur eigener Speicher (Vollzugriff: alles) */
 BYTE __far *BiosPtr(void);                        /* BIOS-Datenbereich: BiosPtr()[0x46C] usw. (Linear 0, bis 10FFFFh) */

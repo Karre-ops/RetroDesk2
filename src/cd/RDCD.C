@@ -159,10 +159,11 @@ static BYTE *sektor(DWORD lba)                     /* 0 = Lesefehler */
     if (lesen(lba, 1, puf[k])) return 0;
     pl[k] = lba; alter[k] = ++uhr; return puf[k];
 }
+static BYTE toc(BYTE t); static BYTE tb[12];
 static DWORD summe(const BYTE *p, DWORD k) { WORD i; for (i = 0; i < 2048; i++) k = (k << 5 | k >> 27) ^ p[i]; return k; }
 static BYTE pvd(void)                              /* Beschreibung der CD lesen; 0 = ok, sonst DOS-Fehler */
 {
-    BYTE *p, i; DWORD k;
+    BYTE *p, i; DWORD k, pt;
     for (i = 0; i < NP; i++) pl[i] = 0xFFFFFFFFUL;
     for (i = 16; i < 32; i++) {
         if (!(p = sektor(i))) return 30;
@@ -170,9 +171,11 @@ static BYTE pvd(void)                              /* Beschreibung der CD lesen;
         if (p[0] == 1) break;
     }
     if (i == 32) return 13;
-    vol = *(DWORD *)(p + 80); wlba = *(DWORD *)(p + 158); wgr = *(DWORD *)(p + 166); memcpy(label_, p + 40, 11);
+    vol = *(DWORD *)(p + 80); wlba = *(DWORD *)(p + 158); wgr = *(DWORD *)(p + 166); pt = *(DWORD *)(p + 140); memcpy(label_, p + 40, 11);
     for (i = 0; i < 11; i++) if (label_[i] < ' ') label_[i] = ' ';
-    k = summe(p, 0); if ((p = sektor(wlba)) != 0) k = summe(p, k);   /* mit Datum und Hauptverzeichnis: dieselbe CD wieder eingelegt? */
+    /* dieselbe CD wieder eingelegt? Verglichen werden Beschreibung (Name, Zeiten, Groesse), Hauptverzeichnis, Liste aller Ordner, Titelzahl und Ende der CD */
+    k = summe(p, 0); if ((p = sektor(wlba)) != 0) k = summe(p, k); if ((p = sektor(pt)) != 0) k = summe(p, k);
+    if (!toc(0xAA)) k = (k << 5 | k >> 27) + *(DWORD *)(tb + 8) + *(WORD *)(tb + 2);
     cdnr = (WORD)(k >> 16) ^ (WORD)k;
     return 0;
 }
@@ -326,7 +329,7 @@ static BYTE meins(REGS_ FAR *r, BYTE f)            /* betrifft der Aufruf unser 
 }
 /* ---- MSCDEX 1510h: Auftraege an den Geraetetreiber, Musik ------------------------------------------------------------- */
 extern BYTE kopf[];                                /* Geraetekopf in CDHDR.ASM */
-static BYTE sq[16], tb[12], kan[8] = { 0, 255, 1, 255, 2, 0, 3, 0 };   /* Q-Kanal, Titelangabe, Kanaele und Lautstaerke */
+static BYTE sq[16], kan[8] = { 0, 255, 1, 255, 2, 0, 3, 0 };   /* Q-Kanal, Titelangabe, Kanaele und Lautstaerke */
 static BYTE spielt, halt; static DWORD von, bis;   /* laufende Musik in 1/75 s ab CD-Anfang (LBA + 150) */
 static BYTE mach(void FAR *z, WORD n, WORD takte)  /* cb schicken; "CD gewechselt" zur Kenntnis nehmen und wiederholen */
 {

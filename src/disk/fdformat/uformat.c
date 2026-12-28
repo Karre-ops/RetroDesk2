@@ -206,8 +206,14 @@ void Unconditional_Hard_Disk_Format()
         } else {
           cmpresult = memcmp((void *)&huge_sector_buffer[index<<9], &correct_sector[0], 512);
         }
-      } /* else: I/O error reported, assume ALL sectors were wrong. */
-      if ( cmpresult || surface_error )
+      } else { /* RD2: I/O error somewhere in the block: try each sector alone */
+        if (sector_number + index >= max_logical_sector) break;
+        memcpy((void *)&sector_buffer[0], &correct_sector[0], 512);
+        cmpresult = Drive_IO(WRITE, sector_number + index, -1);
+        if (!cmpresult) cmpresult = Drive_IO(READ, sector_number + index, -1);
+        if (!cmpresult) cmpresult = memcmp((void *)&sector_buffer[0], &correct_sector[0], 512);
+      }
+      if ( cmpresult )
 	{
 
         if ( ( sector_number + index ) < 5 ) /* new 0.91d */

@@ -32,6 +32,7 @@ dpmi)
   printf '@echo off\nA:\\RD2\\RD2.EXE /VGA A:\\RD2\\TAKT32.EXE\nA:\\FDAPM.COM POWEROFF\n' > $AE
   FMT=1440 NUR="$SYS TAKT32.EXE RD32.MOD" bash tools/mkdisk.sh $IMG $AE >/dev/null || exit 1; starte
   ok "32-Bit-Programm ohne DPMI-Host von aussen" 'grep -q "TAKT32: Schleife ok" <<< "$S" && grep -q "TAKT32: Ende" <<< "$S"'
+  ok "GS, ES, FS und DS bleiben ueber die Zeitscheiben erhalten" '[ $(grep -c "TAKT32: [GEFD]S falsch.*0x00000000" <<< "$S") = 4 ]'
   ok "Speicher vollstaendig zurueck" 'grep -q "RD2: Speicher vollstaendig zurueck" <<< "$S"'; heil;;
 *)
   MBYTE=64; TYP=06; M=; [ $K = ata32 ] && { MBYTE=600; TYP=0C; M=-F; }

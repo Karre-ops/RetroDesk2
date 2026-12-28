@@ -128,7 +128,7 @@ void k_int13(FRAME *r); int d_erwartet(FRAME *f); /* INT 13h des Kerns; ist der 
 #define MAXDRV 26
 typedef struct {
     u8 da, bios, ft, wechsel; u32 lba0, nsec, spt, heads, spc, fat0, fatsz, nfat, root0, rootn, rootcl, data0, ncl, frei, such, infos;
-    u32 ab, nass, nassd, seit, letzt; u8 befreit, nurles, alt, lfehl, sfehl; /* Schreibabschnitte, siehe FAT.C; seit, letzt: Takt der aeltesten und der juengsten Aenderung; nurles: nach einem endgueltigen Schreibfehler; alt: fremdes Schreiben, vor dem naechsten Aufruf neu einlesen; lfehl: Leeren gescheitert, noch zu melden; sfehl: Schreibfehler, den noch kein Programm erfahren hat */
+    u32 ab, nass, nassd, seit, letzt; u8 befreit, nurles, alt, lfehl, sfehl, verm, vneu, still; /* verm, vneu: Vermerk "sauber beendet", siehe FAT.C; still: alles ist dauerhaft, nur der Vermerk fehlt noch; Schreibabschnitte, siehe FAT.C; seit, letzt: Takt der aeltesten und der juengsten Aenderung; nurles: nach einem endgueltigen Schreibfehler; alt: fremdes Schreiben, vor dem naechsten Aufruf neu einlesen; lfehl: Leeren gescheitert, noch zu melden; sfehl: Schreibfehler, den noch kein Programm erfahren hat */
     u32 serial, zeit, offen; char label[12]; u8 media; char cwd[68]; u32 pn; u8 pt, prf, ordw; u32 gen, summe, msek;   /* prf: Datentraeger vor dem naechsten Zugriff vergleichen; ordw: danach den aktuellen Ordner pruefen; gen: zaehlt Wechsel; summe: Bootsektor; pn, pt: Partition (Sektoren, Typ); Diskette: pt = BIOS-Laufwerksart; msek: Sektoren des Wechseldatentraegers */
 } DRV;
 extern DRV drv[MAXDRV]; extern int ndrv, bootdrv;
@@ -147,8 +147,8 @@ int fat_next(int d, u32 cl, u32 *pos, const u8 *muster, u8 attr, DENT *e);   /* 
 int fat_open(const char *voll, SFT *s); int fat_neu(const char *voll, u8 attr, SFT *s, int nurneu);
 int fat_read(SFT *s, u8 *b, u32 n, u32 *got); int fat_write(SFT *s, const u8 *b, u32 n, u32 *got); int fat_close(SFT *s);
 int fat_del(const char *voll); int fat_ren(const char *a, const char *b); int fat_mk(const char *voll); int fat_rm(const char *voll);
-int fat_attr(const char *voll, int neu); void fat_sah(int d, const DENT *t, int such); u32 fat_frei(int d); int fat_hat(int d); /* offene Dateien? */ int fat_flush(int d); /* alle Aenderungen dauerhaft auf die Platte */ void fat_weg(int d); void fat_fcb(const char *n, u8 *fcb);
-void fat_bios13(int bios, int art);               /* fremder INT-13h-Zugriff: 1 schreibt (Zwischenspeicher verwerfen), 2 liest (koennte einen Wechsel verbraucht haben) */
+int fat_attr(const char *voll, int neu); void fat_sah(int d, const DENT *t, int such); u32 fat_frei(int d); int fat_hat(int d); /* offene Dateien? */ int fat_flush(int d); /* alle Aenderungen dauerhaft auf die Platte */ int fat_ruhe(int d); /* dazu das Laufwerk als sauber vermerken */ int fat_unsauber(int d); void fat_weg(int d); void fat_fcb(const char *n, u8 *fcb);
+void fat_bios13(int bios, int art);               /* fremder INT-13h-Zugriff: 1 schreibt (Zwischenspeicher verwerfen), 3 schreibt gleich ueber einen Treiber, 2 liest (koennte einen Wechsel verbraucht haben) */
 int fat_wechsel(int bios);                        /* andere Diskette? 0 dieselbe, 1 andere (alles verworfen), 2 die des anderen Buchstabens, < 0 BIOS-Fehler */
 extern u8 phantom, falschd; int fat_einlw(void); void fat_phantom(int d); void fat_stumm(u16 psp); int fat_waehl(int d);   /* ein Diskettenlaufwerk: Buchstabe, dessen Diskette gilt; 440Fh; Programmende; vor rohen Zugriffen fragen */
 extern int fat_strich, fat_halb; u8 fat_gross(u8 c); int fat_name(int d, const u8 *n, int art);   /* siehe FAT.C */

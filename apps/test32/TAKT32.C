@@ -4,6 +4,19 @@
 #include "RD2_32.H"
 
 static volatile WORD n1, n8;
+/* 1 s ohne API rechnen, waehrend ein Segmentregister auf sel (LOW) steht: wie oft steht ploetzlich etwas anderes darin? Zeit: BIOS-Uhr ueber GS */
+unsigned probe_es(unsigned sel);
+#pragma aux probe_es = "push gs" "push es" "mov gs,ax" "mov es,ax" "mov esi,gs:[46Ch]" "xor edi,edi" \
+    "l1: mov bx,es" "cmp bx,ax" "je l2" "inc edi" "mov es,ax" "l2: mov ebx,gs:[46Ch]" "sub ebx,esi" "cmp ebx,19" "jb l1" "pop es" "pop gs" parm [eax] value [edi] modify [ebx esi];
+unsigned probe_fs(unsigned sel);
+#pragma aux probe_fs = "push gs" "push fs" "mov gs,ax" "mov fs,ax" "mov esi,gs:[46Ch]" "xor edi,edi" \
+    "l1: mov bx,fs" "cmp bx,ax" "je l2" "inc edi" "mov fs,ax" "l2: mov ebx,gs:[46Ch]" "sub ebx,esi" "cmp ebx,19" "jb l1" "pop fs" "pop gs" parm [eax] value [edi] modify [ebx esi];
+unsigned probe_gs(unsigned sel);
+#pragma aux probe_gs = "push gs" "mov gs,ax" "mov esi,gs:[46Ch]" "xor edi,edi" \
+    "l1: mov bx,gs" "cmp bx,ax" "je l2" "inc edi" "mov gs,ax" "l2: mov ebx,gs:[46Ch]" "sub ebx,esi" "cmp ebx,19" "jb l1" "pop gs" parm [eax] value [edi] modify [ebx esi];
+unsigned probe_ds(unsigned sel);
+#pragma aux probe_ds = "push gs" "push ds" "mov gs,ax" "mov ds,ax" "mov esi,gs:[46Ch]" "xor edi,edi" \
+    "l1: mov bx,ds" "cmp bx,ax" "je l2" "inc edi" "mov ds,ax" "l2: mov ebx,gs:[46Ch]" "sub ebx,esi" "cmp ebx,19" "jb l1" "pop ds" "pop gs" parm [eax] value [edi] modify [ebx esi];
 static void RDAPI t1(void) { n1++; }
 static void RDAPI t8(void) { n8++; }
 short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
@@ -20,6 +33,8 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     DbgHex("TAKT32: Teiler1", n1); DbgHex("TAKT32: Teiler8", n8);
     i = n1; while ((WORD)(n1 - i) < 145) ;       /* ohne API: Rueckrufe im eigenen Code (1 s) */
     DbgPrint("TAKT32: Schleife ok");
+    { unsigned sel = (unsigned)(__segment)BiosPtr();
+      DbgHex("TAKT32: GS falsch", probe_gs(sel)); DbgHex("TAKT32: ES falsch", probe_es(sel)); DbgHex("TAKT32: FS falsch", probe_fs(sel)); DbgHex("TAKT32: DS falsch", probe_ds(sel)); }   /* DS zuletzt: ging das schief, stuerzte das Programm hier ab */
     TaktKill(a); i = n1; t0 = TickCount(); while (TickCount() - t0 < 300) TaskYield();
     DbgHex("TAKT32: nach Kill", n1 - i);
     TaktKill(b);
