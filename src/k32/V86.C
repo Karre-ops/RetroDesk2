@@ -68,15 +68,17 @@ static void eoi(int i)                            /* nur, wenn der PIC noch dara
     u16 p = (u16)(i < 8 ? 0x20 : 0xA0); u8 r; k_outb(p, 0x0B); r = k_inb(p); k_outb(p, 0x0A);
     if (r >> (i & 7) & 1) k_outb(p, (u8)(0x60 | i & 7)); if (i > 7) eoi(2);
 }
+int v86_irq = -1;                                 /* dessen Behandler ruft der Kern gerade; -1 keiner. Fuer die Meldung nach einem Absturz */
 static void liefern(void)                         /* aufgelaufene IRQs jetzt abarbeiten */
 {
-    int i; FRAME r;
+    int i, vor = v86_irq; FRAME r;
     while (offen) {
         for (i = 0; !(offen >> i & 1); i++) ;
-        offen &= ~(1UL << i); fclr(&r);
+        offen &= ~(1UL << i); fclr(&r); v86_irq = i;
         r.fl = F_VM; if (!dpmi_irq(&r, irqvek(i))) { fclr(&r); ruf(W(irqvek(i) * 4UL + 2), W(irqvek(i) * 4UL), &r); }
         if (abgebr) { abgebr = 0; eoi(i); }
     }
+    v86_irq = vor;
 }
 void v86_int(u8 nr, FRAME *r)
 {
@@ -165,14 +167,14 @@ static void dienst(FRAME *f, u32 n)
     dos_sturz(f, "Sprung in den Kern", 0);
 }
 
-/* A20 bleibt fuer den Kern an. Gesperrt sind in der Port-Tabelle nur 92h (das Programm sieht seinen eigenen Wert) und 64h, der Rest geht
+/* A20 bleibt in Wirklichkeit an, das Programm bekommt es vorgespielt (k_a20). Gesperrt sind in der Port-Tabelle nur 92h und 64h, der Rest geht
  * direkt. Am Tastaturcontroller schalten A20: D1h mit dem naechsten Byte an 60h (nur so lange ist auch 60h gesperrt), DDh und DFh sowie
  * F0h bis FFh als Impuls auf Bit 1. FEh (Neustart) bleibt, wie es ist */
-static u8 p92 = 2, k60;
+static u8 k60;
 static void sperre60(int an) { u8 *t = (u8 *)tss + 104 + 0x60 / 8; k60 = (u8)an; *t = (u8)(an ? *t | 1 : *t & ~1); }
 static void aus64(u8 v)
 {
-    if (k60) sperre60(0); if ((v & 0xFD) == 0xDD) { p92 = (u8)(v & 2); return; }
+    if (k60) sperre60(0); if ((v & 0xFD) == 0xDD) { k_a20(v & 2); return; }
     if (v == 0xFE) { v86_sichern(); kdrv_ende(1); } if (v >= 0xF0) v |= 2; if (v == 0xD1) sperre60(1); k_outb(0x64, v);
 }
 static void port(u32 p, int n, int aus, u8 *a)
@@ -180,10 +182,11 @@ static void port(u32 p, int n, int aus, u8 *a)
     int i;
     for (i = 0; i < n; i++, p++) {
         if (aus && p == 0x64) aus64(a[i]);
-        else if (aus && p == 0x60 && k60) { sperre60(0); p92 = (u8)(a[i] & 2); k_outb(0x60, (u8)(a[i] | 2)); }
+        else if (aus && p == 0x60 && k60) { sperre60(0); k_a20(a[i] & 2); k_outb(0x60, (u8)(a[i] | 2)); }
+        else if (p == 0x40 || p == 0x43) { u8 b = zeit_port(p, aus, a[i]); if (!aus) a[i] = b; }   /* nur ohne TSC gesperrt */
         else if (p != 0x92) { if (aus) k_outb((u16)p, a[i]); else a[i] = k_inb((u16)p); }
-        else if (aus) { if (a[i] & 1) { v86_sichern(); kdrv_ende(1); } p92 = (u8)(a[i] & 2); k_outb(0x92, (u8)(a[i] | 2)); }
-        else a[i] = (u8)(k_inb(0x92) & ~2 | p92);
+        else if (aus) { if (a[i] & 1) { v86_sichern(); kdrv_ende(1); } k_a20(a[i] & 2); k_outb(0x92, (u8)(a[i] | 2)); }
+        else a[i] = (u8)(k_inb(0x92) & ~2 | k_a20da << 1);
     }
 }
 /* Befehle hinter 0F, die nur der Kern darf (p zeigt auf 0F). Schreiben auf CRn wirkt nicht; DRn behaelt den Wert, haelt aber nichts an; MSR nur lesen */
@@ -193,8 +196,6 @@ static u32 mlen(const u8 *p, int a32)             /* Laenge von ModRM, SIB und V
     if (r == 4) { n = 2; if (!m && (p[1] & 7) == 5) n = 6; } else if (!m && r == 5) n = 5; return n + (m == 1 ? 1 : m == 2 ? 4 : 0);
 }
 extern int k_msr(u32 nr, u32 *wert); extern u8 msr_f, msr_e;
-void k_tsc(u32 *w);
-#pragma aux k_tsc = "db 0fh,31h" "mov [ebx],eax" "mov [ebx+4],edx" parm [ebx] modify [eax edx];
 int v86_0f(FRAME *f, u8 *p, int a32)
 {
     static const u8 lage[8] = { 11, 10, 9, 8, 7, 6, 5, 4 }; static u32 dr_[8] = { 0, 0, 0, 0, 0, 0, 0xFFFF0FF0UL, 0x400 }; u32 *r = (u32 *)f + lage[p[2] & 7], n = p[2] >> 3 & 7, w[2];   /* eax ecx edx ebx esp ebp esi edi im FRAME */
@@ -290,11 +291,14 @@ void trap(FRAME *f)
     if (!basesp0) { basesp0 = tss[1]; basgo = go_esp; } if (f->cs & 3 && !(f->fl & F_VM)) dpmi_stand(f);
     if (v >= 0x50) {
         i = v < 0x58 ? (int)v - 0x50 : (int)v - 0x68;
-        if (!i) irq0++; if (!kdrv_irq(i)) offen |= 1UL << i;
+        if (!i) { irq0++; zeit_irq0(f->cs & 3 && !(f->fl & F_VM)); } if (!kdrv_irq(i)) offen |= 1UL << i;
+        if (offen == 1 && !i && zeit_will()) eoi(0);   /* der Takt steht noch in Arbeit und hielte waehrend der Nacharbeit alle anderen IRQs auf; das EOI des BIOS trifft dann ins Leere, wie in takt() */
+        zeit_nach();
     } else if (v == 7 && (k_cr0() & 12) == 8) k_clts();   /* der Wechsel ueber das Task-Gate setzt TS */
     else if (v == 1 && dpmi_wacht(f)) ;
     else if (f->fl & F_VM) {                      /* Fehler, fuer die niemand einen Behandler hat, beenden das Programm */
         if (v == 13 ? !(i = befehl(f)) : v >= 8 && v != 16 || (!v || v == 6 || v == 7) && W(v * 4) == biosip[v] && W(v * 4 + 2) == bioscs[v]) {
+            if (v == 6 && *LIN(f->cs, f->eip) == 0xF0) { *(u16 *)&f->eip += 1; return; }   /* LOCK vor einem Befehl, zu dem es nicht passt: der 8088 kennt da keinen Fehler (Moonwalker: LOCK MOVSB) */
             if ((u16)f->cs == 0xF000 && W(0x472) == 0x1234 && !k_halt) neustart();   /* Strg+Alt+Entf: das BIOS faengt von vorn an, im V86-Modus kommt es nicht weit */
             dos_sturz(f, v == 13 ? "verbotener Befehl oder Zugriff" : !v ? "Division durch 0" : v == 6 ? "unbekannter Befehl" : v == 7 ? "kein Koprozessor" : v == 12 ? "Stapelfehler" : "Ausnahme", 0);
         } else if (v != 13) springe(f, (u8)v);
@@ -333,8 +337,8 @@ static int kbd(void) { u32 i; for (i = 0; i < 50000 && k_inb(0x64) & 2; i++) k_i
 void v86_stand(u8 m1, u8 m2)
 {
     u32 i, d = kdrv_stand(); int c = -1; u8 s;
-    pic((u8)(m1 & ~d & (d >> 8 ? 0xFB : 0xFF)), (u8)(m2 & ~(d >> 8))); k_outb(0x43, 0x36); k_outb(0x40, 0); k_outb(0x40, 0); k_outb(0x61, (u8)(k_inb(0x61) & ~3));
-    if (k60) sperre60(0); p92 = 2; if (!kbd()) return;
+    pic((u8)(m1 & ~d & (d >> 8 ? 0xFB : 0xFF)), (u8)(m2 & ~(d >> 8))); k_outb(0x43, 0x36); k_outb(0x40, 0); k_outb(0x40, 0); zeit_stand(); k_outb(0x61, (u8)(k_inb(0x61) & ~3));
+    if (k60) sperre60(0); if (!kbd()) return;
     for (i = 0; i < 64 && k_inb(0x64) & 1; i++) k_inb(0x60);
     k_outb(0x64, 0x20); for (i = 0; i < 50000 && c < 0; i++) { s = k_inb(0x64); if (s & 1) { u8 b = k_inb(0x60); if (!(s & 0x20)) c = b; } else k_inb(0x61); }
     if (c >= 0 && kbd()) { k_outb(0x64, 0x60); if (kbd()) k_outb(0x60, (u8)(c & ~0x10 | 0x41)); kbd(); }   /* Tastatur an, IRQ 1 und Umsetzung an, Maus wie sie war */

@@ -1,6 +1,7 @@
 /* GERPAR.C - Blockgeraete fuer FORMAT und SYS: INT 21h 440Dh/4411h, DPB (1Fh, 32h, 7302h), Datentraegerkennung (docs/KERN32.md). GPL v2 oder spaeter. */
 #include "K.H"
-static u8 sek[512];
+u8 *ger_sek;                                      /* ein Sektor, dos_vor() */
+#define sek ger_sek
 
 static void bpb_standard(int d, u8 *q)            /* q: BPB ab Bootsektor+11, 53 Bytes: so wird ein leerer Datentraeger eingeteilt */
 {

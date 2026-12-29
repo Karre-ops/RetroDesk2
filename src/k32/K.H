@@ -89,7 +89,11 @@ u32 k_inl(u16 p); void k_outl(u16 p, u32 v);
 u32 k_cr0(void); void k_clts(void);
 #pragma aux k_cr0 = "mov eax,cr0" value [eax];
 #pragma aux k_clts = "clts";
-u32 k_cr2(void); void k_flush(void);
+u32 k_merkm(void);
+#pragma aux k_merkm = "mov eax,1" "db 0fh,0a2h" value [edx] modify [eax ebx ecx];
+void k_tsc(u32 *w);
+#pragma aux k_tsc = "db 0fh,31h" "mov [ebx],eax" "mov [ebx+4],edx" parm [ebx] modify [eax edx];
+u32 k_cr2(void); void k_flush(void); extern u8 k_a20da; int k_a20(int an);
 #pragma aux k_cr2 = "mov eax,cr2" value [eax];
 #pragma aux k_flush = "mov eax,cr3" "mov cr3,eax" modify [eax];
 void k_fenster(void);                             /* wartende IRQs annehmen */
@@ -99,15 +103,15 @@ void k_fenster(void);                             /* wartende IRQs annehmen */
 void kcpy(void *d, const void *s, u32 n); void kset(void *d, u8 v, u32 n); int kcmp(const void *a, const void *b, u32 n);
 u32 kslen(const char *s);
 void kputs(const char *s); void __cdecl kprintf(const char *fmt, ...); void panik(const char *grund, FRAME *f);
-void k_register(FRAME *f); void k_com1(void);     /* Register ins Protokoll; Protokoll auch auf COM1 (CONFIG.SYS: RDKERN=COM1) */
+void k_register(FRAME *f); void k_com1(void); void kdrv_stumm(void);     /* Register ins Protokoll; Protokoll auch auf COM1 (CONFIG.SYS: RDKERN=COM1) */
 extern KINFO ki; extern u8 *kheap_; u8 *kalloc(u32 n);   /* nur beim Start, wird nie frei */
 u32 pg_alloc(void); void pg_free(u32 p); extern u32 pg_frei;
 extern int ohnexms;                               /* CONFIG.SYS: RDKERN=NOXMS */
 extern u32 xms0, xmsn;                            /* physischer Bereich fuer XMS (Bytes) */
-extern u32 ramende; extern int k_fpu, k_halt; extern u8 k_zu;             /* Ende des Hauptspeichers, physisch; Koprozessor vorhanden; k_halt: panik() laeuft; k_zu: bios_rw() schreibt nicht mehr, 2: nur noch auf Platten mit Treiber */
+extern u32 ramende; extern int k_fpu, k_halt; extern u8 k_zu, k_auto; extern int v86_irq;             /* Ende des Hauptspeichers, physisch; Koprozessor vorhanden; k_halt: panik() laeuft; k_zu: bios_rw() schreibt nicht mehr, 2: nur noch auf Platten mit Treiber */
 /* V86.C */
 void v86_init(void); void v86_int(u8 nr, FRAME *r); void fclr(FRAME *r); void trap(FRAME *f); void v86_wait(void); void v86_luft(void); int v86_stufe(void); void v86_sammeln(int tief); int v86_frei(void); void dos_probe(void); int dos_bewaehrt(void); void v86_sichern(void);   /* faellige Schreibabschnitte, wenn es gerade geht; alles, bevor der Rechner steht */
-typedef struct { u16 psp; u8 stufe, tief, indos, krit, i13; int eigen, wechsel, ohnel, fest; u32 esp0, go, pmsp; } EBENE;   /* Kernebene, auf der ein Programm gestartet wurde oder ein Treiber wartet */
+typedef struct { u16 psp; u8 stufe, tief, indos, krit, i13, a20; int eigen, wechsel, ohnel, fest; u32 esp0, go, pmsp; } EBENE;   /* Kernebene, auf der ein Programm gestartet wurde oder ein Treiber wartet */
 void k_ebene(EBENE *e); int k_tiefer(const EBENE *e); void k_basis(FRAME *f, const EBENE *e);
 extern int v86_fest; extern const EBENE *fest_;   /* > 0: das Dateisystem braucht den Aufruf, ein Programmende darin wartet; Ebene des innersten solchen Aufrufs */
 void v86_unten(void); void v86_stand(u8 m1, u8 m2); void v86_text(void); void v86_not(void);   /* Einspruenge anlegen; PIC, Zeitgeber, Tastatur auf bekannten Stand; Textmodus ueber das BIOS, auch aus panik(); not: Vektoren und PIC fuer das letzte Speichern */
@@ -139,7 +143,7 @@ typedef struct { u8 ref, art, drv, attr, mode, neu, lose, wart, port, fcb, lang;
       /* art 0 Datei, 1 CON, 2 NUL, 3 AUX, 4 PRN, 5 Netzlaufwerk */
 #define MAXSFT 128
 extern SFT sft[MAXSFT];
-void fat_init(void); void lw_suchen(void); int drv_bereit(int d);       /* 0 oder DOS-Fehler */
+void fat_init(void); void fat_vor(void); void lw_suchen(void); int drv_bereit(int d);       /* 0 oder DOS-Fehler */
 int drv_gibt(int d);                              /* eigenes Laufwerk; zwischen den Buchstaben koennen Luecken sein */
 extern int ohneleeren; void fat_neuedisk(int bios); int fat_alles(int d);   /* Gepuffertes verwerfen; alles samt offener Dateien schreiben, ohne den Schreibcache des Geraets */
 int fat_pfad(const char *p, char *voll);          /* nach X:\A\B, gross; Fehler oder 0 */
@@ -157,7 +161,7 @@ extern int fat_strich, fat_halb; u8 fat_gross(u8 c); int fat_name(int d, const u
 extern u32 fat_wart; int fat_reif(void); void fat_faellig(int nurtreiber); void fat_ende(void); int fat_cache(int d); void fat_leerfehl(int bios, int e);   /* Festplatten sammeln: Bit je Laufwerk mit noch nicht Dauerhaftem; ist etwas faellig?; Faelliges schreiben; vor dem Ausschalten alles; nur den Schreibcache leeren */
 /* DOS.C */
 extern u8 aktlw; extern int letztlw; int lw_da(int d);   /* Laufwerk vorhanden, auch Netz und CD */ void lw_wurzel(int d); int dos_lwfrage(int d, const char *text, int nochmal);   /* Aufforderung zum Diskettenwechsel */ int lw_neu(int bios, int lw); void lw_weg(int d); int dos_next(FRAME *f); void landruf(FRAME *f);
-void dos_init(void); void dos_start(void); void int21(FRAME *f); void int2f(FRAME *f); void int20(FRAME *f); void int27(FRAME *f); void dos_23(FRAME *f); void dos_24(FRAME *f); void dos_c5(FRAME *f); u32 dos_par(u16 seg);   /* Absaetze eines Blocks */ extern u8 pause;   /* Strg+Pause gedrueckt */
+void dos_init(void); void dos_vor(void); extern u8 *ger_sek; void dos_start(void); void int21(FRAME *f); void int2f(FRAME *f); void int20(FRAME *f); void int27(FRAME *f); void dos_23(FRAME *f); void dos_24(FRAME *f); void dos_c5(FRAME *f); u32 dos_par(u16 seg);   /* Absaetze eines Blocks */ extern u8 pause;   /* Strg+Pause gedrueckt */
 void int2526(FRAME *f, int wr); u32 k_datum(void); u32 k_zeit(void);   /* DOS-Formate */
 int dos_hol(u16 par, u16 *seg, u16 *gr); int dos_frei(u16 seg); int dos_gr(u16 seg, u16 par, u16 *gr); u16 dos_psp(void); const EBENE *dos_ebene(u16 psp);
 extern u8 dos_raeumt;                             /* ein abgestuerztes Programm wird gerade beendet */
@@ -175,6 +179,9 @@ extern u8 pruefpuf[4096]; int kdrv_belegt(int bios);   /* ein Plattentreiber war
 int kdrv_lade(const char *zeile); int kdrv_api(FRAME *f, u8 *si, u8 *di); u32 k_cpu(void); u32 kprot(u32 ab, u8 *z, u32 n);
 int kdrv_wbereit(int bios, u32 *n); int kdrv_wrw(int bios, u32 lba, u32 n, void *b, int wr); int kdrv_wleeren(int bios); int kdrv_wmeld(int bios);   /* Wechsellaufwerke; BIOS-Fehlercodes */
 int kdrv_2f(FRAME *f, u8 *dx, u8 *si, u8 *di, int cf); int kdrv_2fda(int ah); const EBENE *kdrv_wartet(const EBENE *e); u32 kdrv_stand(void); int kdrv_geladen(const char *name);   /* api, 2f: neues CF; wartet: innerste Ebene oberhalb von e, auf der ein Treiber oder das Dateisystem wartet; stand: DMA fremder Kanaele aus, liefert die IRQs der Treiber */
+u32 kdrv_kennung(void); void *kdrv_hol(u32 n); void *k_huelle(void *f); extern int imirq;   /* > 0: ein Interrupt oder Nacharbeit eines Treibers laeuft */
+/* ZEIT.C */
+void zeit_eichen(u32 takte); void zeit_irq0(int pm); void zeit_nach(void); int zeit_will(void); u8 zeit_port(u32 p, int aus, u8 v); void zeit_stand(void); u32 zeit_grenze(void); int zeit_frei(void *v); u32 zeit_halt(void); void zeit_treiber(const u8 *weg, u32 n, u32 halt);
 #define KB_TREIBER 250                            /* darunter Treiber im Start, darueber DPMI-Bloecke */
 void kb_free1(u32 phys);
 /* XMS.C */

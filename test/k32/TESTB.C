@@ -5,6 +5,7 @@
 #define MMIO 0xFEC00000UL                         /* Geraetespeicher, den der Treiber besitzt */
 static const KDIENST *d; static u32 *stueck; static u8 *mm; static volatile u32 nichts, tiefe;
 static u32 tief(u32 n) { volatile u32 a[64]; u32 i; for (i = 0; i < 64; i++) a[i] = n; tiefe = n; return tief(n + 1) + a[n & 63]; }
+static KNACH na; static void __cdecl tiefn(void *g) { (void)g; tief(0); }
 static void __cdecl dienst(KREGS *r)
 {
     u32 i, a;
@@ -13,6 +14,8 @@ static void __cdecl dienst(KREGS *r)
     case 1: r->bx = (u16)tief(0); break;          /* Kernstapel ueberlaufen lassen */
     case 2: r->ax = (u16)d->warteauf(&nichts, r->bx); break;
     case 3: *(volatile u32 *)0xFFFFF000UL = 1; break;   /* Seitenfehler im Kern */
+    case 4: na.f = tiefn; d->einreihen(&na); break;   /* ebenso den Stapel der Nacharbeit */
+    case 5: a = d->ms(); r->bx = (u16)(a >> 16); r->cx = (u16)a; break;
     default: r->ax = 1; r->cf = 1; return;
     }
     r->cf = 0;

@@ -16,7 +16,8 @@ static u16 de(u8 al) { r.x.ax = 0xDE00 | al; int86(0x2F, &r, &r); return r.x.ax;
 static u16 d7(u8 al, const void *ds, void *es, u16 bx, u16 cx) { segread(&s); s.es = s.ds; r.x.ax = 0xD700 | al; r.x.bx = bx; r.x.cx = cx; r.x.si = FP_OFF(ds); r.x.di = FP_OFF(es); int86x(0x2F, &r, &r, &s); return r.x.ax; }
 static void pause(u16 t) { u32 a = TAKT; while (TAKT - a < t) ; }
 static u16 rtc(u8 x) { u8 v; do { outp(0x70, 10); } while (inp(0x71) & 0x80); outp(0x70, x); v = (u8)inp(0x71); return (u16)((v >> 4) * 10 + (v & 15)); }
-static u32 sek(void) { return rtc(4) * 3600UL + rtc(2) * 60 + rtc(0); }
+static u32 sek1(void) { return rtc(4) * 3600UL + rtc(2) * 60 + rtc(0); }
+static u32 sek(void) { u32 a, b = sek1(); do { a = b; b = sek1(); } while (a != b); return a; }   /* sonst verfaelscht ein Minutenwechsel mitten im Lesen */
 static void taste(void) { while (kbhit()) getch(); getch(); }
 
 /* ---- a: Vertrag ---- */
@@ -38,6 +39,36 @@ static void api(void)
     ++*indos; e = d7(3, "A:\\K0.K32", info, 0, 0); --*indos; okz("Laden, waehrend DOS beschaeftigt ist, abgelehnt", r.x.cflag && e == 21, e, 0);
     for (h = 1; h <= 6; h++) { sprintf(o, "A:\\K%d.K32", h); e = d7(3, o, info, 0, 0); sprintf(o, "beschaedigte Treiberdatei %d abgelehnt", h); { static char t[60]; strcpy(t, o); okz(t, r.x.cflag && e == 11, e, 0); } }
     e = d7(3, "A:\\K0.K32", info, 0, 0); okz("dieselbe Datei unbeschaedigt: gestartet, INT 2Fh belegt", r.x.cflag && e == 31, e, 0);
+}
+/* ---- z: Uhr, Nacharbeit, Zeitgeber, kleine Stuecke (Fassung 1.3) ---- */
+static u32 z[16]; static u16 neu(u8 al) { segread(&s); s.es = s.ds; r.x.ax = 0xDE00 | al; r.x.di = FP_OFF(z); int86x(0x2F, &r, &r, &s); return r.x.cflag; }
+static void pitw(u8 m, u16 t) { _disable(); outp(0x43, m); outp(0x40, t & 255); outp(0x40, t >> 8); _enable(); }
+static void (__interrupt __far *alt8)(void); static volatile u32 n8; static u16 je8, z8, stumm8;
+static void __interrupt __far neu8(void) { n8++; if (!stumm8 && ++z8 >= je8) { z8 = 0; _chain_intr(alt8); } outp(0x20, 0x20); }
+static void gegenrtc(const char *t, u16 sekunden)  /* Uhr des Kerns gegen die Echtzeituhr */
+{
+    u32 a, m, n, lese = 0; n = sek(); while ((a = sek()) == n) ; neu(0x10); m = z[0]; while (sek() - a < sekunden) if (!(++lese & 7)) { outp(0x43, 0); inp(0x40); inp(0x40); } neu(0x10); n = z[0] - m;
+    okz(t, n > sekunden * 990UL && n < sekunden * 1010UL, n, sekunden * 1000UL);
+}
+static void zeiten(void)
+{
+    u16 i; u32 m, n; static u8 info[32]; if (neu(0x10)) { ok("Dienste der Fassung 1.3", 0); return; }
+    z[1] = 0; neu(0x11); okz("Uhr laeuft nie rueckwaerts, 20000 Mal gelesen", !z[0], z[0], z[1]);
+    gegenrtc("Uhr gegen Echtzeituhr, BIOS-Takt", 5);
+    alt8 = _dos_getvect(8); je8 = 8; _dos_setvect(8, neu8); pitw(0x34, 8192); gegenrtc("Uhr, Zeitgeber auf 145,6 Hz, Art 2", 5); neu(0x11); ok("dabei nie rueckwaerts", !z[0]);
+    pitw(0x36, 8192); gegenrtc("Uhr, Zeitgeber auf 145,6 Hz, Art 3", 5); neu(0x11); ok("dabei nie rueckwaerts", !z[0]);
+    je8 = 55; pitw(0x36, 1193); gegenrtc("Uhr, Zeitgeber auf 1000 Hz", 5);
+    outp(0x40, 2386 & 255); outp(0x40, 2386 >> 8); je8 = 27; gegenrtc("Uhr, neuer Teiler ohne Steuerwort", 5);
+    stumm8 = 1; gegenrtc("Uhr, Programm haelt die BIOS-Uhr an", 5); neu(0x11); ok("dabei nie rueckwaerts", !z[0]); stumm8 = 0;
+    pitw(0x36, 0); _dos_setvect(8, alt8); gegenrtc("Uhr, wieder BIOS-Takt", 5);
+    memset(z, 0, sizeof z); neu(0x12); okz("Nacharbeit laeuft nach dem IRQ, nie verschachtelt", z[0] >= 40 && z[1] == 1, z[0], z[1]); okz("darin sind Interrupts offen, der IRQ kommt hinein", z[2] == z[0] && z[3] && !z[4], z[3], z[4]); ok("eigener Stapel", !z[5]);
+    neu(0x13); okz("einreihen ausserhalb eines IRQ: sofort", z[0] == 1, z[0], 0); okz("aufgehalten, auch geschachtelt, doppelt einreihen abgelehnt", z[2] == 1 && z[3] == 1 && z[4] == 2, z[3], z[4]); okz("herausgenommen: kommt nicht mehr", z[5] == 1 && z[6] == 2, z[5], z[6]);
+    neu(0x14); ok("Zeitgeber geloescht, bevor er kam", z[0] == 1 && z[1] == 0); pause(37); neu(0x15); okz("einmal nach 500 ms, nie zu frueh, hoechstens einen Takt zu spaet (us)", z[0] >= 500000UL && z[0] < 560000UL, z[0], 0); okz("alle 100 ms, loescht sich selbst beim zehnten Mal", z[1] == 10, z[1], 0);
+    okz("stellt sich viermal selbst neu", z[2] == 5, z[2], 0); okz("Kontexte richtig, Geloeschter kam nicht", !z[3] && !z[4] && !z[5], z[3], z[4]);
+    d7(1, "", info, 0, 0); m = *(u32 *)(info + 4); neu(0x16); okz("kleine Stuecke: genullt, ausgerichtet, ohne Ueberschneidung", !z[0], z[0], 0); d7(1, "", info, 0, 0); n = *(u32 *)(info + 4); okz("Speicher wieder frei", m == n, m, n);
+    neu(0x17); okz("wer sich ewig einreiht, blockiert nichts", z[0] == 1 && z[1] > 5 && z[1] < 5000 && z[2] == 1, z[1], z[2]);
+    for (i = 0; i < 3; i++) { d7(3, "A:\\TESTF.K32 F", info, 0, 0); if (r.x.ax != 31) break; } okz("Treiber mit laufendem Zeitgeber und Nacharbeit scheitert dreimal", i == 3, i, r.x.ax); pause(20);
+    d7(1, "", info, 0, 0); n = *(u32 *)(info + 4); okz("danach Speicher wie vorher", m == n, m, n); neu(0x13); ok("Nacharbeit danach nicht mehr aufgehalten", z[0] == 1);
 }
 /* ---- v: Pruefen (INT 13h 04h, 44h, 440Dh/0862h); Sektor 5000 ist defekt ---- */
 static u16 spt, koepfe;
@@ -108,6 +139,8 @@ int main(int c, char **v)
     aus("TREIB32 START\r\n");
     switch (a) {
     case 'a': api(); break;
+    case 'z': zeiten(); break;
+    case 'Z': aus("HOST: TSC\r\n"); taste(); pause(38 * 18); neu(0x11); ok("Uhr nie rueckwaerts", !z[0]); gegenrtc("Uhr geht wieder richtig", 5); break;   /* der Host laesst den TSC zu langsam erscheinen */
     case 'v': pruef(b == 'b'); break;
     case 'h': haenger(); break;
     case 'l': e = liesalles(&n); okz("berichtigte Lesefehler: Datei vollstaendig und richtig", !e && n == 300000UL, e, n); break;

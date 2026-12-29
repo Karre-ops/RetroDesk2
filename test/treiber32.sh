@@ -1,7 +1,7 @@
 #!/bin/bash
-# DOS-freier Kern (docs/KERN32.md): Treiberschicht. Vertrag 1.2 (ende, takt), Lader, ISA-DMA, Leitung ohne Besitzer, Pruefen von Sektoren, haengende Platte,
+# DOS-freier Kern (docs/KERN32.md): Treiberschicht. Vertrag 1.3 (ende, takt, Uhr, Nacharbeit, Zeitgeber), Lader, ISA-DMA, Leitung ohne Besitzer, Pruefen von Sektoren, haengende Platte,
 # berichtigte Lesefehler, NE2000.K32, Anhalten der USB-Controller vor dem Neustart. Nur QEMU, eines nach dem anderen.
-# treiber32.sh [api|pruef|haengt|elf|netz|ende]; KOUT=ORDNER prueft einen anderen RDKERN.SYS samt *.K32
+# treiber32.sh [api|zeit|tscsteht|pruef|haengt|elf|netz|ende]; KOUT=ORDNER prueft einen anderen RDKERN.SYS samt *.K32
 cd "$(dirname "$0")/.." || exit 1
 export WATCOM=${WATCOM:-/opt/ow}; export PATH=$WATCOM/binl64:$WATCOM/binl:$PATH INCLUDE=$WATCOM/h
 T=obj/treiber32; mkdir -p $T obj/k32

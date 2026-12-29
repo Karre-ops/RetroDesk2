@@ -284,7 +284,7 @@ void dpmi_start(FRAME *f)                         /* CALL FAR im V86-Modus: AX B
 {
     u8 *sp = LIN(f->ss, f->esp); u16 ip = W(sp), cs = W(sp + 2), scs, sds, sss, ses; CLIENT *c;
     if (ncl >= NCL) { f->fl |= F_CF; AX(f) = 0x8015; f->eip++; return; }
-    c = kl[ncl]; { u32 *l = c->ldt, s = c->stk; kset(c, 0, sizeof *c); c->ldt = l; c->stk = s; kset(l, 0, NLDT * 8); }
+    k_a20(1); c = kl[ncl]; { u32 *l = c->ldt, s = c->stk; kset(c, 0, sizeof *c); c->ldt = l; c->stk = s; kset(l, 0, NLDT * 8); }
     c->da = 1; c->b32 = AX(f) & 1; c->psp = dos_psp(); c->pmsp = PMSTK; c->em = (u8)!k_fpu; ncl++; waehle();
     cl->stksel = selneu(cl->stk, PMSTK - 1, 0x40F200UL);
     scs = selneu((u32)cs << 4, 0xFFFF, 0xFA00); sds = selneu((f->ds & 0xFFFF) << 4, 0xFFFF, 0xF200);
@@ -476,7 +476,7 @@ void dpmi_cb(FRAME *f, u32 i)                     /* V86-Modus ruft Rueckruf i: 
     { FRAME r; if (!(p = zeig2f((u16)g.kes, g.edi, 50))) dos_sturz(f, "falscher Rueckruf", cl->psp); rmholen(&r, p); r.fl = (r.fl & 0xFD5) | F_VM | 0x3002; r.kds = r.kes = r.kfs = r.kgs = 0; r.vec = f->vec; *f = r; }
 }
 void dpmi_cbende(FRAME *h) { FRAME *g = lauf_[tief - 1].f; g->kes = h->kes; g->edi = cl->b32 ? h->edi : DI(h); v86_exit(); }
-void dpmi_vor(u32 stueck) { int i; nblk = (int)stueck; blk = (struct BLK *)kalloc((stueck + 1) * sizeof *blk); for (i = 0; i < NCL; i++) { kl[i] = (CLIENT *)kalloc(sizeof(CLIENT)); kl[i]->ldt = (u32 *)kalloc(NLDT * 8); } }
+void dpmi_vor(u32 stueck) { int i; nblk = (int)stueck; for (i = 0; i < NCL; i++) { kl[i] = (CLIENT *)kalloc(sizeof(CLIENT)); kl[i]->ldt = (u32 *)kalloc(NLDT * 8); } blk = (struct BLK *)kalloc((stueck + 1) * sizeof *blk); }
 void dpmi_init(void)
 {
     int i; u32 *t; kset((u8 *)PSTUBS, 0xF4, 0x130); kset((u8 *)CBSTUB, 0xF4, 16);

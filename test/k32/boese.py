@@ -50,6 +50,7 @@ F = {
  'neupsp':  ('BN', 'Absturz mit selbst gebauter PSP: ihre Datei ist geschlossen', STURZ + " and w.get('Handle') == 5 and hol('NEU.BIN') == MUSTER[:100] and len(sfts) == 2 and sfts[0] == sfts[1]"),
  'luft':    ('D', 'Takt stuerzt ab, waehrend ein Treiber wartet', STURZ + " and 'nach warteauf' not in d"),
  'pmluft':  ('PD', 'dasselbe aus dem Schutzmodus', STURZ + " and 'nach warteauf' not in d"),
+ 'pmuhr':   ('PU', 'eigener Zeitgeber eines DPMI-Programms, Prozessor ohne TSC: Uhr geht nicht vor', "8500 <= w.get('Uhr 10 s', 0) <= 10100 and 'rueckwaerts' not in d and not " + STURZ),
  'erlaubt': ('E', 'erlaubte Randfaelle: Laenge 0, HMA, Segmentgrenze, XMS, 87h, Handles, eigene Speicherbloecke', "'ERLAUBT ENDE' in d and d.count('K32: ABSTURZ') == 0 and not nein(d, '3Fh Laenge 0', 'ERLAUBT ENDE', 26)"),
  'pmerlaubt':('PQ', 'erlaubte Randfaelle im Schutzmodus', "d.count('PM ENDE') == 2 and w.get('DOS-Fassung') == 7 and w.get('0500 darunter') == 0 and [w.get(k) for k in ('0300 genau am Segmentende', '000B an die Seitengrenze', '0800 Laenge 0', '0500 nach unten wachsend', '0502 eigener Block')] == [1] * 5"),
  'pmloch':  ('PO', '0800h: Karte zwischen 15 und 16 MB, Speicher endet bei 15 MB', "[w.get(k) for k in ('0800 Karte im Speicherloch', '0800 dieselbe noch einmal', '0800 Teil davon', '0800 groesser', '0800 Speicher darunter')] == [1, 1, 1, 1, 0]"),
@@ -59,6 +60,7 @@ F = {
  'kern':    ('u', 'Kernfehler im Modus 13h: Meldung auf dem Textschirm', "'RD2-Kern angehalten' in s and 'Seitenfehler' in s"),
  'kernsvga':('uV', 'Kernfehler im VESA-Modus: Meldung auf dem Textschirm', "'RD2-Kern angehalten' in s and 'Seitenfehler' in s"),
  'ueberlauf':('v', 'Kernstapel laeuft ueber: Meldung', "'Kernstapel' in s and 'Kernstapel' in d"),
+ 'ueberlaufnach':('vN', 'Stapel der Nacharbeit laeuft ueber: Meldung', "'Kernstapel' in s and 'Kernstapel' in d"),
  'ueberlaufbild':('vV', 'Kernstapel laeuft im Grafikmodus ueber: Meldung', "'Kernstapel' in s and 'Kernstapel' in d"),
  'mitternacht':('w', 'warteauf ueber Mitternacht und bei stehendem Takt, Datum', "2 <= w.get('warteauf 3 s', 0) <= 5 and 1 <= w.get('warteauf 2 s', 0) <= 6 and w.get('Ergebnis') == 0 and (w.get('Jahr'), w.get('Monat'), w.get('Tag'), w.get('Tag nochmal')) == (2027, 1, 1, 1)"),
  'ring':    ('x', 'Protokoll behaelt die letzten 16 KB', "w.get('Ring Bytes') == 16384 and w.get('Ende ist Zeile 699') == 1"),
@@ -70,7 +72,7 @@ F = {
 }
 VORHER = {'tsrhalt': 'RF', 'tsrpsp': 'R', 'xmsrest': 'X'}; ZUSATZ = {'zustand': ('', ' TASTE'), 'tsrpsp': ('', ' R'), 'erbe': ('', ' R 5'), 'tsrirq': ('', ' R'), 'pmeltern': (' S', ' S'), 'neupsp': (' S', ' S')}   # davor geladen; Zusatz fuer VOR und GUT
 ANDERS = {'erbe': {'DOS frei'}, 'tsrirq': {'DOS frei', 'Maske 1'}}   # im Fall selbst bleibt ein residentes Programm geladen
-HALT = {'tsrhalt', 'kern', 'kernsvga', 'ueberlauf', 'ueberlaufbild'}; EINZELN = {'rd2', 'rd2oft'}; GRENZE = {'ffff', 'stapel'}
+HALT = {'tsrhalt', 'kern', 'kernsvga', 'ueberlauf', 'ueberlaufnach', 'ueberlaufbild'}; EINZELN = {'rd2', 'rd2oft'}; GRENZE = {'ffff', 'stapel'}
 MUSTER = bytes((i * 7) & 255 for i in range(8192)); GLEICH = ['Wurzel belegt', 'DOS frei', 'XMS frei', 'Kernseiten KB', 'Bildmodus', 'Maske 1', 'Maske 2', 'InDOS'] + ['Vektor ' + x for x in ('00', '08', '09', '10', '13', '15', '1C', '21', '2F')]
 
 
@@ -113,7 +115,7 @@ def fall(name):
     if name == 'leck': lauf('mcopy', '-o', '-i', img, f'{B}/TESTB.K32', '::/TESTF.K32')   # gleicher Treiber unter anderem Namen: einen geladenen Namen lehnt der Kern ab
     for f in (ser, mon):
         if os.path.exists(f): os.unlink(f)
-    p = subprocess.Popen(['qemu-system-i386', '-cpu', 'pentium', '-m', '15' if name == 'pmloch' else '16', '-display', 'none', '-no-reboot', '-rtc', 'base=2026-12-31T12:00:00,clock=vm', '-drive', f'file={img},format=raw,if=floppy',
+    p = subprocess.Popen(['qemu-system-i386', '-cpu', '486' if name == 'pmuhr' else 'pentium', '-m', '15' if name == 'pmloch' else '16', '-display', 'none', '-no-reboot', '-rtc', 'base=2026-12-31T12:00:00,clock=vm', '-drive', f'file={img},format=raw,if=floppy',
                           '-boot', 'a', '-serial', f'file:{ser}', '-monitor', f'unix:{mon},server,nowait'], stdout=subprocess.DEVNULL, stderr=open(f'{T}/qemu.log', 'w'))
     t0 = time.time(); d = s = s1 = ''; n = 0; zeit = 120 if name in EINZELN else 60 if name != 'mitternacht' else 80; halt = 0; hatkopf = False
     def Q(b): return subprocess.run([sys.executable, 'test/qemu/qmon.py'] + b, env=dict(os.environ, QMON=mon), capture_output=True, text=True, timeout=20).stdout

@@ -9,8 +9,6 @@ u32 k_cr4(void);                                  /* nur mit CPUID; TSC gemeldet
 #pragma aux k_cr4 = "db 0fh,20h,0e0h" value [eax];
 void k_cr4s(u32 v);
 #pragma aux k_cr4s = "db 0fh,22h,0e0h" parm [eax];
-u32 k_merkm(void);
-#pragma aux k_merkm = "mov eax,1" "db 0fh,0a2h" value [edx] modify [eax ebx ecx];
 KINFO ki; u32 pg_frei, xms0, xmsn, ramende; int k_fpu;
 static u32 pd, heap, heapende, frei_kopf;         /* physisch */
 #pragma pack(push, 1)
@@ -62,7 +60,7 @@ void __cdecl kprintf(const char *f, ...)                  /* %s %d %u %x %c */
 void k_register(FRAME *f)
 {
     int i; u8 *p;
-    kprintf("  Ausnahme %x Fehler %x CS:IP %x:%x FL %x CR2 %x\n", f->vec, f->err, f->cs, f->eip, f->fl, k_cr2());
+    kprintf("  Ausnahme %x Fehler %x CS:IP %x:%x FL %x CR2 %x\n", f->vec, f->err, f->cs, f->eip, f->fl, k_cr2()); if (v86_irq >= 0) kprintf("  im Behandler von IRQ %u, Vektor %x:%x\n", v86_irq, W((v86_irq < 8 ? 8 + v86_irq : 0x68 + v86_irq) * 4UL + 2), W((v86_irq < 8 ? 8 + v86_irq : 0x68 + v86_irq) * 4UL));
     kprintf("  AX %x BX %x CX %x DX %x SI %x DI %x BP %x\n", f->eax, f->ebx, f->ecx, f->edx, f->esi, f->edi, f->ebp);
     if (f->fl & F_VM) {
         kprintf("  SS:SP %x:%x DS %x ES %x\n  Code", f->ss, f->esp, f->ds, f->es);
@@ -74,7 +72,7 @@ void k_register(FRAME *f)
  * Kern oder Treiber: nichts mehr, der Speicher des Kerns kann beschaedigt sein. Was schon geschrieben ist, passt zusammen, dafuer sorgt FAT.C.
  * Ein Programm: der Kern ist heil, alles Gepufferte geht hinaus, auch Laenge und Anfang noch offener Dateien. Steckt das Dateisystem dabei
  * mitten in einem Aufruf des BIOS oder eines Treibers, ist der nicht wiederholbar: dann nur Gesammeltes auf Platten mit eigenem Treiber. */
-int k_halt; u8 k_zu;                              /* k_halt 1: Meldung laeuft */
+int k_halt; u8 k_zu, k_auto;                              /* k_halt 1: Meldung laeuft */
 static int retten(int mitten, int i13)            /* 0 = alles gespeichert */
 {
     int d, e = 0; FRAME r;
@@ -86,7 +84,7 @@ void panik(const char *g, FRAME *f)
 {
     static u32 ab; u32 i, n; u16 *v; char c; int m, b;
     if (!k_halt) {
-        k_halt = 1; ab = protn; m = d_eigen || kdrv_wartet(0); b = i13da; if (!f || !(f->fl & F_VM || f->cs & 3)) k_zu = 1;
+        k_halt = 1; ab = protn > 640 ? protn - 640 : 0; while (ab && ab < protn && prot[(ab - 1) % sizeof prot] != '\n') ab++; m = d_eigen || kdrv_wartet(0); b = i13da; if (!f || !(f->fl & F_VM || f->cs & 3)) k_zu = 1;
         kprintf("\nK32: HALT %s\n", g); if (f) k_register(f); v86_not();
         kputs(k_zu ? "Fehler im Kern: nicht Gespeichertes ist verloren.\n" : retten(m, b) ? "Nicht alles liess sich speichern.\n" : "Alles Gepufferte ist gespeichert.\n");
     } else if (k_halt == 1 && k_zu != 1) kputs("Fehler beim Speichern: nicht alles ist gespeichert.\n");
@@ -98,8 +96,13 @@ void panik(const char *g, FRAME *f)
         c = prot[i % sizeof prot]; if (c == '\r') continue; if (c != '\n') { v[n++] = (u16)(0x0700 | (u8)c); continue; }
         do v[n++] = 0x0720; while (n % 80);
     }
-    for (g = "Rechner mit dem Netzschalter oder der Reset-Taste neu starten."; *g; g++) v[n++] = (u16)(0x0F00 | (u8)*g);
-    for (;;) k_idle();
+    for (g = k_auto ? "Eine Taste startet den Rechner neu, sonst geschieht es nach einer Minute von selbst." : "Eine Taste startet den Rechner neu."; *g; g++) v[n++] = (u16)(0x0F00 | (u8)*g);
+    for (m = 0; ; m++) {                          /* etwa ms, gesperrt: es laeuft nichts mehr ausser dieser Schleife. Losgelassene Tasten und die ersten 0,5 s zaehlen nicht */
+        for (n = 0; n < 1000; n++) k_inb(0x80);
+        if ((i = k_inb(0x64)) & 1) { c = (char)k_inb(0x60); if (!(i & 0x20) && m > 500 && c > 0) break; }
+        if (k_auto && m > 60000) break;
+    }
+    kdrv_stumm(); W(0x472) = 0; for (;;) { k_outb(0x64, 0xFE); for (n = 0; n < 50000; n++) k_inb(0x80); }
 }
 /* Doppelfehler: eigener Stapel ueber ein Task-Gate. Er heisst fast immer, dass der Kernstapel in die Schutzseite lief */
 static u32 dfstapel[1024], dftss[26], schutz;
@@ -123,13 +126,14 @@ void doppelt(u32 sp)
     }
     k_clts(); gdt[7] &= ~0x200UL; k_ltr(0x18);   /* NT weg, zurueck auf die gewoehnliche TSS: das BIOS wird noch gebraucht */
     kset(&f, 0, sizeof f); f.vec = 8; f.eip = tss[8]; f.cs = tss[19]; f.fl = tss[9]; f.eax = tss[10]; f.ecx = tss[11]; f.edx = tss[12]; f.ebx = tss[13]; f.kesp = tss[14]; f.ebp = tss[15]; f.esi = tss[16]; f.edi = tss[17];
-    k_zu = 1; panik(c - schutz < 4096 ? "Kernstapel uebergelaufen" : "Doppelfehler", &f);
+    k_zu = 1; panik(c - schutz < 4096 || c - zeit_grenze() < 4096 ? "Kernstapel uebergelaufen" : "Doppelfehler", &f);
 }
 u8 *kalloc(u32 n)
 {
-    u8 *p = P2V(heap); n = (n + 4095) & ~4095UL;
-    if (heap + n > heapende) panik("Speicher fuer den Kern reicht nicht", 0);
-    heap += n; kset(p, 0, n); return p;
+    static u8 *rest[4]; static u32 restn[4]; u8 *p; u32 m = (n + 4095) & ~4095UL; int i, k = 0;   /* Enden frueherer Tabellen bis zur Seitengrenze: dort liegen die naechsten kleinen */
+    n = (n + 15) & ~15UL; for (i = 0; i < 4; i++) { if (n <= restn[i]) { p = rest[i]; rest[i] += n; restn[i] -= n; return p; } if (restn[i] < restn[k]) k = i; }
+    p = P2V(heap); if (heap + m > heapende) panik("Speicher fuer den Kern reicht nicht", 0);
+    heap += m; kset(p, 0, m); if (m - n > restn[k]) { rest[k] = p + n; restn[k] = m - n; } return p;
 }
 u32 pg_alloc(void)                                /* eine Seite, physisch; 0 = keine */
 {
@@ -139,6 +143,14 @@ u32 pg_alloc(void)                                /* eine Seite, physisch; 0 = k
 }
 void pg_free(u32 p) { D(P2V(p)) = frei_kopf; frei_kopf = p; pg_frei++; }
 
+/* A20, wie das Programm es sieht: der echte Schalter bleibt an, bei "aus" zeigen die 16 Seiten ab 1 MB auf den Anfang des Speichers. Der Kern
+ * liest und schreibt ueber dieselben Seiten, Zeiger eines Programms meinen also immer dasselbe wie bei ihm; die HMA selbst erreicht er mit P2V */
+static u32 *t0; u8 k_a20da = 1;
+int k_a20(int an)                                 /* liefert den alten Stand */
+{
+    int i, alt = k_a20da; if (!an == !alt) return alt; k_a20da = (u8)!alt;
+    for (i = 0; i < 16; i++) t0[0x100 + i] = (u32)(k_a20da ? 0x100 + i : i) << 12 | 7; k_flush(); return alt;
+}
 void kmain(KINFO *info)                           /* info: physisch, noch ohne Paging */
 {
     u32 i, n, ram, *t, *d;
@@ -151,7 +163,7 @@ void kmain(KINFO *info)                           /* info: physisch, noch ohne P
     kprintf("\nK32: RD2-Kern, Start von %x, %u KB unten, %u KB oben, Kern bis %x\n", ki.boot, ki.conv, ki.ext, heap);
     if (ki.wahl) kprintf("K32: Lader: %s%s\n", (ki.wahl & 0xFF) == 2 ? "RDKERN.ALT" : "RDKERN.SYS", ki.wahl & 0x100 ? ", ein anderer Kern ging nicht" : "");
     d = (u32 *)kalloc(4096); pd = V2P(d);
-    t = (u32 *)kalloc(4096); d[0] = V2P(t) | 7;   /* V86: 0 bis 10FFFFh eins zu eins, Ring 3 */
+    t = t0 = (u32 *)kalloc(4096); d[0] = V2P(t) | 7;   /* V86: 0 bis 10FFFFh eins zu eins, Ring 3 */
     for (i = 0; i < 1024; i++) t[i] = i << 12 | (i < 0x110 ? 7 : 3);
     n = (ram + 0x3FFFFFUL) >> 22;
     for (i = 0; i < n; i++) {
@@ -174,12 +186,13 @@ void kmain(KINFO *info)                           /* info: physisch, noch ohne P
     }
     k_pgon(pd, &idtr);
     for (i = 0x110; i < 1024; i++) t[i] = 0;      /* Hilfsabbildung weg */
-    n = V2P(kalloc(4096)) | 3; for (i = 0x110; i < 0x122; i++) t[i] = n;   /* Puffer eines Programms nahe FFFF:FFFF reichen im Kern ueber die HMA hinaus: dort liegt eine Seite ohne Inhalt */
+    n = V2P(zeit_grenze()) | 3; for (i = 0x110; i < 0x122; i++) t[i] = n;   /* Puffer eines Programms nahe FFFF:FFFF reichen im Kern ueber die HMA hinaus: dort liegt eine Seite ohne Inhalt, die Schutzseite unter dem Stapel der Nacharbeit: an ihrem eigenen Ort fehlt sie */
     schutz = ((u32)kstapel + 4095) & ~4095UL; i = V2P(schutz) >> 12; ((u32 *)P2V(d[0x300 + (i >> 10)] & ~4095UL))[i & 1023] = 0;
+    i = V2P(zeit_grenze()) >> 12; ((u32 *)P2V(d[0x300 + (i >> 10)] & ~4095UL))[i & 1023] = 0;   /* ebenso unter dem Stapel der Nacharbeit */
     k_fpu = !(k_cr0() & 4) && (k_clts(), k_fpuda());
     k_flush();
     /* Aufteilung: Zwischenspeicher der Platten und feste Tabellen, dann Kernseiten, Rest XMS */
-    fat_init(); i = 128 + (ram >> (ram >> 20 < 8 ? 16 : 14)); if (i > 4096) i = 4096; xms_vor(i); dpmi_vor(i);
+    fat_init(); i = 128 + (ram >> (ram >> 20 < 8 ? 16 : 14)); if (i > 4096) i = 4096; xms_vor(i); dpmi_vor(i); fat_vor(); dos_vor();
     n = ki.ext <= 3072 ? 60 : ram >> 20 < 8 ? 96 : 320;   /* bis 4 MB hoechstens 768 KB fuer den Kern (test/lader.py, Fall 4mb): 24 Programme, 16 DPMI-Stapel, Rest Seitentabellen. Seiten fuer Seitentabellen, DPMI-Verwaltung */
     heap = (heap + 4095) & ~4095UL;
     for (i = 0; i < n; i++, heap += 4096) pg_free(heap);

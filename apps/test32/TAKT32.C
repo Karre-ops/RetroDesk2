@@ -33,7 +33,8 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     DbgHex("TAKT32: Teiler1", n1); DbgHex("TAKT32: Teiler8", n8);
     i = n1; while ((WORD)(n1 - i) < 145) ;       /* ohne API: Rueckrufe im eigenen Code (1 s) */
     DbgPrint("TAKT32: Schleife ok");
-    { unsigned sel = (unsigned)(__segment)BiosPtr();
+    { unsigned sel = ((volatile WORD *)&bios)[2];   /* Selektor aus dem Zeiger (Versatz 32 Bit, dann Selektor); der Weg ueber __segment liefert hier den Versatz */
+      DbgHex("TAKT32: Selektor", sel);
       DbgHex("TAKT32: GS falsch", probe_gs(sel)); DbgHex("TAKT32: ES falsch", probe_es(sel)); DbgHex("TAKT32: FS falsch", probe_fs(sel)); DbgHex("TAKT32: DS falsch", probe_ds(sel)); }   /* DS zuletzt: ging das schief, stuerzte das Programm hier ab */
     TaktKill(a); i = n1; t0 = TickCount(); while (TickCount() - t0 < 300) TaskYield();
     DbgHex("TAKT32: nach Kill", n1 - i);

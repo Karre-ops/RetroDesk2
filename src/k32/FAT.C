@@ -19,7 +19,7 @@ u8 phantom, falschd; static u8 zwilling, unsicher; static u16 stumm;
 int fat_einlw(void) { return ndrv > 1 && !drv[0].bios && !drv[1].bios; }
 static int aktiv(int d) { return d > 1 || d == phantom || !fat_einlw(); }
 #define NKZ 40
-static u32 kz[2][NKZ];                            /* Summen der FAT- und Wurzelsektoren, die von der Diskette bekannt sind: der Bootsektor allein unterscheidet gleich formatierte nicht */
+static u32 (*kz)[NKZ];                            /* Summen der FAT- und Wurzelsektoren, die von der Diskette bekannt sind: der Bootsektor allein unterscheidet gleich formatierte nicht */
 static struct { int d; u32 cl, k, c; } ovz = { -1 };   /* zuletzt gefundener Cluster eines Ordners: k-ter der Kette ab cl */
 #define NSAH 8
 static struct { u32 lba; u16 off, psp; u8 da, d, nein, such; } sah[NSAH]; static u32 nsah;   /* siehe fat_sah() */
@@ -34,7 +34,7 @@ static u32 fremdz;     /* fremdz: zaehlt fremdes Schreiben ueber INT 13h */
 #define NFR 512
 static struct { u32 c; u8 d, gez; } fr[NFR]; static u32 nfr;   /* freigegebene Ketten; gez: in v->frei schon mitgezaehlt */
 #define NNAM 128
-static struct { u32 h, lba; u8 d; } nam[NNAM]; static u32 nnam;   /* in diesem Abschnitt verschwundene Namen: derselbe Name an anderer Stelle darf nicht vor dem Loeschen stehen */
+static struct NAM { u32 h, lba; u8 d; } *nam; static u32 nnam;   /* in diesem Abschnitt verschwundene Namen: derselbe Name an anderer Stelle darf nicht vor dem Loeschen stehen */
 u32 fat_wart; static u32 stand, stand0;           /* zuletzt gesehene Uhr des BIOS und irq0 dazu */
 static void gemerkt(int d) { DRV *v = &drv[d]; if (TAUSCH(v->bios)) return; v->letzt = TICKS; if (!(fat_wart >> d & 1) || v->still) { fat_wart |= 1UL << d; v->seit = v->letzt; v->still = 0; } }
 static int hatfrei(int d) { u32 i; for (i = 0; i < nfr; i++) if (fr[i].d == d) return 1; return 0; }
@@ -545,6 +545,7 @@ void fat_init(void)
     nset = ki.ext > 7168 ? 256 : ki.ext > 3072 ? 128 : 64;   /* 512, 256, bis 4 MB 128 KB */
     sk = (SEKT *)kalloc(nset * NWEG * sizeof(SEKT)); sd = kalloc(nset * NWEG * 512); lauf = kalloc(8192); pruef = kalloc(8192 + 512);
 }
+void fat_vor(void) { nam = (struct NAM *)kalloc(NNAM * sizeof *nam); kz = (u32 (*)[NKZ])kalloc(2 * sizeof *kz); }   /* zuletzt: passt in die Enden der grossen Tabellen */
 void lw_suchen(void)                              /* nach v86_init: Disketten, dann Partitionen wie DOS (primaer je Platte, dann logische) */
 {
     int b, i, nf, nh; u32 s, h, basis, ext; u8 *p = lauf; u8 mbr[4][64], gut[4], erst[4]; u32 war[24];

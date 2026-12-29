@@ -4,7 +4,7 @@
 u8 aktlw; int letztlw;
 static u16 cur, wurzel, dtas, dtao, strat, retcode, lasterr; static u8 brk_, verify_;
 static u16 jahr; static u8 monat, tag;
-static char pfad[128], pfad2[128]; static u8 kopf[512];
+static char pfad[128], pfad2[128]; static u8 *kopf;
 u8 pause; static u8 conpend; static char zeile[256], vorige[256]; static u32 zl, zp; static int vorl;   /* angefangene Eingabezeile von CON; die Zeile davor und ihre Laenge */
 #define PSP(s) ((u8 *)((u32)(u16)(s) << 4))
 #define KRIT (*(u8 *)(INDOS - 1))
@@ -234,7 +234,7 @@ static u32 jn(u16 p)                              /* Eintraege der Handletabelle
 }
 static SFT *hsft(u16 h) { u8 n; if (h >= jn(cur)) return 0; n = jft(cur)[h]; return n < MAXSFT && sft[n].ref ? &sft[n] : 0; }
 static int hfrei(void) { u32 i, n = jn(cur); u8 *j = jft(cur); for (i = 0; i < n; i++) if (j[i] == 0xFF) return (int)i; return -1; }
-static u16 sfteig[MAXSFT];                        /* wer die Datei geoeffnet hat */
+static u16 *sfteig;                               /* wer die Datei geoeffnet hat */
 static SFT *sfrei(void) { int i; for (i = 0; i < MAXSFT; i++) if (!sft[i].ref) { kset(&sft[i], 0, sizeof(SFT)); sfteig[i] = cur; return &sft[i]; } return 0; }
 static int nurfrei;                               /* naechstes szu() schreibt nicht mehr */
 static int szu(SFT *s)
@@ -356,7 +356,7 @@ static void ebeneweg(u16 p) { int i; for (i = 0; i < NEB; i++) if (p && eb[i].ps
 static void ebeneneu(u16 p)                       /* cur ist noch das Elternprogramm, dessen Register liegen schon auf seinem Stapel */
 {
     int i, k = 0; BILD *b; u8 *q = PSP(cur); ebeneweg(p); for (i = 0; i < NEB; i++) if (!eb[i].psp) k = i;
-    if (eb[k].psp) ebeneweg(eb[k].psp); k_ebene(&eb[k]); eb[k].psp = p; if (ende_.psp == p) ende_.psp = 0; eb[k].indos = (u8)(*(u8 *)INDOS ? *(u8 *)INDOS - 1 : 0);
+    if (eb[k].psp) ebeneweg(eb[k].psp); k_ebene(&eb[k]); eb[k].psp = p; eb[k].a20 = k_a20da; if (ende_.psp == p) ende_.psp = 0; eb[k].indos = (u8)(*(u8 *)INDOS ? *(u8 *)INDOS - 1 : 0);
     if ((bild_[k] = pg_alloc()) != 0) {
         b = (BILD *)P2V(bild_[k]); kcpy(b->unten, 0, SUNTEN); kcpy(b->elt, q, 256); kcpy(b->psp, PSP(p), 24); b->eltern = cur; b->sp = W(q + 0x2E); b->ss = W(q + 0x30); kcpy(b->stap, LIN(b->ss, b->sp), 24);
         kcpy(b->name, PSP(p) - 8, 8); b->m1 = k_inb(0x21); b->m2 = k_inb(0xA1);
@@ -420,32 +420,16 @@ static void regzu(FRAME *f)                       /* und zurueck, SS:SP zeigt au
 {
     u8 *m = LIN(f->ss, f->esp); AX(f) = W(m); BX(f) = W(m + 2); CX(f) = W(m + 4); DX(f) = W(m + 6); SI(f) = W(m + 8); DI(f) = W(m + 10); BP(f) = W(m + 12); f->ds = W(m + 14); f->es = W(m + 16); *(u16 *)&f->esp += 18;
 }
-static int gepackt(SFT *s, u32 hdr)               /* mit EXEPACK gepackt? Vor dem Einsprung steht dann "RB" */
-{
-    u8 b[2]; u16 ip = W(kopf + 0x14); return ip >= 0x10 && ip <= 0x14 && !lies(s, hdr + ((u32)W(kopf + 0x16) << 4) + ip - 2, b, 2) && b[0] == 'R' && b[1] == 'B';
-}
-/* Der Vorspann von EXEPACK rechnet mit Segmenten, die unter 0 durchlaufen, und meldet bei eingeschaltetem A20 unterhalb von 1000h "Packed file is corrupt".
- * A20 ist hier immer an: solche Programme liegen darum darueber, wie unter DOS mit LOADFIX. Der freie Speicher darunter bekommt bis zum Programmende den Besitzer eig */
-#define FUELL 0xFFFD
-#define FUELLM 'F'                                /* Byte 6 im Kopf: solcher Block. Bleibt das Programm resident, wird er frei */
-static void tieffuellen(u16 eig, u16 von)
-{
-    u8 *m, *x; u32 d, k; for (m = MB(MCB0); m && (m[0] == 'M' || m[0] == 'Z'); m = mnaechst(m)) {
-        if (von) { if (W(m + 1) == von && (von == FUELL || m[6] == FUELLM)) { W(m + 1) = eig; m[6] = (u8)(eig ? FUELLM : 0); } continue; }
-        d = ((u32)m >> 4) + 1; if (W(m + 1) || d >= 0xFF0) continue; k = 0xFEF - d; if (k < W(m + 3)) { x = m + (k + 1) * 16; x[0] = m[0]; W(x + 1) = 0; W(x + 3) = (u16)(W(m + 3) - k - 1); kset(x + 5, 0, 11); m[0] = 'M'; W(m + 3) = (u16)k; }
-        W(m + 1) = eig;
-    }
-}
 static int startlade(FRAME *f, SFT *s, u8 *pb, u8 al)
 {
-    u32 bild, hdr = 0, n, el, pl; u16 seg, env = 0, par = cur, max, gr, want, src; int exe, e; u8 *q, *m, *t; u32 g; FRAME r; int pack = 0;
+    u32 bild, hdr = 0, n, el, pl; u16 seg, env = 0, par = cur, max, gr, want, src; int exe, e; u8 *q, *m, *t; u32 g; FRAME r;
     s->pos = 0; kset(kopf, 0, 512); if ((e = fread_(s, kopf, 512, &g)) != 0) return e;
     exe = g >= 28 && (W(kopf) == 0x5A4D || W(kopf) == 0x4D5A);
     if (exe) { hdr = (u32)W(kopf + 8) << 4; bild = ((u32)W(kopf + 4) << 9) - (W(kopf + 2) & 511 ? 512 - (W(kopf + 2) & 511) : 0); if (bild < hdr) return 11; bild -= hdr; if (s->size < hdr) return 11; if (bild > s->size - hdr) bild = s->size - hdr; }
     else { bild = s->size; if (al != 3 && bild > 0xFE00) return 8; }
-    if (al == 3) {                                /* Ueberlagerung */
-        if (bild > 0x110000UL - ((u32)W(pb) << 4)) return 8; if ((e = lies(s, hdr, LIN(W(pb), 0), bild)) != 0) return e;
-        return exe ? reloc(s, W(pb), W(pb + 2)) : 0;
+    if (al == 3) {                                /* Ueberlagerung; sie darf den Parameterblock selbst ueberschreiben (Vorspann von DOS/4GW) */
+        seg = W(pb); max = W(pb + 2); if (bild > 0x110000UL - ((u32)seg << 4)) return 8; if ((e = lies(s, hdr, LIN(seg, 0), bild)) != 0) return e;
+        return exe ? reloc(s, seg, max) : 0;
     }
     src = W(pb); if (!src && !(src = dpmi_env(par))) src = W(PSP(par) + 0x2C); t = LIN(src, 0); el = 0;
     if (src) { while (el < 32766 && (t[el] || t[el + 1])) el++; el++; }
@@ -454,16 +438,15 @@ static int startlade(FRAME *f, SFT *s, u8 *pb, u8 al)
     q = LIN(env, 0); if (src) kcpy(q, t, el); else { q[0] = 0; el = 1; } q[el++] = 0; W(q + el) = 1; kcpy(q + el + 2, pfad, pl);
     n = ((bild + 15) >> 4) + 16; max = 0xFFFF;
     if (exe) { if (W(kopf + 0x0C) || W(kopf + 0x0A)) { want = W(kopf + 0x0C); if (want < W(kopf + 0x0A)) want = W(kopf + 0x0A); max = (u16)(n + want > 0xFFFF ? 0xFFFF : n + want); } n += W(kopf + 0x0A); } else n += 16;
-    if (exe && (pack = gepackt(s, hdr)) != 0) tieffuellen(FUELL, 0);
     e = mhol(0xFFFF, par, &seg, &gr);             /* schlaegt immer fehl und nennt den groessten Block */
-    if (pack && gr < n) { tieffuellen(0, FUELL); pack = 0; e = mhol(0xFFFF, par, &seg, &gr); }
-    if (gr < n || max < n) { tieffuellen(0, FUELL); mfind(env)[1] = 0; mfind(env)[2] = 0; msammeln(); return 8; }
+    if (gr < n || max < n) { mfind(env)[1] = 0; mfind(env)[2] = 0; msammeln(); return 8; }
     if (max > gr) max = gr;
     if ((e = mhol(max, par, &seg, 0)) == 0) {
-        W(mfind(seg) + 1) = seg; W(mfind(env) + 1) = seg; if (pack) tieffuellen(seg, FUELL);
-        e = lies(s, hdr, LIN(seg + 16, 0), bild); if (!e && exe) e = reloc(s, (u16)(seg + 16), (u16)(seg + 16));
+        W(mfind(seg) + 1) = seg; W(mfind(env) + 1) = seg;
+        e = lies(s, hdr, LIN(seg + 16, 0), bild);
+        if (!e && exe) e = reloc(s, (u16)(seg + 16), (u16)(seg + 16));
         if (e) { mweg(seg); return e; }
-    } else { tieffuellen(0, FUELL); W(mfind(env) + 1) = 0; return e; }
+    } else { W(mfind(env) + 1) = 0; return e; }
     /* Name in den MCB */
     m = mfind(seg); { const char *p = pfad, *b = pfad; int i; for (; *p; p++) if (*p == '\\') b = p + 1; for (i = 0; i < 8 && b[i] && b[i] != '.'; i++) m[8 + i] = b[i]; }
     /* Register des Aufrufers auf seinen Stapel, Ruecksprung in INT 22h */
@@ -472,7 +455,8 @@ static int startlade(FRAME *f, SFT *s, u8 *pb, u8 al)
     pspneu(seg, (u16)(seg + max), par); q = PSP(seg); W(q + 0x2C) = env;
     m = LIN(W(pb + 4), W(pb + 2)); kcpy(q + 0x80, m, 128);
     kcpy(q + 0x5C, LIN(W(pb + 8), W(pb + 6)), 16); kcpy(q + 0x6C, LIN(W(pb + 12), W(pb + 10)), 16);
-    regauf(f); if (al == 0) ebeneneu(seg); { u16 t; if (pause && !(taste(&t) && !t)) pause = 0; }   /* Strg+Pause galt noch dem vorigen Programm, es hat die Taste schon abgeholt */
+    regauf(f); if (al == 0) { ebeneneu(seg); k_a20(0); }   /* mit ausgeschaltetem A20 wie bei DOS: viele Packer (EXEPACK) rechnen mit Segmenten, die unter 0 durchlaufen */
+    { u16 t; if (pause && !(taste(&t) && !t)) pause = 0; }   /* Strg+Pause galt noch dem vorigen Programm, es hat die Taste schon abgeholt */
     setzpsp(seg); setzdta(seg, 0x80);
     r = *f; r.ds = r.es = seg;
     if (exe) { r.cs = (u16)(seg + 16 + W(kopf + 0x16)); r.eip = W(kopf + 0x14); r.ss = (u16)(seg + 16 + W(kopf + 0x0E)); r.esp = W(kopf + 0x10); }
@@ -492,16 +476,23 @@ static int ausfuehren(FRAME *f, const char *roh, u8 *pb, u8 al)
     s->ref = 1; e = startlade(f, s, pb, al); szu(s); return e;
 }
 u8 in24;                                          /* INT 24h laeuft oder kam nicht zurueck */
+static u16 besitz(u16 seg, u16 off)               /* wem gehoert der Block, in den der Vektor zeigt? 0 = niemandem */
+{
+    u8 *m, *a = LIN(seg, off); for (m = MB(MCB0); m && (m[0] == 'M' || m[0] == 'Z'); m = mnaechst(m)) if (a > m + 15 && a < m + (W(m + 3) + 1UL) * 16) return W(m + 1); return 0;
+}
+/* Endet ein Programm, ohne seine Vektoren zurueckzugeben (Divisionsfehler, Laufzeitfehler), zeigten sie in freien Speicher; der naechste
+ * Tastendruck liefe dann in das hinein, was gerade dort steht. DOS laesst sie stehen, hier gilt wieder der Stand vor dem Programm (29.12.2026) */
+static void haken(u16 p) { BILD *b = bild(p); u32 i; if (b) for (i = 0; i < 1024; i += 4) if (D(i) != D(b->unten + i) && besitz(W(i + 2), W(i)) == p) D(i) = D(b->unten + i); }
 static void beenden(FRAME *f, u8 code, u8 art, u16 bleibt)   /* art 0 normal, 1 Strg+C, 2 Fehler, 3 resident */
 {
     u8 *q = PSP(cur), *m; u16 par = W(q + 0x16), gr, i, n; const EBENE *eb_ = dos_ebene(cur); EBENE ziel;
     if (kdrv_wartet(eb_)) dos_spaeter(cur, code, art, bleibt);
     retcode = (u16)(art << 8 | code); im2f = in24 = 0; i13da = (u8)(eb_ ? eb_->i13 : 0);   /* das Programm kann mitten in einem INT 13h enden */
     fat_stumm(cur); if (par == cur) { kprintf("K32: oberstes Programm endet nicht\n"); par = wurzel; }
-    if (art == 3) { mgroesse(cur, bleibt, &gr); if ((m = mfind(cur)) != 0) m[5] = RESIDENT; tieffuellen(0, cur); msammeln(); }
+    if (art == 3) { mgroesse(cur, bleibt, &gr); if ((m = mfind(cur)) != 0) m[5] = RESIDENT; }
     else { n = (u16)jn(cur); for (i = 0; i < n; i++) if (jft(cur)[i] != 0xFF) hzu(i); for (i = 0; i < MAXSFT; i++) if (sfteig[i] == cur) { if (sft[i].ref && sft[i].fcb) szu(&sft[i]); sfteig[i] = 0; } xms_weg(cur, 1); }   /* die PSP-Nummer bekommt bald ein anderes Programm */
-    D(0x22 * 4) = D(q + 0x0A); D(0x23 * 4) = D(q + 0x0E); D(0x24 * 4) = D(q + 0x12);
-    { u32 r = D(q + 0x0A); if (art != 3) mweg(cur);
+    D(0x22 * 4) = D(q + 0x0A); D(0x23 * 4) = D(q + 0x0E); D(0x24 * 4) = D(q + 0x12); k_a20(eb_ ? eb_->a20 : 0);
+    { u32 r = D(q + 0x0A); if (art != 3) { haken(cur); mweg(cur); }
       dpmi_weg(cur); fat_flush(-1); dos_raeumt = 0; if (haltg) panik(haltg, &haltf); if (ende_.psp == cur) ende_.psp = 0; setzpsp(par); setzdta(par, 0x80); q = PSP(par);
       if (W(q + 0x30) || W(q + 0x2E)) { f->ss = W(q + 0x30); f->esp = W(q + 0x2E); regzu(f); } else *(u16 *)&f->esp -= 6;   /* das Elternprogramm hat DOS noch nie gerufen: sein Stapel ist unbekannt */
       m = LIN(f->ss, f->esp); W(m) = (u16)r; W(m + 2) = (u16)(r >> 16); W(m + 4) = (u16)((W(m + 4) & ~F_CF) | F_IF);
@@ -517,10 +508,7 @@ void dos_spaeter(u16 p, u8 code, u8 art, u16 bleibt)   /* ein Treiber wartet noc
  * sturzende() auf der Ebene des Programms: dorthin fuehrt ein HLT-Stueck (S_STURZ), geschachtelte Aufrufe sind dann verworfen. Wartet noch ein
  * Treiber oder das Dateisystem, rechnet es erst zu Ende (dos_faellig). */
 static void sturzstub(const EBENE *e) { FRAME r; fclr(&r); r.cs = STUBS >> 4; r.eip = S_STURZ * 4; r.ss = VSTAPEL >> 4; r.esp = VSTGR; r.fl = F_VM | 0x3002; ende_.psp = 0; k_basis(&r, e); }
-static int lebt(u16 seg, u16 off)                 /* zeigt der Vektor in den Block eines Programms, das nicht abgestuerzt ist (etwa eines residenten)? */
-{
-    u8 *m, *a = LIN(seg, off); for (m = MB(MCB0); m && (m[0] == 'M' || m[0] == 'Z'); m = mnaechst(m)) if (a > m + 15 && a < m + (W(m + 3) + 1UL) * 16) return W(m + 1) && W(m + 1) != sturz; return 0;
-}
+static int lebt(u16 seg, u16 off) { u16 p = besitz(seg, off); return p && p != sturz; }   /* zeigt der Vektor in den Block eines Programms, das nicht abgestuerzt ist (etwa eines residenten)? */
 static void vektoren(BILD *b) { u32 i; if (b && !haltg) for (i = 0; i < 1024; i += 4) if (D(i) != D(b->unten + i) && !lebt(W(i + 2), W(i))) D(i) = D(b->unten + i); }
 static void einspr(BILD *b) { if (b) { kcpy((u8 *)STUBS, b->unten + STUBS, S_ZAHL * 4); kcpy((u8 *)PSTUBS, b->unten + PSTUBS, SUNTEN - PSTUBS); } }   /* gleich gebraucht: S_STURZ */
 void dos_sturz(FRAME *f, const char *g, u16 p)
@@ -654,7 +642,8 @@ static int lwnr(u8 d) { return d ? d - 1 : aktlw; }
  * Zu jedem offenen FCB gehoert ein Eintrag in sft[]; 18h bis 1Bh im FCB nennen ihn. Viele Programme schliessen ihre FCB nie: ab FCBMAX weicht der
  * aelteste, und wer ihn doch noch benutzt, bekommt die Datei neu geoeffnet. Ergebnis > 0 ist ein DOS-Fehler, int21() macht daraus AL = FFh */
 #define FCBMAX 24
-static u16 fcbuhr, fcbzeit[MAXSFT];
+static u16 fcbuhr, *fcbzeit;
+void dos_vor(void) { kopf = kalloc(512); ger_sek = kalloc(512); sfteig = (u16 *)kalloc(MAXSFT * 2); fcbzeit = (u16 *)kalloc(MAXSFT * 2); }
 static int istfcb(u8 a) { return a >= 0x0F && a <= 0x17 || a >= 0x21 && a <= 0x24 || a == 0x27 || a == 0x28; }
 static int fcberr;                                /* DOS-Fehler hinter dem Ergebnis von fcbio() */
 static int fcbname(int lw, const u8 *n, char *z)  /* FCB-Name -> pfad mit aktuellem Ordner; z: 128 Zeichen */
@@ -1127,7 +1116,7 @@ void dos_start(void)
     s->mode = 0; e = fat_pfad("\\FDCONFIG.SYS", pfad); if (!e) e = fat_open(pfad, s);
     if (e) { fat_pfad("\\CONFIG.SYS", pfad); e = fat_open(pfad, s); }
     if (!e) { s->ref = 1; fat_read(s, cfg, 4096, &g); szu(s); } else kprintf("K32: CONFIG.SYS: %d\n", e);
-    for (e = 0; e < (int)g; e++) if (cfg[e] == 26 || !cfg[e]) { cfg[e] = 0; break; } else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=COM1")) k_com1();
+    for (e = 0; e < (int)g; e++) if (cfg[e] == 26 || !cfg[e]) { cfg[e] = 0; break; } else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=COM1")) k_com1(); else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=NEUSTART")) k_auto = 1;
     for (e = 2; e < ndrv; e++) if (fat_unsauber(e)) { kprintf("K32: %c: nicht sauber beendet\n", 'A' + e); sagen("RD2-Kern: "); caus((u8)('A' + e)); sagen(": nicht sauber beendet, bitte mit DPRUEF pruefen\n"); g = 0xFFFFFFFFUL; }
     if (g == 0xFFFFFFFFUL) { g = *(volatile u32 *)0x46C; while (*(volatile u32 *)0x46C - g < 36) v86_wait(); }   /* 2 s lesbar, gleich kommt die Oberflaeche */
     fclr(&f); f.cs = STUBS >> 4; f.eip = S_NEXT * 4; f.ss = wurzel; f.esp = 0x400; f.fl = F_VM | 0x3202; f.ds = f.es = wurzel;

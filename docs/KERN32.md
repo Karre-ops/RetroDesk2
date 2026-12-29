@@ -61,6 +61,7 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 | `INSTALL=`, `SHELL=`, `SET ` | wie bei DOS. Ohne `SHELL=` startet `\RD2\RD2.EXE /P`, sonst `COMMAND.COM` |
 | `RDKERN=NOXMS` | XMS und DPMI verstecken (zum Testen und bei Programmen, die damit nicht zurechtkommen) |
 | `RDKERN=COM1` | Kernprotokoll auch auf COM1 (9600 Baud). Ohne die Zeile rührt der Kern die Schnittstelle nicht an. Gilt an jeder Stelle der Datei |
+| `RDKERN=NEUSTART` | Hält der Kern an (`K32: HALT`), startet er den Rechner nach einer Minute von selbst neu, etwa für ferngesteuerte Rechner. Eine Taste genügt immer |
 
 ## Dateien
 | Datei | Inhalt |
@@ -74,6 +75,7 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 | `DOS.C`, `GERPAR.C` | INT 21h, Programme, Speicherblöcke, CONFIG.SYS, Netzlaufwerke (Redirector); Geräteparameter, DPB |
 | `FAT.C`, `DISK.C` | Dateisysteme mit Zwischenspeicher; Sektoren über BIOS oder Treiber |
 | `XMS.C`, `DPMI.C` | Speicher über 1 MB, DPMI-Host |
+| `ZEIT.C` | Uhr, Zeitgeber, Nacharbeit nach Interrupts, kleine Speicherstücke |
 | `KDRV.C`, `drv/*` | Treiberlader, Dienste für Treiber, Kern-API; Treiber `ATA.K32`, `NE2000.K32`, `EL90X.K32` (Chipteil in `src/drv/EL90X.H`), `USB.K32` |
 
 Bauen: `build.sh` ruft `tools/mkk32.sh`. Ergebnisse in `out`: `RDLADER.SYS`, `RDKERN.SYS`, `KERNNEU.EXE`, `*.K32`, `KNETZ.DRV`.
@@ -90,6 +92,7 @@ Bauen: `build.sh` ruft `tools/mkk32.sh`. Ergebnisse in `out`: `RDLADER.SYS`, `RD
 
 Bis 4 MB belegt der Kern über 1 MB höchstens 768 KB (samt HMA, ohne Treiber): Zwischenspeicher der Platten 128 KB, 60 Kernseiten. Von 4 bis 8 MB sind es 256 KB und
 96 Seiten, darüber 512 KB und 320 Seiten. `test/lader.sh 4mb` prüft die Grenze.
+Feste Tabellen holt der Kern beim Start mit `kalloc`. Kleine liegen dabei in den Enden der großen, sonst kostete jede eine volle Seite (4 KB).
 
 XMS und DPMI teilen sich einen Vorrat. Wann der Schreibpuffer der Dateisysteme geleert wird, steht im nächsten Abschnitt.
 
@@ -219,9 +222,10 @@ Maßstab ist FreeDOS, verglichen Funktion für Funktion.
 - **Zeileneingabe** (0Ah, CON): F1, F2, F3, F4 und F5 arbeiten mit der vorigen Zeile. Ist die Eingabe umgeleitet, liest 0Ah aus der Datei. Tabulatoren rücken bei
   der Ausgabe auf die nächste Achterspalte.
 - **Drucker:** beim Start setzt der Kern jeden Anschluss zurück (INT 17h AH=01h). Wiederholt INT 24h nach einem Fehler, geht es beim nächsten Zeichen weiter.
-- **Programme:** 4B01h eignet sich für Debugger, der Stapel jedes INT 21h steht in PSP:2Eh. Mit EXEPACK gepackte EXE-Dateien (Kennung `RB` vor dem Einsprung) lädt
-  der Kern oberhalb von 64 KB, weil A20 immer an ist; der Bereich darunter ist belegt, bis sie enden oder resident werden. `LOADFIX` ist dafür nicht nötig.
-- **CALL 5** im PSP geht, solange kein Programm die HMA belegt.
+- **Programme:** 4B01h eignet sich für Debugger, der Stapel jedes INT 21h steht in PSP:2Eh. Mit EXEPACK und ähnlich gepackte
+  Programme laufen auch ganz unten im Speicher, weil jedes Programm mit ausgeschaltetem A20 beginnt (siehe unten); `LOADFIX` ist nicht nötig.
+  Eine Überlagerung (4B03h) darf den eigenen Parameterblock überschreiben, so lädt sich DOS/4GW.
+- **CALL 5** im PSP geht über 0:C0, bei eingeschaltetem A20 nur, solange kein Programm die HMA belegt.
 - **52h:** die Kette der DPB (A: bis K:, jedes Laufwerk ein Eintrag) und der offenen Dateien (22 Einträge mit Name, Länge, Position und Besitzer) sind nur zum Lesen
   da: der Kern schreibt sie bei jedem 52h neu und liest sie nie.
 - 36h meldet höchstens 64 Sektoren je Cluster, also höchstens 2 GB. MKDIR nimmt Pfade bis 66 Zeichen. 65h liefert die Tabellen für Codeseite 437.
@@ -234,9 +238,14 @@ Maßstab ist FreeDOS, verglichen Funktion für Funktion.
   den Stand vor dem Start wieder her: Vektoren (außer denen noch lebender residenter Programme), Einsprünge, BIOS-Daten, PSP des Aufrufers, Bildmodus,
   Tastatur, Zeitgeber, Interrupt-Masken und DMA. Eine zerstörte Speicherkette wird repariert. Auf dem Schirm stehen Name, Ursache und Adresse, im
   Protokoll dazu die Register (`K32: ABSTURZ`). Die Uhrzeit kann um die Zeit nachgehen, in der das Programm den Zeitgeber verstellt hatte.
+- **Ein Programm endet und lässt Vektoren stehen**, die in seinen eigenen Speicher zeigen (etwa nach „Divide error“): Der Kern setzt sie auf den Stand
+  vor dem Programm. DOS tut das nicht, dort läuft der nächste Tastendruck in freien Speicher. Residente Programme sind nicht betroffen.
+- **`LOCK` vor einem unpassenden Befehl** überspringt der Kern wie ein 8088, statt das Programm zu beenden.
 - **RD2 stürzt ab**: der Rest von `RD2.EXE` (`/P`) wartet auf eine Taste und startet neu. Trifft es auch ihn, startet der Kern die Oberfläche neu, nach
   dem vierten Mal nur noch `COMMAND.COM`.
-- **Der Kern oder ein Treiber stürzt ab**: `K32: HALT`, der Rechner hält an. Die Meldung erscheint im Textmodus, auch aus einem Grafikmodus.
+- **Der Kern oder ein Treiber stürzt ab**: `K32: HALT`, der Rechner hält an. Die Meldung erscheint im Textmodus, auch aus einem Grafikmodus,
+  mit den letzten Zeilen des Protokolls und dem Interrupt, dessen Behandler gerade lief. Eine Taste startet den Rechner neu, mit `RDKERN=NEUSTART`
+  geschieht das nach einer Minute von selbst. Vorher schaltet der Kern an allen PCI-Geräten die Zugriffe auf den Speicher ab.
   Unter dem Kernstapel liegt eine Schutzseite, ein Doppelfehler hat einen eigenen Stapel.
 - **Was dann noch auf die Platte geht:** Jeder Stand zwischen zwei Abschnitten passt zusammen, die Platte ist also ohne weiteres Schreiben immer
   heil. Deshalb gilt: Liegt der Fehler im Kern oder in einem Treiber (auch jeder Doppelfehler), sind seine Puffer nicht mehr vertrauenswürdig, und
@@ -285,6 +294,20 @@ Gebaut wird mit `wcc386` und `tools/rdkmod.py`, Muster in `src/k32/drv`.
     Schaltet ein Programm im Schutzmodus über die Ports neu, sieht der Kern das nicht.
   - `takt`: regelmäßiger Aufruf im Raster von 55 ms, bis acht Stück. Läuft wie ein IRQ-Behandler.
   - Noch keine Geräteklassen gibt es für CD, Klang, Bild und Eingabe, und ein Treiber lässt sich nicht entladen.
+- Vertrag 1.3 (29.12.2026, `src/k32/ZEIT.C`; Treiber für 1.0 bis 1.2 laufen unverändert):
+  - Uhr `us` und `ms`: läuft nie rückwärts. Quelle ist der TSC, beim Start dreimal gegen den Zeitgeber geeicht. Ohne TSC (386, 486), oder wenn er
+    sich als stehend erweist (manche Prozessoren halten ihn mit HLT an), zählt der Kern mit Zähler 0 des Zeitgebers. Dann gehen 40h und 43h durch die
+    Portfalle, damit der Kern den Teiler auch kennt, wenn ein Programm ihn umstellt.
+  - Grenze ohne TSC: Programme im Schutzmodus (DPMI) laufen an der Falle vorbei. Solange der Kern den Teiler deshalb nicht kennt, richtet er sich nach
+    der BIOS-Uhr (0046Ch). Die Uhr ist dann grob und geht eher nach als vor: Eine Frist läuft später ab, nicht zu früh. Verlorene
+    Interrupts des Zeitgebers fehlen der Uhr ebenso.
+  - Nacharbeit `einreihen`, `nachaus`, `nachhalt`: Ein IRQ-Behandler reiht eine Funktion ein. Sie läuft gleich nach dem Interrupt mit offenen Interrupts auf
+    eigenem Stapel und nie verschachtelt. Verboten sind darin Warten, Platten, DOS und BIOS; Aufrufe von Platten, Netz und `wechsel` weist der Kern ab.
+    Läuft ihr Stapel über, hält der Kern mit Meldung an (Schutzseite).
+  - Zeitgeber `zeitan`, `zeitaus`, `zeitauswarten`: Aufruf als Nacharbeit, nie zu früh, höchstens einen Systemtakt zu spät (55 ms, unter RD2 7 ms).
+  - `klein`: Stücke bis 2016 Bytes, genullt, zurück mit `frei`. Nicht für DMA.
+  - Meldet `TreiberStart` einen Fehler, nimmt der Kern Nacharbeit, Zeitgeber und kleine Stücke dieses Treibers selbst zurück.
+  - Noch offen: Die IRQ-Behandler selbst laufen weiter auf dem Stapel, den sie unterbrochen haben.
 - Laden: Ein Treiber gleichen Namens läuft nur einmal (Fehler 5), beschädigte Dateien lehnt der Kern ab (Fehler 11), AX=D703h während DOS arbeitet
   ebenfalls (Fehler 21).
 - Leitungen: Quittiert 1000-mal niemand einen Interrupt, sperrt der Kern die Leitung. Hängt ein DOS-Programm seinen Behandler später ein, bekommt es
@@ -321,9 +344,12 @@ Gebaut wird mit `wcc386` und `tools/rdkmod.py`, Muster in `src/k32/drv`.
   Für AH=D5h und D7h prüft der Kern dort den ganzen Puffer (Segmentgrenze, vorhandene Seiten): ungültig heißt CF und AX=9. Bei anderen AH kennt er
   die Länge nicht und prüft nur das erste Byte.
 - Zwischen den Laufwerksbuchstaben können Lücken sein (`/L:x`).
-- A20 bleibt immer an. Port 92h ist für V86-Programme gesperrt und wird vorgespielt: das Programm liest zurück, was es geschrieben hat.
-  Port 64h ist ebenfalls gesperrt: D1h mit dem folgenden Byte an 60h, DDh, DFh und F0h bis FFh können A20 nicht mehr abschalten, alles andere
-  geht durch, auch FEh (Neustart). Port 60h ist nur zwischen D1h und seinem Datenbyte gesperrt. Lesen über D0h zeigt den echten Wert.
+- A20 bleibt in Wirklichkeit immer an. Das Programm bekommt den Schalter vorgespielt: Bei „aus“ zeigen die 16 Seiten ab 1 MB auf den Anfang des
+  Speichers (`k_a20`). Jedes Programm beginnt mit „aus“, ein DPMI-Programm schaltet beim Wechsel in den Schutzmodus ein, nach dem Ende gilt wieder
+  der Stand des Elternprogramms. Es schalten XMS 03h bis 06h (mit Zähler, 94h = noch gebraucht), INT 15h 2400h und 2401h, Port 92h und der
+  Tastaturcontroller. Residente Programme in der HMA müssen A20 deshalb in ihren Behandlern selbst einschalten, wie es XMS verlangt.
+  Port 92h und 64h sind für V86-Programme gesperrt: D1h mit dem folgenden Byte an 60h, DDh, DFh und F0h bis FFh erreichen den Controller nur ohne
+  Wirkung auf A20, alles andere geht durch, auch FEh (Neustart). Port 60h ist nur zwischen D1h und seinem Datenbyte gesperrt. Lesen über D0h zeigt den echten Wert.
   Programme im Schutzmodus (DPMI) erreichen beide Ports ungeprüft, weil sie mit IOPL 3 laufen; dort ist A20 nicht geschützt.
 
 ## Kern-API für RD2 und Module: INT 2Fh, AH=D7h
@@ -387,7 +413,16 @@ Gemessen mit `KMESS` (86Box, Nachbau ASUS P55T2P4, Pentium MMX 233, Award-BIOS 4
 | Lesen, 32-KB-Blöcke | 2823 → 6175 KB/s | 3515 → 10101 KB/s |
 | verlorene Takte beim Schreiben je Durchgang | 0 → 0 | 3 bis 4 → 0 |
 
-INT 21h/30h 6,65 → 4,83 µs; 300 Sprünge rückwärts 46 → 19 Takte. Blöcke bis 4 KB sind praktisch gleich schnell. Auf echter Hardware noch nicht gemessen.
+INT 21h/30h 6,65 → 4,83 µs; 300 Sprünge rückwärts 46 → 19 Takte. Blöcke bis 4 KB sind praktisch gleich schnell.
+
+Auf echter Hardware (ASUS SP97-V, Pentium MMX 333, S3 Trio/V, Award 4.51PG, Platte über das BIOS, 29.12.2026), FreeDOS 2046 gegen diesen Kern:
+
+| | FreeDOS | RD2-Kern |
+|---|---|---|
+| INT 21h/30h | 4,46 µs | 4,56 µs |
+| Schreiben, 512 Byte / 4 KB / 32 KB | 44,9 / 308 / 1172 KB/s | 44,7 / 306 / 1166 KB/s |
+| Lesen, 512 Byte / 4 KB / 32 KB | 1762 / 6069 / 7119 KB/s | 4657 / 7035 / 9074 KB/s |
+| Quake 1.08 `timedemo demo1`, 320×200 / 360×480 | 64,2 / 26,9 Bilder/s | 66,6 / 27,2 Bilder/s |
 
 ## Tests
 - `test/lader.sh`: Lader auf Diskette, FAT16 und FAT32 (zerstückelte Dateien, Partition hinter 8 GB, CHS, große Cluster), Kern mit 300 und 768 KB, fehlende,
@@ -417,7 +452,7 @@ INT 21h/30h 6,65 → 4,83 µs; 300 Sprünge rückwärts 46 → 19 Takte. Blöcke
   Programm mit offenen Dateien auf beiden Seiten, 440Eh/440Fh, INT 2Fh AX=4A00h. `rd2` und `rd2roh`: RD2 fragt im Grafikbetrieb selbst, auch bei DOS-Aufrufen
   am RD2-Kern vorbei, mit Esc und Stapelbedarf. Prüfung der Disketten am Host.
 - `test/kernrest.sh`: Ränder von DOS und DPMI: Debugger, INT 23h und 24h, BREAK, Strg+Pause, Tabulatoren, umgeleitete Eingabe, Druckerfehler, CALL 5, 52h, EXEPACK
-  (nachgebildeter Vorspann), Interruptcontroller auf 08h und 68h, CLI+HLT, seltene Befehle, DPMI-Ausnahmen, -Blöcke und -Haltepunkte. `ALTKERN=Datei` nimmt einen
+  (nachgebildeter Vorspann), A20, Überlagerungen, Interruptcontroller auf 08h und 68h, CLI+HLT, seltene Befehle, DPMI-Ausnahmen, -Blöcke und -Haltepunkte. `ALTKERN=Datei` nimmt einen
   anderen Kern, `ALTKERN=DOS` FreeDOS mit CWSDPMI zum Vergleich. `bios88`: ein BIOS, das nur AH=88h kennt und CF dabei stehen lässt.
 - `test/datei32.sh`: `api` (FCB, Geräte, INT 23h, Uhr), `kaputt` (Startcluster, Kreise, Startsektor, FAT32 ohne Spiegelung), `teile` (aktive Partition, Kette
   im Kreis), `fehler` (Lese- und Schreibfehler mit `blkdebug`, auch beim Schließen), `zufall` (4600 Befehle gegen ein Modell, FAT12, FAT16, FAT32). `KERN=Pfad` nimmt einen anderen Kern.
@@ -430,7 +465,7 @@ INT 21h/30h 6,65 → 4,83 µs; 300 Sprünge rückwärts 46 → 19 Takte. Blöcke
 - `test/tsr13.sh`: residentes Programm, das am Timer hängt und INT 13h schreibt, während der Kern arbeitet; Uhrzeit und Länge der Einträge.
 - `test/k32wechsel.sh`: Schnittstelle 1.1 mit einem Testtreiber (`test/k32`): FAT12, FAT16, FAT32 mit und ohne Partition, Wechsel mit offenen Dateien
   und mitten im Zugriff, Schreibschutz, leeres Laufwerk, `luft`, INT 2Fh, `DEVICE=RDUSB.SYS`, gescheiterter Treiberstart; Prüfung am Host.
-- `test/treiber32.sh`: Schnittstelle 1.2 und Lader mit einem Testtreiber (`test/k32/TESTE.C`), beschädigte Treiberdateien, Leitung ohne Besitzer, Prüfen
+- `test/treiber32.sh`: Schnittstelle 1.3 (Uhr mit und ohne TSC bei verstelltem Zeitgeber, stehender TSC, Nacharbeit, Zeitgeber) und Lader mit einem Testtreiber (`test/k32/TESTE.C`), beschädigte Treiberdateien, Leitung ohne Besitzer, Prüfen
   eines defekten Sektors, eine Platte, die 15 s oder gar nicht antwortet, Strg+Alt+Entf mitten im Schreiben, berichtigte Lesefehler, falsche Angaben für `NE2000.K32`, Neustart und
   Ausschalten auf allen Wegen, Anhalten der vier USB-Controllertypen. `KOUT=ORDNER` nimmt einen anderen Stand.
 - `test/usbk32.sh`: `USB.K32` an allen vier Controllertypen: FAT12, FAT16, FAT32 mit und ohne Partition, Anstecken, Abziehen und Tauschen im

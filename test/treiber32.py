@@ -32,10 +32,12 @@ def lauf(n, treiber, befehl, extra=(), dateien=(), zeit=60, tun={}, vorher=''):
         d = open(ser, 'rb').read().decode('latin-1').replace('\r', '') if os.path.exists(ser) else ''
         z = [x for x in d.split('\n')[:-1] if x.startswith('HOST: ')]
         if s and k < len(z):
-            for b in tun.get(z[k], '').split('\n'):
+            t = tun.get(z[k], '')
+            if callable(t): t()
+            for b in ('' if callable(t) else t).split('\n'):
                 if b.startswith('WARTE '): time.sleep(float(b[6:]))
                 elif b: s.sendall(b.encode() + b'\n')
-            if 'sendkey' not in tun.get(z[k], ''): time.sleep(.3); s.sendall(b'sendkey spc\n')
+            if callable(t) or 'sendkey' not in t: time.sleep(.3); s.sendall(b'sendkey spc\n')
             k += 1
         if 'K32: HALT' in d: break
         try:
@@ -60,6 +62,37 @@ def api():
     for i, x in enumerate(kopien): open(f'{O}K{i}.K32', 'wb').write(x)
     d, w, _ = lauf('api', ['TESTE.K32'], 'a', dateien=[O + 'TESTE.K32'] + [f'{O}K{i}.K32' for i in range(7)]); fertig('api', d)
     ok('api: ende und takt sind da', 'TESTE: ende und takt angemeldet, 0' in d); ok('api: Treiber laeuft nicht zweimal an', d.count('TESTE: Start') == 2 and 'ist schon geladen' in d, d.count('TESTE: Start'))
+
+
+def zeit():
+    """Uhr, Nacharbeit, Zeitgeber, kleine Stuecke: mit TSC und ohne (dann laeuft der Zeitgeberbaustein durch die Portfalle), beide nebeneinander"""
+    from concurrent.futures import ThreadPoolExecutor
+    open(O + 'TESTF.K32', 'wb').write(open(O + 'TESTE.K32', 'rb').read()); cpus = ('pentium', '486')
+    # icount: Zeit nach gezaehlten Befehlen; sonst verschluckt QEMU auf einem ausgelasteten Rechner Takte bei 1000 Hz, und die Uhr ohne TSC geht nach
+    def einer(c): return lauf('zeit' + c, ['TESTE.K32'], 'z', extra=('-cpu', c, '-icount', 'shift=6,sleep=off', '-rtc', 'clock=vm'), dateien=[O + 'TESTE.K32', O + 'TESTF.K32'], zeit=120)[0]
+    with ThreadPoolExecutor(2) as ex: erg = list(ex.map(einer, cpus))
+    for c, d in zip(cpus, erg):
+        n = 'zeit' + c; fertig(n, d)
+        ok(n + ': Quelle der Uhr', ('Uhr nach TSC' if c == 'pentium' else 'Uhr nach dem Zeitgeber') in d and 'TSC steht' not in d)
+        ok(n + ': doppelt oder falsch Freigegebenes gemeldet', d.count('schon frei') == 1 and d.count('kein Anfang eines') == 1)
+
+
+def poke(sock, name, f):
+    """Doppelwort des laufenden Kerns ueber die gdb-Schnittstelle aendern"""
+    a = next(int(m[1], 16) for m in re.finditer(r'^([0-9a-f]{8})[*+ ]*\s+(\S+)', open(H + '/obj/k32/kern.map').read(), re.M) if m[2] == name); s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect(sock)
+    def ruf(t):
+        s.sendall(b'$%s#%02x' % (t, sum(t) & 255)); p = b''
+        while not (m := re.search(rb'\$([^#]*)#..', p, re.S)): p += s.recv(4096)
+        s.sendall(b'+'); return m[1]
+    ruf(b'?'); v = int.from_bytes(bytes.fromhex(ruf(b'm%x,4' % a).decode()), 'little'); e = ruf(b'M%x,4:%s' % (a, f(v).to_bytes(4, 'little').hex().encode())); s.sendall(b'$D#44'); time.sleep(.2); s.close(); ok(f'{name} von {v} auf {f(v)}', v and e == b'OK', e)
+
+
+def tscsteht():
+    """Manche Prozessoren halten den TSC mit HLT an: der Kern merkt es binnen 40 s und nimmt den Zeitgeber"""
+    g = O + 'gdb.sock'
+    if os.path.exists(g): os.unlink(g)
+    d, w, _ = lauf('tscsteht', ['TESTE.K32'], 'Z', extra=('-chardev', f'socket,path={g},server=on,wait=off,id=g', '-gdb', 'chardev:g'), dateien=[O + 'TESTE.K32'], zeit=100, tun={'HOST: TSC': lambda: poke(g, '_zeit_skal', lambda v: v // 2)}); fertig('tscsteht', d)
+    ok('tscsteht: bemerkt', d.count('TSC steht zeitweise') == 1)
 
 
 def pruef():
@@ -123,6 +156,6 @@ def ende():
             ok(f'{n}: Neustart {was}: Controller vorher angehalten', aus and 'JETZT' in d and 'zu kurz' not in d and a and z and z[-1] > a[-1] and (b == 'w' or w.get('Sticks') == 1), (len(a), len(z)))
 
 
-F = {'api': api, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'ende': ende}
+F = {'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'ende': ende}
 for x in sys.argv[1:] or F: F[x]()
 sys.exit(1 if schlecht else 0)

@@ -4,12 +4,15 @@
 #define NH 64                                     /* fuer XMS; dahinter die Stuecke fuer DPMI-Bloecke und Treiber */
 static struct HAND { u8 da, lock; u16 id, nx, eig; u32 p, n; } *h;   /* p, n in KB; eig: PSP, fuer das Aufraeumen nach einem Absturz; nx: Kette nach Adressen ab h[0], 0 = Ende */
 static u32 nh;                                    /* letzter Eintrag */
-int ohnexms; static u32 b0, bn; static u8 hma, a20n = 1; static u16 hmaeig;
+int ohnexms; static u32 b0, bn; static u8 hma, a20g; static u32 a20n;   /* a20g: global eingeschaltet, zaehlt in a20n einmal mit */
+static u16 hmaeig;
 
 void xms_vor(u32 stueck) { nh = NH + stueck; h = (struct HAND *)kalloc((nh + 1) * sizeof *h); }
 static void ein(u32 i) { u32 v = 0; while (h[v].nx && h[h[v].nx].p < h[i].p) v = h[v].nx; h[i].nx = h[v].nx; h[v].nx = (u16)i; h[i].da = 1; }
 static void aus(u32 i) { u32 v = 0; while (h[v].nx && h[v].nx != i) v = h[v].nx; if (h[v].nx) h[v].nx = h[i].nx; h[i].da = 0; }
-void xms_init(void) { b0 = (xms0 + 4095) >> 12 << 2; bn = (xms0 + xmsn) >> 12 << 2; bn = bn > b0 ? bn - b0 : 0; hma_c5(); }
+static void c5(u8 *p) { p[0] = 0xEA; W(p + 1) = S_C5 * 4; W(p + 3) = STUBS >> 4; }   /* CALL 5 im PSP fuehrt ueber F01D:FEF0 nach 0:C0 oder, mit A20, nach FFFF:D0, solange niemand die HMA benutzt */
+void hma_c5(void) { c5((u8 *)P2V(0x1000C0UL)); }
+void xms_init(void) { b0 = (xms0 + 4095) >> 12 << 2; bn = (xms0 + xmsn) >> 12 << 2; bn = bn > b0 ? bn - b0 : 0; hma_c5(); c5((u8 *)0xC0); }
 
 static u32 luecke(u32 n, u32 *gr)                 /* erste Luecke mit n KB: Anfang + 1, 0 = keine; *gr = groesste */
 {
@@ -45,7 +48,6 @@ u32 kb_kurz(int id, u32 p, u32 n)                 /* von hinten hoechstens n Sei
 void kb_free1(u32 p) { u32 i; for (i = NH + 1; i <= nh; i++) if (h[i].da && h[i].p << 10 == p) aus(i); }
 void kb_id(int a, int n) { u32 i; for (i = NH + 1; i <= nh; i++) if (h[i].da && h[i].id == a) h[i].id = (u16)n; }
 void kb_free(int id) { u32 v, i; for (v = 0; (i = h[v].nx) != 0; ) if (i > NH && h[i].id == id) { h[v].nx = h[i].nx; h[i].da = 0; } else v = i; }
-void hma_c5(void) { u8 *p = (u8 *)0x1000C0UL; p[0] = 0xEA; W(p + 1) = S_C5 * 4; W(p + 3) = STUBS >> 4; }   /* CALL 5 im PSP fuehrt ueber F01D:FEF0 hierher, solange niemand die HMA benutzt */
 static u8 *adr(u16 hd, u32 off, u32 len, int *err, u8 ehd, u8 eof)
 {
     if (!hd) { u32 l = ((off >> 16) << 4) + (off & 0xFFFF); if (len > 0x110000UL - l) *err = eof; return (u8 *)l; }
@@ -70,9 +72,9 @@ void xms_ruf(FRAME *f)
     case 0x00: AX(f) = 0x0300; BX(f) = 0x0100; DX(f) = 1; return;
     case 0x01: if (hma) FEHL(0x91); hma = 1; hmaeig = dos_psp(); AX(f) = 1; return;
     case 0x02: if (!hma) FEHL(0x93); hma = 0; hma_c5(); AX(f) = 1; return;
-    case 0x03: case 0x05: a20n++; AX(f) = 1; BL(f) = 0; return;   /* A20 bleibt immer an */
-    case 0x04: case 0x06: if (a20n > 1) a20n--; AX(f) = 1; BL(f) = 0; return;
-    case 0x07: AX(f) = 1; BL(f) = 0; return;
+    case 0x03: case 0x05: if (AH(f) == 5) a20n++; else if (!a20g) { a20g = 1; a20n++; } k_a20(1); AX(f) = 1; BL(f) = 0; return;
+    case 0x04: case 0x06: if (AH(f) == 4) { if (a20g) { a20g = 0; a20n--; } } else if (a20n > a20g) a20n--; if (a20n) FEHL(0x94); k_a20(0); AX(f) = 1; BL(f) = 0; return;
+    case 0x07: AX(f) = k_a20da; BL(f) = 0; return;
     case 0x08: luecke(0, &g); n = frei(); if (g > 0xFFFF) g = 0xFFFF; if (n > 0xFFFF) n = 0xFFFF;
         AX(f) = (u16)g; DX(f) = (u16)n; BL(f) = (u8)(n ? 0 : 0xA0); return;
     case 0x88: luecke(0, &g); f->eax = g; f->edx = frei(); f->ecx = ((b0 + bn) << 10) - 1; BL(f) = (u8)(g ? 0 : 0xA0); return;
@@ -81,7 +83,7 @@ void xms_ruf(FRAME *f)
         if (i > NH) FEHL(0xA1);
         if (!(a = luecke(n, 0))) FEHL(0xA0);
         h[i].lock = 0; h[i].id = 0; h[i].eig = dos_psp(); h[i].p = a - 1; h[i].n = n; ein(i); DX(f) = (u16)i; AX(f) = 1; BL(f) = 0; return;
-    case 0x0B: if ((e = verschieben(LIN(f->ds, f->esi))) != 0) FEHL(e); AX(f) = 1; BL(f) = 0; return;
+    case 0x0B: { u8 *q = LIN(f->ds, f->esi); u8 b[16]; kcpy(b, q, 16); i = W(b + 4) && W(b + 10) ? k_a20da : k_a20(1); e = verschieben(b); k_a20(i); } if (e) FEHL(e); AX(f) = 1; BL(f) = 0; return;
     }
     if (AH(f) < 0x0A || (AH(f) > 0x0F && AH(f) != 0x8E && AH(f) != 0x8F)) FEHL(0x80);
     if (!hd || hd > NH || !h[hd].da) FEHL(0xA2);
@@ -122,12 +124,12 @@ int int15(FRAME *f)
     if (AH(f) == 0x88) { AX(f) = 0; setcf(f, 0); return 1; }          /* alles liegt bei XMS */
     if (AX(f) == 0xE801) { AX(f) = BX(f) = CX(f) = DX(f) = 0; setcf(f, 0); return 1; }
     if (AX(f) == 0xE820) { setcf(f, 1); return 1; }
-    if (AH(f) == 0x24 && AL(f) < 4) { if (AL(f) == 3) BX(f) = 3; if (AL(f) == 2) AL(f) = 1; AH(f) = 0; setcf(f, 0); return 1; }
+    if (AH(f) == 0x24 && AL(f) < 4) { if (AL(f) == 3) BX(f) = 3; else if (AL(f) == 2) AL(f) = k_a20da; else k_a20(AL(f)); AH(f) = 0; setcf(f, 0); return 1; }
     if (AH(f) == 0x87) {                          /* Block verschieben: Deskriptoren bei ES:SI, CX Woerter */
         u8 *t = LIN(f->es, f->esi); u32 s, d, n = (u32)CX(f) << 1;
         s = W(t + 0x12) | (u32)t[0x14] << 16 | (u32)t[0x17] << 24; d = W(t + 0x1A) | (u32)t[0x1C] << 16 | (u32)t[0x1F] << 24;
         if (!drin(s, n) || !drin(d, n)) { AH(f) = 2; setcf(f, 1); return 1; }
-        kcpy(d < 0x110000UL ? (u8 *)d : P2V(d), s < 0x110000UL ? (u8 *)s : P2V(s), n);
+        { int a = k_a20(1); kcpy(d < 0x110000UL ? (u8 *)d : P2V(d), s < 0x110000UL ? (u8 *)s : P2V(s), n); k_a20(a); }
         AH(f) = 0; setcf(f, 0); return 1;
     }
     if (AH(f) == 0x89) { AH(f) = 0xFF; setcf(f, 1); return 1; }

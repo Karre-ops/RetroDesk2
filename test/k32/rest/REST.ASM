@@ -44,7 +44,7 @@ nf: lodsb
     jmp nf
 fertig: mov ax,4C00h
     int 21h
-tab: dw brk, liste, druck, pic, psp, halt, ports, lauf, zusatz, zeile, echt
+tab: dw brk, liste, druck, pic, psp, halt, ports, lauf, zusatz, zeile, echt, a20, haken
 
 sag: pushf
     pusha
@@ -496,6 +496,24 @@ lauf: mov [pb+4],cs
     int 21h
     cmp ax,42h
 .f: PR e,'Programm mit EXEPACK-Vorspann laeuft trotz A20'
+    mov ax,4B00h
+    mov dx,epack2
+    mov bx,pb
+    int 21h
+    jc .nk
+    mov ah,4Dh
+    int 21h
+    cmp ax,42h
+.nk: PR e,'ebenso ohne die Kennung RB'
+    mov ax,4B00h
+    mov dx,epack3
+    mov bx,pb
+    int 21h
+    jc .nh
+    mov ah,4Dh
+    int 21h
+    cmp ax,42h
+.nh: PR e,'ebenso mit einer Huelle davor'
     mov ah,48h                           ; danach ist der untere Speicher wieder frei
     mov bx,0FFFFh
     int 21h
@@ -534,11 +552,30 @@ lauf: mov [pb+4],cs
 .i: or ax,-1
 .j: PR e,'Ueberlagerung hinter das Speicherende: Fehler 8'
     mov word [pb],0
+    mov ax,cs                            ; der Parameterblock liegt dort, wohin geladen wird (Vorspann von DOS/4GW)
+    add ax,800h
+    mov es,ax
+    mov [es:0],ax
+    mov word [es:2],1234h
+    mov ax,4B03h
+    mov dx,uebl
+    xor bx,bx
+    int 21h
+    jc .k
+    cmp word [es:4],1235h                ; im Bild steht 1
+    jne .k
+    cmp word [es:0],5678h
+.k: push cs
+    pop es
+    PR e,'Ueberlagerung ueberschreibt ihren eigenen Parameterblock'
     ret
 pb: dw 0,80h,0,5Ch,0,6Ch,0,0,0,0,0
 epack: db 'A:\EPACK.EXE',0
+epack2: db 'A:\EPACK2.EXE',0
+epack3: db 'A:\EPACK3.EXE',0
 kmax: db 'A:\KMAX.EXE',0
 gross: db 'A:\GROSS.EXE',0
+uebl: db 'A:\UEBL.EXE',0
 ; ---- I: LMSW, CLTS, INVD, Debugregister
 zusatz: smsw ax
     lmsw ax
@@ -586,6 +623,140 @@ zeile: call leer
     ret
 zp1: db 20,0
     times 22 db 0
+; ---- L: A20, wie das Programm es sieht: FFFF:x+10h ist bei "aus" 0:x
+; PRA an/aus, Text: schreibt ueber FFFF: und sieht nach, ob es unten ankam
+%macro PRA 2
+    mov word [wert],0A55Ah
+    mov word [es:di],1234h
+    cmp word [wert],%1
+    PR e,%2
+%endmacro
+%define AN 0A55Ah
+%define AUS 1234h
+a20: mov ax,cs
+    shl ax,4
+    add ax,wert+10h
+    mov di,ax
+    mov ax,0FFFFh
+    mov es,ax
+    PRA AUS,'A20 beim Start des Programms aus'
+    push es
+    push di
+    mov ax,4310h
+    int 2Fh
+    mov [xms],bx
+    mov [xms+2],es
+    pop di
+    pop es
+    mov ah,5
+    call far [xms]
+    PRA AN,'XMS 05h schaltet A20 an'
+    mov ah,3
+    call far [xms]
+    mov ah,6
+    call far [xms]
+    cmp bl,94h
+    PR e,'XMS 06h: noch gebraucht, 94h'
+    PRA AN,'A20 bleibt solange an'
+    mov ah,7
+    call far [xms]
+    cmp ax,1
+    PR e,'XMS 07h meldet an'
+    mov ah,4
+    call far [xms]
+    PRA AUS,'XMS 04h schaltet A20 aus'
+    mov ah,7
+    call far [xms]
+    or ax,ax
+    PR z,'XMS 07h meldet aus'
+    mov ax,2401h
+    int 15h
+    PRA AN,'INT 15h 2401h'
+    mov ax,2400h
+    int 15h
+    PRA AUS,'INT 15h 2400h'
+    in al,92h
+    or al,2
+    and al,0FEh
+    out 92h,al
+    PRA AN,'Port 92h an'
+    in al,92h
+    test al,2
+    PR nz,'Port 92h liest an'
+    in al,92h
+    and al,0FCh
+    out 92h,al
+    PRA AUS,'Port 92h aus'
+    mov ah,5
+    call far [xms]
+    mov [pb+4],cs
+    mov [pb+8],cs
+    mov [pb+12],cs
+    push es
+    push cs
+    pop es
+    mov ax,4B00h                         ; ein Kind laeuft mit A20 aus, danach gilt wieder der alte Stand
+    mov dx,epack
+    mov bx,pb
+    int 21h
+    mov ah,4Dh
+    int 21h
+    pop es
+    cmp ax,42h
+    PR e,'gepacktes Kind bei eingeschaltetem A20'
+    PRA AN,'danach wieder an'
+    mov ah,6
+    call far [xms]
+    ret
+wert: dw 0
+xms: dd 0
+; ---- M: LOCK wie auf dem 8088; ein Programm endet und laesst seine Vektoren stehen
+haken: mov si,mvon
+    mov di,mnach
+    cld
+    db 0F0h
+    movsb
+    mov al,[mvon]
+    cmp al,[mnach]
+    PR e,'LOCK MOVSB laeuft wie auf dem 8088'
+    xor ax,ax
+    mov es,ax
+    mov eax,[es:9*4]
+    mov [v9],eax
+    mov eax,[es:60h*4]
+    mov [v60],eax
+    push cs
+    pop es
+    mov [pb+4],cs
+    mov [pb+8],cs
+    mov [pb+12],cs
+    mov ax,4B00h
+    mov dx,haekn
+    mov bx,pb
+    int 21h
+    mov ah,4Dh
+    int 21h
+    cmp ax,17h
+    PR e,'Kind mit eigenen Vektoren lief'
+    xor ax,ax
+    mov es,ax
+    mov eax,[es:9*4]
+    cmp eax,[v9]
+    PR e,'INT 9 zeigt danach nicht in freien Speicher'
+    mov eax,[es:60h*4]
+    cmp eax,[v60]
+    PR e,'INT 60h ebenso'
+    cmp dword [es:61h*4],0F0005678h
+    PR e,'ein Vektor, der woanders hinzeigt, bleibt'
+    mov dword [es:61h*4],0
+    push cs
+    pop es
+    ret
+mvon: dw 5Ah
+mnach: dw 0
+v9: dd 0
+v60: dd 0
+haekn: db 'A:\HAKEN.COM',0
 ; ---- K: echte Tasten Strg+Pause waehrend der Ausgabe (der Test drueckt sie)
 echt: mov ax,2523h
     mov dx,h23

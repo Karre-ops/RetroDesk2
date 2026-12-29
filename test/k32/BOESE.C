@@ -115,11 +115,15 @@ static void fpu(void);
 static void neupm8(void);                         /* INT 8 im Schutzmodus: stuerzt ab, sobald das Kind (Fall N) 5Ah nach 0040:00F0 geschrieben hat, sonst weiter an den Kern */
 #pragma aux neupm8 = "push ds" "push ax" "mov ax,40h" "mov ds,ax" "cmp byte ptr ds:[0F0h],5Ah" "pop ax" "pop ds" "je kaputt" "db 0eah" "dw 8,2bh" "kaputt:" "db 0fh,0bh";
 void __declspec(naked) pm8(void) { neupm8(); }
+static void uhrpm8(void);                         /* Zeitgeber auf 1000 Hz: nur jeden 55. Takt an den Kern, sonst selbst quittieren */
+#pragma aux uhrpm8 = "push ds" "push ax" "mov ax,40h" "mov ds,ax" "inc byte ptr ds:[0F1h]" "cmp byte ptr ds:[0F1h],55" "jb nur" "mov byte ptr ds:[0F1h],0" "pop ax" "pop ds" "db 0eah" "dw 8,2bh" "nur: mov al,20h" "out 20h,al" "pop ax" "pop ds" "sti" "iret";
+void __declspec(naked) pmuhr(void) { uhrpm8(); }
+static u32 kms(void) { de(5, 0); return (u32)r.x.bx << 16 | r.x.cx; }
 static void raus(int n) { r.x.ax = 0x4C00 | n; intdos(&r, &r); }
 static void rmint(u8 n) { segread(&sg); erg("0300", ruf31(0x300, n, 0, sg.ds, FP_OFF(&rm))); }
 static void pm(char m)
 {
-    u32 a, t; u16 s; int h; static char argn[] = "\2 N\r", arga[] = "\2 a\r", argr[] = "\3 PR\r"; static char prog[] = "A:\\BOESE.EXE", arg[] = "\5 PK\r"; volatile u8 __far *q;
+    u32 a, t; u16 s; int h; u8 n; static char argn[] = "\2 N\r", arga[] = "\2 a\r", argr[] = "\3 PR\r"; static char prog[] = "A:\\BOESE.EXE", arg[] = "\5 PK\r"; volatile u8 __far *q;
     if (m == 'M') { a = 0; de(0, 0); t = (u32)r.x.bx << 16 | r.x.cx; }
     if (!schutz()) { aus("kein DPMI\r\n"); return; } segread(&sg);
     switch (m) {
@@ -171,6 +175,9 @@ static void pm(char m)
     case 'K':
         for (h = 1; h < 4; h++) erg("0502 fremd", i31(0x502, 0, 0, 0, 0, h) == 0xFFFF ? 0x10000UL | r.x.ax : 0); erg("0503 fremd", i31(0x503, 0, 4096, 0, 0, 1) == 0xFFFF ? 0x10000UL | r.x.ax : 0);
         i31(0x501, 0, 4096, 0, 0, 0); erg("0502 eigen", i31(0x502, 0, 0, 0, 0, r.x.di) == 0xFFFF ? 0x10000UL : 0); break;
+    case 'U':                                     /* eigener Takt mit 1000 Hz: die Uhr des Kerns gegen die Echtzeituhr */
+        *(u8 __far *)MK_FP(0x40, 0xF1) = 0; i31(0x205, 8, sg.cs, FP_OFF(pmuhr), 0, 0); outp(0x43, 0x36); outp(0x40, 0xA9); outp(0x40, 4);
+        n = rtc(0); while (rtc(0) == n) ; a = kms(); for (h = 0; h < 10; h++) { n = rtc(0); while (rtc(0) == n) { t = kms(); if (t < a) z("Uhr rueckwaerts", 1); } } z("Uhr 10 s", (int)(kms() - a)); outp(0x43, 0x36); outp(0x40, 0); outp(0x40, 0); break;
     case 'D':                                     /* Takt stuerzt ab, waehrend ein Treiber fuer das Programm wartet */
         i31(0x205, 8, sg.cs, FP_OFF(pm8), 0, 0); *(u8 __far *)MK_FP(0x40, 0xF0) = 0x5A; de(2, 3000); aus("nach warteauf\r\n"); break;
     case 'O': a = abb(0xF00000UL, 0x100000UL); z("0800 Karte im Speicherloch", a != 0); z("0800 dieselbe noch einmal", abb(0xF00000UL, 0x100000UL) == a); z("0800 Teil davon", abb(0xF10000UL, 0x1000) == a + 0x10000UL); z("0800 groesser", abb(0xF00000UL, 0x200000UL) != 0); z("0800 Speicher darunter", abb(0xE00000UL, 4096) != 0); break;   /* Rechner mit 15 MB */
@@ -197,7 +204,7 @@ static void erlaubt(void)
     int h = schreib("A:\\ERL.BIN", 200, 0), i; u16 x; u32 p, b; unsigned s, t; u8 __far *f; lseek(h, 0, 0);
     segread(&sg); b = ((u32)sg.ds << 4) + FP_OFF(buf);
     z("3Fh Laenge 0 bei FFFF:FFFF", rw(0x3F, h, 0xFFFF, 0xFFFF, 0) == 0); z("40h Laenge 0 bei FFFF:FFFF", rw(0x40, h, 0xFFFF, 0xFFFF, 0) == 0); segread(&sg); z("wieder schreiben", rw(0x40, h, sg.ds, FP_OFF(buf), 200) == 200); lseek(h, 0, 0);
-    z("3Fh bis zum Ende der HMA", rw(0x3F, h, 0xFFFF, 0xFFF0 - 100, 100) == 100 && *(u8 __far *)MK_FP(0xFFFF, 0xFFEF) == buf[99]);
+    xm(0x0500, 0, 0); z("3Fh bis zum Ende der HMA", rw(0x3F, h, 0xFFFF, 0xFFF0 - 100, 100) == 100 && *(u8 __far *)MK_FP(0xFFFF, 0xFFEF) == buf[99]);
     _dos_allocmem(0x1100, &s); lseek(h, 0, 0); z("3Fh ueber die Segmentgrenze", rw(0x3F, h, s, 0xFFC0, 200) == 200); f = (u8 __far *)MK_FP(s + 0x0FFC, 0); for (i = 0; i < 200 && f[i] == buf[i]; i++) ; z("ueber die Segmentgrenze richtig", i == 200); _dos_freemem(s);
     xm(0x0900, 64, 0); x = xmsdx; z("XMS 64 KB", xmsax); xm(0x0C00, x, 0); p = (u32)xmsdx << 16 | xmsbx;
     z("0Bh Laenge 0", mv(0, 0, 0, 0, 0)); z("0Bh Laenge 0 am Blockende", mv(x, 65536UL, x, 65536UL, 0)); z("0Bh ganzer Block", mv(x, 0, x, 0, 65536UL)); z("0Bh bis zum Ende der HMA", mv(0, 0xFFFF0010UL, 0, 0xFFFF0010UL, 0xFFE0UL)); z("0Bh letztes Wort des Blocks", mv(0, b == b ? (u32)(void __far *)buf : 0, x, 65534UL, 2));
@@ -281,7 +288,7 @@ int main(int c, char **v)
         alt = _dos_getvect(8); _dos_setvect(8, neu8); for (;;) schreib("A:\\TAKT.BIN", 30000UL, 1); break;
     case 'q': alt = _dos_getvect(0x13); _dos_setvect(0x13, neu13); schreib("A:\\DREIZ.BIN", 30000UL, 1); break;   /* Haken an INT 13h stuerzt ab */
     case 'r': alt = _dos_getvect(0x1A); _dos_setvect(0x1A, neu1a); r.x.ax = 0x2C00; intdos(&r, &r); z("2Ch", r.h.ch); break;   /* INT 1Ah ruft DOS, DOS ruft INT 1Ah */
-    case 's': r.x.ax = 0x3F00; r.x.bx = open("A:\\RDKERN.BIN", 0x200); r.x.cx = 0xFFF0; r.x.dx = 0; sg.ds = 0xFFFF; int86x(0x21, &r, &r, &sg); z("3Fh nach FFFF:0", r.x.cflag ? -1 : 0); break;   /* Puffer reicht ueber die HMA hinaus */
+    case 's': xm(0x0500, 0, 0); r.x.ax = 0x3F00; r.x.bx = open("A:\\RDKERN.BIN", 0x200); r.x.cx = 0xFFF0; r.x.dx = 0; sg.ds = 0xFFFF; int86x(0x21, &r, &r, &sg); z("3Fh nach FFFF:0", r.x.cflag ? -1 : 0); break;   /* Puffer reicht ueber die HMA hinaus */
     case 't':                                     /* INT 25h mit zu vielen Sektoren */
         _asm { mov al, 0
             mov cx, 1200
@@ -307,7 +314,7 @@ int main(int c, char **v)
         grenze_ = atoi(v[2]); alt = _dos_getvect(0x1C); _dos_setvect(0x1C, neutsr); bleibe(); break;
     /* ---- Kernfehler und Einzeltests ---- */
     case 'u': if (m2) { r.x.ax = 0x4F02; r.x.bx = 0x101; int86(0x10, &r, &r); } else { r.x.ax = 0x13; int86(0x10, &r, &r); } schreib("A:\\OFFEN.BIN", 100, 0); aus("KERNFEHLER\r\n"); de(3, 0); break;
-    case 'v': if (m2) { r.x.ax = 0x13; int86(0x10, &r, &r); } aus("TIEF\r\n"); de(1, 0); z("Rekursion", r.x.bx); break;
+    case 'v': if (m2 == 'N') { aus("TIEF\r\n"); de(4, 0); break; } if (m2) { r.x.ax = 0x13; int86(0x10, &r, &r); } aus("TIEF\r\n"); de(1, 0); z("Rekursion", r.x.bx); break;
     case 'w':                                     /* Mitternacht und stehender Takt */
         r.x.ax = 0x2A00; intdos(&r, &r); r.x.ax = 0x2B00; r.x.cx = 2026; r.x.dx = 0x0C1F; intdos(&r, &r); i = rtc(0); while (rtc(0) == i) ;
         _disable(); TAKT = 0x1800AEUL; _enable(); i = rtc(0); de(2, 3000); w = r.x.ax; s = rtc(0); h = (s >> 4) * 10 + (s & 15) - (i >> 4) * 10 - (i & 15); if (h < 0) h += 60; z("warteauf 3 s", h); z("Ergebnis", w);

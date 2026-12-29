@@ -13,11 +13,14 @@ def exe(name, bild, cs, ip, minalloc=16, maxalloc=0xFFFF):
     open(f'{T}/{name}', 'wb').write(struct.pack('<14H', 0x5A4D, g % 512, (g + 511) // 512, 0, 2, minalloc, maxalloc, len(b) // 16, 256, 0, ip, cs, 28, 0).ljust(32, b'\0') + b)
 def bauen():
     # Nachbildung des Vorspanns von EXEPACK: 16 Bytes Werte mit "RB" am Ende, Einsprung bei 10h. Wie dort ein Zeiger unterhalb des Bildes, dessen Segment unter 0 durchlaeuft
-    c = bytes.fromhex('8CC8 48 8ED8 8B1E0000 2DFF0F 8EC0 BFF0FF 263B1D 7506 B8424C CD21') ; c = c[:-5] + bytes.fromhex('B8424C CD21')
-    c += bytes.fromhex('0E 1F BA') + struct.pack('<H', 0x10 + len(c) + 13) + bytes.fromhex('B409 CD21 B8014C CD21') + b'Packed file is corrupt\r\n$'
-    exe('EPACK.EXE', b'\x34\x12'.ljust(16, b'\0') + b'\0' * 14 + b'RB' + c, 1, 0x10)
+    # Zweite Fassung: "RB" geloescht wie bei manchen Spielen, erkennbar nur am echten Anfang des Entpackers. Dritte: nur die Meldung am Ende verraet es
+    for name, rb, vor in (('EPACK.EXE', b'RB', b''), ('EPACK2.EXE', b'\0\0', bytes.fromhex('8CC0 051000 0E 1F A30400')), ('EPACK3.EXE', b'\0\0', b'')):
+        c = vor + bytes.fromhex('8CC8 48 8ED8 8B1E0000 2DFF0F 8EC0 BFF0FF 263B1D 7506 B8424C CD21') ; c = c[:-5] + bytes.fromhex('B8424C CD21')
+        c += bytes.fromhex('0E 1F BA') + struct.pack('<H', 0x10 + len(c) + 13) + bytes.fromhex('B409 CD21 B8014C CD21') + b'Packed file is corrupt\r\n$'
+        exe(name, b'\x34\x12'.ljust(16, b'\0') + b'\0' * 14 + rb + c + bytes(600), 1, 0x10)
     exe('ETSR.EXE', bytes(30) + b'RB' + bytes.fromhex('B80031 BA2000 CD21'), 1, 0x10)
     exe('KMAX.EXE', bytes.fromhex('B8434C CD21'), 0, 0, 0x100, 0x10); exe('GROSS.EXE', bytes.fromhex('B8004C CD21') + b'\x90' * 340000, 0, 0)
+    open(f'{T}/UEBL.EXE', 'wb').write(struct.pack('<16H', 0x5A4D, 48, 1, 1, 2, 0, 0xFFFF, 0, 256, 0, 0, 0, 28, 0, 4, 0) + struct.pack('<3H', 0x5678, 0, 1).ljust(16, b'\0'))
     f = T + '/leer.img'; open(f, 'wb').write(bytes(1474560))
 def lauf(name, ae, dateien=(), sek=40, shell=None, qemu=(), wenn=(), ende=None, mb=16, vor=None):
     """wenn: (Text auf COM1, Monitorbefehl); ende: so viele Sekunden nach diesem Text ist Schluss (Text, Sekunden); vor: aendert das fertige Abbild"""
@@ -52,9 +55,10 @@ W = sys.argv[1:]
 def will(n): return not W or n in W
 bauen()
 if will('dos'):                                 # 16 Bit, je Buchstabe ein Fall von REST.ASM
-    t = lauf('dos', 'A:\\REST.COM B C E G H J', ['REST.COM', 'EPACK.EXE', 'KMAX.EXE', 'GROSS.EXE'], 60); selbst(t, 15)
+    t = lauf('dos', 'A:\\REST.COM B C E G H J L', ['REST.COM', 'EPACK.EXE', 'EPACK2.EXE', 'EPACK3.EXE', 'KMAX.EXE', 'GROSS.EXE', 'UEBL.EXE'], 60); selbst(t, 32)
     t = lauf('etsr', 'A:\\LAGE.COM\nA:\\ETSR.EXE\nA:\\LAGE.COM', ['LAGE.COM', 'ETSR.EXE']); m = [int(x, 16) for x in re.findall(r'^Block \d (\w+)', t, re.M)]; ok(f'gepacktes residentes Programm gibt den Speicher unter 64 KB frei {m}', len(m) == 2 and max(m) < 0x1000)
     t = lauf('brk', 'A:\\REST.COM A', ['REST.COM']); selbst(t, 7)
+if will('haken'): t = lauf('haken', 'A:\\REST.COM M', ['REST.COM', 'HAKEN.COM']); selbst(t, 5)
 if will('taste'): t = lauf('taste', 'A:\\REST.COM K', ['REST.COM'], wenn=[('STRG+PAUSE', 'sendkey ctrl-pause')]); selbst(t, 1)
 if will('taste'): t = lauf('pause', 'A:\\PAUSE.COM', ['PAUSE.COM'], wenn=[('STRG+PAUSE', 'sendkey ctrl-pause')]); zeile(t, 'Kind nach Strg+Pause', '0 0005', 'Strg+Pause, vom vorigen Programm selbst abgeholt, bricht das naechste nicht ab')
 if will('pic'): t = lauf('pic', 'A:\\REST.COM D', ['REST.COM'], 60, wenn=[('TASTE a', 'sendkey a')]); selbst(t, 5)
@@ -102,4 +106,4 @@ if will('bios88'):                              # Speichergroesse von einem alte
         m = re.search(r'XMS (\d+) KB', t)
         if cf: ok(f'BIOS: {was}: Meldung statt Start', 'mindestens 3 MB' in t and not m)
         else: ok(f'BIOS: {was}: der Kern startet mit dem gemeldeten Speicher ({m[1] if m else "kein Start"})', 'BIOS88' in t and bool(m) and int(m[1]) > 4000)
-print(f'{N} Pruefungen'); sys.exit(F)
+print(f'{N} Pruefungen'); sys.exit(F or not N)   # nichts geprueft: Fall falsch geschrieben

@@ -3,10 +3,12 @@ cpu 386
 segment _TEXT use32 public align=16 class=CODE
 segment _DATA use32 public align=16 class=DATA
 segment _BSS use32 public align=16 class=BSS
-group DGROUP _DATA _BSS
+segment _STAPEL use32 public align=4096 class=BSS
+group DGROUP _DATA _BSS _STAPEL
 extern kmain_, trap_, doppelt_, _edata, _end
-global _kstapel, kstart, _tss, k_pgon_, v86_go_, v86_exit_, _go_esp, _isrtab, k_idle_, k_ret_, _gdt, dfein_, k_trap_, k_msr_, _msr_f, _msr_e
+global _kstapel, kstart, _tss, k_pgon_, v86_go_, v86_exit_, _go_esp, _isrtab, k_idle_, k_ret_, _gdt, dfein_, k_trap_, k_msr_, _msr_f, _msr_e, k_nstapel_, _nstapel, _huellen, _hziel
 
+HUELLEN equ 28
 segment _TEXT
 ..start:
 kstart: mov  edi, _edata
@@ -173,6 +175,32 @@ _msr_e: xor  eax, eax
 msr_r:  pop  ebx
         pop  ecx
         ret
+; void k_nstapel(void (*f)(void)): f auf dem Stapel der Nacharbeit (ZEIT.C)
+k_nstapel_:
+        push ebp
+        mov  ebp, esp
+        mov  esp, nstapel_ende
+        call eax
+        mov  esp, ebp
+        pop  ebp
+        ret
+; Huellen der Treiberdienste: In der Nacharbeit sind Interrupts offen, ein IRQ-Behandler kann denselben Dienst rufen. Jeder Dienst laeuft darum
+; gesperrt; Flags und Ruecksprung stehen solange fest hier, die Parameter bleiben auf dem Stapel, wo der Dienst sie erwartet
+%assign i 0
+%rep HUELLEN
+hu%+i:  mov  eax, [_hziel+i*4]
+        jmp  huelle
+ %assign i i+1
+%endrep
+huelle: pushfd
+        cli
+        pop  dword [hfl]
+        pop  dword [hret]
+        call eax
+        push dword [hret]
+        push dword [hfl]
+        popfd
+        ret
 k_idle_: sti                            ; wartet auf den naechsten Interrupt, danach wieder gesperrt
         hlt
         cli
@@ -196,6 +224,12 @@ espz:   dd 0
         dw 30h
 gdtr:   dw gdt_e - gdt - 1
         dd gdt
+_huellen:
+%assign i 0
+%rep HUELLEN
+        dd hu%+i
+ %assign i i+1
+%endrep
 _isrtab:
 %assign i 0
 %rep 32
@@ -218,7 +252,14 @@ alignb 16
 _go_esp: resd 1
 alignb 16
 _tss:   resb 104 + 8192 + 8
-alignb 16
-_kstapel: resb 8192                     ; darin liegt die Schutzseite (KMAIN.C)
+_hziel: resd HUELLEN
+hfl:    resd 1
+hret:   resd 1
+segment _STAPEL                         ; an der Seitengrenze, sonst gingen bis zu 8 KB verloren
+_nstapel: resb 4096                     ; Schutzseite, dann der Stapel der Nacharbeit
+        resb 8192
+nstapel_ende:
+_kstapel: resb 4096                     ; Schutzseite (KMAIN.C), dann der Kernstapel
         resb 32768
 stapel_ende:
+segment _BSS

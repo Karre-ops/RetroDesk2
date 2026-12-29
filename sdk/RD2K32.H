@@ -1,4 +1,4 @@
-/* RD2K32.H - Treiberschnittstelle des DOS-freien RD2-Kerns, Fassung 1.2 (docs/KERN32.md)
+/* RD2K32.H - Treiberschnittstelle des DOS-freien RD2-Kerns, Fassung 1.3 (docs/KERN32.md)
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING
  *
  * Ein Treiber ist eine Datei NAME.K32: flacher 32-Bit-Code, laeuft im Kern (Ring 0), gebaut mit tools/rdkmod.py. Er liefert
@@ -20,7 +20,7 @@
 #ifndef K_H
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned long u32;
 #endif
-#define KD_FASSUNG 0x0102                         /* 1.1: luft, wechsel, medium, lwleeren, dienst2f; 1.2: ende, takt */
+#define KD_FASSUNG 0x0103                         /* 1.1: luft, wechsel, medium, lwleeren, dienst2f; 1.2: ende, takt; 1.3: Uhr, Nacharbeit, Zeitgeber, klein */
 #define KD_HAT(d, dienst) ((d)->groesse >= (u32)(&((KDIENST *)0)->dienst + 1))
 #define KP_ISA   1                                /* puffer: unter 16 MB und in einer 64-KB-Seite (ISA-DMA) */
 #define KI_TEILEN 1                               /* irqan: Leitung darf geteilt sein (PCI) */
@@ -29,6 +29,12 @@ typedef int (__cdecl *KIRQ)(void *g);             /* 1 = war mein Geraet */
 #define KE_NEUSTART 1
 #define KE_AUS      2
 typedef void (__cdecl *KENDE)(void *g, u32 art); typedef void (__cdecl *KTAKT)(void *g);
+/* Ab 1.3. Beide Strukturen gehoeren dem Treiber und muessen liegen bleiben, solange sie eingereiht sind; anfangs alles 0, dann f und g setzen.
+ * f laeuft als NACHARBEIT: Interrupts offen, nie verschachtelt, 8 KB Stapel (abzueglich der IRQs). Erlaubt: Geraet bedienen, neue Auftraege, melde, warte
+ * (kurz), empfang, einreihen, zeitan, zeitaus, klein (nur vorhandene Stuecke), frei. Verboten: auf etwas warten, luft, warteauf, Platten, DOS, BIOS.
+ * Nacharbeit unterbricht den Treiber nur, waehrend er in luft() oder warteauf() ist: Daten, die beide benutzen, dabei mit nachhalt(1)..nachhalt(0) schuetzen */
+typedef struct KNACH_ { struct KNACH_ *nx; KTAKT f; void *g; u32 da, kenn; } KNACH;
+typedef struct KZEIT_ { struct KZEIT_ *nx; KTAKT f; void *g; u32 faellig, wieder, da, kenn; } KZEIT;   /* nx, faellig, da, kenn fuellt der Kern */
 
 typedef struct {                                  /* Platte: Sektoren zu 512 Bytes */
     u32 groesse; void *g; char name[40]; u32 sektoren;
@@ -84,6 +90,17 @@ typedef struct {
                                                    * ohne IRQs. Schaltet der Rechner doch nicht ab, geht es weiter: danach Fehler melden oder das Geraet neu einrichten */
     int  (__cdecl *takt)(KTAKT f, void *g, u32 ms);        /* f etwa alle ms rufen (Raster 55 ms); 0 = ok; ms = 0: abmelden. Laeuft wie ein IRQ-Behandler: kurz, kein luft(),
                                                    * auch waehrend der Treiber selbst in luft() wartet. Nach langer Sperre der Interrupts nur einmal */
+    /* ab 1.3 */
+    u32  (__cdecl *us)(void);                     /* Uhr in Mikrosekunden, laeuft nie rueckwaerts, nach 71 Minuten wieder bei 0: nur Abstaende vergleichen */
+    u32  (__cdecl *ms)(void);                     /* dasselbe in Millisekunden (49 Tage) */
+    int  (__cdecl *einreihen)(KNACH *n);          /* aus dem IRQ: n->f(n->g) laeuft, sobald der IRQ fertig ist; aus der Nacharbeit nach dem naechsten IRQ, sonst sofort. 0 = ok, 1 = steht schon an */
+    int  (__cdecl *nachaus)(KNACH *n);            /* 1 = stand noch an und kommt nicht mehr */
+    void (__cdecl *nachhalt)(int an);             /* 1: Nacharbeit und Zeitgeber aufhalten, 0: wieder zulassen und nachholen; schachtelbar, nicht aus Interrupt oder Nacharbeit */
+    int  (__cdecl *zeitan)(KZEIT *z, u32 ms, u32 wieder);  /* z->f fruehestens nach ms, danach alle wieder ms (0 = einmal); kommt hoechstens einen Systemtakt spaeter (55 ms, unter RD2 7 ms).
+                                                   * Laeuft z schon, gilt die neue Zeit. Verpasste Male fallen aus. 0 = ok */
+    int  (__cdecl *zeitaus)(KZEIT *z);            /* 1 = lief noch. Aus der Nacharbeit und aus f selbst erlaubt; aus dem IRQ kann f gerade laufen */
+    int  (__cdecl *zeitauswarten)(KZEIT *z);      /* danach laeuft f sicher nicht mehr, z darf freigegeben werden; nicht aus Interrupt oder Nacharbeit (-1) */
+    void *(__cdecl *klein)(u32 n);                /* Speicher fuer wenige Bytes, genullt, auf 32 Bytes ausgerichtet; ab 2017 Bytes wie hol(). Nicht fuer DMA. Zurueck mit frei() */
 } KDIENST;
 
 /* Ports fuer Treiber (Open Watcom) */
