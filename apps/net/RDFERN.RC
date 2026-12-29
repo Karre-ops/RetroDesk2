@@ -33,6 +33,7 @@ TEXTE
   40 "Nicht erlaubt: "
   41 "Beenden, Art "
   42 "Getrennt."
+  43 "W„chter, Sekunden: "
 ENDE
 MENU 1
   POPUP "&Fern"
@@ -89,6 +90,7 @@ TEXTE
   40 "Not allowed: "
   41 "Exit, kind "
   42 "Disconnected."
+  43 "Watchdog, seconds: "
 ENDE
 MENU 1
   POPUP "&Remote"

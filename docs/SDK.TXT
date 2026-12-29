@@ -319,7 +319,8 @@ mono. Rate nach RD2.INI [System] MixRate= (Vorgabe 22050 ab SB16, sonst
 seinen Puffer frei, wenn nichts mehr klingt. Mischen kostet Rechenzeit:
 auf 286 und 386 ohne Bedenken, auf dem 8088 nur wenige Kanaele bei 11025 Hz.
 SndSamplePlay und der Mischer schliessen einander aus (der spaetere gewinnt).
-SB16: RD2.INI SB=A220 I5 D1 H5 (H = 16-Bit-DMA, wie BLASTER).
+SB16: RD2.INI SB=A220 I5 D1 H5 (H = 16-Bit-DMA, wie BLASTER). AWE32/AWE64:
+RDAWE.MOD macht FM hoerbar; Karte ohne Plug and Play: E620 anhaengen.
 FM und Mischer laufen zugleich: Musik (SndMusicPlay) auf FM, Effekte als
 Samples. Auf OPL3 (ab SB Pro 2) hat SndNote 18 Kanaele: 0..8 nutzt die
 Musik, 9..17 bleiben frei fuer Effekte.

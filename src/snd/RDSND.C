@@ -78,7 +78,12 @@ static void init(void)                            /* beim ersten Aufruf (laedt a
             if (c == 'A') dpar |= (v >> 4) & 0x0F; else if (c == 'I') dpar |= (v & 0x0F) << 4; else if (c == 'D') dpar |= ((v + 1) & 7) << 8; else if (c == 'H' && v >= 5) dpar |= ((v - 3) & 7) << 11;
             while (*p == ' ') p++;
         }
-        if (laden("SB.DRV")) return;
+        if (laden("SB.DRV")) {
+            if ((dv->caps() & (SC_PCM16 | SC_OPL3)) == (SC_PCM16 | SC_OPL3)) {   /* AWE: FM ist stumm, bis der EMU8000 eingerichtet ist (28.12.2026) */
+                HMOD a = ModLoad("?RDAWE.MOD"); if (a) { ((WORD (RDAPI *)(LPCSTR))ModProc(a, 2))(b); ModFree(a); }
+            }
+            return;
+        }
         dpar = 0;
     }
     if (gleich(w, "ADLIB") && laden("ADLIB.DRV")) return;

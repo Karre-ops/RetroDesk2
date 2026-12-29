@@ -292,7 +292,7 @@ static WORD RDEXPORT d_Install(LPCSTR q, HWFUND FAR *f)
         } else e = setz(f->abschnitt, f->schluessel, f->wert);
     } else {
         e = setz(f->abschnitt, f->schluessel, f->wert);
-        if (!e && f->bereich == HB_KLANG && gleich(f->wert, "SB") && f->text[0]) e = setz("System", "SB", f->text);
+        if (!e && f->bereich == HB_KLANG && gleich(f->wert, "SB")) { hol(q, "RDAWE.MOD"); if (f->text[0]) e = setz("System", "SB", f->text); }   /* RDAWE: nur AWE braucht es, fehlt es, geht der Rest */
         if (!e && f->bereich == HB_NETZ) { pnpport(q, f->datei); setz("Hardware", "Netz", "PAKET"); setz("Netz", "Platz", "0"); }   /* Netz an, kein Platz fuer einen Paketreiber */
     }
     if (!e) f->inst |= HI_DATEI | HI_GEWAEHLT;

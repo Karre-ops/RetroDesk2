@@ -56,9 +56,12 @@ tools/rdfern.py neustart-rechner && tools/rdfern.py bereit 120
   (in QEMU 88 statt 460 KB/s; auf einem 8088 geschätzt nur 1 bis 2 KB/s). Reißt die
   Verbindung ab, wird die Zwischendatei gelöscht und die alte Datei bleibt. Nur wenn der Rechner selbst mitten im Schreiben ausgeht, bleibt eine `.$$$` liegen.
 - **RD2-Dateien im laufenden Betrieb ersetzen:** RD2 lädt Module bei Bedarf nach. Nach dem letzten `senden` sofort `neustart-rd2` oder `neustart-rechner`.
-- **Niemand am Rechner:** Pfade, die dort eine Handlung brauchten, lehnt RDFERN ab, statt zu warten: Geräte (CON, COM1, NUL, auch mit Endung) mit 106h, B: im einzigen Laufwerk A: und ein leeres Laufwerk mit einem Fehler (`DiskAsk`).
+- **Niemand am Rechner:** Pfade, die dort eine Handlung brauchten, lehnt RDFERN ab, statt zu warten: Geräte (CON, COM1, NUL, auch mit Endung) mit 106h, B: im einzigen Laufwerk A: und ein leeres Laufwerk mit einem Fehler (`DiskAsk`). Auch RD2-Programme, die `start` startet, fragen nie nach einer Diskette, sondern bekommen den Fehler. Für Programme, die per Maus oder Taste aus der Shell gestartet werden, gilt das nicht.
 - **Neustart:** `neustart-rd2` beendet alle Programme und startet RD2 mit derselben Befehlszeile. `neustart-rechner` beendet RD2 geordnet, schreibt die Puffer, meldet USB ab
   und startet warm. Nach der Bestätigung nimmt RDFERN keine Verbindung mehr an, `bereit` wartet also auf das neu gestartete. Ungespeichertes geht ohne Rückfrage verloren. `beenden` führt zu DOS, danach geht aus der Ferne nichts mehr.
+- **Wächter:** `wache SEKUNDEN` (10 bis 3600) vor allem, was hängen kann, wenn niemand am Rechner sitzt. Kommt so lange kein gültiger Befehl, startet der Zeitgeber-Interrupt den Rechner neu, auch wenn RD2 selbst steht.
+  Jeder Befehl und jeder laufende Auftrag zählt von vorn, `wache 0` schaltet aus. Danach und nach jedem Neustart ist er aus. Der Neustart ist hart: Ungespeichertes ist weg; steckt DOS mitten in einem Zugriff, wartet er bis zu 30 s länger.
+  Er hilft nicht, solange ein DOS-Programm läuft (RD2 ist dann ausgelagert), bei gesperrten Interrupts und bei einem Absturz, der den Zeitgeber mitreißt. Damit der Rechner danach wieder erreichbar ist: `An=1`, A: leer, RD2 startet von selbst.
 - **Vollbildprogramme** (eigener Maus-Handler, eigene Tastaturabfrage): Tasten über `KeyState` erreicht `halten` (höchstens 8 zugleich). Programme, die Port 60h selbst lesen, sehen nichts.
 
 ## Sicherheit
@@ -114,6 +117,7 @@ Danach hängt an den Daten jedes Befehls außer `DATEN` die Prüfsumme `HMAC(S, 
 | 1Fh | BEENDEN | 0 RD2 beenden, 1 RD2 neu starten, 2 Rechner neu starten | `OK`, dann geschieht es |
 | 20h | TASKENDE | Tasknummer (2) | `OK` |
 | 21h | NICHTS | | `OK`, Lebenszeichen |
+| 22h | WACHE | Sekunden (2), 0 = aus | `OK`; ältere Fassungen `FEHLER` 101h |
 
 Antworten: `HALLO` 81h, `OK` 82h, `FEHLER` 83h mit Nummer (2: `RD_ERR_*` oder 101h Befehl falsch, 102h Anmeldung, 103h gesperrt, 104h nicht erlaubt, 105h Prüfsumme, 106h Pfad),
 `DATEN` 84h, `ENDE` 85h. Ein falscher Rahmen trennt die Verbindung.
@@ -131,4 +135,4 @@ Antworten: `HALLO` 81h, `OK` 82h, `FEHLER` 83h mit Nummer (2: `RD_ERR_*` oder 10
 
 ## Test
 
-`test/fern.sh [isa k32 pkt ls xt zaeh fremd aus leer]`: QEMU mit Festplattenabbild, bedient über `tools/rdfern.py`. `zaeh` prüft, was die Fernsteuerung lahmlegen könnte.
+`test/fern.sh [isa k32 pkt ls xt zaeh fremd aus leer wache wache32]`: QEMU mit Festplattenabbild, bedient über `tools/rdfern.py`. `zaeh` prüft, was die Fernsteuerung lahmlegen könnte.

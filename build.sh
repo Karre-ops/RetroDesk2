@@ -107,6 +107,7 @@ modul src/drv/CGA4.C CGA4.DRV "CGA 4 Farben" 0 D
 modul src/snd/RDSND.C RDSND.MOD "Klang" 0 M
 modul src/snd/RDMUS.C RDMUS.MOD "Musik" 0 M
 modul src/snd/RDMIX.C RDMIX.MOD "Mischer" 0 M
+modul src/snd/RDAWE.C RDAWE.MOD "AWE" 0x0080 M   # FM auf AWE32/64 (verwerfbar, 28.12.2026)
 modul src/drv/SND.C SPEAKER.DRV "PC-Lautsprecher" 0 D -dSPK
 modul src/drv/SND.C ADLIB.DRV "AdLib" 0 D -dADL
 modul src/drv/SND.C SB.DRV "Sound Blaster" 0 D -dSB

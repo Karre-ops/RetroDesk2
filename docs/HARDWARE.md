@@ -86,7 +86,7 @@ hat (SB/AdLib setzen den FM-Chip zurück, Covox schreibt an den Druckerport).
 | BOCHS.DRV | Grafik | sicher (Port 1CEh) | `Grafik=KARTE`, `Karte=BOCHS.DRV` | Treiber, ab 386 |
 | S3.DRV (T6) | Grafik | sicher (PCI 5333h) | `Grafik=KARTE`, `Karte=S3.DRV` | Treiber, ab 386 |
 | ADLIB.DRV | Klang | sicher (Zeitgeber des OPL, Port 388h) | `Sound=ADLIB` | Treiber |
-| SB.DRV | Klang | sicher mit BLASTER= oder an 220h/240h; andere Ports riskant | `Sound=SB`, `SB=` | Treiber |
+| SB.DRV | Klang | sicher mit BLASTER= oder an 220h/240h; andere Ports riskant | `Sound=SB`, `SB=`; AWE32/AWE64: `RDAWE.MOD` richtet beim ersten Klang den EMU8000 ein, sonst bleibt FM stumm (Karte ohne Plug and Play: `E620` in `SB=`) | Treiber |
 | COVOX.DRV | Klang | von Hand | `Sound=COVOX`, `Covox=1..3` | Treiber |
 | EPSON9, ESCP24, PCL | Drucker | von Hand | `[Drucker] Treiber=EPSON9` usw. | Treiber |
 

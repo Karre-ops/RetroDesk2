@@ -15,6 +15,7 @@ Rechner: -r oder Umgebung RDFERN_RECHNER. Port ohne Angabe 7030.
   ordner PFAD | ordnerweg PFAD
   start [--voll] [--warte SEKUNDEN] PROGRAMM [PARAMETER ...]   bei DOS-Programmen auf das Ende warten, ohne Angabe 600 s
   beenden | neustart-rd2 | neustart-rechner
+  wache SEKUNDEN          Waechter: kommt so lange (10 bis 3600) kein Befehl, startet der Rechner neu; 0 = aus
   folge                   Befehle zeilenweise von der Eingabe, eine Verbindung fuer alle; auch: warte SEKUNDEN
   bereit SEKUNDEN         warten, bis sich RD2 anmelden laesst (nach einem Neustart)
 
@@ -22,7 +23,7 @@ Rueckgabe: 0 gut, 1 RD2 meldet Fehler, 2 Aufruf falsch, 3 keine Verbindung oder 
 import sys, os, socket, struct, zlib, hashlib, hmac, time, shlex
 
 PORT = 7030
-INFO, TASKS, EINGABE, LISTE, HOLEN, SENDEN, DATEN, FERTIG, ABBRUCH, LOESCHEN, ORDNER, ORDNERWEG, UMBENENNEN, PRUEFEN, START, BEENDEN, TASKENDE, NICHTS = range(0x10, 0x22)
+INFO, TASKS, EINGABE, LISTE, HOLEN, SENDEN, DATEN, FERTIG, ABBRUCH, LOESCHEN, ORDNER, ORDNERWEG, UMBENENNEN, PRUEFEN, START, BEENDEN, TASKENDE, NICHTS, WACHE = range(0x10, 0x23)
 A_HALLO, A_OK, A_FEHLER, A_DATEN, A_ENDE = range(0x81, 0x86)
 FEHLER = {1: "zu wenig Speicher", 2: "ungueltig", 3: "nicht gefunden", 4: "Lese-/Schreibfehler", 5: "kein Datentraeger", 6: "schreibgeschuetzt oder gesperrt", 7: "voll", 8: "nicht vorhanden (Maustreiber? Speicher fuer DOS-Programm?)",
           9: "falsches Format", 10: "braucht neuere API", 11: "Netz", 12: "Zeit abgelaufen", 13: "abgebrochen", 14: "beschaeftigt", 15: "wollte resident bleiben",
@@ -270,6 +271,10 @@ def ausfuehren(f, a, aus=print):
             aus(f"Task {t}" if t else "RD2 endet, Programm laeuft allein" if fl else f"DOS-Programm beendet, Rueckgabe {r & 0xFF}")
         elif b in ("beenden", "neustart-rd2", "neustart-rechner"): genau(0); f.ruf(BEENDEN, bytes([("beenden", "neustart-rd2", "neustart-rechner").index(b)]))
         elif b == "nichts": genau(0); f.ruf(NICHTS)
+        elif b == "wache":
+            genau(1)
+            if z(0) and not 10 <= z(0) <= 3600: raise FernFehler("wache: 10 bis 3600 Sekunden, 0 = aus", 2)
+            f.ruf(WACHE, struct.pack("<H", z(0)))
         else: raise FernFehler(f"Befehl {b} unbekannt", 2)
     except ValueError as e: raise FernFehler(f"{b}: {e}", 2)
     except OSError as e: raise FernFehler(f"{b}: {e}", 1)

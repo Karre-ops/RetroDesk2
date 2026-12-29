@@ -4,6 +4,8 @@
  * Der Schluessel aus dem Kennwort steht in RDFERN.KEY im RD2-Ordner. Befehlszeile "A": Start mit RD2 (SHELL), Fenster ohne Fokus. */
 /* SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2.H"
+#include "RD2ORD.H"
+extern FARPROC FAR *_rd2api;
 
 void CrcInit(void); DWORD CrcRechne(DWORD crc, const BYTE FAR *p, WORD n);   /* apps/zip/CRC.C */
 #define DMAX  1024                                /* Daten je Rahmen */
@@ -14,7 +16,7 @@ void CrcInit(void); DWORD CrcRechne(DWORD crc, const BYTE FAR *p, WORD n);   /* 
 #define MACL  8
 /* Befehle */
 enum { B_ANMELD = 0x01, B_INFO = 0x10, B_TASKS, B_EINGABE, B_LISTE, B_HOLEN, B_SENDEN, B_DATEN, B_FERTIG, B_ABBRUCH, B_LOESCHEN, B_ORDNER, B_ORDNERWEG,
-       B_UMBENENNEN, B_PRUEFEN, B_START, B_BEENDEN, B_TASKENDE, B_NICHTS, B_LETZTER };
+       B_UMBENENNEN, B_PRUEFEN, B_START, B_BEENDEN, B_TASKENDE, B_NICHTS, B_WACHE, B_LETZTER };
 /* Antworten */
 #define A_HALLO  0x81
 #define A_OK     0x82
@@ -347,7 +349,7 @@ static void programm(void)                        /* sprog, sarg, sfl: Bit 0 Sta
     FileClose(dat); dat = -1;
     if (exe && !(sfl & 1)) {
         SetLastError(0);
-        if ((t = TaskExec(sprog, sarg, SW_SHOW)) != 0) { ok2(t, 0, A_OK); return; }
+        if ((t = TaskExec(sprog, sarg, SW_SHOW)) != 0) { ((RDENDE FAR *)_rd2api[RDO_TASKENDE])->zahl[t] |= RDENDE_STILL; ok2(t, 0, A_OK); return; }   /* wie DiskAsk(FALSE): auf die Frage nach einer Diskette antwortet hier niemand, das Netz stuende */
         if (LastError() != RD_ERR_FORMAT) { nein(LastError()); return; }
     }
     DirGet(0, alt);
@@ -382,6 +384,20 @@ static void fertig(void)
     if ((r = FileReplace(tmp, pfad)) != 0) { datzu(); nein(r); return; }
     tmp[0] = 0; ok2(dl, ~dcrc, A_OK); sag(35, pfad);
 }
+/* Waechter (WACHE, 28.12.2026): kommt so viele Sekunden kein gueltiger Befehl, startet der Zeitgeber-Interrupt den Rechner neu. Hilft, wenn RD2 steht
+ * (Frage nach einer Diskette, haengendes Programm) und niemand davor sitzt. Steckt DOS gerade in einem Zugriff, wartet er bis zu 30 s laenger. */
+static volatile WORD wsoll, wrest; static WORD wnr, wspaet; static BYTE FAR *indos;
+BYTE FAR *dosmerk(void);
+#pragma aux dosmerk = "push es" "mov ah,34h" "int 21h" "mov dx,es" "pop es" value [dx bx] modify [ax cx];
+void kick(void);                                  /* wie RDEIN.C: Tastaturbaustein zieht RESET (AT), sonst Sprung ins BIOS (XT) */
+#pragma aux kick = "cli" "mov al,0FEh" "out 64h,al" "xor cx,cx" "w1: loop w1" "w2: loop w2" "db 0EAh,0,0,0FFh,0FFh" modify [ax cx];
+static void RDAPI __loadds wacht(void)
+{
+    if (!wsoll || (wrest && --wrest)) return;
+    if ((indos[0] || indos[-1]) && ++wspaet < 30) return;
+    *(WORD FAR *)0x00400072UL = 0x1234; kick();
+}
+static void fuettern(void) { wrest = wsoll; wspaet = 0; }
 static void befehl(BYTE art, BYTE *p, WORD n)
 {
     WORD i; char t[12];
@@ -433,6 +449,11 @@ static void befehl(BYTE art, BYTE *p, WORD n)
         if (n != 1 || p[0] > 2) break;
         endart = p[0]; arbeit = T_ENDE; vzeit = 0; naechst = TickCount(); if (ls) NetClose(ls); ls = 0; netz = N_AUS;   /* ab jetzt kommt niemand mehr dazwischen */
         ok(); zahl(t, endart, sizeof t); sag(41, t); return;
+    case B_WACHE:
+        if (n != 2 || ((i = *(WORD *)p) != 0 && (i < 10 || i > 3600))) break;
+        if (!wnr) { indos = dosmerk(); wnr = TaktSet(wacht, 146); }   /* etwa jede Sekunde */
+        if (!wnr) { nein(RD_ERR_NOMEM); return; }
+        wsoll = 0; wrest = i; wspaet = 0; wsoll = i; zahl(t, i, sizeof t); sag(43, t); ok(); return;
     case B_TASKENDE:
         if (n != 2) break;
         i = *(WORD *)p; if (!i || i == TaskSelf()) { nein(F_VERBOT); return; }
@@ -452,7 +473,7 @@ static void auswerten(void)                       /* ein ganzer, geprueft richti
         n -= MACL; m_an(ks); s_da(&ma, "B", 1); s_da(&ma, &mzahl, 4); s_da(&ma, &art, 1); s_da(&ma, p, n); m_aus(ks, m); mzahl++;
         if (verschieden(m, p + n, MACL)) { nein(F_ANMELD); trennen(33); return; }
     } else if (arbeit != T_SENDEN) return;        /* Rest nach einem Fehler */
-    p[n] = 0; befehl(art, p, n);
+    fuettern(); p[n] = 0; befehl(art, p, n);
 }
 static void lesen(void)
 {
@@ -532,6 +553,7 @@ static void lauschen(void)
 static void takt(void)                            /* jede Sekunde */
 {
     WORD e;
+    if (arbeit) fuettern();                       /* Auftrag laeuft noch */
     if (arbeit == T_ENDE) return;
     if (verb && NetState(hc) != NS_OPEN && arbeit != T_START) trennen(42);
     if (verb && !arbeit && TickCount() - ezeit > (verb == V_DA ? 60000UL : 15000UL)) trennen(42);

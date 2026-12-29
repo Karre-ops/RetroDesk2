@@ -101,8 +101,8 @@ static BOOL nochmal(const char *name)             /* name ging nicht: auf Wunsch
     if (!(j = (BOOL)(!test && MsgBox(dl, mit(27, name), StrGet(hi, 1), MB_YESNO | MB_WARN) == ID_YES))) nfehl++;
     malen(); return j;
 }
-static char tn[5][13]; static WORD tk;            /* gebrauchte Treiber */
-static BYTE td[5], leerp, kbleibt;                /* td: in diesem Lauf kopiert; leerp: Platte frisch formatiert; kbleibt: Kartentreiber behalten */
+static char tn[6][13]; static WORD tk;            /* gebrauchte Treiber */
+static BYTE td[6], leerp, kbleibt;                /* td: in diesem Lauf kopiert; leerp: Platte frisch formatiert; kbleibt: Kartentreiber behalten */
 static BOOL kop(const char *von, const char *nach, const char *name)   /* kopieren, bei Fehler auf Wunsch noch einmal; zaehlt */
 {
     DWORD f = fertig;
@@ -212,14 +212,14 @@ static void treibernamen(void)                    /* gleich am Anfang lesen, sol
     static const char *const grund[] = { "AUTO", "CGA", "HGC", "VGA", "VGA16", "EGA", "SPEAKER", "EPSON9", 0 };
     char w[13]; WORD i, k = 0, j;
     cpy(z2, quelle); cat(z2, "RD2.INI");
-    memset(td, 0, 5);
+    memset(td, 0, 6);
     for (i = 0; i < 3; i++) {
         if (!i && kbleibt) { cpy(tn[k++], "RDFB.MOD"); cpy(tn[k++], kt); continue; }
         ProfileGetStr(z2, i == 2 ? "Drucker" : "System", i == 0 ? "Grafik" : i == 1 ? "Sound" : "Treiber", i == 0 ? "AUTO" : i == 1 ? "SPEAKER" : "EPSON9", w, 9);
         strupr(w);
         if (i == 0 && !strcmp(w, "KARTE")) { cpy(tn[k++], "RDFB.MOD"); ProfileGetStr(z2, "System", "Karte", "", tn[k], 13); if (tn[k][0]) k++; continue; }
         for (j = 0; grund[j] && strcmp(w, grund[j]); j++) ;
-        if (!grund[j] && w[0]) { cpy(tn[k], w); cat(tn[k++], ".DRV"); }
+        if (!grund[j] && w[0]) { cpy(tn[k], w); cat(tn[k++], ".DRV"); if (i == 1 && w[0] == 'S') cpy(tn[k++], "RDAWE.MOD"); }
     }
     ProfileGetStr(z2, "Netz", "Adapter", "", w, 13); strupr(w);   /* Netztreiber: ganzer Dateiname; KNETZ.DRV kommt mit dem DOS-freien Kern */
     if (w[0] && strcmp(w, "KNETZ.DRV")) cpy(tn[k++], w);
@@ -287,7 +287,7 @@ static BOOL ini(void)                             /* FALSE = nicht gelesen oder 
         FileClose(f); return (BOOL)(n && mische(b, pu, n));
     }
     if (INIRAM[0] == INIRAM_DA) return (BOOL)!FileSaveSafe(b, MK_FP(INIRAM[1], 0), INIRAM[2]);
-    if (!gibts(a)) { DbgPrint("INSTALL: ohne RD2.INI (Einrichtung beim ersten Start)"); return TRUE; }
+    if (!gibts(a)) { DbgPrint("INSTALL: ohne RD2.INI"); return TRUE; }
     return kopieren(a, b);
 }
 static BOOL erst;                                 /* PROGRAMM.LST ist neu; vor dem ersten Versuch bestimmt, der legt sie vielleicht schon halb an */

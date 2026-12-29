@@ -49,6 +49,23 @@ if FALL == 'pkt':
 if FALL == 'ls':
     ok('Paketreiber aus RD2 heraus geladen, Netz steht', 'RDTCP: Netz bereit' in log() and 'NE2000.DRV' not in log()); open(D + '/k', 'wb').write(b'x' * 50000); ok('Datei schreiben', cli('senden', D + '/k', 'C:\\FT\\K.BIN')[0] == 0)
     c = cli('neustart-rechner')[0]; ok('nach dem Neustart des Rechners wieder da', c == 0 and warte(lambda: log().count('SHELL: bereit') == 2, 90) and cli('bereit', '90')[0] == 0); sys.exit(fehler)
+if FALL in ('wache', 'wache32'):
+    q = lambda *a: subprocess.run([sys.executable, W + '/test/qemu/qmon.py', *a], check=True); neu = lambda: log().count('SHELL: bereit')
+    ok('unmoegliche Zeiten abgelehnt', cli('wache', '5')[0] == 2 and cli('wache', '3601')[0] == 2)
+    f = fern()
+    for v in (b'\5\0', b'\xff\xff', b'\x14'):
+        try: f.ruf(r.WACHE, v); ok('  auch von RDFERN selbst', False)
+        except r.FernFehler as e: e.nr == 0x101 or ok('  auch von RDFERN selbst', False, str(e))
+    f.ruf(r.WACHE, b'\x0a\0')
+    for k in range(4): time.sleep(4); f.ruf(r.NICHTS)
+    f.ruf(r.WACHE, b'\0\0'); f.zu(); time.sleep(14); ok('Befehle halten den Waechter ruhig, 0 schaltet ihn aus', neu() == 1 and cli('info')[0] == 0)
+    # Rechner haengt: Frage nach einer Diskette, die niemand beantwortet
+    c = cli('wache', '15')[0]; z = time.time(); cli('doppelklick', '36', '165', zeit='4'); a = warte(lambda: 'Bitte Diskette' in log(), 8); bild('frage')
+    try: tot = cli('info', zeit='4')[0] == 3
+    except Exception: tot = False
+    ok('Diskettenabfrage legt RD2 still', c == 0 and a and tot, log()[-200:] if not a else '')
+    b = warte(lambda: neu() == 2, 60); ok('  der Waechter startet den Rechner neu', b, f'{time.time() - z:.0f} s'); ok('  danach wieder verbunden, Waechter aus', cli('bereit', '60')[0] == 0 and not time.sleep(18) and cli('info')[0] == 0 and neu() == 2)
+    sys.exit(fehler)
 if FALL == 'zaeh':
     q = lambda *a: subprocess.run([sys.executable, W + '/test/qemu/qmon.py', *a], check=True)
     lebt = lambda: cli('info', zeit='8')[0] == 0
@@ -74,6 +91,9 @@ if FALL == 'zaeh':
     # Pfade, bei denen sonst jemand am Rechner etwas tun muesste
     open(D + '/k', 'wb').write(b'x' * 3000); z = time.time(); r1 = [cli(*a, zeit='10') for a in (('pruefen', 'CON'), ('holen', 'CON', D + '/x'), ('holen', 'C:\\FT\\con.txt', D + '/x'), ('pruefen', 'COM1'), ('pruefen', 'NUL'), ('senden', D + '/k', 'CON'), ('senden', D + '/k', 'C:\\FT\\COM1'), ('start', 'CON'), ('liste', 'B:\\'), ('pruefen', 'B:\\X.TXT'), ('senden', D + '/k', 'B:\\X.TXT'), ('ordner', 'B:\\X'), ('start', 'B:\\X.EXE'))]
     ok('CON, COM1, NUL und Laufwerk B: ohne Diskette: Rueckgabe 1, nichts wartet', all(x[0] == 1 for x in r1) and lebt(), f'{time.time() - z:.0f} s; ' + ' | '.join(x[1][13:] for x in r1))
+    ra = cli('start', 'C:\\RD2\\RDEDIT.EXE', 'B:\\X.TXT', zeit='10'); time.sleep(4); l = lebt(); n = ''.join(c for c in ra[1] if c.isdigit())
+    ok('gestartetes Programm greift auf B: zu: keine Frage nach der Diskette, Fernsteuerung lebt', ra[0] == 0 and l, ra[1])
+    if l: cli('taskende', n, zeit='10'); time.sleep(1)
     q('eject -f floppy0', 'sleep1'); z = time.time(); c, t = cli('liste', 'A:\\', zeit='30'); ok('Laufwerk A: ohne Diskette: Rueckgabe 1, nichts wartet', c == 1 and lebt() and 'Bitte Diskette' not in log(), f'{time.time() - z:.0f} s; {t}'); q(f'change floppy0 {D}/a.img raw', 'sleep1')
     # Pruefsumme bei jeder Laenge (SHA-256 faengt je nach Rest einen neuen Block an)
     f = fern(); a = []

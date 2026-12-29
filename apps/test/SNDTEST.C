@@ -62,6 +62,12 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     (void)inst; (void)show;
     pruef("SNDTEST: Lautsprecher beim Start aus (auch nach dem Piep des Laufs davor)", !spk());
     c = SndCaps(); DbgHex("SNDTEST: SndCaps", c);
+    if (m == 'T') {                               /* Hoerprobe am echten Rechner ohne Diskette (pi/ton.sh nimmt auf): 250 Hz PCM, 880 Hz Piep, 440 Hz Note */
+        HMEM h = rechteck();
+        SndSamplePlay(0, h, 8000, SM_LOOP); warte(800); SndSampleStop(); MemFree(h); warte(400);
+        SndBeep(880, 800); warte(1200); SndNote(0, 69, 127); warte(800); SndNoteOff(0); warte(200);
+        return 0;
+    }
     if (m == 'B') {
         HMEM h = MemAlloc(4000, MEM_MOVABLE); BYTE FAR *p; WORD i; DWORD t;
         pruef("SNDTEST: Sound Blaster: PCM und FM", (c & SC_PCM) && (c & SC_OPL2));
