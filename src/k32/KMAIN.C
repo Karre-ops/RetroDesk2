@@ -5,6 +5,12 @@ u32 k_cpuid(void);                                /* 3 ohne AC-Bit, 4 ohne CPUID
 #pragma aux k_cpuid = "pushfd" "pop eax" "mov ecx,eax" "xor eax,40000h" "push eax" "popfd" "pushfd" "pop eax" "xor eax,ecx" "push ecx" "popfd" "test eax,40000h" "mov eax,3" "jz ende" \
     "mov eax,ecx" "xor eax,200000h" "push eax" "popfd" "pushfd" "pop eax" "xor eax,ecx" "push ecx" "popfd" "test eax,200000h" "mov eax,4" "jz ende" \
     "mov eax,1" "db 0fh,0a2h" "shr eax,8" "and eax,15" "cmp eax,6" "jbe ende" "mov eax,6" "ende:" value [eax] modify [ebx ecx edx];
+u32 k_cr4(void);                                  /* nur mit CPUID; TSC gemeldet = CR4 vorhanden */
+#pragma aux k_cr4 = "db 0fh,20h,0e0h" value [eax];
+void k_cr4s(u32 v);
+#pragma aux k_cr4s = "db 0fh,22h,0e0h" parm [eax];
+u32 k_merkm(void);
+#pragma aux k_merkm = "mov eax,1" "db 0fh,0a2h" value [edx] modify [eax ebx ecx];
 KINFO ki; u32 pg_frei, xms0, xmsn, ramende; int k_fpu;
 static u32 pd, heap, heapende, frei_kopf;         /* physisch */
 #pragma pack(push, 1)
@@ -163,6 +169,9 @@ void kmain(KINFO *info)                           /* info: physisch, noch ohne P
     idtr.lim = sizeof idt - 1; idtr.base = (u32)idt;
     tss[2] = 0x10; tss[25] = 104UL << 16;         /* SS0; Port-Tabelle ab 104: alles erlaubt ausser 64h und 92h (A20, V86.C) */
     kset((u8 *)tss + 104 + 8192, 0xFF, 8); ((u8 *)tss)[104 + 0x92 / 8] = 1 << (0x92 & 7); ((u8 *)tss)[104 + 0x64 / 8] = 1 << (0x64 & 7);
+    if (k_cpu() > 4 && k_merkm() & 16) {          /* Was das BIOS in CR4 stehen laesst, merkt unter DOS keiner: VME, PVI, TSD, DE, PAE weg */
+        if ((i = k_cr4()) != 0) { kprintf("K32: CR4 vom BIOS %x\n", i); k_cr4s(i & ~0x2FUL); }
+    }
     k_pgon(pd, &idtr);
     for (i = 0x110; i < 1024; i++) t[i] = 0;      /* Hilfsabbildung weg */
     n = V2P(kalloc(4096)) | 3; for (i = 0x110; i < 0x122; i++) t[i] = n;   /* Puffer eines Programms nahe FFFF:FFFF reichen im Kern ueber die HMA hinaus: dort liegt eine Seite ohne Inhalt */

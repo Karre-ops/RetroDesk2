@@ -263,7 +263,7 @@ Maßstab ist FreeDOS, verglichen Funktion für Funktion.
 - Nicht geschützt: Ports (IOPL 3), der Speicher anderer Programme unter 1 MB, `CLI` mit Endlosschleife.
 
 ## Seltene Befehle und der Interruptcontroller
-- Im V86-Modus und in Schutzmodusprogrammen bildet der Kern nach: INT n mit Vorsätzen, LMSW, CLTS, INVD, WBINVD, MOV CRn, MOV DRn, RDMSR, WRMSR, IN, OUT, INS und OUTS auf
+- Im V86-Modus und in Schutzmodusprogrammen bildet der Kern nach: INT n mit Vorsätzen, LMSW, CLTS, INVD, WBINVD, MOV CRn, MOV DRn, RDMSR, WRMSR, RDTSC (der Pentium MMX lässt es im V86-Modus nicht zu, `test/cr4.sh`), IN, OUT, INS und OUTS auf
   den Ports 64h und 92h. CRn und DRn sind dabei nur vorgespielt: Haltepunkte aus dem V86-Modus lösen nichts aus. Der Einzelschritt (TF) hält auch nach diesen Befehlen.
 - `CLI` und `HLT` hält den Rechner an wie ohne Kern, Gesammeltes geht vorher auf die Platte.
 - Der Kern legt die Hardwareinterrupts auf 50h und 70h. Stellt ein Programm den Controller um (üblich sind 08h und 70h), merkt es der Kern am nächsten Interrupt, stellt

@@ -193,6 +193,8 @@ static u32 mlen(const u8 *p, int a32)             /* Laenge von ModRM, SIB und V
     if (r == 4) { n = 2; if (!m && (p[1] & 7) == 5) n = 6; } else if (!m && r == 5) n = 5; return n + (m == 1 ? 1 : m == 2 ? 4 : 0);
 }
 extern int k_msr(u32 nr, u32 *wert); extern u8 msr_f, msr_e;
+void k_tsc(u32 *w);
+#pragma aux k_tsc = "db 0fh,31h" "mov [ebx],eax" "mov [ebx+4],edx" parm [ebx] modify [eax edx];
 int v86_0f(FRAME *f, u8 *p, int a32)
 {
     static const u8 lage[8] = { 11, 10, 9, 8, 7, 6, 5, 4 }; static u32 dr_[8] = { 0, 0, 0, 0, 0, 0, 0xFFFF0FF0UL, 0x400 }; u32 *r = (u32 *)f + lage[p[2] & 7], n = p[2] >> 3 & 7, w[2];   /* eax ecx edx ebx esp ebp esi edi im FRAME */
@@ -206,6 +208,7 @@ int v86_0f(FRAME *f, u8 *p, int a32)
     case 0x21: *r = dr_[n < 4 || n > 5 ? n : n + 2]; return 3;
     case 0x23: if (n > 3 && n < 6) n += 2; dr_[n] = n == 6 ? *r | 0xFFFF0FF0UL : n == 7 ? *r | 0x400 : *r; return 3;
     case 0x30: return 2;
+    case 0x31: k_tsc(w); f->eax = w[0]; f->edx = w[1]; return 2;   /* RDTSC: der Pentium MMX laesst es im V86-Modus nicht zu, auch mit CR4.TSD = 0 (Familie 5 Modell 8, ASUS SP97-V, Award 4.51PG, 29.12.2026); QEMU und 86Box schon */
     case 0x32: w[0] = w[1] = 0; k_msr(f->ecx, w); f->eax = w[0]; f->edx = w[1]; return 2;
     }
     return 0;
