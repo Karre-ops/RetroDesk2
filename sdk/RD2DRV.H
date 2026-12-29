@@ -250,7 +250,7 @@ typedef struct { WORD ort, hst, ger, klasse, irq; DWORD bar[6]; } RDPCI;
 typedef BYTE (RDAPI *RDIRQ)(void FAR *g);         /* 1 = war mein Geraet. Interrupts sind gesperrt und bleiben es: nur quittieren und merken */
 typedef struct {
     char  sig[4];                                 /* "RDDI" */
-    WORD  version, groesse;                       /* 0x0100 */
+    WORD  version, groesse;                       /* 0x0101 */
     WORD  cpu, bus;                               /* CPU_*, RDB_* */
     WORD  (RDAPI *puffer)(RDPUFFER FAR *b, WORD n);   /* 0 = ok: fester Speicher fuer DMA, unter 640 KB, in einer 64-KB-Seite, gehoert keinem Programm */
     void  (RDAPI *pufrei)(RDPUFFER FAR *b);
@@ -262,7 +262,15 @@ typedef struct {
     WORD  (RDAPI *pcisuche)(WORD hst, WORD ger, WORD nr, RDPCI FAR *g); /* nr-tes Geraet mit dieser Kennung, 0 = gefunden */
     WORD  (RDAPI *pcilies)(WORD ort, WORD reg);   /* Konfigurationswort, reg gerade */
     void  (RDAPI *pcischr)(WORD ort, WORD reg, WORD v);   /* reg 4 mit Bit 2 (Karte schreibt selbst): done() loescht es wieder; bei Strg+Alt+Entf tut es RDTREIB */
+    /* ab 0x0101: Ports oder Geraetespeicher nehmen, BEVOR der Treiber sie anfasst; done() gibt sie zurueck. Der 32-Bit-Kern fuehrt darueber Buch
+     * (docs/KERN32.md), damit nicht auch einer seiner Treiber dieselbe Karte bedient. Unter DOS gelingt es immer. Leitungen und DMA meldet RDTREIB an */
+    WORD  (RDAPI *nimm)(LPCSTR wer, WORD art, DWORD ab, DWORD n, WORD flags);   /* 0 = ok, RD_ERR_BUSY = gehoert schon jemandem */
+    void  (RDAPI *gib)(WORD art, DWORD ab);
 } RDDIENST;
+#define KN_PORT     1                             /* art, wie in RD2K32.H */
+#define KN_IRQ      2
+#define KN_DMA      3
+#define KN_SPEICHER 4
 typedef WORD (RDAPI *DRVDIENST)(const RDDIENST FAR *d);
 typedef DRVHEAD FAR * (RDAPI *TRLADEN)(LPCSTR datei, WORD typ);   /* laden, Tabelle pruefen, Dienste uebergeben; init() ruft der Aufrufer. 0 = LastError */
 typedef void (RDAPI *TRFREI)(DRVHEAD FAR *t);     /* nach done() */

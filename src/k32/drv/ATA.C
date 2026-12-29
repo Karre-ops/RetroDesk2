@@ -121,7 +121,10 @@ int __cdecl TreiberStart(const KDIENST *k, const char *z)
     static const u32 io[2] = { 0x1F0, 0x170 }; int i, j, n = 0; KPLATTE p; KPCI pci; const char *s = "ATA-Platte";
     d = k; if (k->fassung >> 8 != KD_FASSUNG >> 8 || !KD_HAT(k, luft)) return 1;
     for (i = 0; i < 4; i++) {
-        GER *x = &g[i]; x->io = io[i >> 1]; x->st = x->io + 0x206; x->sl = (u8)((i & 1) << 4);
+        GER *x = &g[i];
+        if (!(i & 1) && KD_NIMM(k, KN_PORT, io[i >> 1], 8, 0)) { i++; continue; }   /* den ganzen Anschluss oder gar nichts */
+        if (!(i & 1) && KD_NIMM(k, KN_PORT, io[i >> 1] + 0x206, 1, 0)) { KD_GIB(k, KN_PORT, io[i >> 1]); i++; continue; }
+        x->io = io[i >> 1]; x->st = x->io + 0x206; x->sl = (u8)((i & 1) << 4);
         x->b32 = (u8)(!k->pcisuche(0xFFFF, 0x0101, 0, &pci));       /* 32-Bit-Zugriffe nur am PCI-Controller */
         for (j = 0; z[j]; j++) if (z[j] == '/' && z[j + 1] == '1') x->b32 = 0;   /* /16: nur 16 Bit */
         if (!pruefe(x)) continue;
@@ -131,5 +134,6 @@ int __cdecl TreiberStart(const KDIENST *k, const char *z)
         { u32 m = id[47]; int da = k->platte(&p) >= 0; if (da) { bloecke(x, m); n++; } else x->sekt = 0;
           k->melde("ATA: %d: %u Sektoren, %s, %u je Block, %u Bit%s%s\n", i, p.sektoren, x->l48 ? "LBA48" : x->lba ? "LBA" : "CHS", (u32)x->multi, x->b32 ? 32UL : 16UL, x->cache ? "" : ", Schreibcache nicht leerbar", da ? "" : ", bleibt beim BIOS"); }
     }
+    for (i = 0; i < 4; i += 2) if (!g[i].sekt && !g[i + 1].sekt) { KD_GIB(k, KN_PORT, io[i >> 1]); KD_GIB(k, KN_PORT, io[i >> 1] + 0x206); }
     return n ? 0 : 2;
 }

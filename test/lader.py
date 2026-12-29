@@ -159,7 +159,7 @@ fall('fat32-stuecke', {'RDKERN.SYS': g300}, [S, L], art='32', luecken='RDKERN  S
 fall('fat32-hinten', {'RDKERN.SYS': g300}, [S, L], art='32', ab=20000000)          # Partition hinter 8 GB: nur ueber LBA
 fall('fat16-32k', {'RDKERN.SYS': g300}, [S, L], art='16', cl=64, mb=160)
 fall('4mb-768k', {'RDKERN.SYS': gross(768)}, [S, L], art='16', ram=4)
-fall('4mb', {'RDKERN.SYS': neu}, [S, L], art='16', ram=4, bedarf=768)   # KB ueber 1 MB, die der Kern auf 4 MB fuer sich braucht (samt HMA)
+fall('4mb', {'RDKERN.SYS': neu}, [S, L], art='16', ram=4, bedarf=800)   # KB ueber 1 MB, die der Kern auf 4 MB fuer sich braucht (samt HMA)
 fall('3mb', {'RDKERN.SYS': neu}, [S, L], art='16', ram='3200K')   # SeaBIOS behaelt 128 KB
 fall('mit-alt', {'RDKERN.SYS': neu, 'RDKERN.ALT': g300}, [S, L], [ST], [R], art='16')
 fall('f8-alt', {'RDKERN.SYS': neu, 'RDKERN.ALT': g300, 'FDKERN.SYS': fd}, [A, L], ['Welcher Kern', 'RD2-Kern vom', '300 KB', 'FreeDOS'], [R], art='16', tasten=[F8, ('Ziffer', '2')])
@@ -219,7 +219,7 @@ def liegt(**soll):
     return f
 def kn(name, dateien, befehl, soll, com1=(), **k):
     fall(name, {'KERNNEU.EXE': KN, 'AUTOEXEC.BAT': EIN % befehl, **dateien}, com1=[L, *com1], nach=liegt(**soll), art='16', mb=20, **k)
-ALTN = gross(120)                                           # neuer Kern, passt samt Rest auf jede Platte
+ALTN = gross(128)                                           # neuer Kern, passt samt Rest auf jede Platte
 QN = {'NEU/RDKERN.SYS': g300, 'NEU/RDLADER.SYS': lader}
 AN = b'\\KERNNEU \\NEU C:'
 kn('neu-von-dos', {**QN, 'KERNEL.SYS': fd}, AN, dict(KERNEL_SYS=lader, RDKERN_SYS=g300, RDKERN_ALT=None, FDKERN_SYS=fd), schirmt=['Fertig'])

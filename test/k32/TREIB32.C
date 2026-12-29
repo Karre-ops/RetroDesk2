@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <fcntl.h>
+#include <process.h>
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned long u32;
 static union REGS r; static struct SREGS s; static u8 buf[32768], bild[1600]; static char o[160]; static u8 __far *indos;
 #define TAKT (*(volatile u32 __far *)MK_FP(0x40, 0x6C))
@@ -69,6 +70,26 @@ static void zeiten(void)
     neu(0x17); okz("wer sich ewig einreiht, blockiert nichts", z[0] == 1 && z[1] > 5 && z[1] < 5000 && z[2] == 1, z[1], z[2]);
     for (i = 0; i < 3; i++) { d7(3, "A:\\TESTF.K32 F", info, 0, 0); if (r.x.ax != 31) break; } okz("Treiber mit laufendem Zeitgeber und Nacharbeit scheitert dreimal", i == 3, i, r.x.ax); pause(20);
     d7(1, "", info, 0, 0); n = *(u32 *)(info + 4); okz("danach Speicher wie vorher", m == n, m, n); neu(0x13); ok("Nacharbeit danach nicht mehr aufgehalten", z[0] == 1);
+}
+/* ---- b: Besitzliste (Fassung 1.4); NE2000.K32 ist geladen ---- */
+static struct { u16 art, flags; u32 ab, n; u16 wer, frei; char name[16]; } be;
+static u16 bs(u8 al, u16 art, u32 ab, u32 n, const char *wer) { memset(&be, 0, sizeof be); be.art = art; be.ab = ab; be.n = n; strcpy(be.name, wer); return d7(al, "", &be, 0, 0); }
+static u16 tn(u8 al, u16 art, u16 ab, u16 n) { r.x.ax = 0xDE00 | al; r.x.cx = art; r.x.bx = ab; r.x.dx = n; int86(0x2F, &r, &r); return r.x.ax; }   /* der Testtreiber */
+static void besitz(void)
+{
+    u16 e, i, k = 0, ne = 0; d7(0, "", &be, 0, 0); ok("Kern meldet die Besitzliste", r.x.ax == 0x5244 && r.x.cx & 0x20);
+    e = tn(0x20, 0, 0, 0); okz("nehmen, geben, Ueberschneidung, Rechner, Unsinn", !e, e, 0);
+    e = tn(0x21, 1, 0x310, 4); okz("Port der NE2000 fuer den Testtreiber abgelehnt", e == 1, e, 0);
+    e = bs(0x20, 1, 0x300, 32, "PROG"); okz("und fuer ein Programm, mit Namen", e == 5 && !strcmp(be.name, "NE2000.K32"), e, be.wer);
+    e = bs(0x20, 1, 0x2C0, 8, "PROG"); i = tn(0x21, 1, 0x2C4, 1); okz("was ein Programm hat, bekommt kein Treiber", !e && i == 1, e, i);
+    e = bs(0x21, 1, 0x300, 0, ""); i = bs(0x21, 1, 0x2C0, 0, ""); okz("nur Eigenes laesst sich zurueckgeben", e == 18 && !i, e, i);
+    e = tn(0x21, 1, 0x2C4, 1); i = tn(0x22, 1, 0x2C4, 0); okz("zurueckgegeben: der Treiber bekommt es", !e && !i, e, i);
+    e = bs(0x20, 2, 5, 1, "PROG"); i = bs(0x20, 2, 3, 1, "PROG"); okz("Leitung: 5 frei, 3 gehoert der NE2000", !e && i == 5 && !strcmp(be.name, "NE2000.K32"), e, i); bs(0x21, 2, 5, 0, "");
+    e = bs(0x20, 3, 1, 1, "PROG"); i = tn(0x23, 0, 0, 0); okz("DMA-Kanal des Programms: dmaan abgelehnt", !e && i == 1, e, i); bs(0x21, 3, 1, 0, "");
+    e = tn(0x23, 0, 0, 0); i = bs(0x20, 3, 1, 1, "PROG"); okz("dmaan nimmt den Kanal", !e && i == 5 && !strcmp(be.name, "TESTE.K32"), e, i); tn(0x24, 0, 0, 0); e = bs(0x20, 3, 1, 1, "PROG"); okz("dmaaus gibt ihn zurueck", !e, e, 0);
+    e = d7(3, "A:\\TESTF.K32 F", &be, 0, 0); i = bs(0x20, 1, 0x2D0, 8, "PROG"); okz("gescheiterter Treiberstart hinterlaesst nichts", e == 31 && !i, e, i);
+    e = spawnl(P_WAIT, "A:\\TREIB32.EXE", "TREIB32", "B", NULL); i = bs(0x20, 1, 0x2E0, 8, "PROG"); okz("Programm zu Ende: seine Eintraege sind weg", e == 7 && !i, e, i);
+    for (i = 0; !d7(0x22, "", &be, i, 0) && i < 200; i++) { if (!strcmp(be.name, "PROG")) k++; if (!strcmp(be.name, "NE2000.K32") && be.wer && be.wer <= 16) ne++; } okz("Liste lesen: NE2000 mit Ports und Leitung, das Programm mit dreien", ne == 2 && k == 3 && r.x.ax == 18, ne, k);
 }
 /* ---- v: Pruefen (INT 13h 04h, 44h, 440Dh/0862h); Sektor 5000 ist defekt ---- */
 static u16 spt, koepfe;
@@ -136,10 +157,12 @@ int main(int c, char **v)
         int 21h
         mov sg, es
         mov of, bx } indos = (u8 __far *)MK_FP(sg, of); }
+    if (a == 'B') return bs(0x20, 1, 0x2E0, 8, "KIND") ? 1 : 7;   /* nimmt etwas und gibt es nicht zurueck */
     aus("TREIB32 START\r\n");
     switch (a) {
     case 'a': api(); break;
     case 'z': zeiten(); break;
+    case 'b': besitz(); break;
     case 'Z': aus("HOST: TSC\r\n"); taste(); pause(38 * 18); neu(0x11); ok("Uhr nie rueckwaerts", !z[0]); gegenrtc("Uhr geht wieder richtig", 5); break;   /* der Host laesst den TSC zu langsam erscheinen */
     case 'v': pruef(b == 'b'); break;
     case 'h': haenger(); break;

@@ -313,6 +313,9 @@ die Makros in `src/drv/HWB.H`, das Muster ist `src/drv/NE2000.C`.
   später davorgehängt, bleibt sie offen.
 - Meldet sich ein Treiber ab, während sich ein anderes Programm dahinter eingehängt hat, bleibt dessen Vektor stehen (27.12.2026). Die
   Leitung gilt weiter als belegt und wird frei, sobald das Programm geht. Nur am Ende von RD2 wird der alte Vektor in jedem Fall eingesetzt.
+- Ab Fassung 0x0101 (29.12.2026) meldet ein Treiber mit `nimm` die Ports seiner Karte an, bevor er sie anfasst, und gibt sie in `done()` mit `gib` zurück.
+  Der 32-Bit-Kern führt darüber Buch (docs/KERN32.md, Besitzliste): Hat dort schon ein Kerntreiber die Karte, etwa `NE2000.K32`, startet `NE2000.DRV`
+  nicht. Leitungen und DMA-Kanäle meldet `RDTREIB.MOD` selbst an. Unter DOS gelingt `nimm` immer.
 - `RDTREIB.MOD` wird erst mit dem ersten solchen Treiber geladen und bleibt dann bis zum Ende von RD2.
 - Unter RD2V ohne DOS muss später nur `RDTREIB.MOD` ersetzt werden, nicht die Treiber.
 

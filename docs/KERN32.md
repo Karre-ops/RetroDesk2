@@ -75,6 +75,7 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 | `DOS.C`, `GERPAR.C` | INT 21h, Programme, Speicherblöcke, CONFIG.SYS, Netzlaufwerke (Redirector); Geräteparameter, DPB |
 | `FAT.C`, `DISK.C` | Dateisysteme mit Zwischenspeicher; Sektoren über BIOS oder Treiber |
 | `XMS.C`, `DPMI.C` | Speicher über 1 MB, DPMI-Host |
+| `BESITZ.C` | Besitzliste: wem gehören Ports, Leitungen, DMA-Kanäle und Gerätespeicher? |
 | `ZEIT.C` | Uhr, Zeitgeber, Nacharbeit nach Interrupts, kleine Speicherstücke |
 | `KDRV.C`, `drv/*` | Treiberlader, Dienste für Treiber, Kern-API; Treiber `ATA.K32`, `NE2000.K32`, `EL90X.K32` (Chipteil in `src/drv/EL90X.H`), `USB.K32` |
 
@@ -90,7 +91,7 @@ Bauen: `build.sh` ruft `tools/mkk32.sh`. Ergebnisse in `out`: `RDLADER.SYS`, `RD
 | 10000000h bis 7FFFFFFFh | Speicher der DPMI-Programme |
 | 80000000h bis AFFFFFFFh | Gerätespeicher (Bildspeicher, MMIO) |
 
-Bis 4 MB belegt der Kern über 1 MB höchstens 768 KB (samt HMA, ohne Treiber): Zwischenspeicher der Platten 128 KB, 60 Kernseiten. Von 4 bis 8 MB sind es 256 KB und
+Bis 4 MB belegt der Kern über 1 MB höchstens 800 KB (samt HMA, ohne Treiber): Zwischenspeicher der Platten 128 KB, 60 Kernseiten. Von 4 bis 8 MB sind es 256 KB und
 96 Seiten, darüber 512 KB und 320 Seiten. `test/lader.sh 4mb` prüft die Grenze.
 Feste Tabellen holt der Kern beim Start mit `kalloc`. Kleine liegen dabei in den Enden der großen, sonst kostete jede eine volle Seite (4 KB).
 
@@ -308,6 +309,17 @@ Gebaut wird mit `wcc386` und `tools/rdkmod.py`, Muster in `src/k32/drv`.
   - `klein`: Stücke bis 2016 Bytes, genullt, zurück mit `frei`. Nicht für DMA.
   - Meldet `TreiberStart` einen Fehler, nimmt der Kern Nacharbeit, Zeitgeber und kleine Stücke dieses Treibers selbst zurück.
   - Noch offen: Die IRQ-Behandler selbst laufen weiter auf dem Stapel, den sie unterbrochen haben.
+- Vertrag 1.4 (29.12.2026, `src/k32/BESITZ.C`; ältere Treiber laufen unverändert): die **Besitzliste**.
+  - `nimm(art, ab, n, flags)` und `gib(art, ab)`: Ein Treiber nimmt Ports (`KN_PORT`) und Gerätespeicher (`KN_SPEICHER`), bevor er sie anfasst. Gehört
+    etwas davon schon jemandem, bekommt er 1, und das Protokoll nennt beide: `K32: Port 300-31F fuer NE2000.DRV abgelehnt, gehoert NE2000.K32`.
+  - Leitungen und ISA-DMA-Kanäle trägt der Kern selbst ein (`irqan`, `dmaan` bis `dmaaus`). Teilen geht nur, wenn beide es erlauben.
+  - Dem Rechner gehören Interruptbausteine, Zeitgeber, Tastatur, Echtzeituhr, DMA-Bausteine, PCI-Konfiguration, DMA 2 (Diskette) und der Hauptspeicher.
+  - Programme melden sich mit INT 2Fh AX=D720h (nehmen) und D721h (zurückgeben), ES:DI zeigt auf 32 Bytes: Art, Flags (je 16 Bit), Anfang, Länge (je 32 Bit),
+    Besitzer, frei (je 16 Bit), Name (16 Bytes, mit 0 am Ende). AX = 0, 5 (belegt, der Block nennt dann den Besitzer), 13 (unsinnig oder Liste voll), 18
+    (D721h: gehört dem Rufer nicht). D722h liest Eintrag BX, 18 = keiner mehr. Besitzer: 1 bis 16 Kerntreiber, FFFFh der Rechner, sonst die PSP.
+    Bit 5 in CX von D700h sagt, dass es die Liste gibt. In RD2 übernimmt das `RDTREIB.MOD` (docs/HARDWARE.md).
+  - Endet ein Programm, stürzt es ab oder scheitert ein Treiberstart, verschwinden die Einträge von selbst. Residente Programme behalten sie.
+  - **Grenze:** Die Liste sperrt nichts. DOS-Programme und Treiber, die sie nicht kennen (auch `SB.DRV`), greifen weiter ungefragt zu. Platz ist für 96 Einträge.
 - Laden: Ein Treiber gleichen Namens läuft nur einmal (Fehler 5), beschädigte Dateien lehnt der Kern ab (Fehler 11), AX=D703h während DOS arbeitet
   ebenfalls (Fehler 21).
 - Leitungen: Quittiert 1000-mal niemand einen Interrupt, sperrt der Kern die Leitung. Hängt ein DOS-Programm seinen Behandler später ein, bekommt es
@@ -357,11 +369,12 @@ CF und Fehler in AX wie bei DOS. Unter DOS kommt AX unverändert zurück.
 
 | AL | Funktion |
 |---|---|
-| 00h | Kennung: AX=5244h, BX=Fassung (0100h), CX=Merkmale (Bit 8 und 9: laufender Kern, 1 = `RDKERN.SYS`, 2 = `RDKERN.ALT`), DX=Zahl der Treiber |
+| 00h | Kennung: AX=5244h, BX=Fassung (0100h), CX=Merkmale (Bit 5: Besitzliste; Bit 8 und 9: laufender Kern, 1 = `RDKERN.SYS`, 2 = `RDKERN.ALT`), DX=Zahl der Treiber |
 | 01h, 02h | Angaben zum Kern (32 Bytes, bei +30 die Wechsellaufwerke, Bit 0 = C:); Treiberliste |
 | 03h | Treiber laden (DS:SI = Zeile wie hinter `DEVICE=`) |
 | 04h, 05h | Text ins Kernprotokoll; Protokoll lesen (die letzten 16 KB) |
 | 06h | für `KERNNEU`: Der laufende Kern heißt jetzt BX = 1 `RDKERN.SYS`, 2 `RDKERN.ALT`; er bestätigt danach keinen Probelauf mehr |
+| 20h bis 22h | Besitzliste: nehmen, zurückgeben, lesen (Vertrag 1.4, oben) |
 | 10h, 11h, 12h | Netz: Adresse, Rahmen senden, Rahmen holen |
 
 ## Messen
@@ -465,7 +478,7 @@ Auf echter Hardware (ASUS SP97-V, Pentium MMX 333, S3 Trio/V, Award 4.51PG, Plat
 - `test/tsr13.sh`: residentes Programm, das am Timer hängt und INT 13h schreibt, während der Kern arbeitet; Uhrzeit und Länge der Einträge.
 - `test/k32wechsel.sh`: Schnittstelle 1.1 mit einem Testtreiber (`test/k32`): FAT12, FAT16, FAT32 mit und ohne Partition, Wechsel mit offenen Dateien
   und mitten im Zugriff, Schreibschutz, leeres Laufwerk, `luft`, INT 2Fh, `DEVICE=RDUSB.SYS`, gescheiterter Treiberstart; Prüfung am Host.
-- `test/treiber32.sh`: Schnittstelle 1.3 (Uhr mit und ohne TSC bei verstelltem Zeitgeber, stehender TSC, Nacharbeit, Zeitgeber) und Lader mit einem Testtreiber (`test/k32/TESTE.C`), beschädigte Treiberdateien, Leitung ohne Besitzer, Prüfen
+- `test/treiber32.sh`: Schnittstelle 1.4 (Besitzliste, Uhr mit und ohne TSC bei verstelltem Zeitgeber, stehender TSC, Nacharbeit, Zeitgeber) und Lader mit einem Testtreiber (`test/k32/TESTE.C`), beschädigte Treiberdateien, Leitung ohne Besitzer, Prüfen
   eines defekten Sektors, eine Platte, die 15 s oder gar nicht antwortet, Strg+Alt+Entf mitten im Schreiben, berichtigte Lesefehler, falsche Angaben für `NE2000.K32`, Neustart und
   Ausschalten auf allen Wegen, Anhalten der vier USB-Controllertypen. `KOUT=ORDNER` nimmt einen anderen Stand.
 - `test/usbk32.sh`: `USB.K32` an allen vier Controllertypen: FAT12, FAT16, FAT32 mit und ohne Partition, Anstecken, Abziehen und Tauschen im

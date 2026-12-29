@@ -38,6 +38,7 @@ static BYTE kabel(WORD s, WORD n, BYTE f, BYTE art)   /* art: 0 an uns, 1 Rundru
 }
 static void altlast(void) { if (warm) kabel(1, 60, 0, 1); }      /* die Leitung schlaeft beim Warmstart nicht: Rundrufe */
 static void warte_(DWORD us) { altlast(); zeit(us * 10); }
+static WORD genommen; static BYTE besetzt;         /* Besitzliste: Anfang der Ports; besetzt: ein anderer Treiber hat die Karte */
 #ifdef __386__
 static KIRQ irqf; static KTAKT taktf; static KENDE endef; static u32 taktms, taktn; static int netzda; static KNETZ kn;
 static void irqs(void) { WORD k; for (k = 0; k < 50 && irqf && !irqtot && ausgang(); k++) irqf(0); if (k >= 50) { printf("FEHLER Interrupt bleibt stehen\n"); fehl++; longjmp(jb, 1); } }
@@ -56,15 +57,17 @@ static int __cdecl k_netz(const KNETZ *n) { kn = *n; netzda = 1; return 0; }
 static void __cdecl k_empfang(int n, const void *p, u32 l) { (void)n; rxpruef((const BYTE *)p, (WORD)l); }
 static int __cdecl k_ende(KENDE f, void *g) { (void)g; endef = f; return 0; }
 static int __cdecl k_takt(KTAKT f, void *g, u32 ms) { (void)g; taktf = ms ? f : 0; taktms = ms < 55 ? 55 : ms; return 0; }
+static int __cdecl k_nimm(u32 art, u32 ab, u32 n, u32 fl) { (void)fl; if (besetzt || art != KN_PORT || n != 128) return 1; genommen = (WORD)ab; return 0; }
+static void __cdecl k_gib(u32 art, u32 ab) { if (art == KN_PORT && (WORD)ab == genommen) genommen = 0; }
 static KDIENST kd;
 static int start(void)
 {
     int r; memset(&kd, 0, sizeof kd); kd.fassung = KD_FASSUNG; kd.groesse = sizeof kd; kd.cpu = 5; kd.melde = k_melde; kd.puffer = k_puffer; kd.frei = k_frei; kd.irqan = k_irqan; kd.irqaus = k_irqaus;
-    kd.warte = k_warte; kd.warteauf = k_warteauf; kd.pcisuche = k_pcisuche; kd.pcilies = k_pl; kd.pcischr = k_ps; kd.netz = k_netz; kd.empfang = k_empfang; kd.luft = k_luft; kd.ende = k_ende; kd.takt = k_takt;
+    kd.warte = k_warte; kd.warteauf = k_warteauf; kd.pcisuche = k_pcisuche; kd.pcilies = k_pl; kd.pcischr = k_ps; kd.netz = k_netz; kd.empfang = k_empfang; kd.luft = k_luft; kd.ende = k_ende; kd.takt = k_takt; kd.nimm = k_nimm; kd.gib = k_gib;
     nz = -1; hirq = 0; da = 0; probe = 0; altv = 9; altd = 0; verb = voll = kaputt = phy = host = 0; ohne = angest = 0; neu = fehlt = haengt = schritt = 0; netzda = 0;   /* ein neu geladener Treiber faengt mit Nullen an */
-    r = TreiberStart(&kd, ""); if (r) { irqf = 0; taktf = 0; endef = 0; spbelegt = 0; dma_verboten = 1; irqda = 0; } return r;                    /* raeumt im Kern der Lader weg */
+    r = TreiberStart(&kd, ""); if (r) { irqf = 0; taktf = 0; endef = 0; spbelegt = 0; dma_verboten = 1; irqda = 0; genommen = 0; } return r;                    /* raeumt im Kern der Lader weg */
 }
-static void ende(void) { if (endef) endef(0, KE_NEUSTART); irqs(); irqf = 0; taktf = 0; endef = 0; spbelegt = 0; dma_verboten = 1; irqda = 0; }
+static void ende(void) { if (endef) endef(0, KE_NEUSTART); irqs(); irqf = 0; taktf = 0; endef = 0; spbelegt = 0; dma_verboten = 1; irqda = 0; genommen = 0; }
 static void lauf(DWORD ms) { while (ms--) { zeit(10000); irqs(); if (taktf && ++taktn >= taktms) { taktn = 0; taktf(0); } } }
 static int send1(const BYTE *f, WORD n) { int r = kn.senden(0, f, n); irqs(); return r; }
 static const BYTE *adresse(void) { return kn.mac; }
@@ -77,12 +80,14 @@ static void RDAPI d_warte(WORD us) { warte_(us); }
 static WORD RDAPI d_pcisuche(WORD h, WORD ge, WORD nr, RDPCI FAR *g) { if (!fa.da || h != 0x10B7 || ge != cw(2) || nr) return RD_ERR_NOTFOUND; g->ort = GORT; g->hst = h; g->ger = ge; g->irq = cfg[0x3C]; g->bar[0] = cw(0x10) | (DWORD)cw(0x12) << 16; return 0; }
 static WORD RDAPI d_pl(WORD o, WORD r) { return pl(o, r); }
 static void RDAPI d_ps(WORD o, WORD r, WORD v) { ps(o, r, v); altlast(); }
+static WORD RDAPI d_nimm(LPCSTR w, WORD art, DWORD ab, DWORD n, WORD fl) { (void)w; (void)fl; if (besetzt || art != KN_PORT || n != 128) return RD_ERR_BUSY; genommen = (WORD)ab; return 0; }
+static void RDAPI d_gib(WORD art, DWORD ab) { if (art == KN_PORT && (WORD)ab == genommen) genommen = 0; }
 static RDDIENST rdd;
 static NETSTAND ns;
 static int start(void)
 {
     rdd.version = 0x0100; rdd.groesse = sizeof rdd; rdd.cpu = 5; rdd.bus = RDB_AT | RDB_PCI; rdd.puffer = d_puffer; rdd.pufrei = d_pufrei; rdd.irqan = d_irqan; rdd.warte = d_warte; rdd.pcisuche = d_pcisuche; rdd.pcilies = d_pl; rdd.pcischr = d_ps;
-    DrvDienst(&rdd); return tab.n.h.init(0);
+    rdd.nimm = d_nimm; rdd.gib = d_gib; DrvDienst(&rdd); return tab.n.h.init(0);
 }
 static void ende(void) { tab.n.h.done(); }
 static void lauf(DWORD ms) { WORD n; while (ms--) { zeit(10000); while ((n = tab.n.recv(rf_, 1514)) != 0) rxpruef(rf_, n); } }
@@ -103,7 +108,7 @@ static void ok(const char *t, int gut, const char *f, ...)
     printf(", verstoesse %lu", (unsigned long)vsum()); for (k = 0; k < VMAX; k++) if (verst[k]) printf(" %s=%lu", vname[k], (unsigned long)verst[k]); printf("\n"); fflush(stdout);
 }
 static void neuekarte(void) { grund_(); rxn = rxfalsch = rxnaechst = txgut = txnaechst = 0; warm = irqtot = 0; spmax = 60000UL; txmax = 0; spbelegt = 0; }
-static int ruhe(void) { WORD k; ende(); for (k = 0; k < 20; k++) { kabel(k, 100, 0, 0); zeit(10000); } return !spbelegt && !(cfg[4] & 4) && !verst[V_DEINIT] && !irqda; }   /* nach dem Ende kein DMA */
+static int ruhe(void) { WORD k; ende(); for (k = 0; k < 20; k++) { kabel(k, 100, 0, 0); zeit(10000); } return !spbelegt && !genommen && !(cfg[4] & 4) && !verst[V_DEINIT] && !irqda; }   /* nach dem Ende kein DMA */
 #define U(x) ((unsigned long)(x))
 static int geht(WORD s, WORD n)                   /* n Rahmen hin und zurueck */
 {
@@ -151,15 +156,16 @@ static void einer(int nr)
         phy_.partner = 0x4021; r = start(); g = !r && geht(1, 30); ok("10 Mbit halb duplex", !r && mbit == 10 && !voll && g && !duplexfalsch && !vsum(), "%u Mbit, voll %d", mbit, voll);
         ende(); neuekarte(); phy_.partner = 0x4061; r = start(); g = !r && geht(1, 30); ok("10 Mbit voll duplex", !r && mbit == 10 && voll && g && !duplexfalsch && !vsum(), "%u Mbit, voll %d", mbit, voll); break;
     case 11:
-        fa.tot = 1; r = start(); t = (t_ - t) / 10000; ok("Karte antwortet nicht", r && schritt == 3 && t < 200 && !(cfg[4] & 4), "Ergebnis %d, Schritt %u, %lu ms", r, schritt, U(t));
+        fa.tot = 1; r = start(); t = (t_ - t) / 10000; ok("Karte antwortet nicht", r && !genommen && schritt == 3 && t < 200 && !(cfg[4] & 4), "Ergebnis %d, Schritt %u, %lu ms", r, schritt, U(t));
         neuekarte(); r = start(); fa.tot = 1; for (k = 0; k < 80; k++) sende(k, 100, 1); lauf(1500); t = txmax / 10; fa.tot = 0; for (k = 0; k < 70; k++) sende((WORD)(100 + k), 100, 1); lauf(600);
         g = !r && geht(300, 30); ok("Karte faellt im Betrieb aus und kommt wieder", !r && t < 50000UL && g, "laengster Aufruf %lu us, neu eingerichtet %u", U(t), neu); break;
     case 12:
         for (i = 0; i < 6; i++) {
             static const WORD f[6] = { 0x0000, 0x2800, 0x5800, 0x3000, 0x3002, 0xFFFF }; static const char *const w[6] = { "Ruecksetzen haengt", "RxReset haengt", "TxReset haengt", "UpStall haengt", "DnStall haengt", "EEPROM haengt" };
             neuekarte(); fa.klemmt = f[i]; if (i == 5) fa.eeklemmt = 1; t = t_; r = start(); t = (t_ - t) / 10000;
-            ok(w[i], i == 4 ? !r && t < 1500 : r && t < 1500 && !(cfg[4] & 4) && schritt == (i == 5 ? 5 : 4), "Ergebnis %d, Schritt %u, %lu ms", r, schritt, U(t)); if (!r) ende();
+            ok(w[i], i == 4 ? !r && t < 1500 : r && !genommen && t < 1500 && !(cfg[4] & 4) && schritt == (i == 5 ? 5 : 4), "Ergebnis %d, Schritt %u, %lu ms", r, schritt, U(t)); if (!r) ende();
         }
+        neuekarte(); besetzt = 1; r = start(); besetzt = 0; ok("Karte gehoert einem anderen Treiber: Finger weg", r && !(cfg[4] & 4) && !genommen, "Ergebnis %d", r);
         neuekarte(); r = start(); g = !r && geht(1, 10); ok("danach heile Karte", !r && g && !vsum(), "Ergebnis %d", r);
         fa.dnklemmt = 1; for (k = 0; k < 40; k++) sende((WORD)(50 + k), 100, 1); t = txmax / 10; fa.dnklemmt = 0; lauf(400); for (k = 0; k < 3; k++) sende((WORD)(100 + k), 100, 30); lauf(5);
         g = !r && geht(300, 20); ok("Sende-DMA steht zeitweise", t < 10000 && g && !vsum(), "laengster Aufruf %lu us, neu %u", U(t), neu); break;

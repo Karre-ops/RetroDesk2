@@ -143,6 +143,12 @@ def netz():
     d = karte('netzport', 'PORT=1F', da=0); ok('netzport: Port unter 200h abgelehnt', 'NE2000: Port 1F ungueltig' in d and 'Fehler 5' in d)
 
 
+def besitz():
+    open(O + 'TESTF.K32', 'wb').write(open(O + 'TESTE.K32', 'rb').read())
+    d, w, _ = lauf('besitz', ['NE2000.K32', 'TESTE.K32'], 'b', ['-netdev', 'user,id=n0', '-device', 'ne2k_isa,iobase=0x300,irq=3,netdev=n0'], dateien=[O + 'TESTE.K32', O + 'TESTF.K32']); fertig('besitz', d)
+    for x in ('Port 310-313 fuer TESTE.K32 abgelehnt, gehoert NE2000.K32', 'Port 300-31F fuer PROG abgelehnt, gehoert NE2000.K32', 'IRQ 3 fuer PROG abgelehnt, gehoert NE2000.K32', 'DMA 1 fuer TESTE.K32 abgelehnt, gehoert PROG', 'Port 60-60 fuer TESTE.K32 abgelehnt, gehoert Rechner'): ok('besitz: Protokoll nennt beide: ' + x, x in d)
+
+
 def ende():
     for b, was, art in (('1', 'INT 19h', 1), ('2', 'Port 64h', 1), ('3', 'Port 92h', 1), ('4', 'APM aus', 2), ('5', 'APM Bereitschaft', 0)):
         n = 'ende' + b; d, w, aus = lauf(n, ['TESTE.K32'], 'e' + b, dateien=[O + 'TESTE.K32'], zeit=30); z = re.findall(r'TESTE: ende (\d), (\w+)', d)
@@ -156,6 +162,6 @@ def ende():
             ok(f'{n}: Neustart {was}: Controller vorher angehalten', aus and 'JETZT' in d and 'zu kurz' not in d and a and z and z[-1] > a[-1] and (b == 'w' or w.get('Sticks') == 1), (len(a), len(z)))
 
 
-F = {'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'ende': ende}
+F = {'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'besitz': besitz, 'ende': ende}
 for x in sys.argv[1:] or F: F[x]()
 sys.exit(1 if schlecht else 0)

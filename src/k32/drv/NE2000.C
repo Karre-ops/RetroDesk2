@@ -31,6 +31,7 @@ static int karte(u32 p)
     for (k = 0; k < 6 && !mac[k]; k++) ;
     return k < 6 && !(mac[0] & 1) && pr[28] != 'B';
 }
+static int nimm(u32 p) { if (KD_NIMM(d, KN_PORT, p, 32, 0)) return 0; if (karte(p)) return 1; KD_GIB(d, KN_PORT, p); return 0; }   /* 1 = Karte da, ihre Ports gehoeren uns */
 static void empfange(void)
 {
     static u8 k[4]; u32 n, t, w; u8 c, voll = 0, noch = 0;
@@ -81,12 +82,12 @@ int __cdecl TreiberStart(const KDIENST *k, const char *z)
     static const u16 id[][2] = { { 0x10EC, 0x8029 }, { 0x1050, 0x0940 }, { 0x11F6, 0x1401 }, { 0x8E2E, 0x3000 }, { 0x4A14, 0x5000 }, { 0x1106, 0x0926 }, { 0x10BD, 0x0E34 } };
     KPCI g; KNETZ n; u32 i, q = 0, fl = 0; int h; const char *s = "NE2000";
     d = k; if (k->fassung >> 8 != KD_FASSUNG >> 8 || !KD_HAT(k, empfang)) return 1;
-    for (i = 0; i < 7; i++) if (!k->pcisuche(id[i][0], id[i][1], 0, &g) && g.bar[0] & 1) { k->pcischr(g.ort, 4, (k->pcilies(g.ort, 4) & 0xFFFF) | 1); if (karte(g.bar[0] & 0xFFE0)) { q = g.irq; fl = KI_TEILEN; break; } }
+    for (i = 0; i < 7; i++) if (!k->pcisuche(id[i][0], id[i][1], 0, &g) && g.bar[0] & 1) { k->pcischr(g.ort, 4, (k->pcilies(g.ort, 4) & 0xFFFF) | 1); if (nimm(g.bar[0] & 0xFFE0)) { q = g.irq; fl = KI_TEILEN; break; } }
     if (i == 7) {
         u32 p = zahl(z, 'P', 16, 0);
-        if (!p) { p = 0x300; i = kd_in8(p); if (i & 0x3C && (i & 0x3C) != 0x20) return 2; }   /* nur geraten: beschreiben erst, wenn dort ein ruhender DP8390 stehen kann */
+        if (!p) { p = 0x300; if (KD_NIMM(k, KN_PORT, p, 32, 0)) return 2; i = kd_in8(p); if (i & 0x3C && (i & 0x3C) != 0x20) return 2; }   /* nur geraten: beschreiben erst, wenn dort ein ruhender DP8390 stehen kann */
         if (p < 0x200 || p > 0x3E0 || p & 31) { k->melde("NE2000: Port %x ungueltig\n", p); return 5; }   /* darunter liegen DMA, Zeitgeber und Interruptcontroller */
-        if (!karte(p)) return 2; q = zahl(z, 'I', 10, 3);
+        if (!nimm(p)) return 2; q = zahl(z, 'I', 10, 3);
     }
     for (i = 0; i < sizeof n; i++) ((u8 *)&n)[i] = 0;
     n.groesse = sizeof n; n.senden = senden; for (i = 0; i < 6; i++) n.mac[i] = mac[i]; for (i = 0; s[i]; i++) n.name[i] = s[i];

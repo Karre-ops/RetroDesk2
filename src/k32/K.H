@@ -179,6 +179,9 @@ extern u8 pruefpuf[4096]; int kdrv_belegt(int bios);   /* ein Plattentreiber war
 int kdrv_lade(const char *zeile); int kdrv_api(FRAME *f, u8 *si, u8 *di); u32 k_cpu(void); u32 kprot(u32 ab, u8 *z, u32 n);
 int kdrv_wbereit(int bios, u32 *n); int kdrv_wrw(int bios, u32 lba, u32 n, void *b, int wr); int kdrv_wleeren(int bios); int kdrv_wmeld(int bios);   /* Wechsellaufwerke; BIOS-Fehlercodes */
 int kdrv_2f(FRAME *f, u8 *dx, u8 *si, u8 *di, int cf); int kdrv_2fda(int ah); const EBENE *kdrv_wartet(const EBENE *e); u32 kdrv_stand(void); int kdrv_geladen(const char *name);   /* api, 2f: neues CF; wartet: innerste Ebene oberhalb von e, auf der ein Treiber oder das Dateisystem wartet; stand: DMA fremder Kanaele aus, liefert die IRQs der Treiber */
+int bes_nimm(u32 art, u32 ab, u32 n, u32 flags, u16 wer, const char *name, const void **hat); int bes_gib(u32 art, u32 ab, u16 wer); void bes_weg(u16 wer); int bes_api(FRAME *f, u8 *p);   /* BESITZ.C */
+#define KN_STILL 0x80                             /* nur mit dmaan() genommen, dmaaus() gibt es zurueck */
+int dos_da(u16 p);                                /* gibt es dieses Programm noch? */
 u32 kdrv_kennung(void); void *kdrv_hol(u32 n); void *k_huelle(void *f); extern int imirq;   /* > 0: ein Interrupt oder Nacharbeit eines Treibers laeuft */
 /* ZEIT.C */
 void zeit_eichen(u32 takte); void zeit_irq0(int pm); void zeit_nach(void); int zeit_will(void); u8 zeit_port(u32 p, int aus, u8 v); void zeit_stand(void); u32 zeit_grenze(void); int zeit_frei(void *v); u32 zeit_halt(void); void zeit_treiber(const u8 *weg, u32 n, u32 halt);

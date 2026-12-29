@@ -959,6 +959,7 @@ int __cdecl TreiberStart(const KDIENST *k, const char *z)
         h->ort = p.ort; h->bar0 = p.bar[0];
         if (h->typ == T_UHCI) { if (!(p.bar[4] & 1) || !(h->io = p.bar[4] & 0xFFFC)) continue; }
         else { if (p.bar[0] & 1 || !(h->phys = p.bar[0] & ~15UL)) continue; if ((p.bar[0] & 6) == 4 && p.bar[1]) { k->melde("USB: Controller %x oberhalb 4 GB, nicht erreichbar\n", p.ort); continue; } }
+        if (h->typ == T_UHCI ? KD_NIMM(k, KN_PORT, h->io, 32, 0) : KD_NIMM(k, KN_SPEICHER, h->phys, h->typ == T_EHCI ? 0x100UL : 0x1000UL, 0)) continue;
         n[h->typ]++; nhc++;
     }
     for (i = 0; i < nhc; i++) for (j = i + 1; j < nhc; j++) if (hc[j].typ > hc[i].typ) { HC x = hc[i]; hc[i] = hc[j]; hc[j] = x; }   /* xHCI, EHCI zuerst */

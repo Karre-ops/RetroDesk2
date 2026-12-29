@@ -34,7 +34,8 @@ void kop(BYTE FAR *z, const BYTE FAR *q, WORD n);
 
 static RDPUFFER pu; static BYTE an; static WORD irq, ger, ea;
 static const HWID FAR *kenn(WORD FAR *n);
-static void RDEXPORT n_done(void) { if (an) { halt(); d->pufrei(&pu); an = 0; } }
+static void ablassen(void) { halt(); d->gib(KN_PORT, io); }
+static void RDEXPORT n_done(void) { if (an) { ablassen(); d->pufrei(&pu); an = 0; } }
 static WORD RDEXPORT n_init(WORD param)           /* die Karte wird ueber PCI gesucht, param gilt nur fuer ISA-Karten */
 {
     static RDPCI g; const HWID FAR *k; WORD n, j, nr; BYTE da = 0;
@@ -45,14 +46,15 @@ static WORD RDEXPORT n_init(WORD param)           /* die Karte wird ueber PCI ge
     for (k = kenn(&n), j = 0; j < n && !da; j++) for (nr = 0; nr < 4 && !da && !d->pcisuche(k[j].hst, k[j].ger, nr, &g); nr++) {
         ort = g.ort; irq = g.irq; ger = g.ger; ea = io = (WORD)g.bar[0] & 0xFF80;   /* 128 Ports (REF 73) */
         if (!(g.bar[0] & 1) || !io) { schritt = NZ_PORT; continue; }
-        strom(); da = karte();
+        if (d->nimm("EL90X.DRV", KN_PORT, io, 128, 0)) continue;
+        strom(); if (!(da = karte())) d->gib(KN_PORT, io);
     }
     if (!da) return RD_ERR_NOTFOUND;
     busan();
-    for (nrx = 12; d->puffer(&pu, ELPLATZ(nrx)); nrx >>= 1) if (nrx <= 3) { halt(); schritt = NZ_SPEICHER; return RD_ERR_NOMEM; }   /* 20 KB, notfalls 11 oder 6 */
+    for (nrx = 12; d->puffer(&pu, ELPLATZ(nrx)); nrx >>= 1) if (nrx <= 3) { ablassen(); schritt = NZ_SPEICHER; return RD_ERR_NOMEM; }   /* 20 KB, notfalls 11 oder 6 */
     dpd = (volatile ELD FAR *)pu.p; upd = dpd + 1; sp = (BYTE FAR *)pu.p + 16 + 16 * nrx; ep = sp + PUFG; bbus = pu.bus; dpd->len = 0;
     leitung(); for (j = 0; j < 25 && verb == 1; j++) { d->warte(20000); leitung(); }   /* hoechstens eine halbe Sekunde; kommt die Verbindung spaeter, merkt es pflege() */
-    if (!einrichten()) { halt(); d->pufrei(&pu); return RD_ERR_TIMEOUT; }
+    if (!einrichten()) { ablassen(); d->pufrei(&pu); return RD_ERR_TIMEOUT; }
     an = 1; return 0;
 }
 static WORD RDEXPORT n_mac(BYTE FAR *m) { WORD k; for (k = 0; k < 6; k++) m[k] = mac[k]; return an ? 0 : RD_ERR_NOTSUP; }

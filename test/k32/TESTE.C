@@ -1,4 +1,4 @@
-/* TESTE.C - Kerntreiber zum Pruefen der Schnittstelle 1.3 (sdk/RD2K32.H, test/treiber32.sh): ende(), takt(), DMA-Puffer, ISA-DMA, Leitung ohne
+/* TESTE.C - Kerntreiber zum Pruefen der Schnittstelle 1.4 (sdk/RD2K32.H, test/treiber32.sh): ende(), takt(), DMA-Puffer, ISA-DMA, Leitung ohne
  * Besitzer. INT 2Fh AH=DEh. Auch mit einem Kern der Fassung 1.1 ladbar, ende und takt fehlen dann.
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2K32.H"
@@ -67,9 +67,32 @@ static void neu(KREGS *r)
     }
     r->cf = 0; r->ax = 0;
 }
+/* ---- 1.4: Besitzliste. Ergebnisse als Bitmuster (0 = alles richtig) oder wie der Dienst sie meldet ---- */
+static u32 besitz(void)
+{
+    u32 e = 0; if (d->nimm(KN_PORT, 0x280, 16, 0)) e |= 1; if (d->nimm(KN_PORT, 0x280, 16, 0)) e |= 2; if (d->nimm(KN_PORT, 0x288, 4, 0) != 1) e |= 4;
+    if (d->nimm(KN_PORT, 0x290, 1, 0) || d->nimm(KN_PORT, 0x27F, 1, 0)) e |= 8; if (d->nimm(KN_PORT, 0x60, 1, 0) != 1 || d->nimm(KN_PORT, 0xCF0, 16, 0) != 1 || d->nimm(KN_DMA, 2, 1, 0) != 1 || d->nimm(KN_IRQ, 0, 1, 0) != 1) e |= 16;
+    if (d->nimm(KN_PORT, 0xFFF8, 16, 0) != 2 || d->nimm(KN_PORT, 0x280, 0, 0) != 2 || d->nimm(9, 1, 1, 0) != 2 || d->nimm(KN_IRQ, 16, 1, 0) != 2 || d->nimm(KN_SPEICHER, 0xFFFFF000UL, 0x2000, 0) != 2) e |= 32;
+    if (d->nimm(KN_SPEICHER, 0x200000UL, 4096, 0) != 1 || d->nimm(KN_SPEICHER, 0x9F000UL, 0x2000, 0) != 1) e |= 64; if (d->nimm(KN_SPEICHER, 0xD0000UL, 0x1000, KN_TEILEN) || d->nimm(KN_SPEICHER, 0xFE000000UL, 0x1000, 0)) e |= 128;
+    d->gib(KN_PORT, 0x280); if (d->nimm(KN_PORT, 0x288, 4, 0)) e |= 256; d->gib(KN_PORT, 0x288); d->gib(KN_PORT, 0x290); d->gib(KN_PORT, 0x27F); d->gib(KN_SPEICHER, 0xD0000UL); d->gib(KN_SPEICHER, 0xFE000000UL); d->gib(KN_PORT, 0x300);   /* 300h gehoert ihm nicht */
+    return e;
+}
+static u32 dbus; static void *dpuf;
+static void bes(KREGS *r)
+{
+    switch (r->ax & 0xFF) {
+    case 0x20: r->ax = (u16)besitz(); break;
+    case 0x21: r->ax = (u16)d->nimm(r->cx, r->bx, r->dx, 0); break;
+    case 0x22: d->gib(r->cx, r->bx); r->ax = 0; break;
+    case 0x23: if (!dpuf) dpuf = d->puffer(4096, &dbus, KP_ISA); r->ax = (u16)d->dmaan(1, dbus, 4096, 0x48); break;
+    case 0x24: r->ax = (u16)d->dmaaus(1); break;
+    }
+    r->cf = 0;
+}
 static void __cdecl dienst(KREGS *r)
 {
     if ((r->ax & 0xF0) == 0x10) { if (KD_HAT(d, klein)) neu(r); else { r->ax = 1; r->cf = 1; } return; }
+    if ((r->ax & 0xF0) == 0x20) { if (KD_HAT(d, gib)) bes(r); else { r->ax = 1; r->cf = 1; } return; }
     switch (r->ax & 0xFF) {
     case 0: r->ax = 0x5445; r->bx = (u16)takte; r->cx = (u16)zweite; r->dx = (u16)leer3; break;
     case 1: r->ax = (u16)puffer(); break;
@@ -85,7 +108,7 @@ int __cdecl TreiberStart(const KDIENST *k, const char *z)
 {
     int e = 0; d = k; if (d->fassung >> 8 != 1 || !KD_HAT(d, dienst2f)) return 1; d->melde("TESTE: Start\n");
     if (*z == 'F' && KD_HAT(d, klein)) {          /* meldet alles an und scheitert: der Kern muss es wieder abmelden */
-        zn.f = nachz; zn.g = (void *)&zwt[0]; d->zeitan(&zn, 50, 50); d->nachhalt(1); ns.f = selbst; ns.g = (void *)&zwt[1]; d->einreihen(&ns); if (!d->klein(100) || !d->klein(1000)) return 8; return 9;
+        zn.f = nachz; zn.g = (void *)&zwt[0]; d->zeitan(&zn, 50, 50); d->nachhalt(1); ns.f = selbst; ns.g = (void *)&zwt[1]; d->einreihen(&ns); if (KD_NIMM(d, KN_PORT, 0x2D0, 8, 0)) return 7; if (!d->klein(100) || !d->klein(1000)) return 8; return 9;
     }
     if (d->dienst2f(0xDE, dienst)) return 2;
     if (KD_HAT(d, takt)) { e = d->ende(ende, (void *)0x1234) | d->takt(takt, (void *)&takte, 55) | d->takt(takt, (void *)&zweite, 1000); d->melde("TESTE: ende und takt angemeldet, %d\n", e); }

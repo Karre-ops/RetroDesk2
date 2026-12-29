@@ -76,6 +76,12 @@ static BYTE karte(WORD p)                         /* zuruecksetzen, Adresse lese
     }
     return 1;
 }
+static WORD nimm(WORD p)                          /* 1 = Karte da, ihre Ports gehoeren uns */
+{
+    if (d->nimm("NE2000.DRV", KN_PORT, p, 32, 0)) return 0;
+    if (karte(p)) return 1;
+    d->gib(KN_PORT, p); return 0;
+}
 static const HWID FAR *kenn(WORD FAR *n);
 static WORD RDEXPORT n_init(WORD param)           /* param: Port der ISA-Karte, 0 = 300h; eine PCI-Karte geht vor (PnP-Karten: den Port traegt RDHW beim Installieren ein) */
 {
@@ -84,13 +90,13 @@ static WORD RDEXPORT n_init(WORD param)           /* param: Port der ISA-Karte, 
     an = 0;
     for (k = kenn(&n), j = 0; j < n; j++) if (k[j].bus == HK_PCI && !d->pcisuche(k[j].hst, k[j].ger, 0, &g) && (g.bar[0] & 1)) {
         d->pcischr(g.ort, 4, d->pcilies(g.ort, 4) & ~4 | 1);   /* Ports an, falls das BIOS sie nicht freigibt; den Bus braucht sie nicht */
-        if (karte((WORD)g.bar[0] & 0xFFE0)) break;
+        if (nimm((WORD)g.bar[0] & 0xFFE0)) break;
     }
-    if (j == n && !karte(param ? param : 0x300)) return RD_ERR_NOTFOUND;
+    if (j == n && !nimm(param ? param : 0x300)) return RD_ERR_NOTFOUND;
     einrichten(); an = 1;
     return 0;
 }
-static void RDEXPORT n_done(void) { if (an) { o(CR, 0x21); o(0x0A, 0); o(0x0B, 0); o(0x0F, 0); o(ISR, 0xFF); an = 0; } }
+static void RDEXPORT n_done(void) { if (an) { o(CR, 0x21); o(0x0A, 0); o(0x0B, 0); o(0x0F, 0); o(ISR, 0xFF); an = 0; d->gib(KN_PORT, io); } }
 static WORD RDEXPORT n_mac(BYTE FAR *m) { WORD k; for (k = 0; k < 6; k++) m[k] = mac[k]; return an ? 0 : RD_ERR_NOTSUP; }
 static WORD RDEXPORT n_send(const BYTE FAR *f, WORD n)
 {

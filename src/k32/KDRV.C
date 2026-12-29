@@ -3,7 +3,7 @@
 #include "RD2K32.H"
 #define MAXT 16
 #define NRING 32
-static struct { char name[13]; u8 da; u32 groesse; } tr[MAXT]; static int ntr;
+static struct { char name[13]; u8 da; u32 groesse, ab, n; } tr[MAXT]; static int ntr;   /* ab, n: wo er liegt, mit BSS */
 static struct { KIRQ f; void *g; u8 irq, flags; } ih[16]; static u32 irqda, leer[16], vek0[16]; static u8 frueher[2];
 static KPLATTE pl[4]; static u8 plda[4], plfehl; static u32 plspt[4], plkoe[4]; static u8 plnass[4];
 static int pllauf; static u32 plus; static u8 tastzu;   /* > 0: ein Plattentreiber ist mitten in einem Befehl; plus: us, die er schon wartet; tastzu: IRQ 1 solange gesperrt */
@@ -34,21 +34,25 @@ static void *__cdecl d_puffer(u32 n, u32 *bus, u32 flags)
     while (k) d_frei(f[--k]); if (v) *bus = a; return v;
 }
 static void *__cdecl d_abbild(u32 phys, u32 n) { return (void *)dpmi_abbild(phys, n); }
+/* Besitzliste (BESITZ.C): der Rufer ist der Treiber, in den die Ruecksprungadresse oder der Behandler zeigt; tr[ntr] startet vielleicht gerade */
+extern u32 hret; static u16 wer(u32 a) { int i; for (i = 0; i <= ntr && i < MAXT; i++) if (a - tr[i].ab < tr[i].n) return (u16)(i + 1); return 0; }
+static int __cdecl d_nimm(u32 art, u32 ab, u32 n, u32 flags) { u16 w = wer(hret); return w ? bes_nimm(art, ab, n, flags & KN_TEILEN, w, tr[w - 1].name, 0) : 2; }
+static void __cdecl d_gib(u32 art, u32 ab) { u16 w = wer(hret); if (w) bes_gib(art, ab, w); }
 static void maske(u32 irq, int zu) { u16 p = irq < 8 ? 0x21 : 0xA1; u8 b = (u8)(1 << (irq & 7)), m = k_inb(p); k_outb(p, (u8)(zu ? m | b : m & ~b)); if (!zu && irq > 7) k_outb(0x21, (u8)(k_inb(0x21) & ~4)); }
 #define VEKTOR(i) D(irqvek(i) * 4UL)   /* Behandler im unteren Speicher */
 static int __cdecl d_irqan(u32 irq, KIRQ f, void *g, u32 flags)
 {
-    int i, k = -1; u8 b;
+    int i, k = -1; u8 b; u16 w = wer((u32)f);
     if (irq == 2) irq = 9; if (irq > 15 || irq < 3 || irq == 8 || irq == 13) return 0;
     for (i = 0; i < 16; i++) if (ih[i].f) { if (ih[i].irq == irq && !(ih[i].flags & flags & KI_TEILEN)) return 0; } else if (k < 0) k = i;
-    if (k < 0) return 0;
+    if (k < 0 || w && bes_nimm(KN_IRQ, irq, 1, flags & KI_TEILEN, w, tr[w - 1].name, 0)) return 0;
     b = (u8)(1 << (irq & 7)); if (!(irqda >> irq & 1)) { vek0[irq] = VEKTOR(irq); if (k_inb(irq < 8 ? 0x21 : 0xA1) & b) frueher[irq >> 3] &= ~b; else frueher[irq >> 3] |= b; }
     ih[k].irq = (u8)irq; ih[k].flags = (u8)flags; ih[k].g = g; ih[k].f = f; irqda |= 1UL << irq; leer[irq] = 0; maske(irq, 0); return k + 1;
 }
 static void __cdecl d_irqaus(int n)
 {
     u32 irq; int i; if (n < 1 || n > 16 || !ih[n - 1].f) return;
-    irq = ih[n - 1].irq; ih[n - 1].f = 0; for (i = 0; i < 16; i++) if (ih[i].f && ih[i].irq == irq) return;
+    irq = ih[n - 1].irq; { u16 w = wer((u32)ih[n - 1].f); if (w) bes_gib(KN_IRQ, irq, w); } ih[n - 1].f = 0; for (i = 0; i < 16; i++) if (ih[i].f && ih[i].irq == irq) return;
     irqda &= ~(1UL << irq); if (!(frueher[irq >> 3] >> (irq & 7) & 1) && VEKTOR(irq) == vek0[irq]) maske(irq, 1);
 }
 static void zeitgeber(void)                       /* mit jedem IRQ 0, nach der Uhr des BIOS; haelt ein Programm sie an, nach der Zahl der Interrupts */
@@ -72,10 +76,11 @@ static const u8 seite[8] = { 0x87, 0x83, 0x81, 0x82, 0, 0x8B, 0x89, 0x8A };
 static void dmastand(int hoch) { u8 s = k_inb(hoch ? 0xD0 : 0x08) & 15; dmatc |= hoch ? s << 4 : s; }   /* Lesen loescht die Fertig-Bits aller vier Kanaele: merken */
 static int __cdecl d_dmaan(u32 k, u32 bus, u32 n, u32 modus)
 {
-    u16 b, z; u32 a = bus, w = n;
+    u16 b, z, t = wer(hret); u32 a = bus, w = n;
     if (!k || k == 4 || k > 7 || !n || bus + n > 0x1000000UL) return 1;
     if (k < 4) { if (bus >> 16 != (bus + n - 1) >> 16) return 1; b = (u16)(k * 2); z = (u16)(b + 1); }
     else { if (bus & 1 || n & 1 || bus >> 17 != (bus + n - 1) >> 17) return 1; a = bus >> 1; w = n >> 1; b = (u16)(0xC0 + (k - 4) * 4); z = (u16)(b + 2); }
+    if (t && bes_nimm(KN_DMA, k, 1, KN_STILL, t, tr[t - 1].name, 0)) return 1;
     k_outb(k < 4 ? 0x0A : 0xD4, (u8)(4 | k & 3)); k_outb(k < 4 ? 0x0B : 0xD6, (u8)(modus | k & 3)); k_outb(k < 4 ? 0x0C : 0xD8, 0);
     k_outb(b, (u8)a); k_outb(b, (u8)(a >> 8)); k_outb(seite[k], (u8)(bus >> 16)); w--; k_outb(z, (u8)w); k_outb(z, (u8)(w >> 8));
     dmavoll &= ~(1 << k); if (w == 0xFFFF) { dmastand(k > 3); dmatc &= ~(1 << k); dmavoll |= 1 << k; }   /* der Zaehler steht vor und nach einer ganzen Seite auf demselben Wert */
@@ -84,7 +89,7 @@ static int __cdecl d_dmaan(u32 k, u32 bus, u32 n, u32 modus)
 static u32 __cdecl d_dmaaus(u32 k)
 {
     u32 r; u16 z = (u16)(k < 4 ? k * 2 + 1 : 0xC0 + (k - 4) * 4 + 2); k_outb(k < 4 ? 0x0A : 0xD4, (u8)(4 | k & 3));
-    k_outb(k < 4 ? 0x0C : 0xD8, 0); r = k_inb(z); r |= (u32)k_inb(z) << 8; r = (r + 1) & 0xFFFF; if (!r && dmavoll >> k & 1) { dmastand(k > 3); if (!(dmatc >> k & 1)) r = 0x10000UL; } dmada &= ~(1 << k); return k < 4 ? r : r * 2;
+    k_outb(k < 4 ? 0x0C : 0xD8, 0); r = k_inb(z); r |= (u32)k_inb(z) << 8; r = (r + 1) & 0xFFFF; if (!r && dmavoll >> k & 1) { dmastand(k > 3); if (!(dmatc >> k & 1)) r = 0x10000UL; } dmada &= ~(1 << k); bes_gib(KN_DMA, k, 0); return k < 4 ? r : r * 2;
 }
 u32 kdrv_stand(void) { u32 k; for (k = 1; k < 8; k++) if (k != 2 && k != 4 && !(dmada >> k & 1)) k_outb(k < 4 ? 0x0A : 0xD4, (u8)(4 | k & 3)); return irqda; }   /* DMA eines abgestuerzten Programms anhalten; 2 gehoert der Diskette */
 static void __cdecl d_warte(u32 us) { u32 n = us / 1000 * jems + us % 1000 * jems / 1000 + 1; while (n--) k_inb(0x61); }
@@ -318,7 +323,7 @@ int kdrv_lade(const char *zeile)                  /* "PFAD PARAMETER"; 0 oder DO
     for (i = 0; i < nrel; i++) { p = D(b + bild + 4 + i * 4); if (p > bild - 4) { d_frei(b); return 11; } D(b + p) += (u32)b; }
     if (D(b + 68) != ein + (u32)b) { d_frei(b); return 11; }
     kset(b + bild, 0, n + 65536UL - bild);
-    for (p = i = 0; z[i]; i++) if (z[i] == '\\') p = i + 1; for (i = 0; i < 12 && z[p + i]; i++) tr[ntr].name[i] = z[p + i]; tr[ntr].name[i] = 0;
+    for (p = i = 0; z[i]; i++) if (z[i] == '\\') p = i + 1; for (i = 0; i < 12 && z[p + i]; i++) tr[ntr].name[i] = z[p + i]; tr[ntr].name[i] = 0; tr[ntr].ab = (u32)b; tr[ntr].n = n + 65536UL;
     kprintf("K32: Treiber %s %s\n", tr[ntr].name, q);
     ladeid = KB_TREIBER - 1; dmalad = 0; kset(bm, 0, sizeof bm); ab = dpmi_abbildweg(-1); e = ((int (__cdecl *)(const KDIENST *, const char *))D(b + 68))(&kd, q); ladeid = KB_TREIBER;
     if (e) { kprintf("K32: %s meldet Fehler %d\n", tr[ntr].name, e);
@@ -331,7 +336,7 @@ int kdrv_lade(const char *zeile)                  /* "PFAD PARAMETER"; 0 oder DO
         while (nnz && IMB(nz[nnz - 1].senden)) d_frei(nr[--nnz].d);
         for (i = 1; i < 8; i++) if (dmalad >> i & 1) d_dmaaus(i);
         for (i = 0; i < 4 && bm[i]; i++) d_pcischr(bm[i] - 1, 4, d_pcilies(bm[i] - 1, 4) & 0xFFFB);
-        zeit_treiber(b, n + 65536UL, nh); dpmi_abbildweg(ab); kb_free(KB_TREIBER - 1); return 31; }
+        bes_weg((u16)(ntr + 1)); tr[ntr].n = 0; zeit_treiber(b, n + 65536UL, nh); dpmi_abbildweg(ab); kb_free(KB_TREIBER - 1); return 31; }
     zeit_treiber(0, 0, 0); kb_id(KB_TREIBER - 1, KB_TREIBER); tr[ntr].da = 1; tr[ntr].groesse = n; ntr++; return 0;
 }
 
@@ -340,13 +345,14 @@ int kdrv_api(FRAME *f, u8 *si, u8 *p)
 {
     u32 i, n; int e = 0;
     switch (AL(f)) {
-    case 0x00: AX(f) = 0x5244; BX(f) = 0x0100; CX(f) = (u16)(0x001F | (ki.wahl & 3) << 8); DX(f) = (u16)ntr; return 0;   /* "RD", Fassung, Bits: DPMI, Treiber, Platten, Netz, Wechsellaufwerke; 8 bis 9: laufender Kern, 1 = RDKERN.SYS, 2 = RDKERN.ALT (KERNNEU) */
+    case 0x00: AX(f) = 0x5244; BX(f) = 0x0100; CX(f) = (u16)(0x003F | (ki.wahl & 3) << 8); DX(f) = (u16)ntr; return 0;   /* "RD", Fassung, Bits: DPMI, Treiber, Platten, Netz, Wechsellaufwerke, Besitzliste; 8 bis 9: laufender Kern, 1 = RDKERN.SYS, 2 = RDKERN.ALT (KERNNEU) */
     case 0x01: D(p) = (0x100000UL >> 10) + ki.ext; D(p + 4) = kb_frei(); D(p + 8) = pg_frei * 4; D(p + 12) = ki.conv; D(p + 16) = kd.cpu; D(p + 20) = D(0x46C); W(p + 24) = (u16)ntr; W(p + 26) = (u16)nnz; W(p + 28) = (u16)(plda[0] | plda[1] << 1 | plda[2] << 2 | plda[3] << 3); for (n = i = 0; i < MAXW; i++) if (wl[i].da) n |= 1UL << wl[i].lw; W(p + 30) = (u16)(n >> 2); break;   /* 32 Bytes, Groessen in KB */
     case 0x02: if (BX(f) >= ntr) { e = 18; break; } kset(p, 0, 20); kcpy(p, tr[BX(f)].name, 13); D(p + 16) = tr[BX(f)].groesse; break;
     case 0x03: kprintf("K32: PSP %x laedt einen Treiber\n", dos_psp()); e = inluft || imdienst || *(u8 *)INDOS || *(u8 *)(INDOS - 1) ? 21 : kdrv_lade((char *)si); break;
     case 0x04: kputs((char *)si); break;
     case 0x05: AX(f) = (u16)kprot(BX(f), p, CX(f)); return 0;     /* Kernprotokoll ab BX */
     case 0x06: if (!(ki.wahl & 3) || BX(f) != 1 && BX(f) != 2) { e = 1; break; } ki.wahl = ki.wahl & ~0x203UL | BX(f); break;   /* KERNNEU hat den laufenden Kern umbenannt */
+    case 0x20: case 0x21: case 0x22: e = bes_api(f, p); break;
     case 0x10: if (BX(f) >= nnz) { e = 18; break; } kcpy(p, nz[BX(f)].mac, 6); break;
     case 0x11: if (BX(f) >= nnz || CX(f) > 1514) { e = 18; break; } e = nz[BX(f)].senden(nz[BX(f)].g, si, CX(f)) ? 31 : 0; break;
     case 0x12: if (BX(f) >= nnz) { e = 18; break; } i = BX(f); if (nr[i].ein == nr[i].aus) { AX(f) = 0; return 0; }
@@ -363,5 +369,5 @@ void kdrv_init(void)
     eichen(); kcpy(kd.sig, "RDKD", 4); kd.fassung = KD_FASSUNG; kd.groesse = sizeof kd; kd.cpu = k_cpu(); kd.melde = (void (__cdecl *)(const char *, ...))k_huelle((void *)kprintf); HU(hol); HU(frei);
     HU(puffer); HU(abbild); HU(irqan); HU(irqaus); HU(dmaan); HU(dmaaus); kd.warte = d_warte; kd.warteauf = d_warteauf;
     HU(pcisuche); HU(pcilies); HU(pcischr); kd.platte = d_platte; kd.netz = d_netz; HU(empfang);
-    kd.luft = d_luft; kd.wechsel = d_wechselan; HU(medium); kd.lwleeren = d_lwleeren; HU(dienst2f); HU(ende); HU(takt); zeit_dienste(&kd);
+    kd.luft = d_luft; kd.wechsel = d_wechselan; HU(medium); kd.lwleeren = d_lwleeren; HU(dienst2f); HU(ende); HU(takt); zeit_dienste(&kd); HU(nimm); HU(gib);
 }

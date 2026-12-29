@@ -16,6 +16,25 @@ WORD flagsaus(void);                              /* Flags holen und Interrupts 
 void flagszu(WORD f);
 #pragma aux flagszu = "push ax" "popf" parm [ax]
 
+/* ---- Besitzliste des 32-Bit-Kerns (docs/KERN32.md); unter DOS und aelteren Kernen gelingt alles ---------------------- */
+static BYTE liste; static struct { HMOD m; DRVHEAD FAR *t; } ge[4];
+WORD d7(WORD ax, void FAR *p);
+#pragma aux d7 = "push bp" "push ds" "int 2Fh" "pop ds" "pop bp" parm [ax] [es di] value [ax] modify [bx cx dx si di es]
+WORD d700(void);                                  /* Faehigkeiten des Kerns, 0 = keiner */
+#pragma aux d700 = "push bp" "push ds" "mov ax,0D700h" "xor cx,cx" "int 2Fh" "pop ds" "pop bp" "cmp ax,5244h" "je da" "xor cx,cx" "da:" value [cx] modify [ax bx dx si di es]
+static struct { WORD art, flags; DWORD ab, n; WORD wer, frei; char name[16]; } be;
+static WORD RDEXPORT t_nimm(LPCSTR wer, WORD art, DWORD ab, DWORD n, WORD flags)
+{
+    WORD i, r;
+    if (!liste) return 0;
+    be.art = art; be.flags = flags; be.ab = ab; be.n = n;
+    for (i = 0; i < 15 && wer[i]; i++) be.name[i] = wer[i];
+    be.name[i] = 0; r = d7(0xD720, &be);
+    return !r ? 0 : r == 5 ? RD_ERR_BUSY : RD_ERR_NOTSUP;
+}
+static void RDEXPORT t_gib(WORD art, DWORD ab) { if (liste) { be.art = art; be.ab = ab; d7(0xD721, &be); } }
+static LPCSTR name(void FAR *f) { static const char rd2[] = "RD2"; WORD i; for (i = 0; i < 4; i++) if (ge[i].m && FP_SEG(ge[i].t->init) == FP_SEG(f)) return ge[i].t->name; return rd2; }   /* welcher Treiber? */
+
 /* ---- Speicher --------------------------------------------------------------------------------------------------- */
 static void RDEXPORT t_pufrei(RDPUFFER FAR *b) { if (b->h) { MemUnlock(b->h); MemFree(b->h); } b->h = 0; b->p = 0; }
 static WORD RDEXPORT t_puffer(RDPUFFER FAR *b, WORD n)
@@ -83,6 +102,7 @@ static WORD RDEXPORT t_irqan(WORD irq, RDIRQ f, void FAR *g, WORD flags)
     if (i == 8 || l == 4) { SetLastError(RD_ERR_FULL); return 0; }
     m = maske(irq); k = 1 << (irq & 7);
     if ((belegt || !(inp(m) & k)) && !(flags & RDI_TEILEN)) { SetLastError(RD_ERR_BUSY); return 0; }
+    if (t_nimm(name((void FAR *)f), KN_IRQ, irq, 1, flags & RDI_TEILEN)) { SetLastError(RD_ERR_BUSY); return 0; }
     fl = flagsaus();
     ha[i].g = g; ha[i].l = (BYTE)l; ha[i].f = f;
     if (!belegt) {
@@ -97,18 +117,21 @@ static void RDEXPORT t_irqaus(WORD nr)
 {
     WORD fl;
     if (!nr || nr > 8 || !ha[nr - 1].f) return;
+    t_gib(KN_IRQ, lt[ha[nr - 1].l].irq);
     fl = flagsaus();
     ha[nr - 1].f = 0; loesen(ha[nr - 1].l, 0);    /* der letzte: Leitung wie vorgefunden */
     flagszu(fl);
 }
 
 /* ---- ISA-DMA ------------------------------------------------------------------------------------------------------ */
+static WORD dman;                                 /* Kanaele, die wir in der Besitzliste haben */
 static WORD RDEXPORT t_dmaan(WORD k, DWORD a, WORD n, WORD modus)
 {
     static const BYTE pg[8] = { 0x87, 0x83, 0x81, 0x82, 0, 0x8B, 0x89, 0x8A };
     WORD b, w, fl, s;
     if (k > 7 || k == 4 || k == 0 || (k > 4 && (!(tab.bus & RDB_AT) || (n & 1) || (a & 1))) || !n || a + n > 0x1000000UL) return RD_ERR_NOTSUP;
     s = k > 4 ? 17 : 16; if (a >> s != (a + n - 1) >> s) return RD_ERR_NOTSUP;   /* Seite zu Ende: der Baustein zaehlt nicht weiter */
+    if (!(dman >> k & 1)) { if (t_nimm("RD2", KN_DMA, k, 1, 0)) return RD_ERR_BUSY; dman |= 1 << k; }
     fl = flagsaus();                              /* das Byte-Flipflop teilen sich alle Kanaele */
     if (k > 4) {
         k -= 4; b = 0xC0 + (k << 2); w = (WORD)(a >> 1); n = (n >> 1) - 1;
@@ -131,7 +154,7 @@ static WORD RDEXPORT t_dmaaus(WORD k)
     fl = flagsaus();
     if (k > 4) { outp(0xD4, k); outp(0xD8, 0); p = 0xC2 + ((k - 4) << 2); } else { outp(0x0A, 4 | k); outp(0x0C, 0); p = (k << 1) + 1; }
     r = (WORD)inp(p); r |= (WORD)inp(p) << 8;
-    flagszu(fl);
+    flagszu(fl); if (dman >> k & 1) { dman &= ~(1 << k); t_gib(KN_DMA, k); }
     r++;                                          /* fertig: der Zaehler steht auf FFFFh */
     return k > 4 ? r << 1 : r;
 }
@@ -202,7 +225,7 @@ static WORD RDEXPORT t_pcisuche(WORD hst, WORD ger, WORD nr, RDPCI FAR *g)
 }
 
 /* ---- Laden ------------------------------------------------------------------------------------------------------------ */
-static struct { HMOD m; DRVHEAD FAR *t; } ge[4]; static HMOD selbst;
+static HMOD selbst;
 static DRVHEAD FAR * RDEXPORT t_Laden(LPCSTR datei, WORD typ)
 {
     HMOD m; FARPROC p; DRVHEAD FAR *t; WORD i, e = 0;
@@ -229,8 +252,8 @@ static void RDEXPORT t_Ende(void)                 /* RD2 endet: vergessene Leitu
     WORD i, fl; for (i = 1; i <= 8; i++) t_irqaus(i);
     fl = flagsaus(); for (i = 0; i < 4; i++) loesen(i, 1); aus9(1); flagszu(fl);
 }
-static RDDIENST tab = { { 'R', 'D', 'D', 'I' }, 0x0100, sizeof(RDDIENST), 0, 0,
-    t_puffer, t_pufrei, t_irqan, t_irqaus, t_dmaan, t_dmaaus, t_warte, t_pcisuche, t_pcilies, t_pcischr };
+static RDDIENST tab = { { 'R', 'D', 'D', 'I' }, 0x0101, sizeof(RDDIENST), 0, 0,
+    t_puffer, t_pufrei, t_irqan, t_irqaus, t_dmaan, t_dmaaus, t_warte, t_pcisuche, t_pcilies, t_pcischr, t_nimm, t_gib };
 static struct { WORD n; FARPROC f[3]; } ext = { 3, { (FARPROC)t_Ende, (FARPROC)t_Laden, (FARPROC)t_Frei } };
 void FAR * RDAPI RdModInit(void)
 {
@@ -238,6 +261,7 @@ void FAR * RDAPI RdModInit(void)
     KernInfo(&si); tab.cpu = si.cpu;
     if (si.cpu >= CPU_286 && m != 0xFF && m != 0xFE && m != 0xFB && m != 0xFD && m != 0xF9) tab.bus |= RDB_AT;
     if (si.cpu >= CPU_386 && (pci_nb = pci_da()) != 0 && pci_weiter(0xFFFF) != 0xFFFF) tab.bus |= RDB_PCI;   /* manches BIOS meldet PCI auch ohne */
+    if (si.cpu >= CPU_386 && d700() & 0x20) liste = 1;
     eichen();
     return &ext;
 }

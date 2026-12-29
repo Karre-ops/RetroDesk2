@@ -1,4 +1,4 @@
-/* RD2K32.H - Treiberschnittstelle des DOS-freien RD2-Kerns, Fassung 1.3 (docs/KERN32.md)
+/* RD2K32.H - Treiberschnittstelle des DOS-freien RD2-Kerns, Fassung 1.4 (docs/KERN32.md)
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING
  *
  * Ein Treiber ist eine Datei NAME.K32: flacher 32-Bit-Code, laeuft im Kern (Ring 0), gebaut mit tools/rdkmod.py. Er liefert
@@ -20,8 +20,18 @@
 #ifndef K_H
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned long u32;
 #endif
-#define KD_FASSUNG 0x0103                         /* 1.1: luft, wechsel, medium, lwleeren, dienst2f; 1.2: ende, takt; 1.3: Uhr, Nacharbeit, Zeitgeber, klein */
+#define KD_FASSUNG 0x0104                         /* 1.1: luft, wechsel, medium, lwleeren, dienst2f; 1.2: ende, takt; 1.3: Uhr, Nacharbeit, Zeitgeber, klein; 1.4: nimm, gib */
 #define KD_HAT(d, dienst) ((d)->groesse >= (u32)(&((KDIENST *)0)->dienst + 1))
+/* Besitz, ab 1.4: ein Treiber nimmt Ports und Geraetespeicher, BEVOR er sie anfasst (auch nur zum Suchen), und gibt sie zurueck, wenn dort nichts fuer ihn ist.
+ * Leitungen und DMA-Kanaele traegt der Kern selbst ein (irqan, dmaan bis dmaaus). Scheitert TreiberStart, raeumt der Kern auf. Mit den beiden Makros laeuft ein
+ * Treiber auch unter einem aelteren Kern */
+#define KN_PORT     1
+#define KN_IRQ      2
+#define KN_DMA      3
+#define KN_SPEICHER 4                             /* physische Adresse */
+#define KN_TEILEN   1                             /* Flag: darf geteilt sein, wenn beide das sagen */
+#define KD_NIMM(d, art, ab, n, flags) (KD_HAT(d, nimm) ? (d)->nimm(art, ab, n, flags) : 0)
+#define KD_GIB(d, art, ab) { if (KD_HAT(d, gib)) (d)->gib(art, ab); }
 #define KP_ISA   1                                /* puffer: unter 16 MB und in einer 64-KB-Seite (ISA-DMA) */
 #define KI_TEILEN 1                               /* irqan: Leitung darf geteilt sein (PCI) */
 typedef struct { u32 ort; u16 hst, ger; u32 klasse, irq, bar[6]; } KPCI;   /* ort: Bus << 8 | Geraet << 3 | Funktion */
@@ -101,6 +111,9 @@ typedef struct {
     int  (__cdecl *zeitaus)(KZEIT *z);            /* 1 = lief noch. Aus der Nacharbeit und aus f selbst erlaubt; aus dem IRQ kann f gerade laufen */
     int  (__cdecl *zeitauswarten)(KZEIT *z);      /* danach laeuft f sicher nicht mehr, z darf freigegeben werden; nicht aus Interrupt oder Nacharbeit (-1) */
     void *(__cdecl *klein)(u32 n);                /* Speicher fuer wenige Bytes, genullt, auf 32 Bytes ausgerichtet; ab 2017 Bytes wie hol(). Nicht fuer DMA. Zurueck mit frei() */
+    /* ab 1.4 */
+    int  (__cdecl *nimm)(u32 art, u32 ab, u32 n, u32 flags);   /* 0 = gehoert jetzt dir, 1 = gehoert schon jemandem (steht im Protokoll), 2 = unsinnig oder Liste voll */
+    void (__cdecl *gib)(u32 art, u32 ab);
 } KDIENST;
 
 /* Ports fuer Treiber (Open Watcom) */

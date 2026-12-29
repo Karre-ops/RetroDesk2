@@ -77,7 +77,8 @@ int __cdecl TreiberStart(const KDIENST *k, const char *z)
     d = k; if (k->fassung >> 8 != KD_FASSUNG >> 8 || !KD_HAT(k, takt)) return 1;
     for (i = 0; i < 4 && !ok; i++) for (nr = 0; nr < 4 && !ok && !k->pcisuche(0x10B7, id[i], nr, &g); nr++) {
         io = g.bar[0] & 0xFF80; ort = (WORD)g.ort; if (!(g.bar[0] & 1) || !io) { k->melde("EL90X: Karte ohne Ports\n"); continue; }
-        strom(); if (!(ok = karte())) k->melde("EL90X: Karte %x an Port %x: %s\n", g.ger, io, woran[schritt & 7]);
+        if (KD_NIMM(k, KN_PORT, io, 128, 0)) continue;
+        strom(); if (!(ok = karte())) { KD_GIB(k, KN_PORT, io); k->melde("EL90X: Karte %x an Port %x: %s\n", g.ger, io, woran[schritt & 7]); }
     }
     if (!ok) return 2;
     for (nrx = 24; !(p = (u8 *)k->puffer(ELPLATZ(nrx), &bus, 0)); nrx >>= 1) if (nrx <= 3) { halt(); return 7; }   /* 38 KB, notfalls 20, 11 oder 6 */

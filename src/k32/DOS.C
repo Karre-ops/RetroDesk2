@@ -476,6 +476,7 @@ static int ausfuehren(FRAME *f, const char *roh, u8 *pb, u8 al)
     s->ref = 1; e = startlade(f, s, pb, al); szu(s); return e;
 }
 u8 in24;                                          /* INT 24h laeuft oder kam nicht zurueck */
+int dos_da(u16 p) { u8 *m = mfind(p); return m && W(m + 1) == p; }
 static u16 besitz(u16 seg, u16 off)               /* wem gehoert der Block, in den der Vektor zeigt? 0 = niemandem */
 {
     u8 *m, *a = LIN(seg, off); for (m = MB(MCB0); m && (m[0] == 'M' || m[0] == 'Z'); m = mnaechst(m)) if (a > m + 15 && a < m + (W(m + 3) + 1UL) * 16) return W(m + 1); return 0;
@@ -492,7 +493,7 @@ static void beenden(FRAME *f, u8 code, u8 art, u16 bleibt)   /* art 0 normal, 1 
     if (art == 3) { mgroesse(cur, bleibt, &gr); if ((m = mfind(cur)) != 0) m[5] = RESIDENT; }
     else { n = (u16)jn(cur); for (i = 0; i < n; i++) if (jft(cur)[i] != 0xFF) hzu(i); for (i = 0; i < MAXSFT; i++) if (sfteig[i] == cur) { if (sft[i].ref && sft[i].fcb) szu(&sft[i]); sfteig[i] = 0; } xms_weg(cur, 1); }   /* die PSP-Nummer bekommt bald ein anderes Programm */
     D(0x22 * 4) = D(q + 0x0A); D(0x23 * 4) = D(q + 0x0E); D(0x24 * 4) = D(q + 0x12); k_a20(eb_ ? eb_->a20 : 0);
-    { u32 r = D(q + 0x0A); if (art != 3) { haken(cur); mweg(cur); }
+    { u32 r = D(q + 0x0A); if (art != 3) { haken(cur); bes_weg(cur); mweg(cur); }
       dpmi_weg(cur); fat_flush(-1); dos_raeumt = 0; if (haltg) panik(haltg, &haltf); if (ende_.psp == cur) ende_.psp = 0; setzpsp(par); setzdta(par, 0x80); q = PSP(par);
       if (W(q + 0x30) || W(q + 0x2E)) { f->ss = W(q + 0x30); f->esp = W(q + 0x2E); regzu(f); } else *(u16 *)&f->esp -= 6;   /* das Elternprogramm hat DOS noch nie gerufen: sein Stapel ist unbekannt */
       m = LIN(f->ss, f->esp); W(m) = (u16)r; W(m + 2) = (u16)(r >> 16); W(m + 4) = (u16)((W(m + 4) & ~F_CF) | F_IF);
@@ -537,9 +538,9 @@ static void opfer(u16 p)                          /* Handles; dann Dateien, die 
 void dos_sturzende(FRAME *f)
 {
     BILD *b; u8 *q; u32 i; u16 p; char t[20]; if (!sturz) dos_sturz(f, "Sprung in den Kern", 0); dos_raeumt = 1;
-    if (cur != sturz && cur != wurzel && !dos_ebene(cur) && !resident(cur)) { p = cur; dpmi_weg(p); mweg(p); }   /* mit Funktion 50h gewechselt; ein residentes Programm bleibt */
+    if (cur != sturz && cur != wurzel && !dos_ebene(cur) && !resident(cur)) { p = cur; dpmi_weg(p); bes_weg(p); mweg(p); }   /* mit Funktion 50h gewechselt; ein residentes Programm bleibt */
     for (;;) {                                    /* von innen nach aussen */
-        p = oben; if (!p) p = sturz; dpmi_weg(p); b = bild(p); vektoren(b); if (p == sturz) break; opfer(p); mweg(p); ebeneweg(p);
+        p = oben; if (!p) p = sturz; dpmi_weg(p); b = bild(p); vektoren(b); if (p == sturz) break; opfer(p); bes_weg(p); mweg(p); ebeneweg(p);
     }
     cur = sturz; q = PSP(cur); nls(); conpend = 0; zl = zp = 0; nurfrei = 0; KRIT = in24 = 0;
     if (b) {

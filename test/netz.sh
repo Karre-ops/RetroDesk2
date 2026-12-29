@@ -3,14 +3,18 @@
 # Auf dem Host: TCP-Echo 7007, UDP-Echo 7008 (Grossbuchstaben), Verbindung zum Lauscher (Host 12121 -> RD2 2121).
 # KARTE=pkt (Vorgabe) wie bisher; isa, pci: Netztreiber NE2000.DRV von RD2 ohne Paketreiber (24.12.2026), falsch: ISA-Karte an anderer
 # Adresse, Start muss sauber scheitern. Ohne KARTE laufen alle gleichzeitig. k32: NE2000.K32 auf dem DOS-freien Kern, RDTCP ueber KNETZ.DRV (docs/KERN32.md).
+# drv32: NE2000.DRV auf dem DOS-freien Kern; zwei: dazu ist NE2000.K32 geladen und hat die Karte, NE2000.DRV muss die Finger davon lassen (Besitzliste).
 cd "$(dirname "$0")/.."
 . test/gemein.inc; gezaehlt "$@"
 if [ -z "$KARTE" ]; then
-  for k in pkt isa pci falsch k32; do KARTE=$k bash test/netz.sh > obj/netz_$k.log 2>&1 & done; wait
-  for k in pkt isa pci falsch k32; do echo "=== $k"; grep -E "^(ok|FEHLER|info)" obj/netz_$k.log; done
-  grep -q "^FEHLER" obj/netz_{pkt,isa,pci,falsch,k32}.log && exit 1; echo "netz: alles ok"; exit 0
+  for k in pkt isa pci falsch; do KARTE=$k bash test/netz.sh > obj/netz_$k.log 2>&1 & done; wait
+  for k in k32 drv32 zwei; do KARTE=$k bash test/netz.sh > obj/netz_$k.log 2>&1 & done; wait
+  for k in pkt isa pci falsch k32 drv32 zwei; do echo "=== $k"; grep -E "^(ok|FEHLER|info)" obj/netz_$k.log; done
+  grep -q "^FEHLER" obj/netz_{pkt,isa,pci,falsch,k32,drv32,zwei}.log && exit 1; echo "netz: alles ok"; exit 0
 fi
-K=$KARTE; case $K in pkt) P=0;; isa) P=100;; pci) P=200;; falsch) P=300;; k32) P=400;; esac; N=NE2000.DRV; RAM=1; [ $K = k32 ] && { N=KNETZ.DRV; RAM=8; export KERN32=1 SHELLZEILE=$'DEVICE=A:\\RD2\\NE2000.K32\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P'; FMT=720; export FMT; }
+K=$KARTE; case $K in pkt) P=0;; isa) P=100;; pci) P=200;; falsch) P=300;; k32) P=400;; drv32) P=500;; zwei) P=600;; esac; N=NE2000.DRV; RAM=1; [ $K = k32 ] && { N=KNETZ.DRV; RAM=8; export KERN32=1 SHELLZEILE=$'DEVICE=A:\\RD2\\NE2000.K32\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P'; FMT=720; export FMT; }
+[ $K = drv32 ] && { RAM=8; export KERN32=1 FMT=720; }
+[ $K = zwei ] && { RAM=8; export KERN32=1 FMT=720 SHELLZEILE=$'DEVICE=A:\\RD2\\NE2000.K32\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P'; }
 IMG=obj/netz_$K.img; SER=obj/netz_${K}_com1.txt; SOCK=/tmp/qmon_netz_$K.sock; HOSTLOG=obj/netz_${K}_host.txt
 cat > obj/ae_netz_$K.txt <<'AE'
 @echo off
@@ -20,7 +24,7 @@ A:\FDAPM.COM POWEROFF
 AE
 sed -i "s/PORT/$P/" obj/ae_netz_$K.txt; GER=ne2k_isa,iobase=0x300,irq=3; [ $K = pci -o $K = k32 ] && GER=ne2k_pci,addr=5; [ $K = falsch ] && GER=ne2k_isa,iobase=0x340,irq=3
 [ $K != pkt ] && sed -i "/NE2000.COM/d" obj/ae_netz_$K.txt
-NUR="${NUR:-RD2.EXE RDGDI.MOD RDUSER.MOD RDKX.MOD RDCTL.MOD RDSND.MOD SPEAKER.DRV VGAM.DRV SYS16.FNT SYS8.FNT SYS14.FNT DE.LNG RDTCP.MOD NETTEST.EXE RDTREIB.MOD $N $([ $K = k32 ] && echo NE2000.K32)}" bash tools/mkdisk.sh $IMG obj/ae_netz_$K.txt || exit 1
+NUR="${NUR:-RD2.EXE RDGDI.MOD RDUSER.MOD RDKX.MOD RDCTL.MOD RDSND.MOD SPEAKER.DRV VGAM.DRV SYS16.FNT SYS8.FNT SYS14.FNT DE.LNG RDTCP.MOD NETTEST.EXE RDTREIB.MOD $N $([ $K = k32 -o $K = zwei ] && echo NE2000.K32)}" bash tools/mkdisk.sh $IMG obj/ae_netz_$K.txt || exit 1
 mcopy -o -i $IMG test/qemu/pkt/NE2000.COM ::/
 printf '[Hardware]\r\nNetz=PAKET\r\n[Netz]\r\nAdapter=%s\r\nEA=0x300\r\n' $N > obj/netz_ini_$K.txt; [ $K != pkt ] && mcopy -o -i $IMG obj/netz_ini_$K.txt ::/RD2/RD2.INI
 rm -f $SER $SOCK $HOSTLOG
@@ -66,6 +70,11 @@ kill $HP 2>/dev/null; wait $HP 2>/dev/null
 tr -d '\r' < $SER | grep -A1 -E "NETTEST|RDTCP|RD2: (Fehler|SPEICHER|alle)" | grep -v "^--"
 cat $HOSTLOG
 S=$(tr -d '\r' < $SER)
+if [ $K = zwei ]; then
+  grep -q "Port 300-31F fuer NE2000.DRV abgelehnt, gehoert NE2000.K32" <<< "$S" && echo "ok     NE2000.DRV bekommt die Karte nicht, das Protokoll nennt beide" || echo "FEHLER doppelt belegt"
+  grep -q "RDTCP: Netz bereit" <<< "$S" && echo "FEHLER Netz trotzdem gestartet" || echo "ok     Netz startet nicht"
+  grep -q "Speicher vollstaendig zurueck" <<< "$S" && echo "ok     Speicher zurueck" || echo "FEHLER Speicher"; exit 0
+fi
 if [ $K = falsch ]; then
   grep -q "NETTEST: NetStart 0x00000008" <<< "$S" && echo "ok     keine Karte an der Adresse: RD_ERR_NOTSUP" || echo "FEHLER Start ohne Karte"
   grep -q "Speicher vollstaendig zurueck" <<< "$S" && echo "ok     Speicher zurueck" || echo "FEHLER Speicher"; exit 0
