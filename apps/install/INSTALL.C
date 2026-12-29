@@ -466,8 +466,11 @@ static BOOL ziel_fat32(void)                      /* Ziellaufwerk FAT32? Startse
 }
 static void kern(void)                            /* passenden DOS-Kern von Diskette 1 nach ziel, RDSYS nimmt ihn am Schluss von dort */
 {
+    static char k[] = "A:\\RDKERN.SYS"; BOOL k32;   /* DOS-freier Kern: KERNEL.SYS ist nur der Lader. Der Kern kommt gleich nach C:\, RDSYS kennt ihn nicht */
+    k[0] = quelle[0]; cpy(pfad, k); k[0] = 'C';
+    if ((k32 = gibts(pfad)) != 0) kop(pfad, k, k + 3);
     cpy(pfad, quelle); cat(pfad, "K16\\KERNEL.SYS");   /* 386-Medien: Startkern FAT32, FAT16-Kern in RD2\K16 (Vorgabe auf der Platte) */
-    if (gibts(pfad) && !ziel_fat32()) DbgPrint("INSTALL: Kern FAT16");
+    if (!k32 && gibts(pfad) && !ziel_fat32()) DbgPrint("INSTALL: Kern FAT16");
     else { if (gibts(pfad)) DbgPrint("INSTALL: Kern FAT32"); cpy(pfad, "A:\\KERNEL.SYS"); pfad[0] = quelle[0]; }
     cpy(z2, ziel); cat(z2, "KERNEL.SYS");
     if (!kop(pfad, z2, "KERNEL.SYS")) DbgPrint("INSTALL: Fehler Kern");
@@ -538,10 +541,7 @@ static void install2(void)
     if (sys) {                                    /* zuletzt: RD2 verlaesst kurz die Grafik (ohne XMS: Neustart von RD2) */
         char a[8];
         meldung(13, MB_INFO); malen();
-        a[0] = quelle[0]; a[1] = ':'; a[2] = '\\'; a[3] = 0;
-        if ((quelle[0] & 0xDF) <= 'B') cpy(t, ziel); else {
-        cpy(z2, quelle); cat(z2, "K16\\KERNEL.SYS");   /* 386-Medien: Startkern FAT32, FAT16-Kern in RD2\K16 (Vorgabe auf der Platte) */
-        if (gibts(z2) && !ziel_fat32()) { cpy(t, quelle); cat(t, "K16\\"); DbgPrint("INSTALL: Kern FAT16"); } else { cpy(t, a); if (gibts(z2)) DbgPrint("INSTALL: Kern FAT32"); } }
+        cpy(t, ziel);                             /* sys gibt es nur von Diskette (sys_moeglich): der Kern liegt schon in ziel (kern) */
         a[0] = ' '; a[1] = ziel[0]; a[2] = ':'; a[3] = 0; cat(t, a); cat(t, " /UPDATE");
         DbgPrint("INSTALL: RDSYS");
         if (RunDos(pfad, t, RD_DOS_KEEP) == 0xFFFF && LastError() == RD_ERR_NOTSUP) {
@@ -549,7 +549,7 @@ static void install2(void)
             DbgPrint("INSTALL: fertig, Neustart");
             RunDos(pfad, t, 0);
         }
-        if ((quelle[0] & 0xDF) <= 'B') { cpy(z2, ziel); cat(z2, "KERNEL.SYS"); FileDelete(z2); }   /* nur fuer RDSYS gebraucht */
+        cpy(z2, ziel); cat(z2, "KERNEL.SYS"); FileDelete(z2);   /* nur fuer RDSYS gebraucht */
     }
     DbgPrint("INSTALL: fertig");
     DbgPrint(StrGet(hi, 24));

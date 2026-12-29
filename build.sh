@@ -28,6 +28,7 @@ $W -fo=obj/rdswap.obj src/kern/RDSWAP.ASM
 wlink option quiet format raw bin name $O/RDSWAP.BIN file obj/rdswap.obj option offset=0 2>&1 | grep -v "W1014\|W1023" || true
 python3 -c "import sys; d=open('$O/RDSWAP.BIN','rb').read(); assert not any(d[:400]) and len(d)<=2240, 'RDSWAP: Code ueber CODEMAX'; open('$O/RDSWAP.BIN','wb').write(d[400:])"   # leeren Datenbereich abschneiden, Kern laedt nach S_DATA
 (cd obj && wasm -q -0 -fo=rdkeyb.obj ../src/drv/RDKEYB.ASM && wlink option quiet format dos com name ../$O/RDKEYB.COM file rdkeyb.obj) && python3 tools/mkkbd.py $O   # Tastatur DE/US, Belegungen DE/US/PC10.KBD
+nasm -w-reloc-rel-word -f bin -o $O/RDLOG.COM src/log/RDLOG.ASM || exit 1   # Protokoll auf der Platte (docs/PROTOKOLL.md)
 (cd obj && wasm -q -0 -fo=rdmaus.obj ../src/drv/RDMAUS.ASM && wlink option quiet format dos com name ../$O/RDMAUS.COM file rdmaus.obj)   # Maus: Bus, InPort, PS/2, seriell
 rm -f $O/RDCD.COM; mkdir -p obj/cd && wasm -q -0 -ms -fo=obj/cd/cdhdr.obj src/cd/CDHDR.ASM && wcc -2 -ms -s -os -zq -zl -w4 -bt=dos -fo=obj/cd/rdcd.obj src/cd/RDCD.C \
   && wlink option quiet format dos com name $O/RDCD.COM file obj/cd/cdhdr.obj,obj/cd/rdcd.obj library $WATCOM/lib286/dos/clibs.lib option nodefaultlibs,map=obj/cd/rdcd.map || exit 1   # CD-ROM-Treiber (docs/CDROM.md, 22.12.2026)

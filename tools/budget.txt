@@ -128,6 +128,7 @@ TREIBER.LST      4096    0   H  Liste der Treiber (tools/mktlst.py): Bedingungen
 RDDISK.MOD       4096    4   P  Laufwerkszugriff fuer RDFORMAT/RD2SETUP: INT 13h, INT 21h IOCTL 44xxh, 60h, INT 25h/26h (24.10.)
 CDSPIEL.EXE      8192   12   P  CD-Spieler (Musik-CDs) und Auswerfen, sdk/CD.C (22.12.2026)
 RDCD.COM        11264    0   P  CD-ROM-Treiber (ATAPI, ISO 9660, Musik, ersetzt MSCDEX), resident ca. 17 KB, nur mit CD-Laufwerk geladen (22.12.2026)
+RDLOG.COM        4096    0   H  Protokoll auf der Festplatte (docs/PROTOKOLL.md), INSTALL= in CONFIG.SYS, resident 6 KB; nur zur Fehlersuche, wird nicht von selbst installiert (29.12.2026)
 RDVOLL.MOD       7168   12   P  Vollbild 2D (ScreenOpen, ScreenSprite, ScreenFlip ...) ueber den Kartentreiber oder in Software; nur waehrend des Vollbilds geladen (22.12.2026)
 RDHW.MOD         7168   10   P  Hardwareverwaltung: TREIBER.LST lesen, Bedingungen, pruefe(), Installieren/Entfernen (H4, 21.12.2026)
 RDTREIB.MOD      6144    8   P  Dienste fuer Treiber: DMA-Puffer, Interrupts, ISA-DMA, Wartezeit, PCI; nur geladen, wenn ein neuer Treiber laeuft (24.12.2026)

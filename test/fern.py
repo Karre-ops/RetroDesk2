@@ -94,6 +94,7 @@ if FALL == 'zaeh':
     ra = cli('start', 'C:\\RD2\\RDEDIT.EXE', 'B:\\X.TXT', zeit='10'); time.sleep(4); l = lebt(); n = ''.join(c for c in ra[1] if c.isdigit())
     ok('gestartetes Programm greift auf B: zu: keine Frage nach der Diskette, Fernsteuerung lebt', ra[0] == 0 and l, ra[1])
     if l: cli('taskende', n, zeit='10'); time.sleep(1)
+    c, t = cli('pruefen', 'A:\\COMMAND.COM'); ok('  danach gilt A: weiter als eingelegt', c == 0, t)
     q('eject -f floppy0', 'sleep1'); z = time.time(); c, t = cli('liste', 'A:\\', zeit='30'); ok('Laufwerk A: ohne Diskette: Rueckgabe 1, nichts wartet', c == 1 and lebt() and 'Bitte Diskette' not in log(), f'{time.time() - z:.0f} s; {t}'); q(f'change floppy0 {D}/a.img raw', 'sleep1')
     # Pruefsumme bei jeder Laenge (SHA-256 faengt je nach Rest einen neuen Block an)
     f = fern(); a = []
@@ -236,7 +237,7 @@ else: warte(lambda: cli('info')[0] == 0, 75)
 # --- zweiter Start holt das laufende Fenster nach vorn; DOS-Programm nach einem 32-Bit-Programm (Pentium, 28.12.2026: "Speicher belegt", RD2 weg)
 cli('start', 'C:\\RD2\\RDEDIT.EXE'); hat('Editor'); time.sleep(1); v = info().get('fenster', ''); cli('start', 'C:\\RD2\\RDFERN.EXE'); time.sleep(1); n = info().get('fenster', ''); ok('zweiter Start: laufendes Fenster nach vorn, keine zweite Fernsteuerung', 'Fernsteuerung' not in v and n == 'Fernsteuerung' and tasks().count('Fernsteuerung') == 1, f'{v} -> {n}')
 if FALL == 'isa':
-    cli('start', 'C:\\RD2\\FEN32.EXE'); d = warte(lambda: 'RD32: DPMI angemeldet' in log() and 'DOS-Block des Hosts' in log(), 20); time.sleep(2); s = log().count('SHELL: bereit')
+    cli('start', 'C:\\RD2\\FEN32.EXE'); d = warte(lambda: 'RD32: DPMI angemeldet' in log() and ('DOS-Block des Hosts' in log() or i.get('kern', '').startswith('RDKERN')), 20); time.sleep(2); s = log().count('SHELL: bereit')
     c, t = cli('start', 'C:\\FT\\X.BAT', 'nach32'); ok('DOS-Programm nach einem 32-Bit-Programm: RD2 kommt zurueck', d and c == 0 and cli('bereit', '20')[0] == 0 and log().count('SHELL: bereit') == s, t)
 n = log().count('SHELL: bereit'); c = cli('neustart-rd2')[0]; ok('RD2 neu starten', c == 0 and warte(lambda: log().count('SHELL: bereit') == n + 1, 60)); c, t = cli('bereit', '60'); ok('  danach wieder verbunden', c == 0)
 n = log().count('SHELL: bereit'); c = cli('neustart-rechner')[0]; ok('Rechner neu starten', c == 0 and warte(lambda: 'RDEIN: Neustart' in log() and log().count('SHELL: bereit') == n + 1, 90)); c, t = cli('bereit', '60'); ok('  danach wieder verbunden, Datei noch da', c == 0 and cli('pruefen', 'C:\\FT\\GROSS.BIN')[1].endswith(f'{zlib.crc32(gross):08X}'))

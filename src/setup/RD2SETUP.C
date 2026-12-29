@@ -633,6 +633,7 @@ static int hatsys(char lw)                        /* Platte hat schon ein System
     sprintf(p, "%c:\\IO.SYS", lw); if (gibts(p)) return 1;
     sprintf(p, "%c:\\IBMBIO.COM", lw); return gibts(p);
 }
+#define KERN32 "C:\\RDKERN.SYS"
 static int startfaehig(char lw, int y, const char *k)   /* Variante A: leere Platte mit FreeDOS SYS startfaehig machen */
 {                                                 /* k: Zielordner mit KERNEL.SYS (von Diskette 1) und RDSYS.EXE (Diskette 3) */
     char p[80], z[80]; int e;
@@ -640,7 +641,7 @@ static int startfaehig(char lw, int y, const char *k)   /* Variante A: leere Pla
     sprintf(p, "%sKERNEL.SYS", k);
     if (!gibts(p)) return 0;                      /* Diskette mit eigenem DOS (SYS A:): kein FreeDOS-Kern da */
     zpfad(p, k, "RDSYS.EXE"); if (!gibts(p)) return 0;
-    if (!janein(y, "Festplatte startfaehig machen (FreeDOS-Kern) (J/N)?")) { zeile(y, "Festplatte nicht startfaehig gemacht."); return 0; }
+    if (!janein(y, "Festplatte startfaehig machen (FreeDOS-Kern) (J/N)?")) { remove(KERN32); zeile(y, "Festplatte nicht startfaehig gemacht."); return 0; }
     zeile(y, "Uebertrage FreeDOS-Kern ...");
     sprintf(z, " %s %c: /UPDATE", k, lw); e = starte(p, z);
     zeile(y, e == 0 ? "Festplatte ist startfaehig (FreeDOS-Kern)." : "FEHLER: Festplatte nicht startfaehig (SYS).");
@@ -750,8 +751,11 @@ static void installieren(void)
     if (i == 1 && k) zeile(y + 3, "Hinweis: SET und PATH der AUTOEXEC.BAT gelten mit RD2 als Shell nicht.");
     sprintf(z, "%sKERNEL.SYS", ziel);            /* FreeDOS-Kern von Diskette 1 mitnehmen, RDSYS kommt mit Diskette 3 */
     if ((ziel[0] & 0xDF) == 'C' && i != -2 && i != -3 && !hatsys('C')) {   /* 386-Medien: FAT16-Kern in RD2\K16, Startkern FAT32 nur fuer FAT32 (PLAN_FS 5) */
-        sprintf(nach, "%c:\\RD2\\K16\\KERNEL.SYS", quelle[0]); if (!gibts(nach) || fat32c()) sprintf(nach, "%c:\\KERNEL.SYS", quelle[0]);
-        if (!gibts(nach) || !kopieren(nach, z)) z[0] = 0; } else z[0] = 0;
+        int k32; sprintf(nach, "%c:\\RDKERN.SYS", quelle[0]);   /* DOS-freier Kern: KERNEL.SYS ist nur der Lader, RDKERN.SYS kommt gleich nach C:\ (RDSYS kennt ihn nicht) */
+        if ((k32 = gibts(nach)) != 0 && !kopieren(nach, KERN32)) { z[0] = 0; zeile(y + 4, "FEHLER: Festplatte nicht startfaehig (RDKERN.SYS)."); }
+        sprintf(nach, "%c:\\RD2\\K16\\KERNEL.SYS", quelle[0]); if (k32 || !gibts(nach) || fat32c()) sprintf(nach, "%c:\\KERNEL.SYS", quelle[0]);
+        if (z[0] && (!gibts(nach) || !kopieren(nach, z))) z[0] = 0;
+    } else z[0] = 0;
     weitere(ziel, y + 5);
     if (z[0]) { startfaehig('C', y + 4, ziel); remove(z); }   /* G24: nur C: startet (aktive Partition der 1. Platte) */
     sprintf(nach, "%sRD2.INI", ziel);

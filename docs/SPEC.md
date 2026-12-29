@@ -299,7 +299,7 @@ Umgesetzt (20.10.2026):
 
 ## 8. Konfigurationsdateien
 
-**Protokoll auf COM1 (28.12.2026):** RD2 schreibt sein Protokoll nur noch auf die serielle Schnittstelle, wenn die Umgebung `RDLOG` enthält (`SET RDLOG=COM1` in `CONFIG.SYS`; ist RD2 die Shell, zusätzlich in `AUTOEXEC.BAT`, denn nach einem DOS-Programm gilt deren Umgebung). Vorher kostete jede Zeile Zeit, auch ohne Gegenstelle. `tools/mkdisk.sh` trägt es für die Tests ein (`OHNERDLOG=1` lässt es weg), `mkset.sh` und `mkverteil.sh` nur mit `TESTLOG=1`: solche Sätze sind nicht zum Verteilen.
+**Protokoll auf COM1 (28.12.2026):** RD2 schreibt sein Protokoll nur noch auf die serielle Schnittstelle, wenn die Umgebung `RDLOG` enthält (`SET RDLOG=COM1` in `CONFIG.SYS`; ist RD2 die Shell, zusätzlich in `AUTOEXEC.BAT`, denn nach einem DOS-Programm gilt deren Umgebung). Vorher kostete jede Zeile Zeit, auch ohne Gegenstelle. `tools/mkdisk.sh` trägt es für die Tests ein (`OHNERDLOG=1` lässt es weg), `mkset.sh` und `mkverteil.sh` nur mit `TESTLOG=1`: solche Sätze sind nicht zum Verteilen. Ohne `RDLOG`, aber mit geladenem `RDLOG.COM`, gehen dieselben Zeilen in eine Datei auf der Festplatte: [PROTOKOLL.md](PROTOKOLL.md).
 
 **`RD2.INI`** (Text, wie Windows-INI):
 

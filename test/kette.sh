@@ -6,7 +6,7 @@
 # 4. Start von der Festplatte ohne Diskette          -> FreeDOS-Kern, RD2 als Shell, Desktop
 # Nur Tastatur. Bilder obj/kette{1..3}.ppm.
 cd "$(dirname "$0")/.."
-H=obj/kette_hd.img; SOCK=/tmp/qmon_kette.sock; export QMON=$SOCK; F=0
+H=obj/kette_hd.img; SOCK=/tmp/qmon_kette$$.sock; export QMON=$SOCK; F=0
 Q() { python3 test/qemu/qmon.py "$@" >/dev/null 2>&1; }
 waitn() { for i in $(seq ${3:-600}); do [ "$(grep -ac "$1" $2 2>/dev/null)" -ge "${4:-1}" ] 2>/dev/null && return 0; sleep 0.2; done; return 1; }
 waitscr() { for i in $(seq ${2:-30}); do python3 test/qemu/qmon.py text 2>/dev/null | grep -q "$1" && return 0; sleep 1; done; return 1; }

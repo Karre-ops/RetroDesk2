@@ -14,6 +14,7 @@ schritt() { if waitser "$1" ${3:-1} ${4:-90}; then echo "ok     $2"; return 0; e
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 . test/gemein.inc; frisch verteilung
 cp $V/2_386_144MB/RD2_386A.IMG obj/i32_a.img; cp $V/2_386_144MB/RD2_386B.IMG obj/i32_b.img
+[ -z "$KERN32" ] || { bash tools/kernauf.sh obj/i32_a.img out/RDKERN.SYS; mattrib +h +s -i obj/i32_a.img ::/RDKERN.SYS; }   # KERN32=1: Startdiskette mit dem DOS-freien Kern, er muss mit auf C:
 md5sum obj/i32_[ab].img > obj/i32_md5.txt
 HD=obj/i32_hd.img; ZYL=609; NSEK=$((ZYL*16*63-63)); P=$HD@@32256
 python3 - $HD $NSEK $ZYL <<'PY'
@@ -58,7 +59,9 @@ sleep 3; Q quit; wait $QP 2>/dev/null; cp $SER obj/com1_i32_2.txt
 dd if=$HD of=obj/i32_part.img bs=512 skip=63 count=$NSEK 2>/dev/null
 ok "Startsektor FAT32" "[ \"\$(dd if=obj/i32_part.img bs=1 skip=82 count=5 2>/dev/null)\" = FAT32 ]"
 ok "fsck.fat sauber" "fsck.fat -n obj/i32_part.img >/dev/null 2>&1"
-ok "C:\\KERNEL.SYS ist der FAT32-Kern" "mcopy -n -i $P ::/KERNEL.SYS obj/i32_k.sys 2>/dev/null && cmp -s obj/i32_k.sys src/disk/fdkern/F32/KERNEL.SYS"
+hol() { mcopy -n -i $P ::/$1 obj/i32_k.sys 2>/dev/null && cmp -s obj/i32_k.sys $2; }
+if [ -n "$KERN32" ]; then ok "C:\\KERNEL.SYS ist der Lader, C:\\RDKERN.SYS der Kern" "hol KERNEL.SYS out/RDLADER.SYS && hol RDKERN.SYS out/RDKERN.SYS"
+else ok "C:\\KERNEL.SYS ist der FAT32-Kern, kein RDKERN.SYS" "hol KERNEL.SYS src/disk/fdkern/F32/KERNEL.SYS && ! mdir -i $P ::/RDKERN.SYS >/dev/null 2>&1"; fi
 m=""; for f in RD2/RD2.EXE RD2/SHELL.EXE RD2/PROG/RDFORMAT.EXE RD2/SYSTEM/RD32.MOD RD2/SYSTEM/RD3D.M32 RD2/TREIBER/SOFT3D.3DT RD2/TREIBER/S3V.3DT RD2/TREIBER/VOODOO.3DT RD2/TREIBER/SB.DRV CONFIG.SYS; do mdir -i $P ::/$f >/dev/null 2>&1 || m="$m $f"; done
 ok "RD2 auf C:${m:+ - fehlt:$m}" "[ -z '$m' ]"
 ok "nichts auf die Disketten geschrieben" "md5sum -c --quiet obj/i32_md5.txt >/dev/null 2>&1"
@@ -68,7 +71,7 @@ echo "=== Lauf 3: Start von C:"
 rm -f $S; timeout 100 qemu-system-i386 -cpu pentium -m 16 -display none -no-reboot -drive file=$HD,format=raw,if=ide,index=0 -boot c -monitor unix:$S,server,nowait >/dev/null 2>&1 &
 QP=$!; g=0
 for i in $(seq 70); do sleep 1; Q "screendump obj/i32_c.ppm"; oberflaeche obj/i32_c.ppm && { g=1; break; }; done
-ok "startet von C: (FAT32, FreeDOS-Kern) bis zur Oberflaeche" "[ $g = 1 ]"
+ok "startet von C: (FAT32, $([ -n "$KERN32" ] && echo DOS-freier Kern || echo FreeDOS-Kern)) bis zur Oberflaeche" "[ $g = 1 ]"
 Q quit; wait $QP 2>/dev/null
 [ $F = 0 ] && echo "install32.sh: alles ok" || echo "install32.sh: FEHLER"
 exit $F

@@ -24,10 +24,10 @@ static void put(LPCSTR s) { while (*s && mn < sizeof msg - 1) msg[mn++] = *s++; 
    Sprache), sonst Text ueber das BIOS. */
 static int ask_insert(WORD drive, LPCSTR label)  /* drive 0 = A: */
 {
-    static char lw[3];
+    static char lw[] = "A:";
     int g; WORD t = 0;
     if (k_ende.zahl[k_cur] & RDENDE_STILL) return 0;   /* DiskAsk(FALSE): dieses Programm will den Fehler, keine Frage */
-    lw[0] = (char)('A' + drive); lw[1] = ':'; lw[2] = 0;
+    lw[0] = (char)('A' + drive);
     mn = 0;
     if (drive == FR_INI) { put(label); put(" nicht gespeichert (Schreibschutz, voll?)"); }
     else if (drive == FR_MODUL) { put(label); put(": Modul nicht ladbar"); }
@@ -41,12 +41,12 @@ static int ask_insert(WORD drive, LPCSTR label)  /* drive 0 = A: */
         kr.ax = 0x0100; rd_int(0x16, &kr);
         if (!(kr.flags & 0x40)) {                 /* ZF = 0: Taste da */
             kr.ax = 0x0000; rd_int(0x16, &kr);
-            if ((kr.ax & 0xFF) == 13 || (kr.ax & 0xFF) == 27) break;
+            if ((BYTE)kr.ax == 13 || (BYTE)kr.ax == 27) break;
         } else rd_idle();
         if (drive == FR_INI && ++t > 400) break;  /* nur ein Hinweis: haelt nichts auf */
     }
     if (g) k_wnd(4, 0, 0, 0, 0);
-    g = (kr.ax & 0xFF) == 13;
+    g = (BYTE)kr.ax == 13;
     k_out(g ? "Enter" : "Esc", 2);
     return g;
 }
@@ -81,7 +81,7 @@ WORD __cdecl k_einlegen(WORD lw) { return !(nein = (BYTE)!ask_insert(lw & 0xFF, 
 static int dos21(void)
 {
     WORD u = 0;
-    kin = kr; nein = 0;
+    kin = kr; if (nein == 2) goto leer; nein = 0;   /* prep: abgelehnt */
     for (;;) {
         kr = kin;
         k_crit = 0;
@@ -92,7 +92,8 @@ static int dos21(void)
             if (code == 0) { k_lasterr = RD_ERR_WPROT; return 0; }
             if (code == 2 && drv < 2) {           /* Laufwerk nicht bereit */
                 if (!nein && ask_insert(drv, 0)) continue;
-                k_lasterr = RD_ERR_NODISK; return 0;
+            leer:
+                nein = 0; k_lasterr = RD_ERR_NODISK; return 0;
             }
             k_lasterr = RD_ERR_DISK; return 0;
         }
@@ -112,7 +113,8 @@ int k_askdisk(WORD drive, LPCSTR label) { return ask_insert(drive, label); }
 
 /* 440Eh: 1 = im einzigen Diskettenlaufwerk gilt der andere Buchstabe; 440Fh: umschalten (d 1 = A:) */
 static int gilt(WORD ax, WORD d) { kr.ax = ax; kr.bx = d; rd_int(0x21, &kr); return !CARRY && (BYTE)kr.ax && (BYTE)kr.ax != d; }
-/* Ein Laufwerk fuer A: und B:? Dann selbst fragen, bevor DOS es tut. */
+/* Ein Laufwerk fuer A: und B:? Dann selbst fragen, bevor DOS es tut. Esc oder DiskAsk(FALSE): nicht umschalten, der folgende dos21()
+   meldet RD_ERR_NODISK ohne zweite Frage (29.12.2026; vorher lief der Zugriff trotzdem, und A: blieb danach gesperrt). */
 static void prep(LPCSTR path)
 {
     WORD d;
@@ -120,8 +122,7 @@ static void prep(LPCSTR path)
     else { kr.ax = 0x1900; rd_int(0x21, &kr); d = kr.ax & 0xFF; }
     if (d > 1) return;
     if (!gilt(0x440E, d + 1)) return;
-    ask_insert(d, 0);
-    gilt(0x440F, d + 1);
+    if (ask_insert(d, 0)) gilt(0x440F, d + 1); else nein = 2;
 }
 #define SETNAME(p) (kr.dx = FP_OFF(p), kr.ds = FP_SEG(p))
 

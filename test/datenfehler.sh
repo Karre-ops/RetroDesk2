@@ -4,7 +4,7 @@
 # (Symbole, Schriften), grosse Flaechen, weite Linien, RD2 beenden waehrend einer Kopie; im Editor und Notizblock: gekuerzt geladene
 # Datei, Ausschneiden ohne Ablage, "Ersetzen?" nur mit Tasten, F10 und Alt-Tasten.
 # Aufruf: datenfehler.sh [Fall ...], ohne Angabe alle. ALTBAU=Ordner: Programme und Module von dort (Gegenprobe mit altem Stand).
-cd "$(dirname "$0")/.."; F=0; T=obj/dfehl; mkdir -p $T; export MTOOLS_SKIP_CHECK=1 QMON=/tmp/qmon_dfehl.sock
+cd "$(dirname "$0")/.."; F=0; T=obj/dfehl; mkdir -p $T; export MTOOLS_SKIP_CHECK=1 QMON=/tmp/qmon_dfehl$$.sock
 I=$T/a.img; H=$T/hd.img; S=$T/com1.txt; C="$H@@32256"
 pr() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; tr -d '\r' < $S | grep -a "FT \|Diskette" | tail -20 | sed 's/^/       /'; fi; }
 hat() { tr -d '\r' < $S | grep -aq -- "$1"; }

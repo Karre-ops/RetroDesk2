@@ -20,11 +20,18 @@ char *k_hpath(const char __far *n)                /* RD2-Verzeichnis + Name, in 
 }
 
 /* ---- Ausgabe: COM1 (nur mit SET RDLOG=COM1, 28.12.2026: bremst mit etwa 1 ms je Zeichen und stellt die Schnittstelle um) und Bildschirm (nur im Kern-Kontext) ---------- */
-static BYTE seran;                                /* 1 = an */
+static BYTE seran;                                /* 1 = COM1, FFh = RDLOG.COM (Datei, docs/PROTOKOLL.md) */
+BYTE rl_da(void);
+#pragma aux rl_da = "mov ax,0DB00h" "int 2Fh" value [al] modify [ah bx];
+void com1_an(void);
+#pragma aux com1_an = "mov ax,0E3h" "xor dx,dx" "int 14h" modify [ax dx];
+void rl_ch(char c);
+#pragma aux rl_ch = "mov ax,0DB01h" "int 2Fh" parm [bl] modify [ax];
 static void ser(char c)
 {
     WORD n = 2000;
     if (!seran) return;
+    if (seran != 1) { rl_ch(c); return; }
     while (!(inp(0x3FD) & 0x20) && --n) ;
     outp(0x3F8, c);
 }
@@ -42,7 +49,7 @@ void k_hex(LPCSTR s, DWORD v, int scr)
     WORD i;
     if (scr & 2) k_txt("RD2: ", scr);
     k_txt(s, scr); k_txt(" 0x", scr);
-    for (i = 0; i < 8; i++) k_ch("0123456789ABCDEF"[(WORD)(v >> (28 - 4 * i)) & 15], scr);
+    for (i = 8; i--; v <<= 4) k_ch("0123456789ABCDEF"[(WORD)(v >> 16) >> 12], scr);
     k_txt("\r\n", scr);
 }
 
@@ -115,7 +122,7 @@ int main(void)
     static const WORD ux[] = { 0x46, RDO_SendMessage, 0x47, RDO_DispatchMessage, 0x48, RDO_MsgRegister, 0 };
     static const WORD gdix[] = { 0x3C + 1, RDO_GetDC, 0x3C + 2, RDO_ReleaseDC, 0x3C + 3, RDO_GfxList, 0x3C + 4, RDO_GfxSelect, 0 };
     char *s; int argc = kargs();
-    if (seran) { kr.ax = 0x00E3; kr.dx = 0; rd_int(0x14, &kr); }   /* COM1 9600 8N1 */
+    if (!seran) seran = rl_da(); else com1_an();   /* COM1 9600 8N1 */
     for (i = 0, s = argv[0]; *s && i < 64; s++) k_home[i++] = *s;
     while (i > 0 && k_home[i - 1] != '\\' && k_home[i - 1] != ':') i--;
     k_home[i] = 0;
