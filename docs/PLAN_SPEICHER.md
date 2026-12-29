@@ -13,7 +13,7 @@ geschieht. Zahlen mit „Vorschlag“ oder „geschätzt“ sind nicht gemessen.
 | Reserve (`MEM.C`, `mem_resv`) | nur so groß wie das größte verwerfbare Modul; `erreichbar()` zählt verstreute Lücken zusammen | Reserve kann rechnerisch da, aber zerstückelt und damit unbrauchbar sein |
 | XMS (`MOD.C`, `mod_xinit`) | Modulablage nimmt bis 256 KB (`[System] XMS`), bei weniger freiem XMS alles | Auslagern und DOS-Programme bekommen den Rest oder nichts |
 | 32 Bit (`src/rd32`) | holt DPMI-Speicher ohne Absprache mit dem Kern | Kern weiß nicht, wie viel erweiterter Speicher vergeben ist |
-| Feste Tabellen | 200 Handles, 160 Blöcke, 32 Auslagerplätze, 16 Module, für alle Programme gemeinsam | Ein Programm kann sie leeren; gemeldet wird `MEMERR_RAM`, obwohl RAM frei ist |
+| Feste Tabellen | 200 Handles, 160 Blöcke, 32 Auslagerplätze, für alle Programme gemeinsam (Module seit 29.12.2026 nach Bedarf) | Ein Programm kann sie leeren; gemeldet wird `MEMERR_RAM`, obwohl RAM frei ist |
 
 ## 2. Regeln
 

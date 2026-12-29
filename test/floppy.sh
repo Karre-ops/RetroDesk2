@@ -86,7 +86,7 @@ echo "--- Phase 2 Module und Diskettenwechsel"
 chk "Modul: Quadrat(7) = 49"             '[[ "$S" == *"MODTEST: Quadrat(7) 0x00000031"* ]]'
 chk "Reserve: Fuellen verdraengt Modul nicht" '[[ "$S" == *"MODTEST: Modul nach Fuellen noch da"* ]]'
 chk "zweites Modul laeuft in der Reserve"  '[[ "$S" == *"MODTEST: zweites Modul 0x00000019"* ]]'
-chk "es verdraengt das erste"            'echo "$S" | tr -d "\r" | grep -qx "RD2: Modul verworfen: Testmodul"'
+chk "es verdraengt das erste"            'echo "$S" | tr -d "\r" | grep -qx "RD2: Modul verworfen: A:.RD2.TESTMOD.MOD"'
 chk "Speicher voll: Nachladen klappt trotzdem" '[[ "$S" == *"MODTEST: Quadrat(8) 0x00000040"* ]]'
 chk "Kern fragt nach Diskette RD2SYSTEM" '[ "$SAWASK" = 1 ]'
 chk "leeres Laufwerk: keine DOS-Meldung" '[ "$SAWDOS" != 1 ]'

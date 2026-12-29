@@ -5,7 +5,7 @@
 # Lauf 2: RD2 von Diskette, SHELL findet den Merker, RDFORMAT /W formatiert FAT32, INSTALL macht weiter (Disketten 2, 1),
 # RDSYS mit dem FAT32-Kern. Mit Sound Blaster (Klangtreiber nur auf Diskette B, Befund Pentium 23.12.2026). Lauf 3: Start von C: bis zur Oberflaeche. Laeuft etwa 6 Minuten.
 cd "$(dirname "$0")/.."
-F=0; S=/tmp/qmon_i32.sock; SER=obj/com1_i32.txt; export QMON=$S; V=out/verteilung
+F=0; S=/tmp/qmon_i32$$.sock; SER=obj/com1_i32.txt; export QMON=$S; V=out/verteilung
 Q() { timeout 10 python3 test/qemu/qmon.py "$@" >/dev/null 2>&1; }
 T() { timeout 10 python3 test/qemu/qmon.py text 2>/dev/null; }
 waitscr() { for i in $(seq ${2:-30}); do T | grep -q "$1" && return 0; sleep 1; done; return 1; }
