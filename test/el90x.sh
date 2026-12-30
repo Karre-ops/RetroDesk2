@@ -89,7 +89,7 @@ kern() {
   KERN32=1 FMT=1440 NUR="RD2.EXE EL90X.K32" SHELLZEILE=$'DEVICE=A:\\RD2\\EL90X.K32\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P' bash tools/mkdisk.sh $T/a.img $T/ae.txt >/dev/null || { F=1; return; }
   rm -f $S $SER; touch $SER; timeout 90 qemu-system-i386 -m 8 -display none -no-reboot -drive file=$T/a.img,format=raw,if=floppy,index=0 -boot a -netdev user,id=n0 -device ne2k_pci,netdev=n0 -serial file:$SER -monitor unix:$S,server,nowait >$T/qemu.log 2>&1
   tr -d '\r' < $SER | grep -a 'EL90X\|WEITER' | sed 's/^/       /'
-  ok "abgelehnt (Fehler 2), Start geht weiter" "hat 'EL90X.K32.* 2' && hat '^WEITER'"
+  ok "abgelehnt (kein passendes Geraet), Start geht weiter" "hat 'EL90X.K32: kein passendes Geraet' && hat '^WEITER'"
 }
 for t in ${@:-32 gegen 16 pruef warm kern}; do case $t in 32) t32;; 16) t16;; gegen) gegen;; pruef) pruef;; warm) warm;; kern) kern;; *) echo "unbekannt: $t"; F=1;; esac; done
 [ $F = 0 ] && echo "ALLES OK" || echo "ES GAB FEHLER"; exit $F

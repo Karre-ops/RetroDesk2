@@ -1,12 +1,14 @@
 /* NE2000.C - Netzkarten mit DP8390 (NE2000 ISA, RTL8029 und Nachbauten), Kerntreiber NE2000.K32 (sdk/RD2K32.H, docs/KERN32.md)
- * Zeile: PORT=300 IRQ=3 (nur ISA-Karten, auch 0x300; PCI-Karten findet der Treiber selbst). Meldet sich die Leitung nicht, fragt der Treiber die
- * Karte mit dem Zeitgeber ab. Gebaut nach dem Datenblatt DP8390D/NS32490D.
+ * Zeile: PORT=300 IRQ=3 (nur ISA-Karten, auch 0x300; PCI-Karten findet der Kern). Eine Karte je Rechner, PCI vor ISA. Meldet sich die Leitung nicht,
+ * fragt der Kern mit abfragen() nach. Laesst sich entladen. Gebaut nach dem Datenblatt DP8390D/NS32490D.
+ * start, ruhe, weiter und ende laufen in einem Faden, also mit offenen Interrupts: solange zu gesetzt ist, fassen irq() und senden() die Karte nicht an.
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2K32.H"
 #define SENDE 0x40
 #define VORN  0x46
 #define HINTEN 0x80
-static const KDIENST *d; static u32 io; static u8 naechste, mac[6]; static u32 haengt; static int nz = -1; static u8 rahmen[1520]; static volatile u32 da; static u8 probe, imr = 0x11;   /* imr: Interrupt bei Empfang und Ueberlauf */
+static const KDIENST *d; static const KGERAETE *gt; static u32 io, haelt; static int leitg; static volatile u8 zu = 1; static u8 geraten, soll;   /* haelt: Geraet, das laeuft; soll: imr im Betrieb */
+static u8 naechste, mac[6]; static u32 haengt; static int nz = -1; static u8 rahmen[1520]; static volatile u32 da; static volatile u8 probe; static u8 imr;   /* imr: 11h = Interrupt bei Empfang und Ueberlauf */
 #define o(r, v) kd_out8(io + (r), (u8)(v))
 #define i_(r) kd_in8(io + (r))
 static void fern(u32 a, u32 n, u8 art) { o(0, 0x22); o(7, 0x40); o(10, n); o(11, n >> 8); o(8, a); o(9, a >> 8); o(0, art); }
@@ -31,7 +33,6 @@ static int karte(u32 p)
     for (k = 0; k < 6 && !mac[k]; k++) ;
     return k < 6 && !(mac[0] & 1) && pr[28] != 'B';
 }
-static int nimm(u32 p) { if (KD_NIMM(d, KN_PORT, p, 32, 0)) return 0; if (karte(p)) return 1; KD_GIB(d, KN_PORT, p); return 0; }   /* 1 = Karte da, ihre Ports gehoeren uns */
 static void empfange(void)
 {
     static u8 k[4]; u32 n, t, w; u8 c, voll = 0, noch = 0;
@@ -47,13 +48,13 @@ static void empfange(void)
 }
 static int __cdecl irq(void *g)
 {
-    u8 s = i_(7); (void)g; if (probe) { if (!(s & 0x40)) return 0; o(15, 0); o(7, 0x40); da = 1; return 1; }
+    u8 s; (void)g; if (zu && !probe) return 0; s = i_(7); if (probe) { if (!(s & 0x40)) return 0; o(15, 0); o(7, 0x40); da = 1; return 1; }
     s &= 0x11; if (!s) return 0;
     o(15, 0); o(7, 1); if (nz >= 0) empfange(); else o(7, 0x10); o(15, imr); return 1;
 }
 static int __cdecl senden(void *g, const void *f, u32 n)   /* laeuft mit gesperrten Interrupts, irq() kann nicht dazwischen */
 {
-    static u8 kurz[60]; u32 k, l; const u8 *q = (const u8 *)f; (void)g;
+    static u8 kurz[60]; u32 k, l; const u8 *q = (const u8 *)f; (void)g; if (zu || n > 1514) return 1;
     if (n < 60) { for (k = 0; k < 60; k++) kurz[k] = k < n ? q[k] : 0; f = kurz; q = kurz; n = 60; }   /* mit Nullen auffuellen, nicht mit dem, was in der Karte steht */
     l = (n + 1) & ~1UL;
     for (k = 0; k < 200 && i_(0) & 4; k++) d->warte(10);
@@ -76,27 +77,39 @@ static int leitung(void)                          /* Interrupt "fern fertig" aus
     da = 0; probe = 1; o(0, 0x21); o(7, 0xFF); o(15, 0x40); fern(0, 2, 0x0A); kd_in16(io + 16); d->warteauf(&da, 20);
     o(0, 0x21); o(15, 0); o(7, 0xFF); probe = 0; return da != 0;
 }
-static void __cdecl abfrage(void *g) { irq(g); }
-int __cdecl TreiberStart(const KDIENST *k, const char *z)
+static void los(void) { imr = 0; einrichten(); imr = soll; zu = 0; o(15, imr); }   /* erst freigeben, dann den Interrupt zulassen: sonst ginge der erste verloren */
+static void still(void) { imr = 0; o(15, 0); zu = 1; o(0, 0x21); d->warte(2000); o(7, 0xFF); }
+static int __cdecl pruefe(GERNR g_) { KGER k; k.groesse = sizeof k; return !haelt && !gt->lies(g_, &k) && (k.bus == KBUS_ISA || gt->bereich(g_, 0) & 1); }
+static int __cdecl start(GERNR g_)
 {
-    static const u16 id[][2] = { { 0x10EC, 0x8029 }, { 0x1050, 0x0940 }, { 0x11F6, 0x1401 }, { 0x8E2E, 0x3000 }, { 0x4A14, 0x5000 }, { 0x1106, 0x0926 }, { 0x10BD, 0x0E34 } };
-    KPCI g; KNETZ n; u32 i, q = 0, fl = 0; int h; const char *s = "NE2000";
-    d = k; if (k->fassung >> 8 != KD_FASSUNG >> 8 || !KD_HAT(k, empfang)) return 1;
-    for (i = 0; i < 7; i++) if (!k->pcisuche(id[i][0], id[i][1], 0, &g) && g.bar[0] & 1) { k->pcischr(g.ort, 4, (k->pcilies(g.ort, 4) & 0xFFFF) | 1); if (nimm(g.bar[0] & 0xFFE0)) { q = g.irq; fl = KI_TEILEN; break; } }
-    if (i == 7) {
-        u32 p = zahl(z, 'P', 16, 0);
-        if (!p) { p = 0x300; if (KD_NIMM(k, KN_PORT, p, 32, 0)) return 2; i = kd_in8(p); if (i & 0x3C && (i & 0x3C) != 0x20) return 2; }   /* nur geraten: beschreiben erst, wenn dort ein ruhender DP8390 stehen kann */
-        if (p < 0x200 || p > 0x3E0 || p & 31) { k->melde("NE2000: Port %x ungueltig\n", p); return 5; }   /* darunter liegen DMA, Zeitgeber und Interruptcontroller */
-        if (!nimm(p)) return 2; q = zahl(z, 'I', 10, 3);
-    }
+    KGER k; KNETZ n; u32 i, p, q; const char *s = "NE2000"; k.groesse = sizeof k; if (gt->lies(g_, &k)) return 1; q = k.irq; p = k.ort;
+    if (k.bus == KBUS_PCI) { p = gt->bereich(g_, 0) & 0xFFE0; d->pcischr(k.ort, 4, (d->pcilies(k.ort, 4) & 0xFFFF) | 1); }
+    if (d->nimm(KN_PORT, p, 32, 0)) return 2;
+    i = geraten ? kd_in8(p) : 0;                  /* nur geraten: beschreiben erst, wenn dort ein ruhender DP8390 stehen kann */
+    if (i & 0x3C && (i & 0x3C) != 0x20 || !karte(p)) { d->gib(KN_PORT, p); return 2; }
+    d->melde("NE2000: Port %x, IRQ %u\n", io, q);
+    leitg = q && q < 16 ? d->irqan(q, irq, 0, k.bus == KBUS_PCI ? KI_TEILEN : 0) : 0; soll = 0x11;
+    if (!leitg || !leitung()) { if (leitg) d->irqaus(leitg); leitg = 0; soll = 0; d->melde("NE2000: auf IRQ %u kommt nichts an, Abfrage mit dem Zeitgeber (langsam)\n", q); }
     for (i = 0; i < sizeof n; i++) ((u8 *)&n)[i] = 0;
     n.groesse = sizeof n; n.senden = senden; for (i = 0; i < 6; i++) n.mac[i] = mac[i]; for (i = 0; s[i]; i++) n.name[i] = s[i];
-    k->melde("NE2000: Port %x, IRQ %u\n", io, q);
-    if (!(h = k->irqan(q, irq, 0, fl))) return 3;       /* erst die Leitung, dann melden: ein Fehler darf nichts zuruecklassen */
-    if (!leitung()) {
-        k->irqaus(h); h = 0; k->melde("NE2000: auf IRQ %u kommt nichts an%s\n", q, KD_HAT(k, takt) ? ", Abfrage mit dem Zeitgeber (langsam)" : "");
-        if (!KD_HAT(k, takt) || k->takt(abfrage, 0, 1)) return 6; imr = 0;
-    }
-    if ((nz = k->netz(&n)) < 0) { if (h) k->irqaus(h); else k->takt(abfrage, 0, 0); return 4; }
-    einrichten(); return 0;
+    if ((nz = d->netz(&n)) < 0) { still(); if (leitg) d->irqaus(leitg); d->gib(KN_PORT, p); return 4; }
+    los(); haelt = g_; return 0;
+}
+static int __cdecl ruhe(GERNR g_, u32 ms) { (void)g_; (void)ms; still(); return 0; }
+static int __cdecl weiter(GERNR g_) { (void)g_; los(); return 0; }
+static void __cdecl ende(GERNR g_) { (void)g_; if (leitg) d->irqaus(leitg); d->gib(KN_PORT, io); leitg = 0; haelt = 0; nz = -1; }   /* das Netz meldet der Kern ab */
+static void __cdecl abfragen(GERNR g_) { (void)g_; irq(0); }
+#define P(h, g) { KBUS_PCI, h, g, 0, 0, 0 }
+static const KPASS pass[] = { P(0x10EC, 0x8029), P(0x1050, 0x0940), P(0x11F6, 0x1401), P(0x8E2E, 0x3000), P(0x4A14, 0x5000), P(0x1106, 0x0926), P(0x10BD, 0x0E34) };
+#define NPASS (sizeof pass / sizeof pass[0])
+static const KTREIBER2 leben = { sizeof(KTREIBER2), 1, pruefe, start, ruhe, weiter, 0, ende, abfragen }; static const KGEB geb[] = { { KG_GERAETE, 1 } };
+extern const KTINFO TreiberInfo; const KTINFO TreiberInfo = { sizeof(KTINFO), 1, "NE2000", "RD2", 0x0200, 0, geb, 1, pass, NPASS, &leben };
+int __cdecl TreiberStart(const KDIENST *k, const char *z)
+{
+    KGER e; KPCI g; u32 i, p = zahl(z, 'P', 16, 0); const char *s = "NE2000 (ISA)"; d = k; if (!(gt = (const KGERAETE *)k->schnittstelle(KG_GERAETE, 1))) return 1;
+    for (i = 0; i < NPASS; i++) if (!k->pcisuche(pass[i].hst, pass[i].ger, 0, &g) && g.bar[0] & 1) return 0;
+    if (!p) { p = 0x300; geraten = 1; }
+    if (p < 0x200 || p > 0x3E0 || p & 31) { k->melde("NE2000: Port %x ungueltig\n", p); return 5; }   /* darunter liegen DMA, Zeitgeber und Interruptcontroller */
+    for (i = 0; i < sizeof e; i++) ((u8 *)&e)[i] = 0; e.groesse = sizeof e; e.fassung = 1; e.bus = KBUS_ISA; e.ort = p; e.irq = (u8)zahl(z, 'I', 10, 3); e.klasse = 0x020000;
+    for (i = 0; s[i]; i++) e.name[i] = s[i]; return gt->neu(&e) ? 0 : 1;
 }

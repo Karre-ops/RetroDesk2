@@ -6,7 +6,14 @@
 #include <stdarg.h>
 #define EL_PROBE
 #ifdef __386__
+#include "RD2K32.H"
+#define start tr_start                             /* der Treiber heisst seine Rueckrufe wie diese Probe ihre Schritte */
+#define ruhe tr_ruhe
+#define ende tr_ende
 #include "../../src/k32/drv/EL90X.C"
+#undef start
+#undef ruhe
+#undef ende
 #else
 #include "../../src/drv/EL90X.C"
 #endif
@@ -59,19 +66,30 @@ static int __cdecl k_ende(KENDE f, void *g) { (void)g; endef = f; return 0; }
 static int __cdecl k_takt(KTAKT f, void *g, u32 ms) { (void)g; taktf = ms ? f : 0; taktms = ms < 55 ? 55 : ms; return 0; }
 static int __cdecl k_nimm(u32 art, u32 ab, u32 n, u32 fl) { (void)fl; if (besetzt || art != KN_PORT || n != 128) return 1; genommen = (WORD)ab; return 0; }
 static void __cdecl k_gib(u32 art, u32 ab) { if (art == KN_PORT && (WORD)ab == genommen) genommen = 0; }
-static KDIENST kd;
+static KDIENST kd; static int laeuft;
+/* Geraeteliste und Ablauf des Kerns nachgestellt: fuer jedes Geraet der Passliste pruefe und start, ohne Leitung abfragen mit jedem Takt, am Ende ruhe und ende */
+static int __cdecl g_lies(GERNR n, KGER *z) { if (n != 1) return 1; memset(z, 0, sizeof *z); z->groesse = sizeof *z; z->nr = 1; z->bus = KBUS_PCI; z->ort = GORT; z->hst = 0x10B7; z->ger = cw(2); z->irq = cfg[0x3C]; return 0; }
+static u32 __cdecl g_bereich(GERNR n, u32 i) { return n == 1 && !i ? cw(0x10) | (u32)cw(0x12) << 16 : 0; }
+static KGERAETE gtab; static const void *__cdecl k_schnittstelle(u32 g, u32 f) { gtab.groesse = sizeof gtab; gtab.fassung = 1; gtab.lies = g_lies; gtab.bereich = g_bereich; return g == KG_GERAETE && f == 1 ? &gtab : 0; }
+static void __cdecl frage(void *g) { (void)g; if (!irqf) leben.abfragen(1); }
+static int geraete(void) { u32 i; int r = 99; for (i = 0; i < TreiberInfo.npass; i++) if (fa.da && pass[i].hst == 0x10B7 && pass[i].ger == cw(2) && leben.pruefe(1) == 1) { r = leben.start(1); laeuft = !r; break; } if (!r && !taktf) { taktf = frage; taktms = 55; } return r; }
 static int start(void)
 {
     int r; memset(&kd, 0, sizeof kd); kd.fassung = KD_FASSUNG; kd.groesse = sizeof kd; kd.cpu = 5; kd.melde = k_melde; kd.puffer = k_puffer; kd.frei = k_frei; kd.irqan = k_irqan; kd.irqaus = k_irqaus;
-    kd.warte = k_warte; kd.warteauf = k_warteauf; kd.pcisuche = k_pcisuche; kd.pcilies = k_pl; kd.pcischr = k_ps; kd.netz = k_netz; kd.empfang = k_empfang; kd.luft = k_luft; kd.ende = k_ende; kd.takt = k_takt; kd.nimm = k_nimm; kd.gib = k_gib;
-    nz = -1; hirq = 0; da = 0; probe = 0; altv = 9; altd = 0; verb = voll = kaputt = phy = host = 0; ohne = angest = 0; neu = fehlt = haengt = schritt = 0; netzda = 0;   /* ein neu geladener Treiber faengt mit Nullen an */
-    r = TreiberStart(&kd, ""); if (r) { irqf = 0; taktf = 0; endef = 0; spbelegt = 0; dma_verboten = 1; irqda = 0; genommen = 0; } return r;                    /* raeumt im Kern der Lader weg */
+    kd.warte = k_warte; kd.warteauf = k_warteauf; kd.pcisuche = k_pcisuche; kd.pcilies = k_pl; kd.pcischr = k_ps; kd.netz = k_netz; kd.empfang = k_empfang; kd.luft = k_luft; kd.ende = k_ende; kd.takt = k_takt; kd.nimm = k_nimm; kd.gib = k_gib; kd.schnittstelle = k_schnittstelle;
+    nz = -1; hirq = 0; da = 0; probe = 0; altv = 9; altd = 0; verb = voll = kaputt = phy = host = 0; ohne = angest = 0; neu = fehlt = haengt = schritt = 0; netzda = 0; zu = 1; puf = 0; haelt = 0; laeuft = 0; taktf = 0;   /* ein neu geladener Treiber faengt mit Nullen an */
+    r = TreiberStart(&kd, ""); if (!r && (r = geraete()) != 0 && (irqf || taktf || spbelegt || irqda || genommen)) { printf("FEHLER start gescheitert und nicht alles zurueckgegeben\n"); fehl++; } return r;
 }
-static void ende(void) { if (endef) endef(0, KE_NEUSTART); irqs(); irqf = 0; taktf = 0; endef = 0; spbelegt = 0; dma_verboten = 1; irqda = 0; genommen = 0; }
+static void ende(void)
+{
+    if (!laeuft) return; laeuft = 0; if (leben.ruhe(1, 5000)) { printf("FEHLER ruhe\n"); fehl++; } irqs(); if (!kn.senden(0, dmab, 60)) { printf("FEHLER senden nach ruhe angenommen\n"); fehl++; }
+    if (taktf == frage) taktf = 0; leben.ende(1); if (irqf || taktf || spbelegt || irqda || genommen) { printf("FEHLER ende gibt nicht alles zurueck\n"); fehl++; }
+}
 static void lauf(DWORD ms) { while (ms--) { zeit(10000); irqs(); if (taktf && ++taktn >= taktms) { taktn = 0; taktf(0); } } }
 static int send1(const BYTE *f, WORD n) { int r = kn.senden(0, f, n); irqs(); return r; }
 static const BYTE *adresse(void) { return kn.mac; }
 #define NAME "EL90X.K32"
+#define LETZTER 26
 #else
 static WORD RDAPI d_puffer(RDPUFFER FAR *b, WORD n) { if (n > spmax || spbelegt) return RD_ERR_NOMEM; spbelegt = n; b->p = dmab; b->n = n; b->bus = dma_von = 0x00234560UL; dma_bis = dma_von + n; dma_z = dmab; dma_verboten = 0; return 0; }
 static void RDAPI d_pufrei(RDPUFFER FAR *b) { b->p = 0; spbelegt = 0; dma_verboten = 1; }
@@ -94,6 +112,7 @@ static void lauf(DWORD ms) { WORD n; while (ms--) { zeit(10000); while ((n = tab
 static int send1(const BYTE *f, WORD n) { return tab.n.send(f, n); }
 static const BYTE *adresse(void) { static BYTE a[6]; tab.n.mac(a); return a; }
 #define NAME "EL90X.DRV"
+#define LETZTER 25
 #endif
 static DWORD txmax;                               /* laengster send()-Aufruf in 0,1 us */
 static int sende(WORD s, WORD n, WORD mal)        /* 0 = angenommen */
@@ -115,6 +134,9 @@ static int geht(WORD s, WORD n)                   /* n Rahmen hin und zurueck */
     DWORD a = rxn, b = txgut; WORD k; for (k = 0; k < n; k++) { sende((WORD)(s + k), 200, 50); kabel((WORD)(s + k), 300, 0, 0); lauf(1); } lauf(5); return rxn - a == n && txgut - b == n && !rxfalsch;
 }
 
+#ifdef __386__
+static int gehta(WORD s, WORD n) { DWORD a = rxn, b = txgut; geht(s, n); lauf(120); return rxn - a == n && txgut - b == n && !rxfalsch; }   /* wie geht(), mit Zeit fuer die Abfrage */
+#endif
 static void einer(int nr)
 {
     int r = 0, i, g; WORD k, n; DWORD t, a; static const WORD lang[6] = { 60, 61, 62, 63, 1000, 1514 };
@@ -209,12 +231,20 @@ static void einer(int nr)
     case 25:
         r = start(); i = voll; phy_.kabel = 0; motor(); lauf(700); phy_.partner = 0x0080; fa.lpaleer = 1; phy_.kabel = 1; phyneu(); lauf(3500);
         g = !r && geht(1, 20); ok("Gegenstelle handelt nicht aus: halb duplex", !r && i && verb == 2 && !voll && !mbit && g && !duplexfalsch && !vsum(), "vorher voll %d, jetzt %d, Tempo %u", i, voll, mbit); break;
+#ifdef __386__
+    case 26:                                      /* Ausschalten misslungen: ruhe, dann weiter; dazwischen kommt auf der geteilten Leitung ein fremder Interrupt */
+        for (i = 0; i < 2; i++) {
+            neuekarte(); irqtot = (BYTE)i; r = start(); g = !r && gehta(1, 20); leben.ruhe(1, 5000); n = (WORD)(cfg[4] & 4); if (irqf) irqf(0); if (taktf) taktf(0); for (k = 0; k < 20; k++) { kabel(k, 100, 0, 0); zeit(10000); }
+            k = (WORD)leben.weiter(1); lauf(100); r = g && !n && !k && gehta(400, 20); ok(i ? "ruhe und weiter, ohne Leitung" : "ruhe und weiter", r && !vsum(), "Bus in der Ruhe %u, weiter %u", n, k); ende();
+        }
+        irqtot = 0; break;
+#endif
     }
     if (dma_z && spbelegt) { i = ruhe(); if (!i) ok("Ruhe nach dem Ende", 0, "belegt %lu, PCI-Befehl %x", U(spbelegt), cw(4)); }
 }
 int main(int c, char **v)
 {
-    int k; int von = c > 1 ? atoi(v[1]) : 1, bis = c > 1 ? von : 25;
+    int k; int von = c > 1 ? atoi(v[1]) : 1, bis = c > 1 ? von : LETZTER;
     printf("PROBE %s\n", NAME);
     for (k = von; k <= bis; k++) { neu = 0; ftx = frx = 0; if (setjmp(jb)) { printf("FEHLER %2d haengt (zu viele Zugriffe)\n", k); fehl++; spbelegt = 0; } else einer(k); }
     printf("PROBE-ENDE %s: %d Fehler\n", NAME, fehl); return fehl != 0;

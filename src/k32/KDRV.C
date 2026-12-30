@@ -6,7 +6,7 @@ static struct { KIRQ f; void *g; u8 irq, flags; } ih[16]; static u32 irqda, leer
 static PL pl[4]; static u8 plfehl;
 static int pllauf; static u32 plus; static u8 tastzu;   /* > 0: ein Plattentreiber ist mitten in einem Befehl; plus: us, die er schon wartet; tastzu: IRQ 1 solange gesperrt */
 static struct { KENDE f; void *g; } en[8]; static struct { KTAKT f; void *g; u32 ms, t; } zg[8];
-static KNETZ nz[2]; static int nnz; static struct { u8 *d; u16 len[NRING]; volatile u32 ein, aus; u32 verworfen; } nr[2];
+static KNETZ nz[2]; static int nnz; static int __cdecl niemand(void *g, const void *r, u32 n); static struct { u8 *d; u16 len[NRING]; volatile u32 ein, aus; u32 verworfen; } nr[2];
 static struct { u8 da, lw, nass; volatile u8 meld; u32 sekt; KWECHSEL w; } wl[MAXW];   /* BIOS-Nummern ab E0h; meld: medium() gerufen, nass: seit leeren() geschrieben */
 static struct { u8 ah; void (__cdecl *f)(KREGS *); } d2f[4]; int imirq;
 static u8 dmada, dmavoll, dmatc; static u16 dmawer[8];   /* wer den Kanal gestellt hat */
@@ -135,8 +135,12 @@ static void __cdecl d_luft(u32 us)                /* in kleinen Stuecken warten 
     /* Treiber zaehlen ihre Fristen in luft(): die Zeit muss nach der Uhr um sein, nicht nur nach der Eichung. Steht die Uhr, ist nach dem Achtfachen Schluss */
     { u32 t0 = k_us(), soll = us, mehr = us / 25 + 8; luftan(&e, &alt); do { k = us > 200 ? 200 : us; if (!k) k = soll < 200 ? 20 : 200; taste(k); d_warte(k); us -= us > k ? k : us; v86_luft(); } while (us || k_us() - t0 < soll && mehr--); luftaus(alt); }
 }
-static u32 __cdecl d_pcilies(u32 ort, u32 reg) { k_outl(0xCF8, 0x80000000UL | ort << 8 | reg & 0xFC); return k_inl(0xCFC); }
-void kdrv_pcischr(u32 ort, u32 reg, u32 v) { k_outl(0xCF8, 0x80000000UL | ort << 8 | reg & 0xFC); k_outl(0xCFC, v); }
+/* Adresse und Daten sind zwei Zugriffe: unteilbar, weil Faeden mit offenen Interrupts laufen, und danach steht wieder die alte Adresse da, falls ein Programm gerade zwischen seinen beiden Zugriffen unterbrochen ist */
+u32 k_pcisperre(void); void k_pciwieder(u32 f);
+#pragma aux k_pcisperre = "pushfd" "cli" "pop eax" value [eax];
+#pragma aux k_pciwieder = "push eax" "popfd" parm [eax];
+static u32 __cdecl d_pcilies(u32 ort, u32 reg) { u32 f = k_pcisperre(), a = k_inl(0xCF8), v; k_outl(0xCF8, 0x80000000UL | ort << 8 | reg & 0xFC); v = k_inl(0xCFC); k_outl(0xCF8, a); k_pciwieder(f); return v; }
+void kdrv_pcischr(u32 ort, u32 reg, u32 v) { u32 f = k_pcisperre(), a = k_inl(0xCF8); k_outl(0xCF8, 0x80000000UL | ort << 8 | reg & 0xFC); k_outl(0xCFC, v); k_outl(0xCF8, a); k_pciwieder(f); }
 u32 kdrv_pcilies(u32 ort, u32 reg) { return d_pcilies(ort, reg); }
 static void __cdecl d_pcischr(u32 ort, u32 reg, u32 v) { if ((reg & 0xFC) == 4 && v & 4) tr_busmaster(ort); kdrv_pcischr(ort, reg, v); }   /* wer den Busmaster braucht, dem nimmt ihn der Kern beim Entladen und vor dem Neustart weg */
 static int pcida(void) { u32 a = k_inl(0xCF8), r; k_outl(0xCF8, 0x80000000UL); r = k_inl(0xCF8); k_outl(0xCF8, a); return r == 0x80000000UL; }   /* nur Verfahren 1 */
@@ -144,7 +148,7 @@ void kdrv_stumm(void)                             /* vor einem Neustart ohne die
 {
     u32 b, o, k; if (!pcida()) return;
     for (b = 0; b < 8; b++) for (o = b << 8; o < (b + 1) << 8; o++) { if (o & 7 && !(d_pcilies(o & ~7UL, 12) >> 16 & 0x80)) continue;
-        k = d_pcilies(o, 0); if ((k & 0xFFFF) == 0xFFFF || !k || d_pcilies(o, 8) >> 24 == 6) continue; k = d_pcilies(o, 4); if (k & 4) { k_outl(0xCF8, 0x80000000UL | o << 8 | 4); k_outl(0xCFC, k & 0xFFFB); } }
+        k = d_pcilies(o, 0); if ((k & 0xFFFF) == 0xFFFF || !k || d_pcilies(o, 8) >> 24 == 6) continue; k = d_pcilies(o, 4); if (k & 4) kdrv_pcischr(o, 4, k & 0xFFFB); }
 }
 static int __cdecl d_pcisuche(u32 hst, u32 ger, u32 nr_, KPCI *g)
 {
@@ -308,8 +312,9 @@ int kdrv_2f(FRAME *f, u8 *dx, u8 *si, u8 *di, int cf)
 /* ---- Netz ---- */
 static int __cdecl d_netz(const KNETZ *n)
 {
-    int i = nnz; if (tr_bitte(3, n, 0, &i)) return i; if (nurkern("netz()") || SOLL("netz") || n->groesse < sizeof(KNETZ) || nnz >= 2 || !(nr[i].d = kdrv_hol(NRING * 1536UL, wer((u32)n->senden)))) return -1;
-    nz[i] = *n; nnz++; kprintf("K32: Netz %d: %s, %x:%x:%x:%x:%x:%x\n", i, n->name, n->mac[0], n->mac[1], n->mac[2], n->mac[3], n->mac[4], n->mac[5]); return i;
+    int i; if (tr_bitte(3, n, 0, &i)) return i; for (i = 0; i < nnz && nz[i].senden != niemand; i++) ;   /* auch den Platz eines entladenen Treibers */
+    if (nurkern("netz()") || SOLL("netz") || n->groesse < sizeof(KNETZ) || i >= 2 || !(nr[i].d = kdrv_hol(NRING * 1536UL, wer((u32)n->senden)))) return -1;
+    nz[i] = *n; if (i == nnz) nnz++; kprintf("K32: Netz %d: %s, %x:%x:%x:%x:%x:%x\n", i, n->name, n->mac[0], n->mac[1], n->mac[2], n->mac[3], n->mac[4], n->mac[5]); return i;
 }
 static void __cdecl d_empfang(int i, const void *r, u32 n)
 {
@@ -362,7 +367,7 @@ int kdrv_api(FRAME *f, u8 *si, u8 *p)
     case 0x0A: if (BX(f) == 1) v86_neustart(); if (BX(f) != 2) { e = 1; break; } v86_schluss(KE_AUS); break;   /* 1: geordnet neu starten, kehrt nicht zurueck; 2: alles fuer das Ausschalten vorbereiten */
     case 0x20: case 0x21: case 0x22: e = bes_api(f, p); break;
     case 0x23: e = ger_api(BX(f), p); break;       /* Geraeteliste, Eintrag BX: KGER, 64 Bytes */
-    case 0x10: if (BX(f) >= nnz) { e = 18; break; } kcpy(p, nz[BX(f)].mac, 6); break;
+    case 0x10: if (BX(f) >= nnz || nz[BX(f)].senden == niemand) { e = 18; break; } kcpy(p, nz[BX(f)].mac, 6); break;
     case 0x11: if (BX(f) >= nnz || CX(f) > 1514) { e = 18; break; } e = nz[BX(f)].senden(nz[BX(f)].g, si, CX(f)) ? 31 : 0; break;
     case 0x12: if (BX(f) >= nnz) { e = 18; break; } i = BX(f); if (nr[i].ein == nr[i].aus) { AX(f) = 0; return 0; }
         n = nr[i].len[nr[i].aus % NRING]; if (n <= CX(f)) kcpy(p, nr[i].d + (nr[i].aus % NRING) * 1536, n); else n = 0; nr[i].aus++; AX(f) = (u16)n; return 0;

@@ -142,7 +142,7 @@ KERNNEU.EXE     20480    0   L  neuen 32-Bit-Kern aufspielen, der vorige bleibt 
 ATA.K32          8192    0   L  Kerntreiber: Festplatten an IDE (docs/KERN32.md)
 NE2000.K32       8192    0   L  Kerntreiber: Netzkarten NE2000 (docs/KERN32.md)
 EL90X.K32       12288    0   L  Kerntreiber: Netzkarte 3Com 3C905B-TX, mit Interrupt (docs/KERN32.md, 28.12.2026)
-USB.K32         28672    0   L  Kerntreiber: USB-Speicher an UHCI, OHCI, EHCI, xHCI (docs/KERN32.md)
+USB.K32          32768    0   L  Kerntreiber: USB-Speicher an UHCI, OHCI, EHCI, xHCI (docs/KERN32.md)
 TREIBTST.DRV     4096    0   T  Test: Treiberdienste, geladen von TREIBTES.EXE (test/treibdienst.sh)
 TREIBTES.EXE     8192    0   T  Test: Treiberdienste
 RDGERAT.MOD      7168   10   P  Geraete finden und Treibern zuordnen, Pruefsumme der Treiber, Geraetebericht (24.12.2026)

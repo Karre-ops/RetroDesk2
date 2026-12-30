@@ -135,6 +135,11 @@ Programmierschnittstelle sind dieselben. Nur in QEMU geprüft. Unterschiede:
 - Der Kern kann FAT32 immer: D502h meldet nie 2, D505h hat keine Wirkung.
 - Auch die erste logische Partition wird gefunden, wenn es keine primäre FAT-Partition gibt.
 - Kein HIMEM, kein EMM386, kein Speicher unter 640 KB für den Treiber.
+- Ohne USB-Controller bleibt der Treiber nicht geladen und belegt keine Laufwerksbuchstaben.
+- Die Suche läuft im Kern als Faden. D501h wartet wie bisher auf ihr Ende. **D507h** (nur `USB.K32`) mit BL = 0 beginnt sie und kehrt gleich zurück, mit BL = 1 sieht es nur
+  nach: AL = 1 läuft noch, 0 fertig, DX = Zahl der Speicher. Ein Zugriff auf ein USB-Laufwerk wartet solange. D502h und D504h melden währenddessen AL = FFh und CX = 0.
+- Fristen: Ein Block bis 32 KB darf mit allen Wiederholungen 30 s dauern, eine Suche 120 s. Neustart, Ausschalten und Entladen brechen beides ab.
+- Der Treiber lässt sich entladen, solange auf seinen Laufwerken keine Datei offen und keines das aktuelle ist.
 - **Karte im Kartenleser getauscht:** Der Kern verwirft alles Gepufferte und liest den neuen Datenträger ein, eine neue Suche ist nicht
   nötig. Offene Dateien des alten Datenträgers sind ungültig (Fehler 34).
 - **Speicher abgezogen:** Zugriffe scheitern mit „nicht bereit“. Nach „Suchen“ geht es weiter, aber vorher offene Dateien bleiben

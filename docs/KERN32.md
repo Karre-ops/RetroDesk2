@@ -393,10 +393,16 @@ gesundes Laufwerk galt als „nur noch lesbar“. Diese Meldung nennt jetzt auch
   ohne `leeren` laufen weiter. `ATA.K32` nimmt FLUSH CACHE (E7h), wenn die Platte es meldet, sonst steht im Protokoll „Schreibcache nicht leerbar“.
 - `NE2000.K32`: NE2000 für ISA und PCI per Interrupt. In RD2: `[Hardware] Netz=PAKET`, `[Netz] Adapter=KNETZ.DRV`. ISA-Karten mit `PORT=300 IRQ=3`,
   beides hexadezimal bzw. dezimal, `PORT=0x300` geht auch. Der Port muss zwischen 200h und 3E0h liegen und durch 20h teilbar sein. Kommt auf der
-  angegebenen Leitung nichts an, fragt der Treiber die Karte mit dem Zeitgeber ab (langsam) und schreibt das ins Protokoll.
+  angegebenen Leitung nichts an, fragt der Treiber die Karte mit dem Zeitgeber ab (langsam) und schreibt das ins Protokoll. Er bedient eine Karte, eine PCI-Karte geht vor.
 - `EL90X.K32` (28.12.2026): 3Com 3C905B-TX und 905C-TX (PCI) per Interrupt, ohne Parameter, sonst eingerichtet wie `NE2000.K32`. Beim Start löst der Treiber
   zur Probe einen Interrupt aus. Kommt er nicht an, fragt er die Karte mit dem Zeitgeber ab (langsam) und schreibt das ins Protokoll, ebenso Adresse,
   Verbindung und Tempo. Vor Neustart und Ausschalten hält er die Karte an. Auf echter Hardware ungeprüft (`docs/HARDWARE.md`, Netztreiber).
+- **Umstellung auf den Kopf RDK2 (A4b3, 30.12.2026):** `NE2000.K32`, `EL90X.K32` und `USB.K32` haben jetzt Passliste und Lebenslauf wie `ATA.K32`. Der Kern sucht die Karten,
+  startet sie im Faden, lässt sie vor dem Neustart ruhen und kann die Treiber entladen und neu laden (D707h, D703h). Findet sich kein passendes Gerät, bleibt der Treiber nicht
+  im Speicher, und `USB.K32` legt dann auch keine Laufwerksbuchstaben an. Den Netzplatz eines entladenen Treibers bekommt der nächste.
+  Treiber mit dem Kopf RDK1 laden weiter; die vorigen Fassungen liegen dafür als `NE1.C`, `EL1.C` und `USB1.C` in `test/k32`.
+- PCI-Konfiguration: Adresse (CF8h) und Daten (CFCh) sind im Kern ein unteilbarer Zugriff, danach steht wieder die vorige Adresse in CF8h. Sonst läse ein Programm, das zwischen
+  seinen beiden Zugriffen unterbrochen wird, das falsche Gerät.
 - `USB.K32`: USB-Speicher an UHCI, OHCI, EHCI und xHCI, für DOS und RD2 bedient wie `RDUSB.SYS` (INT 2Fh AH=D5h, `RDUSB.EXE`). Parameter
   `/U:n`, `/L:x`, `/D`, `/DS`. Vor der ersten Suche rührt er die Controller nicht an. Unterschiede zu `RDUSB.SYS`: docs/USB.md.
 - Wechsellaufwerke (Fassung 1.1, `wechsel`): bis 8 Stück, intern BIOS-Nummern ab E0h, für DOS wechselbar (4408h = 0). Der Kern sucht auf
@@ -553,6 +559,7 @@ Derselbe Rechner mit IBM DHEA-36480 am 30.12.2026 (A4b1), Platte über das BIOS 
   Betrieb, auch mit offenen Dateien und mitten im Schreiben, Schreibschutz, Auswerfen, Hubs, Fehler, langsame und hängende Speicher,
   `DEVICE=RDUSB.SYS`, Bedienung in RD2; Prüfung am Host mit mtools und `fsck.fat`. Teil `fall`: Einzelfehler wie gleiche Kennung,
   Programmende mitten im Treiber, Zeitüberschreitung, Abziehen mitten in einer Übertragung.
+- `test/treiber32.sh netz usbneu`: Netz- und USB-Treiber entladen und neu laden, an ISA, PCI und ohne Leitung, USB auch mitten in der Suche; dazu die Fassungen mit dem Kopf RDK1.
 - `test/netz.sh`: Fall `k32` prüft `NE2000.K32` mit DHCP, TCP, UDP und Lauschen.
 - `test/el90x.sh`: `EL90X.K32` gegen ein Registermodell der Karte (Fälle `32` und `gegen` laufen ohne Emulator), am Kern ohne Karte wird er abgelehnt.
 - Alle anderen Tests laufen mit `KERN32=1` auf dem neuen Kern; `tools/mkdisk.sh` trägt dafür `RDKERN=COM1` ein (`OHNECOM1=1` lässt es weg) und versteckt `RDKERN.SYS`, damit Bilder und Dateizahlen auf beiden Kernen gleich sind. `KERN32=NOXMS` stellt einen Rechner ohne XMS nach. QEMU braucht dafür mindestens

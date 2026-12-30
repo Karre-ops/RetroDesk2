@@ -58,7 +58,7 @@ treiber() {   # $1 Controller: ein Durchgang mit USBTEST
   sleep 0.3; kill $QP 2>/dev/null; wait $QP 2>/dev/null; S=$(tr -d '\r' < $SER)
   grep -aE "^(ok|FEHLER)" <<< "$S" | sed "s/^ok     /&$c: /; s/^FEHLER /&$c: /"; grep -aqE "^FEHLER" <<< "$S" && F=1
   ok "Programm bis zum Ende gelaufen, Protokoll des Kerns da, kein Halt" 'grep -aq "USB ENDE" <<< "$S" && grep -aq "^K32: RD2-Kern, Start" <<< "$S" && ! grep -aq "K32: ABSTURZ" <<< "$S" && ! grep -aq "K32: HALT" <<< "$S"'; [ $F = 0 ] || tail -4 <<< "$S" | sed 's/^/info   /'
-  ok "DEVICE=$U laedt USB.K32 mit Parametern" 'grep -aq "^K32: Treiber USB.K32 /U:2 /L:F" <<< "$S"'
+  ok "DEVICE=$U laedt USB.K32 mit Parametern" 'grep -aq "^K32: Treiber USB.K32, .* /U:2 /L:F" <<< "$S"'
   for z in $SPEICHER; do IFS=: read -r nr sek art a typ opt <<< "$z"
     [ $nr = R ] && { ok "Speicher R (schreibgeschuetzt) unveraendert" 'cmp -s $T/R.img $B/R.img'; continue; }
     dd if=$T/$nr.img of=$T/fs.img bs=512 skip=$a conv=sparse status=none; truncate -s $(((sek-a)*512)) $T/fs.img

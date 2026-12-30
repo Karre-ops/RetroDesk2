@@ -130,9 +130,9 @@ def elf():
 
 
 def netz():
-    def karte(n, zeile, irq=3, da=1):
+    def karte(n, zeile, irq=3, da=1, tr='NE2000.K32', bef='n', dat=(), ger=None):
         cap = O + n + '.cap'
-        d, w, _ = lauf(n, ['NE2000.K32 ' + zeile] if zeile is not None else ['NE2000.K32'], 'n' if da else 'x', ['-netdev', 'user,id=n0', '-device', f'ne2k_isa,iobase=0x300,irq={irq},netdev=n0', '-object', f'filter-dump,id=f0,netdev=n0,file={cap}']); fertig(n, d)
+        d, w, _ = lauf(n, [tr + ' ' + zeile] if zeile is not None else [tr], bef if da else 'x', ['-netdev', 'user,id=n0', '-device', (ger or f'ne2k_isa,iobase=0x300,irq={irq}') + ',netdev=n0', '-object', f'filter-dump,id=f0,netdev=n0,file={cap}'], dateien=dat); fertig(n, d)
         if da:
             b = open(cap, 'rb').read(); i = 24; r = []
             while i + 16 <= len(b): l = struct.unpack_from('<I', b, i + 8)[0]; r.append(b[i + 16:i + 16 + l]); i += 16 + l
@@ -141,7 +141,35 @@ def netz():
     d = karte('netz0x', 'PORT=0x300 IRQ=3'); ok('netz0x: PORT=0x300 wird verstanden', 'NE2000: Port 300, IRQ 3' in d and 'nichts an' not in d)
     d = karte('netzohne', None); ok('netzohne: ohne Angabe 300h', 'NE2000: Port 300, IRQ 3' in d)
     d = karte('netzirq', 'PORT=300 IRQ=5'); ok('netzirq: falsche Leitung erkannt, Abfrage mit dem Zeitgeber', 'auf IRQ 5 kommt nichts an' in d)
+    for n, z, irq, ger in (('netzneu', None, 3, None), ('netzneupci', None, 3, 'ne2k_pci'), ('netzneuab', 'IRQ=5', 3, None)):   # A4b3: entladen und neu laden, ISA, PCI, ohne Leitung
+        d = karte(n, z, irq, ger=ger, bef='N NE2000.K32' + (' ' + z if z else '')); ok(f'{n}: dreimal sauber entladen', d.count('K32: NE2000.K32 entladen') == 3 and 'gibt nicht zurueck' not in d and d.count('K32: Netz 0: NE2000') == 4, d.count('K32: Netz 0: NE2000'))
+    d = karte('netzpciab', None, ger='ne2k_pci', bef='n'); ok('netzpciab: PCI-Karte ueber die Passliste', 'Geraet' in d and 'nichts an' not in d)
+    d = karte('netzalt', 'PORT=300 IRQ=3', tr='NE1.K32', dat=[O + 'NE1.K32']); ok('netzalt: Treiber nach 1.x (Kopf RDK1) laeuft weiter', 'K32: Treiber NE1.K32 PORT=300' in d and 'nichts an' not in d)
+    d = karte('netzleer', 'PORT=320', da=0); ok('netzleer: an der Adresse ist keine Karte', 'start meldet Fehler 2' in d and 'kein passendes Geraet' in d and 'nicht zurueckgegeben' not in d)
     d = karte('netzport', 'PORT=1F', da=0); ok('netzport: Port unter 200h abgelehnt', 'NE2000: Port 1F ungueltig' in d and 'Fehler 5' in d)
+
+
+def usbneu():
+    """A4b3: USB.K32 mit dem Kopf RDK2 an allen vier Controllern: Suche im Faden, Entladen (auch mitten in der Suche), neu laden; dazu die Fassung nach 1.x"""
+    hc = {'uhci': 'piix3-usb-uhci', 'ohci': 'pci-ohci', 'ehci': 'usb-ehci', 'xhci': 'qemu-xhci'}
+    def einer(c):
+        n = 'usbneu' + c; f = O + n + '.hd'; open(f, 'wb').truncate(32 << 20); subprocess.run(['mkfs.fat', '-F', '16', f], check=True, stdout=subprocess.DEVNULL); q = f + '.q'; open(q, 'wb').write(bytes((p * 13 + (p >> 8) * 5 + (p >> 16)) & 255 for p in range(200000))); subprocess.run(['mcopy', '-i', f, q, '::/EINS.BIN'], check=True)
+        return n, lauf(n, [], 'S', ['-device', hc[c] + ',id=u', '-drive', f'if=none,id=s,file={f},format=raw', '-device', 'usb-storage,bus=u.0,drive=s'], zeit=150)[0]
+    with ThreadPoolExecutor(2) as ex:
+        for n, d in ex.map(einer, hc): fertig(n, d); ok(f'{n}: nichts blieb liegen', 'gibt nicht zurueck' not in d and 'nicht fertig' not in d, re.findall('.*gibt nicht.*|.*nicht fertig.*', d)[:2])
+    d, w, _ = lauf('usbalt', ['USB1.K32 /U:1'], 'x', ['-device', 'usb-ehci'], dateien=[O + 'USB1.K32']); fertig('usbalt', d); ok('usbalt: Treiber nach 1.x (Kopf RDK1) laeuft weiter', 'Controller: 0 UHCI, 0 OHCI, 1 EHCI' in d)
+    d, w, _ = lauf('usbkeins', ['USB.K32'], 'x'); fertig('usbkeins', d); ok('usbkeins: ohne Controller nicht geladen, kein leerer Buchstabe', 'kein passendes Geraet' in d and 'USB-Speicher\n' not in d.replace('USB-Speicher 2', ''))
+
+
+def usbtempo():
+    """Lesen ueber USB.K32 gegen die Fassung nach 1.x, in Rechenzeit gemessen (-icount)"""
+    def einer(x):
+        c, h, tr, i = x; n = f'tempo{c}{tr[3]}{i}'; f = O + n + '.hd'; open(f, 'wb').truncate(32 << 20); subprocess.run(['mkfs.fat', '-F', '16', f], check=True, stdout=subprocess.DEVNULL); q = f + '.q'; open(q, 'wb').write(bytes((p * 13 + (p >> 8) * 5 + (p >> 16)) & 255 for p in range(200000))); subprocess.run(['mcopy', '-i', f, q, '::/EINS.BIN'], check=True)
+        d, w, _ = lauf(n, [tr + ' /U:1 /L:F'], 'V', ['-icount', 'shift=4,sleep=off', '-rtc', 'clock=vm', '-device', h + ',id=u', '-drive', f'if=none,id=s,file={f},format=raw', '-device', 'usb-storage,bus=u.0,drive=s'], dateien=[O + 'USB1.K32'], zeit=150); fertig(n, d); return c, tr, w.get('Takte', 0)
+    m = {}
+    with ThreadPoolExecutor(2) as ex:
+        for c, tr, t in ex.map(einer, [(c, h, tr, i) for c, h in (('uhci', 'piix3-usb-uhci'), ('ohci', 'pci-ohci'), ('ehci', 'usb-ehci'), ('xhci', 'qemu-xhci')) for i in range(3 if c == 'uhci' else 1) for tr in ('USB1.K32', 'USB.K32')]): m.setdefault(c, {}).setdefault(tr, []).append(t)   # UHCI streut um 10 % (Rahmen zu 1 ms gegen die Platte des Hosts): der beste von dreien, 8 % Spielraum; 12 Laeufe am 30.12.2026: im Mittel 2,3 % langsamer
+    for c, z in m.items(): a, b = min(z['USB1.K32']), min(z['USB.K32']); ok(f'usbtempo {c}: nicht langsamer als 1.x', a and b and b <= a * (1.08 if c == 'uhci' else 1.03) + 1, f'{a} und {b} Takte')
 
 
 def besitz():
@@ -255,6 +283,6 @@ def schluss():
             if b == '8': ok(f'{n}: danach laufen die Geraete weiter', 'weiter\n' in j and len(re.findall('Geraet \\d+ laeuft weiter, 0', j)) == 3)
 
 
-F = {'kopf': kopf, 'leben': leben, 'auftrag': auftrag, 'pruefmodus': pruefmodus, 't4': t4, 'schluss': schluss, 'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'besitz': besitz, 'faden': faden, 'dauer': dauer, 'ende': ende}
+F = {'kopf': kopf, 'leben': leben, 'auftrag': auftrag, 'pruefmodus': pruefmodus, 't4': t4, 'schluss': schluss, 'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'usbneu': usbneu, 'usbtempo': usbtempo, 'besitz': besitz, 'faden': faden, 'dauer': dauer, 'ende': ende}
 for x in sys.argv[1:] or F: F[x]()
 sys.exit(1 if schlecht else 0)

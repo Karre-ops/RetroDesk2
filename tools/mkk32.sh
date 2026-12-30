@@ -23,8 +23,8 @@ python3 tools/kernkopf.py out/RDLADER.SYS
 wcc -0 -ms -os -s -zq -w4 -we -bt=dos -fo=$O/kernneu.obj src/k32/KERNNEU.C
 wlink option quiet system dos name out/KERNNEU.EXE file $O/kernneu.obj
 # Kerntreiber *.K32 (sdk/RD2K32.H)
-nasm -f obj -o $O/RDK0.obj src/k32/drv/RDK0.ASM; nasm -f obj -dZWEI -o $O/RDK2.obj src/k32/drv/RDK0.ASM   # Kopf RDK1 und RDK2
+nasm -f obj -dZWEI -o $O/RDK2.obj src/k32/drv/RDK0.ASM   # Kopf RDK2 (RDK1, ohne -dZWEI, laeuft weiter: test/treiber32.sh)
 for c in ATA NE2000 EL90X USB; do
     wcc386 -q -3r -mf -s -zl -zls -zq -ox -wx -we -isdk -fo=$O/drv_$c.obj src/k32/drv/$c.C
-    R=RDK0; [ $c = ATA ] && R=RDK2; python3 tools/rdkmod.py out/$c.K32 $O/$R.obj,$O/drv_$c.obj
+    python3 tools/rdkmod.py out/$c.K32 $O/RDK2.obj,$O/drv_$c.obj
 done

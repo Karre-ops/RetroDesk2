@@ -183,13 +183,15 @@ static void haenger(void)
     memset(buf, 0x5A, 20000); e = _dos_creat("C:\\NEU.BIN", 0, &h); if (!e) { e = _dos_write(h, buf, 20000, &k); if (!e) e = _dos_close(h); } bdos(0x0D, 0, 0); wert("danach schreiben", e);
 }
 /* ---- n: Netz ueber D710h bis D712h: ARP-Frage nach 10.0.2.2, vorher ein langer Rahmen voller AAh ---- */
-static void netz(void)
+static void ip(const char *z, u8 *p) { int i; for (i = 0; i < 4; i++) { p[i] = (u8)atoi(z); while (*z && *z != '.') z++; if (*z) z++; } }
+static void netz(void)                            /* am echten Rechner: SET ARPVON=eigene Adresse, SET ARPNACH=eine, die antwortet */
 {
+    const char *von = getenv("ARPVON"), *nach = getenv("ARPNACH");
     static u8 mac[6]; static const u8 f[] = { 8, 6, 0, 1, 8, 0, 6, 4, 0, 1 }; u16 i, n, e; u32 t; e = d7(0x10, "", mac, 0, 0); okz("Karte da", !e, e, 0); if (e) return;
     memset(buf, 0xAA, 1024); e = d7(0x11, buf, mac, 0, 1024); okz("langer Rahmen gesendet", !e, e, 0); pause(4);
-    memset(buf, 0, 600); memset(buf, 0xFF, 6); memcpy(buf + 6, mac, 6); memcpy(buf + 12, f, 10); memcpy(buf + 22, mac, 6); buf[28] = 10; buf[30] = 2; buf[31] = 15; buf[38] = 10; buf[40] = 2; buf[41] = 2; memset(buf + 42, 0x55, 100);
-    e = d7(0x11, buf, mac, 0, 42); for (t = TAKT, n = 0; !n && TAKT - t < 60; ) n = d7(0x12, "", bild, 0, 1514); okz("ARP-Antwort kommt an", !e && n >= 42 && bild[12] == 8 && bild[13] == 6 && bild[21] == 2 && bild[28] == 10, e, n);
-    (void)i;
+    memset(buf, 0, 600); memset(buf, 0xFF, 6); memcpy(buf + 6, mac, 6); memcpy(buf + 12, f, 10); memcpy(buf + 22, mac, 6); buf[28] = 10; buf[30] = 2; buf[31] = 15; buf[38] = 10; buf[40] = 2; buf[41] = 2; if (von && nach) { ip(von, buf + 28); ip(nach, buf + 38); } memset(buf + 42, 0x55, 100);
+    for (i = 0, n = 0; i < 10 && !n; i++) for (e = d7(0x11, buf, mac, 0, 42), t = TAKT; TAKT - t < 18; ) if ((n = d7(0x12, "", bild, 0, 1514)) != 0 && (n < 42 || bild[13] != 6 || memcmp(bild + 28, buf + 38, 4))) n = 0; else if (n) break;   /* eine echte Karte handelt die Verbindung erst aus */
+    okz("ARP-Antwort kommt an", !e && n >= 42 && bild[12] == 8 && bild[13] == 6 && bild[21] == 2 && !memcmp(bild + 28, buf + 38, 4), i, n);
 }
 /* ---- L, K, T: Kopf RDK2, Geraeteliste, Lebenslauf, Pruefmodus (Fassung 1.6). TESTL.K32 ---- */
 static struct { u16 groesse, fassung, nr, eltern; u8 bus, zustand, irq, frei1; u32 ort; u16 hst, ger, uhst, uger; u32 klasse; u16 treiber, frei2; char name[32]; } kg;
@@ -200,6 +202,35 @@ static u16 pci(u16 h, u16 g) { u16 i; for (i = 0; !d7(0x23, "", &kg, i, 0); i++)
 static u16 lade(const char *p) { return d7(3, p, buf, 0, 0); }
 static u16 entl(void) { return d7(7, "TESTL.K32", buf, 0, 0); }
 static u16 sch(u16 g, const char *t) { return d7(8, t, buf, g, 0); }
+/* N NAME: Netztreiber entladen und neu laden (A4b3). Danach ist alles wieder frei, das Netz hat dieselbe Nummer und arbeitet */
+static void netzneu(const char *name, const char *par)
+{
+    u32 f, f2; u16 e, n, k; static u8 mac[6]; static char voll[40]; netz(); f = freikb(); n = eintraege(); strcpy(voll, ORT); strcat(voll, name); if (par) { strcat(voll, " "); strcat(voll, par); }
+    e = d7(3, voll, buf, 0, 0); okz("zweites Laden abgelehnt", e == 5, e, 0); f2 = f;
+    for (k = 0; k < 3; k++) {
+        e = d7(7, name, buf, 0, 0); okz("entladen", !e, e, 0); if (e) return; okz("Speicher und Besitzliste kleiner", freikb() > f && eintraege() < n, freikb(), eintraege()); if (k) okz("frei wie beim ersten Mal", freikb() == f2, f2, freikb()); f2 = freikb();
+        memset(buf, 0, 60); e = d7(0x10, "", mac, 0, 0); ok("ohne Treiber keine Karte", e == 18); ok("Senden abgelehnt", d7(0x11, buf, mac, 0, 60) != 0);
+        e = d7(3, voll, buf, 0, 0); okz("neu geladen", !e, e, 0); if (e) return; netz(); okz("Besitzliste wie vorher", eintraege() == n, n, eintraege());
+    }
+}
+/* S: USB.K32 nach A4b3: Suche im Faden, Zugriff waehrend der Suche, Entladen mit und ohne laufende Suche, neu laden */
+static u16 d5(u8 al, u16 bx) { segread(&s); s.es = s.ds; r.x.ax = 0xD500 | al; r.x.bx = bx; r.x.cx = 0; r.x.di = FP_OFF(buf); int86x(0x2F, &r, &r, &s); return r.x.ax; }
+static u16 usbliest(u32 *n) { int h; unsigned k; u16 e; *n = 0; if ((e = _dos_open("F:\\EINS.BIN", 0, &h)) != 0) return e; while (!(e = _dos_read(h, buf, 16384, &k)) && k) { u16 i; for (i = 0; i < k; i++) { u32 p = *n + i; if (buf[i] != (u8)(p * 13 + (p >> 8) * 5 + (p >> 16))) return 99; } *n += k; } _dos_close(h); return e; }
+static void usbneu(void)
+{
+    u32 f, f2 = 0, n, t, z, k; u16 e, i; static const char pfad[] = ORT "USB.K32 /U:2 /L:F";
+    f = freikb(); e = lade(pfad); okz("USB.K32 geladen", !e, e, 0);
+    for (i = 0; i < 3; i++) {
+        e = d5(1, 0) & 255; okz("D501h findet den Speicher", e == 1, e, 0); e = usbliest(&n); okz("Datei richtig", !e && n == 200000UL, e, n);
+        d5(3, 0); t = TAKT; e = d5(7, 0) & 255; k = TAKT - t; for (z = 0; d5(7, 1) & 1; z++) pause(1); n = TAKT - t; okz("Suche im Hintergrund, das Programm laeuft weiter", e == 1 && z >= 3 && k <= 2, z, k); okz("  gefunden", r.x.dx == 1 && n < 200, r.x.dx, n);
+        d5(3, 0); d5(7, 0); e = usbliest(&n); okz("Zugriff waehrend der Suche wartet und stimmt", !e && n == 200000UL, e, n);
+        if (i) { d5(3, 0); d5(7, 0); if (i == 1) pause(2); t = TAKT; }   /* einmal mitten darin, einmal bevor der Faden ueberhaupt laeuft */
+        e = d7(7, "USB.K32", buf, 0, 0); if (i) okz("mitten in der Suche entladen", !e && TAKT - t < 60, e, TAKT - t); else okz("entladen", !e, e, 0);
+        okz("Speicher zurueck", freikb() + 8 >= f && (!i || freikb() == f2), f, freikb()); f2 = freikb(); r.x.cx = 0; d5(0, 0); ok("INT 2Fh AH=D5h ist wieder frei", (r.x.ax & 255) != 255); ok("Laufwerk ist weg", _dos_open("F:\\EINS.BIN", 0, (int *)&e) != 0);
+        e = lade(pfad); okz("neu geladen", !e, e, 0);
+    }
+    e = d5(1, 0) & 255; okz("danach wieder da", e == 1, e, 0); e = usbliest(&n); okz("Datei richtig", !e && n == 200000UL, e, n);
+}
 static void leben(void)
 {
     u32 f, t; u16 e, g, h, p, n; d7(0, "", &be, 0, 0); ok("Kern meldet die Geraeteliste", r.x.cx & 0x40); p = pci(0x1B36, 5); okz("PCI-Geraet in der Liste, frei", p && kg.zustand == 1 && kg.groesse == 64, p, kg.zustand);
@@ -276,6 +307,9 @@ int main(int c, char **v)
     case 'h': haenger(); break;
     case 'l': e = liesalles(&n); okz("berichtigte Lesefehler: Datei vollstaendig und richtig", !e && n == 300000UL, e, n); break;
     case 'n': netz(); break;
+    case 'S': usbneu(); break;
+    case 'V': { u32 k, t; d5(1, 0); usbliest(&n); t = TAKT; while (TAKT == t) ; t = TAKT; for (k = 0; k < 40; k++) { d7(0, "", buf, 0, 0); e = usbliest(&n); if (e) break; } okz("40mal gelesen", !e && n == 200000UL, e, n); wert("Takte", TAKT - t); } break;
+    case 'N': netzneu(v[2], c > 3 ? v[3] : 0); break;
     case 'k': entf(); break;
     case 'w': alt1c = _dos_getvect(0x1C); _dos_setvect(0x1C, neustart1c); r.x.ax = 0xD501; int86(0x2F, &r, &r); _dos_setvect(0x1C, alt1c); aus("Suche zu kurz\r\n"); break;   /* Neustart mitten in der Suche */
     case 'u': r.x.ax = 0xD501; int86(0x2F, &r, &r); wert("Sticks", r.h.al); b = '1';   /* und weiter */

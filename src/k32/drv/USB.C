@@ -2,8 +2,10 @@
  * CONFIG.SYS: DEVICE=C:\RD2\TREIBER\USB.K32 [/U:n] [/L:x] [/D] [/DS]   n Laufwerke (1..4, Vorgabe 2) ab Buchstabe x; /D Protokoll fuer
  * USBLOG.COM, /DS auch ins Kernprotokoll. Bis zur ersten Suche (INT 2Fh AX=D501h, RDUSB.EXE) bleibt die Hardware unberuehrt und kein
  * Speicher belegt. Die Schnittstelle INT 2Fh AH=D5h ist dieselbe wie bei RDUSB.SYS (src/usb/RDUSB.C).
- * Kein Interrupt: alle Uebertragungen werden abgefragt, ab 2 ms Wartezeit ueber luft(). Dabei koennen Programme den Treiber erneut rufen;
- * drin weist sie ab. LUN 0, Sektoren zu 512 Bytes.
+ * Kein Interrupt: alle Uebertragungen werden abgefragt, ab 2 ms Wartezeit ueber luft(). LUN 0, Sektoren zu 512 Bytes.
+ * Kopf RDK2 (30.12.2026): jeder Controller ist ein Geraet, das der Kern startet, beim Entladen und vor dem Neustart ruhen laesst. Jeder Auftrag (Lesen, Schreiben,
+ * Leeren, Suche) hat eine Gesamtfrist und laesst sich abbrechen (auftrag, vorbei); wer den Controller benutzt, haelt die Sperre sp. Die Suche laeuft in einem
+ * Faden: AX=D501h wartet darauf, AX=D507h nicht. Greift ein Programm waehrend der Suche zu, wartet es; ruft es aus einem Behandler mitten in einem Auftrag, bekommt es einen Fehler.
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2K32.H"
 #define MAXHC  8
@@ -21,7 +23,7 @@ enum { S_FS, S_LS, S_HS, S_SS };
 #define E_BEGL   (-5)                             /* EHCI: Geraet gehoert dem Begleiter */
 
 typedef struct {
-    u8 typ, an, nports, naddr, tot, lief, x64, csz, maxslot, cc, ec, halt; u32 ort, phys, bar0, bar1, io;   /* tot: antwortet auch nach dem Wecken nicht; halt: laeuft seit vorher weiter, nicht zurueckgesetzt */
+    GERNR g; u8 *splroh; u8 typ, an, nports, naddr, tot, lief, x64, csz, maxslot, cc, ec, halt; u32 ort, phys, bar0, bar1, io;   /* tot: antwortet auch nach dem Wecken nicht; halt: laeuft seit vorher weiter, nicht zurueckgesetzt */
     u8 *mm, *op, *rt, *db;                        /* Speicherregister; op Betriebs-, rt Laufzeit-, db Klingelregister */
     u8 *a, *b, *c, *erst;                         /* UHCI Rahmenliste/QH; OHCI HCCA/ED Steuerung/ED Bulk; EHCI QH; xHCI DCBAA/Befehle/Ereignisse */
     u32 ci, ei, nsp, spl;                         /* xHCI: Ringstellen, Scratchpads (Zahl, Busadresse der Liste) */
@@ -37,7 +39,8 @@ typedef struct {                                  /* Laufwerk */
 
 static const KDIENST *k_;
 static HC hc[MAXHC]; static u32 nhc; static DEV dev[MAXDEV]; static EINHEIT ein[MAXU]; static u32 nein = 2, erstlw;
-static u8 gesucht, suchlauf, drin, dbgan, dbgmeld; static u32 zeitgr = 5000;   /* ms je Uebertragung */
+static const KGERAETE *gt; static KSPERRE sp; static KWARTE sfertig; static volatile u8 sucht, abbruch, hart, ruht; static u32 beginn, gesamt; static u8 da2f, bereitlw; static int wunsch = -1; static u8 *bbroh;
+static u8 gesucht, suchlauf, dbgan, dbgmeld; static u32 zeitgr = 5000;   /* ms je Uebertragung */
 static u8 *bb; static u32 bbus;                   /* Datenpuffer */
 static u8 *arena, *ap, *aend; static u32 dm;      /* Strukturen fuer die Controller; Busadresse = Adresse + dm */
 static u8 *utd, *kb, *cbw, *xin;                  /* TD-Vorrat; Deskriptoren (256) + SETUP; CBW 0, CSW 32, kleine Daten 64; xHCI-Eingabekontext */
@@ -62,12 +65,23 @@ static void dbg(const char *t, u32 v)
 }
 
 /* ---- Warten ---- */
-static void ms(u32 n) { k_->luft(n * 1000); }
+#define SUCHZEIT 120000UL                         /* ms: laengste Suche */
+#define RWZEIT   30000UL                          /* ein Block bis 32 KB mit allen Wiederholungen, dazu das Anlaufen einer Platte */
+static void auftrag(u32 ms) { beginn = k_->ms(); gesamt = ms; }
+static int vorbei(void) { return abbruch || k_->ms() - beginn >= gesamt; }
+static void ms(u32 n) { if (!abbruch) k_->luft(n * 1000); }
+static int nimm(u32 ms) { return k_->sperr(&sp, ms); }
+#define lass() k_->entsperr(&sp)
+static int wartesuche(void) { while (sucht && k_->harre(&sfertig, 2 * SUCHZEIT)) ; return !sucht; }   /* auf ihr Ende, nicht auf die Sperre: der Faden hat sie am Anfang noch nicht */
+static int dranne(void) { return wartesuche() && nimm(0); }
 static int steckt(DEV *d); static int dran(DEV *d);
 static DEV *wart;                                 /* mit wem die laufende Uebertragung spricht */
 static int pause(u32 *t, DEV *d)                  /* zwischen zwei Abfragen; *t zaehlt us; 1 = Zeit um oder Geraet d abgezogen (EHCI laesst den qTD dann einfach aktiv) */
 {
-    if (*t < 2000) { k_->warte(20); *t += 20; } else { k_->luft(1000); *t += 1000; if (d && !steckt(d)) { dbg("abgezogen, nach us", *t); return 1; } }
+    u32 a; if (*t < 2000) { k_->warte(20); *t += 20; }
+    else {                                        /* nach der Uhr: im Faden kann luft() bis zum naechsten Systemtakt dauern. Hoechstens 60 ms je Mal, falls der Rechner selbst stand */
+        a = k_->us(); k_->luft(1000); a = k_->us() - a; *t += a < 1000 ? 1000 : a > 60000 ? 60000 : a; if (vorbei()) { dbg(abbruch ? "Abbruch, nach us" : "Gesamtfrist um, nach us", *t); return 1; }
+        if (d && !steckt(d)) { dbg("abgezogen, nach us", *t); return 1; } }
     return *t >= zeitgr * 1000;
 }
 
@@ -786,14 +800,14 @@ static int belegen(void)                          /* einmal, bei der ersten Such
         if (!h->rt || !h->db) { h->tot = 1; continue; }
         if (h->nsp && !h->spl) {                  /* Scratchpads: Seiten, dahinter die Liste */
             u32 s = (RD(h, 8) & 0xFFFF) << 12, a; u8 *p; if (!s) s = 4096;
-            p = (u8 *)k_->puffer((h->nsp + 1) * s + 8192 + 64, &bus, 0); if (!p) { dbg("xHCI: kein Speicher, Seiten", h->nsp); continue; }
+            p = h->splroh = (u8 *)k_->puffer((h->nsp + 1) * s + 8192 + 64, &bus, 0); if (!p) { dbg("xHCI: kein Speicher, Seiten", h->nsp); continue; }
             a = (bus + s - 1) & ~(s - 1); p += a - bus + h->nsp * s; h->spl = a + h->nsp * s; for (k = 0; k < h->nsp; k++) { W32(p, 8 * k) = a + k * s; W32(p, 8 * k + 4) = 0; }
         }
     }
     if (!bb) {                                    /* eine 64-KB-Grenze im Puffer: doppelt holen und dahinter anfangen */
         bb = (u8 *)k_->puffer(BB, &bbus, 0); if (bb && (bbus & 4095 || bbus >> 16 != (bbus + BB - 1) >> 16)) { k_->frei(bb); bb = (u8 *)k_->puffer(2 * BB + 4096, &bbus, 0); }
         if (!bb) return 1;
-        i = (4096 - bbus) & 4095; if ((bbus + i) >> 16 != (bbus + i + BB - 1) >> 16) i = 0x10000UL - (bbus & 0xFFFF); bb += i; bbus += i;
+        bbroh = bb; i = (4096 - bbus) & 4095; if ((bbus + i) >> 16 != (bbus + i + BB - 1) >> 16) i = 0x10000UL - (bbus & 0xFFFF); bb += i; bbus += i;
     }
     n += t[T_UHCI] ? NTD * 32 + 4096 + t[T_UHCI] * 8192UL : 0; n += t[T_OHCI] * 512UL + t[T_EHCI] * 256UL + t[T_XHCI] * 8192UL; if (t[T_XHCI]) n += MAXDEV * 3072UL + 8192;
     if (!(arena = (u8 *)k_->puffer(n, &bus, 0))) return 1;
@@ -826,15 +840,20 @@ static int lebt(EINHEIT *u)                       /* derselbe Speicher mit demse
     zeitgr = 5000; return !kapaz(u) && u->lesb && !u->wech && u->ken == ken;
 }
 static int laeuft(HC *h) { return h->an && RD(h, 0) & 1 && !(RD(h, 4) & 0x1000) && RD(h, 0x40) & 1 && !h->tot; }   /* EHCI in Betrieb und fuer die Ports zustaendig? */
-static void suche(void)
+static u8 war[MAXU];                              /* Einheit hatte vor der Suche einen Speicher */
+static void vorher(void)                          /* Gepuffertes noch auf die alten Speicher: ruft das Dateisystem, deshalb nicht im Faden */
 {
-    u32 i, k, n; u8 war[MAXU], begl = 0; HC *h; EINHEIT *u;
-    for (i = 0; i < nein; i++) {                  /* Gepuffertes noch auf die alten Speicher */
+    u32 i; EINHEIT *u;
+    for (i = 0; i < nein; i++) {
         u = &ein[i]; war[i] = (u8)(u->d != 0); if (!u->d || !u->da) continue;
         if (steckt(u->d)) k_->lwleeren(u->lw);
-        drin = 1; cache(u); drin = 0;
+        if (nimm(RWZEIT)) { auftrag(RWZEIT); cache(u); lass(); }
     }
-    drin = 1; for (i = 0; i < nein; i++) ein[i].fest = (u8)lebt(&ein[i]);
+}
+static void suche(void)
+{
+    u32 i, k, n; u8 begl = 0; HC *h; EINHEIT *u;
+    for (i = 0; i < nein; i++) ein[i].fest = (u8)lebt(&ein[i]);
     zeitgr = 5000; gesucht = 1; dbg("Suche, Controller", nhc);
     /* ein EHCI, der neu startet, nimmt seinen Begleitern (UHCI, OHCI) die Ports weg */
     for (i = 0; i < nhc; i++) if (hc[i].typ == T_EHCI && !laeuft(&hc[i])) for (k = 0; k < nein; k++) if (ein[k].fest && ein[k].d->hc->typ <= T_OHCI) ein[k].fest = 0;
@@ -859,36 +878,54 @@ static void suche(void)
         if (!k) break;
     }
 fertig:
-    drin = suchlauf = 0;
+    suchlauf = 0;
     for (i = 0; i < nein; i++) { u = &ein[i]; if (u->d) suchlauf++; if (!u->fest && (war[i] || u->d)) k_->medium(u->lw); dbg("Einheit/durchgehend", i << 8 | u->fest); }
     dbg("Suche fertig, Speicher", suchlauf);
 }
+static void __cdecl sucher(void *g) { (void)g; if (nimm(2 * RWZEIT)) { auftrag(SUCHZEIT); if (!ruht) suche(); lass(); } sucht = 0; k_->wecke(&sfertig); }
+static void suchan(void) { if (sucht) return; ruht = abbruch = hart = 0; vorher(); sfertig.n = 0; sucht = 1; if (k_->faden(sucher, 0, "USB-Suche")) sucher(0); }   /* kein Speicher fuer den Faden: dann gleich hier. ruht: ein Programm ruft wieder, also ging der Rechner doch nicht aus */
 
-/* Neustart oder Ausschalten: kein Controller darf mehr in den Speicher schreiben. Kommt vielleicht mitten in einer Uebertragung, luft() laesst jetzt
- * niemanden dazwischen. Geht der Rechner doch nicht aus, sind die Speicher bis zur naechsten Suche abgemeldet */
-static void __cdecl ende(void *g, u32 art)
+/* Neustart, Ausschalten, Entladen: der Controller darf nicht mehr in den Speicher schreiben. Laufende Auftraege und die Suche brechen ab. Steht das Programm mitten in einer
+ * Uebertragung (nur beim Abschluss), gibt es die Sperre nie her: dann ohne sie. Geht der Rechner doch nicht aus, sind die Speicher bis zur naechsten Suche abgemeldet */
+static void still(HC *h)
 {
-    u32 i, k; HC *h; (void)g; (void)art; if (!gesucht) return;   /* Hardware noch unberuehrt */
-    for (i = 0; i < nein; i++) ein[i].da = ein[i].med = 0;
-    for (i = 0; i < nhc; i++) {
-        h = &hc[i]; if (!h->lief) continue;       /* auch mitten im Anlaufen */
-        switch (h->typ) {
-        case T_UHCI: kd_out16(h->io, 0); for (k = 0; k < 50 && !(kd_in16(h->io + 2) & 0x20); k++) k_->warte(100); break;
-        case T_OHCI: WR(h, 0x14, 0xC000007FUL); WR(h, O_CTRL, 0); k_->warte(2000); break;   /* USBRESET, Listen aus */
-        case T_EHCI: WR(h, 0, RD(h, 0) & ~0x31UL); for (k = 0; k < 50 && !(RD(h, 4) & 0x1000); k++) k_->warte(100); WR(h, 0x40, 0); break;
-        default: WR(h, 0, RD(h, 0) & ~1UL); for (k = 0; k < 200 && !(RD(h, 4) & 1); k++) k_->warte(100);
-        }
-        k_->pcischr(h->ort, 4, k_->pcilies(h->ort, 4) & 0xFFFB); h->lief = h->an = 0; h->tot = 1;   /* Busmaster aus; tot: eine unterbrochene Uebertragung endet dann mit Fehler */
+    u32 k; if (!h->lief) return;                  /* Hardware noch unberuehrt; sonst auch mitten im Anlaufen */
+    switch (h->typ) {
+    case T_UHCI: kd_out16(h->io, 0); for (k = 0; k < 50 && !(kd_in16(h->io + 2) & 0x20); k++) k_->warte(100); break;
+    case T_OHCI: WR(h, 0x14, 0xC000007FUL); WR(h, O_CTRL, 0); k_->warte(2000); break;   /* USBRESET, Listen aus */
+    case T_EHCI: WR(h, 0, RD(h, 0) & ~0x31UL); for (k = 0; k < 50 && !(RD(h, 4) & 0x1000); k++) k_->warte(100); WR(h, 0x40, 0); break;
+    default: WR(h, 0, RD(h, 0) & ~1UL); for (k = 0; k < 200 && !(RD(h, 4) & 1); k++) k_->warte(100);
     }
+    k_->pcischr(h->ort, 4, k_->pcilies(h->ort, 4) & 0xFFFB); h->lief = h->an = 0; h->tot = 1;   /* Busmaster aus; tot: eine unterbrochene Uebertragung endet dann mit Fehler */
+}
+static HC *zu(GERNR g) { u32 i; for (i = 0; i < nhc; i++) if (hc[i].g == g) return &hc[i]; return 0; }
+static int __cdecl ruhe(GERNR g, u32 frist)
+{
+    HC *h = zu(g); u32 i; int hab; if (!h) return 0;
+    ruht = 1; abbruch = 1; hab = !hart && nimm(frist > 3000 ? 1500 : frist / 2); if (!hab) hart = 1;
+    for (i = 0; i < nein; i++) if (ein[i].d && ein[i].d->hc == h) {
+        if (hab && ein[i].schr) { abbruch = 0; zeitgr = 1000; auftrag(frist > 4000 ? 1500 : frist / 4); cache(&ein[i]); zeitgr = 5000; abbruch = 1; }
+        ein[i].da = ein[i].med = 0;
+    }
+    still(h); if (hab) { abbruch = 0; lass(); } return 0;
+}
+static int __cdecl weiter(GERNR g) { (void)g; ruht = abbruch = hart = 0; return 0; }
+static void __cdecl ende(GERNR g)
+{
+    HC *h = zu(g); u32 i; if (!h) return;
+    if (h->typ == T_UHCI) k_->gib(KN_PORT, h->io); else k_->gib(KN_SPEICHER, h->phys);
+    if (h->splroh) k_->frei(h->splroh); h->splroh = 0; h->spl = 0; h->g = 0; for (i = 0; i < nhc; i++) if (hc[i].g) return;
+    if (arena) k_->frei(arena); if (bbroh) k_->frei(bbroh); if (logb) k_->frei(logb); arena = bbroh = bb = logb = 0;   /* der letzte macht das Licht aus */
 }
 
-/* ======================================================================== Dienste fuer den Kern. Von innen (waehrend luft() in einer Suche oder Uebertragung) abgewiesen */
+/* ======================================================================== Dienste fuer den Kern. Von innen (waehrend luft() in einer Uebertragung) abgewiesen */
 static int __cdecl bereit(void *g, u32 *sekt)
 {
     EINHEIT *u = (EINHEIT *)g; int k, r, e = 0x80;
-    if (drin || !u->d || !u->da) return 0x80;
-    if (!steckt(u->d)) { weg(u); return 0x80; }
-    drin = 1; zeitgr = 2000;
+    if (!dranne()) return 0x80;
+    if (!u->d || !u->da) { lass(); return 0x80; }
+    if (!steckt(u->d)) { weg(u); lass(); return 0x80; }
+    auftrag(RWZEIT); zeitgr = 2000;
     for (k = 0; k < 4; k++) {
         r = scsi(u->d, tur, 6, 0, 0, 0);
         if (r >= 0) u->aus = 0;
@@ -905,38 +942,40 @@ static int __cdecl bereit(void *g, u32 *sekt)
         if (sns == 2 && asc == 4 && ascq == 2) scsi(u->d, anl, 6, 0, 0, 0);
         if (u->med) e = 0; break;                 /* laeuft an: der Zugriff wartet */
     }
-    zeitgr = 5000; drin = 0; if (sekt) *sekt = u->sek; return e;
+    zeitgr = 5000; if (sekt) *sekt = u->sek; lass(); return e;
 }
 static int rw(EINHEIT *u, u32 lba, u32 n, u8 *p, int wr_)
 {
     u32 k; int e = 0;
-    if (drin) return 0xAA;                        /* nicht bereit; 80h hiesse "weg" */
-    if (!u->d || !u->da) return 0x80;
-    drin = 1; if (!u->med && kapaz(u)) e = 0x80; else if (u->wech) { u->wech = 0; e = 6; } else if (lba + n < lba || lba + n > u->sek) e = 4;
+    if (!dranne()) return 0xAA; /* nicht bereit; 80h hiesse "weg" */
+    if (!u->d || !u->da) { lass(); return 0x80; }
+    auftrag(RWZEIT); if (!u->med && kapaz(u)) e = 0x80; else if (u->wech) { u->wech = 0; e = 6; } else if (lba + n < lba || lba + n > u->sek) e = 4;
     while (n && !e) {
-        k = n > BB >> 9 ? BB >> 9 : n; if (wr_) { kop32(bb, p, k << 7); u->schr = 1; }
+        k = n > BB >> 9 ? BB >> 9 : n; auftrag(RWZEIT); if (wr_) { kop32(bb, p, k << 7); u->schr = 1; }
         if (!(e = msc(u, lba, k, wr_)) && !wr_) kop32(p, bb, k << 7);
         lba += k; n -= k; p += k << 9;
     }
     if (e) dbg(wr_ ? "Schreiben gescheitert" : "Lesen gescheitert", e);
-    drin = 0; return e;
+    lass(); return e;
 }
 static int __cdecl lesen(void *g, u32 lba, u32 n, void *z) { return rw((EINHEIT *)g, lba, n, (u8 *)z, 0); }
 static int __cdecl schreiben(void *g, u32 lba, u32 n, const void *q) { return rw((EINHEIT *)g, lba, n, (u8 *)q, 1); }
-static int __cdecl leeren(void *g) { int e; if (drin) return 0xAA; drin = 1; e = cache((EINHEIT *)g); drin = 0; return e; }
+static int __cdecl leeren(void *g) { int e; if (!dranne()) return 0xAA; auftrag(RWZEIT); e = cache((EINHEIT *)g); lass(); return e; }
 
 static void __cdecl api(KREGS *r)                 /* INT 2Fh AH=D5h, wie RDUSB.SYS */
 {
     u32 bl = r->bx & 0xFF, i, n; u8 *z = r->esdi; EINHEIT *u = &ein[bl < nein ? bl : 0]; u16 ah = (u16)(r->ax & 0xFF00);
+    if (sucht && ((r->ax & 0xFF) == 2 || (r->ax & 0xFF) == 4)) { r->ax |= 0xFF; r->cx = 0; return; }   /* erst nach der Suche stimmt die Auskunft wieder */
     switch (r->ax & 0xFF) {
     case 0: r->ax = ah | 0xFF; r->bx = 0x5552; r->cx = (u16)(0x0100 | gesucht); r->dx = (u16)(erstlw | nein << 8); break;
-    case 1: if (!drin) suche(); r->ax = suchlauf; break;
+    case 1: suchan(); r->ax = wartesuche() ? suchlauf : 0; break;
+    case 7: if (!bl) suchan(); r->ax = (u16)(ah | sucht); r->dx = suchlauf; break;   /* BL = 0: Suche beginnen und nicht warten; sonst nur nachsehen. AL = 1: laeuft noch, DX = Zahl der Speicher */
     case 2:                                       /* Laufwerk bl: 32 Bytes */
         if (bl >= nein) { r->ax |= 0xFF; break; }
         z[0] = (u8)(u->d && u->da && u->med && u->lesb); z[1] = (u8)u->lw; z[2] = u->d ? u->hctyp : 0; z[3] = u->port; *(u32 *)(z + 4) = u->d ? u->sek : 0;
         for (i = 0; i < 24; i++) z[8 + i] = (u8)u->name[i]; r->ax = ah; break;
     case 3:                                       /* auswerfen; AL = 1: nicht alles bestaetigt geschrieben */
-        r->ax = ah; if (bl >= nein || !u->d) break; if (drin) { r->ax = ah | 1; break; }
+        r->ax = ah; if (bl >= nein || !u->d) break; if (dranne()) lass(); else { r->ax = ah | 1; break; }
         i = u->da && k_->lwleeren(u->lw); if (leeren(u) || i) r->ax = ah | 1;
         u->d = 0; u->da = u->med = u->wech = u->schr = 0; k_->medium(u->lw); break;
     case 4: for (i = 0; i < nhc; i++) { z[4 * i] = hc[i].typ; z[4 * i + 1] = (u8)(hc[i].ort >> 8); z[4 * i + 2] = (u8)hc[i].ort; z[4 * i + 3] = hc[i].nports; } r->cx = (u16)nhc; break;
@@ -944,37 +983,44 @@ static void __cdecl api(KREGS *r)                 /* INT 2Fh AH=D5h, wie RDUSB.S
     case 6: n = logp < r->cx ? logp : r->cx; for (i = 0; i < n; i++) z[i] = logb[i]; r->cx = (u16)n; break;   /* Protokoll */
     }
 }
-int __cdecl TreiberStart(const KDIENST *k, const char *z)
+static u8 art(const KGER *k) { u32 j = k->klasse & 0xFF; return (u8)(j == 0 ? T_UHCI : j == 0x10 ? T_OHCI : j == 0x20 ? T_EHCI : j == 0x30 ? T_XHCI : 0); }
+static const KPASS pass[1] = { { KBUS_PCI, 0xFFFF, 0xFFFF, 0, 0x0C0300, 0xFFFF00 } };
+static int anmelden(void)                         /* mit dem ersten Controller: Laufwerke und INT 2Fh. 0 = ok */
 {
-    static KWECHSEL w; static const char nm[] = "USB-Speicher"; u32 i, j, n[5] = { 0, 0, 0, 0, 0 }; int l, lw = -1; KPCI p; HC *h;
-    k_ = k; if (k->fassung >> 8 != KD_FASSUNG >> 8 || !KD_HAT(k, dienst2f)) return 1;
-    for (; *z; z++) if (*z == '/') {
-        u8 c = (u8)(z[1] & 0xDF);
-        if (c == 'U' && z[2] == ':' && z[3] >= '1' && z[3] <= '4') nein = z[3] - '0';
-        if (c == 'L' && z[2] == ':' && (z[3] | 32) >= 'c' && (z[3] | 32) <= 'z') lw = (z[3] | 32) - 'a';
-        if (c == 'D') { dbgan = 1; if ((z[2] & 0xDF) == 'S') dbgmeld = 1; }
-    }
-    if (dbgan) logb = (u8 *)k->hol(LOGN);
-    for (i = 0; nhc < MAXHC && !k->pcisuche(0xFFFF, 0x0C03, i, &p); i++) {   /* nur die PCI-Angaben lesen */
-        h = &hc[nhc]; j = p.klasse & 0xFF; h->typ = (u8)(j == 0 ? T_UHCI : j == 0x10 ? T_OHCI : j == 0x20 ? T_EHCI : j == 0x30 ? T_XHCI : 0); if (!h->typ) continue;
-        h->ort = p.ort; h->bar0 = p.bar[0];
-        if (h->typ == T_UHCI) { if (!(p.bar[4] & 1) || !(h->io = p.bar[4] & 0xFFFC)) continue; }
-        else { if (p.bar[0] & 1 || !(h->phys = p.bar[0] & ~15UL)) continue; if ((p.bar[0] & 6) == 4 && p.bar[1]) { k->melde("USB: Controller %x oberhalb 4 GB, nicht erreichbar\n", p.ort); continue; } }
-        if (h->typ == T_UHCI ? KD_NIMM(k, KN_PORT, h->io, 32, 0) : KD_NIMM(k, KN_SPEICHER, h->phys, h->typ == T_EHCI ? 0x100UL : 0x1000UL, 0)) continue;
-        n[h->typ]++; nhc++;
-    }
-    for (i = 0; i < nhc; i++) for (j = i + 1; j < nhc; j++) if (hc[j].typ > hc[i].typ) { HC x = hc[i]; hc[i] = hc[j]; hc[j] = x; }   /* xHCI, EHCI zuerst */
-    if (k->dienst2f(0xD5, api)) { k->melde("USB: INT 2Fh AH=D5h ist belegt\n"); return 2; }
+    static KWECHSEL w; static const char nm[] = "USB-Speicher"; u32 i, n[5] = { 0, 0, 0, 0, 0 }; int l; KGER k; GERNR g;
+    if (!da2f && k_->dienst2f(0xD5, api)) { k_->melde("USB: INT 2Fh AH=D5h ist belegt\n"); return 2; } da2f = 1;
     w.groesse = sizeof w; w.bereit = bereit; w.lesen = lesen; w.schreiben = schreiben; w.leeren = leeren; for (i = 0; nm[i]; i++) w.name[i] = nm[i];
     for (i = 0; i < nein; i++) {                  /* RDUSB.EXE rechnet mit aufeinanderfolgenden Buchstaben */
-        w.g = &ein[i]; ein[i].lw = -1; l = k->wechsel(&w, i ? (int)(erstlw + i) : lw);
-        if (!i && lw >= 0 && l != lw) { k->melde("USB: Laufwerk %c: nicht frei\n", 'A' + lw); if (l < 0) l = k->wechsel(&w, -1); }
+        w.g = &ein[i]; ein[i].lw = -1; l = k_->wechsel(&w, i ? (int)(erstlw + i) : wunsch);
+        if (!i && wunsch >= 0 && l != wunsch) { k_->melde("USB: Laufwerk %c: nicht frei\n", 'A' + wunsch); if (l < 0) l = k_->wechsel(&w, -1); }
         if (l < 0) break;
         if (!i) erstlw = l; else if (l != (int)(erstlw + i)) break;
         ein[i].lw = l;
     }
-    if (!(nein = i)) { k->melde("USB: kein Laufwerksbuchstabe frei\n"); return 3; }
-    if (KD_HAT(k, ende)) k->ende(ende, 0);
-    k->melde("USB: Laufwerk %c-%c, Controller: %u UHCI, %u OHCI, %u EHCI, %u xHCI\n", (int)('A' + erstlw), (int)('A' + erstlw + nein - 1), n[1], n[2], n[3], n[4]);
-    return 0;
+    if (!i) { k_->melde("USB: kein Laufwerksbuchstabe frei\n"); return 3; } nein = i; bereitlw = 1;
+    for (g = 0; (g = gt->naechstes(g, pass)) != 0; ) { k.groesse = sizeof k; if (!gt->lies(g, &k) && k.zustand < KZ_LAEUFT) n[art(&k)]++; }
+    k_->melde("USB: Laufwerk %c-%c, Controller: %u UHCI, %u OHCI, %u EHCI, %u xHCI\n", (int)('A' + erstlw), (int)('A' + erstlw + nein - 1), n[1], n[2], n[3], n[4]); return 0;
+}
+static int __cdecl start(GERNR g)                 /* nur die PCI-Angaben lesen: bis zur ersten Suche bleibt der Controller, wie das BIOS ihn hinterlassen hat */
+{
+    HC x; KGER k; u32 i, j, b = gt->bereich(g, 0); int e; k.groesse = sizeof k; if (nhc == MAXHC || gt->lies(g, &k)) return 1;
+    null(&x, sizeof x); x.g = g; x.ort = k.ort; x.bar0 = b; if (!(x.typ = art(&k))) return 2;
+    if (x.typ == T_UHCI) { b = gt->bereich(g, 4); if (!(b & 1) || !(x.io = b & 0xFFFC)) return 2; }
+    else { if (b & 1 || !(x.phys = b & ~15UL)) return 2; if ((b & 6) == 4 && gt->bereich(g, 1)) { k_->melde("USB: Controller %x oberhalb 4 GB, nicht erreichbar\n", k.ort); return 2; } }
+    if (x.typ == T_UHCI ? k_->nimm(KN_PORT, x.io, 32, 0) : k_->nimm(KN_SPEICHER, x.phys, x.typ == T_EHCI ? 0x100UL : 0x1000UL, 0)) return 2;
+    if (!bereitlw && (e = anmelden()) != 0) { if (x.typ == T_UHCI) k_->gib(KN_PORT, x.io); else k_->gib(KN_SPEICHER, x.phys); return e; }
+    for (i = 0; i < nhc && hc[i].typ >= x.typ; i++) ; for (j = nhc++; j > i; j--) hc[j] = hc[j - 1]; hc[i] = x; return 0;   /* xHCI, EHCI zuerst */
+}
+static const KTREIBER2 leben = { sizeof(KTREIBER2), 1, 0, start, ruhe, weiter, 0, ende }; static const KGEB geb[] = { { KG_GERAETE, 1 } };
+extern const KTINFO TreiberInfo; const KTINFO TreiberInfo = { sizeof(KTINFO), 1, "USB-Speicher", "RD2", 0x0200, 0, geb, 1, pass, 1, &leben };
+int __cdecl TreiberStart(const KDIENST *k, const char *z)
+{
+    k_ = k; if (!(gt = (const KGERAETE *)k->schnittstelle(KG_GERAETE, 1))) return 1;
+    for (; *z; z++) if (*z == '/') {
+        u8 c = (u8)(z[1] & 0xDF);
+        if (c == 'U' && z[2] == ':' && z[3] >= '1' && z[3] <= '4') nein = z[3] - '0';
+        if (c == 'L' && z[2] == ':' && (z[3] | 32) >= 'c' && (z[3] | 32) <= 'z') wunsch = (z[3] | 32) - 'a';
+        if (c == 'D') { dbgan = 1; if ((z[2] & 0xDF) == 'S') dbgmeld = 1; }
+    }
+    if (dbgan) logb = (u8 *)k->hol(LOGN); return 0;
 }
