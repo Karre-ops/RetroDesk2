@@ -98,7 +98,8 @@ def fall(x):
         ok(w + 'aus INT 24h herausgesprungen, Datei nach 6 s auf der Platte', 'KRIT 6 s um' in s and hol(f, 'X.DAT') != b'', f'{len(hol(f, "X.DAT"))} Bytes'); heil(w, T, f, VOR, 20000); ruhig(w, s)
     elif a[0] == 'tief':
         platte(f, 20000); s = start(T, 'A:\\TIEF1A.COM\nA:\\LIES.COM\n' + AUS, ['TIEF1A', 'LIES'], ide(f), ata=ata, zeit=40)
-        ok(w + 'nur das Programm endet, das naechste laeuft', 'TIEF los' in s and 'LIES 0002 0000' in s); ok(w + 'Datei von davor ist da', len(hol(f, 'X.DAT')) == 3000); heil(w, T, f, VOR, 20000); ruhig(w, s, 1)
+        ok(w + 'innerer Dateiaufruf abgewiesen, der aeussere gelingt', 'TIEF abgewiesen' in s and len(hol(f, 'Y.DAT')) == 3000)
+        ok(w + 'nur das Programm endet, das naechste laeuft', 'TIEF los' in s and 'TIEF kein Ende' not in s and 'LIES 0002 0000' in s); ok(w + 'Datei von davor ist da', len(hol(f, 'X.DAT')) == 3000); heil(w, T, f, VOR, 20000); ruhig(w, s, 1)
     elif a[0] == 'roh':
         o = platte(f, 20000, 20000)[1][0]
         with open(f, 'r+b') as h: h.seek(o * 512); h.write(bytes(64 * 512))

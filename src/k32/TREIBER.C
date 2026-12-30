@@ -126,15 +126,15 @@ int kdrv_lade(const char *zeile)                  /* "PFAD PARAMETER"; 0 oder DO
 {
     static char z[128]; static SFT s; static u8 kopf[96]; u32 i, n, g, g2 = 0, bild, mem, nrel, ein, p, soll, lang; u8 *b; const char *q, *grund = 0; int e, f, ab, alt, zwei; TR *t;
     for (i = 0; zeile[i] && zeile[i] != ' ' && zeile[i] != 9 && i < 100; i++) kopie[i] = zeile[i]; kopie[i] = 0; while (zeile[i] == ' ') i++; q = zeile + i;
-    if ((e = fat_pfad(kopie, z)) != 0) return e;
+    if ((e = fs_pfad(kopie, z)) != 0) return e;
     if (z[0] - 'A' >= ndrv) return 15;
     /* NAME.K3A gehoert zum vorigen Kern (KERNNEU): er nimmt sie zuerst, der andere nur, wenn NAME.K32 fehlt */
     n = kslen(z); alt = n > 4 && !kcmp(z + n - 4, ".K32", 4); p = alt && (ki.wahl & 3) == 2;
-    for (i = 0; i < 1 + alt; i++) { if (alt) z[n - 1] = (char)(i ^ p ? 'A' : '2'); kset(&s, 0, sizeof s); if ((e = fat_open(z, &s)) != 2) break; }
+    for (i = 0; i < 1 + alt; i++) { if (alt) z[n - 1] = (char)(i ^ p ? 'A' : '2'); kset(&s, 0, sizeof s); if ((e = fs_open(z, &s)) != 2) break; }
     if (e) return e; if (alt && z[n - 1] == 'A') { kprintf("K32: nehme %s\n", z); z[n - 1] = '2'; } n = s.size;
     for (p = i = 0; z[i]; i++) if (z[i] == '\\') p = i + 1; if (kdrv_geladen(z + p)) { drv[s.drv].offen--; kprintf("K32: %s ist schon geladen\n", z + p); return 5; }   /* ein zweiter Start setzte dasselbe Geraet zurueck */
     if (n < 100 || n > 0x100000UL) { drv[s.drv].offen--; kprintf("K32: %s: kein Treiber\n", z + p); return 11; }
-    e = fat_read(&s, kopf, 96, &g); mem = D(kopf + 76); zwei = !kcmp(kopf + 64, "RDK2", 4); if (!e && g != 96) e = 11;
+    e = fs_read(&s, kopf, 96, &g); mem = D(kopf + 76); zwei = !kcmp(kopf + 64, "RDK2", 4); if (!e && g != 96) e = 11;
     if (e || !zwei && kcmp(kopf + 64, "RDK1", 4)) grund = e ? "nicht lesbar" : "kein Treiber";
     else if (D(kopf + 84) >> 8 != KD_FASSUNG >> 8 || zwei && D(kopf + 84) > KD_FASSUNG) { kprintf("K32: %s braucht Schnittstelle %x, dieser Kern hat %x\n", z + p, D(kopf + 84), KD_FASSUNG); drv[s.drv].offen--; return 11; }
     else if (zwei && mem > 0x400000UL) grund = "Bedarf an Speicher unsinnig";
@@ -142,7 +142,7 @@ int kdrv_lade(const char *zeile)                  /* "PFAD PARAMETER"; 0 oder DO
     if (grund) { drv[s.drv].offen--; kprintf("K32: %s: %s\n", z + p, grund); return e ? e : 11; }
     lang = zwei ? mem > n ? mem : n : n + 65536UL;   /* RDK1: 64 KB BSS, wie immer zugesagt */
     t = &tr[f]; if (!(b = (u8 *)kdrv_hol(lang, (u16)(f + 1)))) { drv[s.drv].offen--; kprintf("K32: %s: zu wenig Speicher, %u KB noetig\n", z + p, (lang + 1023) >> 10); return 8; }
-    kcpy(b, kopf, 96); e = fat_read(&s, b + 96, n - 96, &g2); drv[s.drv].offen--;
+    kcpy(b, kopf, 96); e = fs_read(&s, b + 96, n - 96, &g2); drv[s.drv].offen--;
     bild = D(b + 80); nrel = bild >= 92 && bild <= n - 4 ? D(b + bild) : 0; ein = D(b + 68); soll = D(b + 88);
     if (e || g2 != n - 96) grund = "nicht lesbar";
     else if (zwei && (kset(b + 88, 0, 4), pruefsumme(0xFFFFFFFFUL, b, n) != ~soll)) grund = "Pruefsumme falsch, Datei beschaedigt";

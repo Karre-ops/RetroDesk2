@@ -40,19 +40,19 @@ void v86_ruf(u16 cs, u16 ip, FRAME *r, int mitfl, u8 *kop, u32 n)
 }
 #define ruf(cs, ip, r) v86_ruf(cs, ip, r, 1, 0, 0)
 int v86_stufe(void) { return dm.stufe; }
-void k_ebene(EBENE *e) { e->stufe = (u8)dm.stufe; e->tief = (u8)dpmi_tief(&e->pmsp); e->esp0 = tss[1]; e->go = go_esp; e->eigen = dm.d_eigen; e->wechsel = dm.d_wechsel; e->ohnel = dm.ohneleeren; e->fest = dm.v86_fest; e->i13 = dm.i13da; e->indos = *(u8 *)INDOS; e->krit = *(u8 *)(INDOS - 1); }
+void k_ebene(EBENE *e) { e->stufe = (u8)dm.stufe; e->tief = (u8)dpmi_tief(&e->pmsp); e->esp0 = tss[1]; e->go = go_esp; e->eigen = dm.d_eigen; e->wechsel = dm.d_wechsel; e->ohnel = dm.ohneleeren; e->fest = dm.v86_fest; e->i13 = dm.i13da; e->fs = dm.fs; e->indos = *(u8 *)INDOS; e->krit = *(u8 *)(INDOS - 1); }
 int k_tiefer(const EBENE *e) { return tss[1] != e->esp0; }
 void k_basis(FRAME *f, const EBENE *e)            /* geschachtelte Aufrufe oberhalb von e verwerfen (0: alle), f dort fortsetzen */
 {
     FRAME k = *f, *z; u32 sp = e ? e->esp0 : dm.basesp0, go = e ? e->go : dm.basgo;
     z = (FRAME *)(sp - 76);                       /* dort legt der Prozessor den Rahmen selbst ab; darueber 16 Bytes fuer V86-Segmente */
-    dm.stufe = e ? e->stufe : 0; dpmi_setz(e ? e->tief : 0, e ? e->pmsp : 0); dm.d_eigen = e ? e->eigen : 0; dm.d_wechsel = e ? e->wechsel : 0; dm.ohneleeren = e ? e->ohnel : 0; dm.v86_fest = e ? e->fest : 0; dm.i13da = (u8)(e ? e->i13 : 0); dm.im2f = 0;
+    dm.stufe = e ? e->stufe : 0; dpmi_setz(e ? e->tief : 0, e ? e->pmsp : 0); dm.d_eigen = e ? e->eigen : 0; dm.d_wechsel = e ? e->wechsel : 0; dm.ohneleeren = e ? e->ohnel : 0; dm.v86_fest = e ? e->fest : 0; dm.i13da = (u8)(e ? e->i13 : 0); dm.fs = (u8)(e ? e->fs : 0); dm.im2f = 0;
     *(u8 *)(INDOS - 1) = 0; *(u8 *)INDOS = e ? e->indos : 0; dm.fest_ = 0; tss[1] = sp; go_esp = go; dpmi_em(&k); *z = k; k_ret(z);
 }
 void k_abbruch(const EBENE *e)                    /* als waere der Behandler fertig, den der wartende Treiber (Ebene e) zugelassen hat */
 {
     while (D(go_esp + 4) != e->go) go_esp = D(go_esp + 4);   /* so legt v86_go den Stapel an */
-    dm.stufe = e->stufe; dpmi_setz(e->tief, e->pmsp); dm.d_eigen = e->eigen; dm.d_wechsel = e->wechsel; dm.ohneleeren = e->ohnel; dm.v86_fest = e->fest; dm.i13da = e->i13;
+    dm.stufe = e->stufe; dpmi_setz(e->tief, e->pmsp); dm.d_eigen = e->eigen; dm.d_wechsel = e->wechsel; dm.ohneleeren = e->ohnel; dm.v86_fest = e->fest; dm.i13da = e->i13; dm.fs = e->fs;
     *(u8 *)INDOS = e->indos; *(u8 *)(INDOS - 1) = e->krit; dm.abgebr = 1; v86_exit();
 }
 static void eoi(int i)                            /* nur, wenn der PIC noch darauf wartet */
@@ -85,18 +85,18 @@ void v86_luft(void) { k_fenster(); faden_lauf(); if (dm.stufe < VSTUFEN - 1) lie
  * das BIOS nur, wenn es nicht selbst unterbrochen wurde und kein IRQ in Arbeit ist. Nie, waehrend das Dateisystem, ein INT 13h, ein Treiber
  * oder ein CD-Dienst mitten in der Arbeit ist, nicht beim Aufraeumen nach einem Absturz (das endet selbst mit Leeren) und nicht mehr nach panik() */
 static u32 inarbeit(void) { u32 r; k_outb(0x20, 0x0B); r = k_inb(0x20); k_outb(0x20, 0x0A); k_outb(0xA0, 0x0B); r |= (u32)k_inb(0xA0) << 8; k_outb(0xA0, 0x0A); return r & ~4UL; }
-static int ruhig(int tief) { return !k_halt && !dm.dos_raeumt && *(u8 *)INDOS <= tief && !*(u8 *)(INDOS - 1) && !dm.i13da && !dm.d_eigen && !dm.im2f && !kdrv_wartet(0); }
+static int ruhig(int tief) { return !k_halt && !dm.dos_raeumt && *(u8 *)INDOS <= tief && !*(u8 *)(INDOS - 1) && !dm.i13da && !dm.d_eigen && !dm.im2f && !dm.fs && !kdrv_wartet(0); }
 static int frei_(int tief) { return ruhig(tief) && fat_reif(); }
 int v86_frei(void) { return ruhig(1) && dm.stufe < VSTUFEN - 2 && !inarbeit(); }   /* das Dateisystem darf jetzt arbeiten, auch ueber das BIOS */
 void v86_sammeln(int tief)                        /* tief: so hoch darf InDOS stehen */
 {
     if (!frei_(tief)) return;
-    ++*(u8 *)INDOS; fat_faellig(1); if (fat_reif() && dm.stufe < VSTUFEN - 2 && !inarbeit()) fat_faellig(0); --*(u8 *)INDOS;
+    if (!fs_sperr(-1)) return; ++*(u8 *)INDOS; fat_faellig(1); if (fat_reif() && dm.stufe < VSTUFEN - 2 && !inarbeit()) fat_faellig(0); --*(u8 *)INDOS; fs_frei();
 }
 static void takt(FRAME *f)                        /* IRQ 0 oder 1 wartet auf Zustellung an das Programm f: so kommt auch dran, wer nur rechnet */
 {
     u32 o; if (!ruhig(0) || !fat_reif() && !dm.lebt || inarbeit() & ~dm.offen) return; /* in einem Behandler des Programms: spaeter */
-    if (fat_reif()) { ++*(u8 *)INDOS; fat_faellig(1); --*(u8 *)INDOS; }
+    if (fat_reif() && fs_sperr(-1)) { ++*(u8 *)INDOS; fat_faellig(1); --*(u8 *)INDOS; fs_frei(); }
     if (!fat_reif() && !dm.lebt || f->fl & F_VM && (u16)f->cs >= 0xC000 && dm.lint != 0x16 || dm.stufe >= VSTUFEN - 2) return;   /* im BIOS nur beim Warten auf eine Taste */
     if (dm.offen & ~3UL) return;                     /* der Takt bekommt sein EOI hier, sonst erreichte das BIOS kein Platteninterrupt. Zugestellt wird er danach auf dem
                                                    * gewoehnlichen Weg: ein Behandler, der die Aufgabe wechselt, darf nicht geschachtelt im Kern laufen */
@@ -143,12 +143,12 @@ static void dienst(FRAME *f, u32 n)
         if (int15(f)) f->eip++; else weiter(f, 0x15); return;
     case S_13: {
         int b = DL(f), a = AH(f), art = a == 3 || a == 5 || a == 0x43 || a == 0x0B ? 1 : a == 2 || a == 4 || a == 0x42 ? 2 : 0; u8 *s = LIN(f->ss, f->esp); u16 fl;
-        if (kdrv_platte(b)) { fat_bios13(b, art == 1 ? 3 : art); f->eip++; kdrv_13(f); if (art == 1) fat_bios13(b, 1); return; }   /* wartet der Treiber gerade, lehnt kdrv_13() ab */
+        if (kdrv_platte(b)) { fs_bios13(b, art == 1 ? 3 : art); f->eip++; kdrv_13(f); if (art == 1) fs_bios13(b, 1); return; }   /* wartet der Treiber gerade, lehnt kdrv_13() ab */
         if (dm.i13da) {                              /* das BIOS ist nicht wiedereintrittsfaehig: Behandler, die dazwischenkommen, abweisen; nicht, wenn es sich selbst ruft */
             if (W(s + 2) >= 0xC000) { weiter(f, 0x13); return; }
             f->eip++; AX(f) = 0x8000; setcf(f, 1); return;
         }
-        if (!d_erwartet(f)) fat_bios13(b, art);
+        if (!d_erwartet(f)) fs_bios13(b, art);
         fl = W(s + 4); push(f, fl); push(f, STUBS >> 4); push(f, S_13R * 4); dm.i13da = 1; weiter(f, 0x13); return; }
     case S_13R: { u8 *s; if (!dm.i13da) break; s = LIN(f->ss, f->esp); dm.i13da = 0; f->eip = W(s); f->cs = W(s + 2); *(u16 *)&f->esp += 6; return; }   /* wie RETF 2: Flags vom BIOS */
     case S_2FR: { u8 *s = LIN(f->ss, f->esp); if (dm.im2f) dm.im2f--; f->eip = W(s); f->cs = W(s + 2); *(u16 *)&f->esp += 6; return; }
@@ -360,7 +360,7 @@ static void vekt(void)                            /* Vektoren des Kerns */
 void v86_not(void)                                /* vor dem letzten Speichern in panik(): ohne die Haken der Programme, und kein IRQ gilt mehr als in Arbeit */
 {
     u32 i; if (!bioscs[0x13]) return; for (i = 0; i < 0x20; i++) ivt((u8)i, bioscs[i], biosip[i]); for (i = 0x70; i < 0x78; i++) ivt((u8)i, bioscs[i], biosip[i]);
-    v86_unten(); vekt(); dm.stufe = 0; dm.offen = 0; dm.i13da = dm.im2f = 0; pic((u8)(k_inb(0x21) & ~0x45), (u8)(k_inb(0xA1) & ~0xC0));   /* Takt, Diskette und Platten sind frei */
+    v86_unten(); vekt(); dm.stufe = 0; dm.offen = 0; dm.i13da = dm.im2f = dm.fs = 0; pic((u8)(k_inb(0x21) & ~0x45), (u8)(k_inb(0xA1) & ~0xC0));   /* Takt, Diskette und Platten sind frei */
 }
 void v86_init(void)
 {

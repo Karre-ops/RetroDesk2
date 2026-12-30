@@ -285,7 +285,7 @@ static void __cdecl d_medium(int lw) { if (drv_gibt(lw) && WL(drv[lw].bios)) WX(
 static int __cdecl d_lwleeren(int lw)
 {
     if (!drv_gibt(lw) || !WL(drv[lw].bios)) return 15; if (dm.inluft || imirq || (dm.imdienst ? !dm.dosruht : *(u8 *)INDOS)) return 21;
-    return fat_alles(lw);
+    return fs_alles(lw);
 }
 
 /* ---- INT 2Fh fuer Treiber ---- */
@@ -337,7 +337,7 @@ int kdrv_hatirq(u32 ab, u32 n) { int i; for (i = 0; i < 16; i++) if (ih[i].f && 
 int kdrv_benutzt(u32 ab, u32 n)                   /* Festplatten bleiben, solange der Kern laeuft; Wechsellaufwerke, solange dort Dateien offen sind */
 {
     int i; for (i = 0; i < 4; i++) if (pl[i].da && IMB(pl[i].code)) return 1;
-    for (i = 0; i < MAXW; i++) if (wl[i].da && IMB(wl[i].w.bereit) && (drv[wl[i].lw].offen || wl[i].lw == aktlw || fat_alles(wl[i].lw))) return 1; return 0;
+    for (i = 0; i < MAXW; i++) if (wl[i].da && IMB(wl[i].w.bereit) && (drv[wl[i].lw].offen || wl[i].lw == aktlw || fs_alles(wl[i].lw))) return 1; return 0;
 }
 int kdrv_fuer(int art, const void *p, int lw) { return art == 4 ? kdrv_platte2((const KPLATTE2 *)p) : art == 1 ? d_platte((const KPLATTE *)p) : art == 2 ? d_wechselan((const KWECHSEL *)p, lw) : d_netz((const KNETZ *)p); }
 void kdrv_dmastill(void) { int i; for (i = 1; i < 8; i++) if (dmada >> i & 1) d_dmaaus(i); }   /* ISA-DMA der Treiber, vor dem Neustart */

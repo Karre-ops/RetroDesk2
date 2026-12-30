@@ -111,7 +111,7 @@ extern u32 xms0, xmsn;                            /* physischer Bereich fuer XMS
 extern u32 ramende; extern int k_fpu, k_halt; extern u8 k_zu, k_auto;             /* Ende des Hauptspeichers, physisch; Koprozessor vorhanden; k_halt: panik() laeuft; k_zu: bios_rw() schreibt nicht mehr, 2: nur noch auf Platten mit Treiber */
 /* V86.C */
 void v86_init(void); void v86_int(u8 nr, FRAME *r); void fclr(FRAME *r); void trap(FRAME *f); void v86_wait(void); void v86_luft(void); int v86_stufe(void); void v86_sammeln(int tief); int v86_frei(void); void dos_probe(void); int dos_bewaehrt(void); void v86_sichern(void);   /* faellige Schreibabschnitte, wenn es gerade geht; alles, bevor der Rechner steht */
-typedef struct { u16 psp; u8 stufe, tief, indos, krit, i13, a20; int eigen, wechsel, ohnel, fest; u32 esp0, go, pmsp; } EBENE;   /* Kernebene, auf der ein Programm gestartet wurde oder ein Treiber wartet */
+typedef struct { u16 psp; u8 stufe, tief, indos, krit, i13, a20, fs; int eigen, wechsel, ohnel, fest; u32 esp0, go, pmsp; } EBENE;   /* Kernebene, auf der ein Programm gestartet wurde oder ein Treiber wartet */
 /* Zustand der DOS-Maschine: alles, was zu dem Programm gehoert, das gerade laeuft, zu seinen Vorfahren und zu den Kernebenen darunter. Vorerst gibt es genau
  * eine, darum steht dm fest da. Was dem Rechner gehoert (Dateisystem, Treiber, Uhr, Besitz, Speicherverwaltung, Faeden), hat hier nichts zu suchen */
 #define NEB 24                                    /* Programme uebereinander */
@@ -121,8 +121,8 @@ typedef struct {
     u32 offen;                                    /* waehrend des Kerns eingetroffene IRQs, Bit = Nummer */
     FRAME *rueck[VSTUFEN]; int stufe, v86_fest; const EBENE *fest_;   /* v86_fest > 0: das Dateisystem braucht den Aufruf, ein Programmende darin wartet; fest_: Ebene des innersten solchen Aufrufs */
     u32 basesp0, basgo, reste; int abgebr, v86_irq;   /* unterste Ebene: tss.esp0 und go_esp; Behandler, die ueber S_REST zurueckkommen; der Behandler kam nicht zurueck, das EOI fehlt vielleicht; v86_irq: dessen Behandler ruft der Kern gerade, -1 keiner */
-    u8 im2f, lint, lebt, i13da, k60, pbas[2];     /* CD-Dienste (INT 2Fh AH=15h) laufen gerade: RDCD spricht selbst mit dem Anschluss; letzter Softwareinterrupt des Programms; die Probe ist bestanden (dos_probe); ein INT 13h ist im BIOS
-                                                   * und noch nicht zurueck; Port 60h gesperrt; Vektoren von IRQ 0 und IRQ 8, siehe v86_fremdirq() */
+    u8 im2f, lint, lebt, i13da, k60, pbas[2], fs;     /* CD-Dienste (INT 2Fh AH=15h) laufen gerade: RDCD spricht selbst mit dem Anschluss; letzter Softwareinterrupt des Programms; die Probe ist bestanden (dos_probe); ein INT 13h ist im BIOS
+                                                   * und noch nicht zurueck; Port 60h gesperrt; Vektoren von IRQ 0 und IRQ 8, siehe v86_fremdirq(); fs: das Dateisystem arbeitet gerade, Laufwerk + 2, 1 = alle (FS.C) */
     /* Warten (KDRV.C, DISK.C, FAT.C) */
     int inluft; const EBENE *luft_; u8 imdienst, dosruht;   /* ein Treiber wartet, solange laufen fremde Behandler; Ebene des innersten */
     int d_eigen, d_wechsel, ohneleeren, erw; u16 eax_, ecx_, edx_;   /* > 0: der Kern ist mitten in einem Plattenzugriff; Fehler 6 (Wechsel) still wiederholen; Schreibcache des Geraets nicht leeren; Aufruf des Kerns, der noch nicht am BIOS angekommen ist */
@@ -183,6 +183,12 @@ int fat_wechsel(int bios);                        /* andere Diskette? 0 dieselbe
 extern u8 phantom, falschd; int fat_einlw(void); void fat_phantom(int d); void fat_stumm(u16 psp); int fat_waehl(int d);   /* ein Diskettenlaufwerk: Buchstabe, dessen Diskette gilt; 440Fh; Programmende; vor rohen Zugriffen fragen */
 extern int fat_strich, fat_halb; u8 fat_gross(u8 c); int fat_name(int d, const u8 *n, int art);   /* siehe FAT.C */
 extern u32 fat_wart; int fat_reif(void); void fat_faellig(int nurtreiber); void fat_ende(void); int fat_cache(int d); void fat_leerfehl(int bios, int e);   /* Festplatten sammeln: Bit je Laufwerk mit noch nicht Dauerhaftem; ist etwas faellig?; Faelliges schreiben; vor dem Ausschalten alles; nur den Schreibcache leeren */
+/* FS.C: dasselbe mit Sperre, fuer alle ausser FAT.C */
+#define FS_BESETZT 32
+int fs_sperr(int d); void fs_frei(void); int fs_bereit(int d); int fs_pfad(const char *p, char *voll); int fs_such(const char *voll, DENT *e); int fs_dir(const char *voll, u32 *cl); int fs_next(int d, u32 cl, u32 *pos, const u8 *muster, u8 attr, DENT *e);
+int fs_open(const char *voll, SFT *s); int fs_neu(const char *voll, u8 attr, SFT *s, int nurneu); int fs_read(SFT *s, u8 *b, u32 n, u32 *got); int fs_write(SFT *s, const u8 *b, u32 n, u32 *got); int fs_close(SFT *s);
+int fs_del(const char *voll); int fs_ren(const char *a, const char *b); int fs_mk(const char *voll); int fs_rm(const char *voll); int fs_name(int d, const u8 *n, int art); int fs_flush(int d); int fs_ruhe(int d); int fs_alles(int d);
+int fs_attr(const char *voll, int neu); int fs_unsauber(int d); u32 fs_platz(int d); /* freie Cluster */ void fs_weg(int d); void fs_bios13(int bios, int art); int fs_ioctl(int d, u8 fkt, int fat32, u8 *p);
 /* DOS.C */
 extern u8 aktlw; extern int letztlw; int lw_da(int d);   /* Laufwerk vorhanden, auch Netz und CD */ void lw_wurzel(int d); int dos_lwfrage(int d, const char *text, int nochmal);   /* Aufforderung zum Diskettenwechsel */ int lw_neu(int bios, int lw); void lw_weg(int d); int dos_next(FRAME *f); void landruf(FRAME *f);
 void dos_init(void); void dos_vor(void); extern u8 *ger_sek; void dos_start(void); void int21(FRAME *f); void int2f(FRAME *f); void int20(FRAME *f); void int27(FRAME *f); void dos_23(FRAME *f); void dos_24(FRAME *f); void dos_c5(FRAME *f); u32 dos_par(u16 seg);   /* Absaetze eines Blocks */ 

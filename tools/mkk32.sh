@@ -5,7 +5,7 @@ export WATCOM=${WATCOM:-/opt/ow}; export PATH=$WATCOM/binl64:$WATCOM/binl:$PATH 
 O=obj/k32; mkdir -p $O out
 nasm -f obj -o $O/entry.obj src/k32/ENTRY.ASM
 F=$O/entry.obj
-for c in KMAIN V86 DPMI KDRV AUFTRAG TREIBER GERAET PRUEF BESITZ ZEIT FADEN DISK FAT GERPAR DOS XMS; do
+for c in KMAIN V86 DPMI KDRV AUFTRAG TREIBER GERAET PRUEF BESITZ ZEIT FADEN DISK FAT FS GERPAR DOS XMS; do
     wcc386 -q -3r -mf -s -zl -zls -zq -ox -wx -we -isrc/k32 -isdk -fo=$O/$c.obj src/k32/$c.C; F=$F,$O/$c.obj
 done
 wlink option quiet format raw bin option offset=0xC0110000 name $O/kern.bin file $F option nodefaultlibs,map=$O/kern.map,dosseg > $O/link.txt || { cat $O/link.txt; exit 1; }

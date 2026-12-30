@@ -73,6 +73,7 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 | `ENTRY.ASM`, `KMAIN.C` | GDT, IDT, Umschalten in den V86-Modus und zurück; Speicherverwaltung, Ausgabe |
 | `V86.C` | Ausnahmen, Interrupts verteilen, BIOS-Aufrufe des Kerns |
 | `DOS.C`, `GERPAR.C` | INT 21h, Programme, Speicherblöcke, CONFIG.SYS, Netzlaufwerke (Redirector); Geräteparameter, DPB |
+| `FS.C` | Sperre um jeden Vorgang des Dateisystems |
 | `FAT.C`, `DISK.C` | Dateisysteme mit Zwischenspeicher; Sektoren über BIOS oder Treiber |
 | `XMS.C`, `DPMI.C` | Speicher über 1 MB, DPMI-Host |
 | `BESITZ.C` | Besitzliste: wem gehören Ports, Leitungen, DMA-Kanäle und Gerätespeicher? |
@@ -237,6 +238,14 @@ Maßstab ist FreeDOS, verglichen Funktion für Funktion.
 - 36h meldet höchstens 64 Sektoren je Cluster, also höchstens 2 GB. MKDIR nimmt Pfade bis 66 Zeichen. 65h liefert die Tabellen für Codeseite 437.
 - Anders als FreeDOS: `C:\ORDNER\` ist bei MKDIR und RMDIR erlaubt; Löschen und Neuanlegen einer offenen Datei meldet Fehler 32; ein voller Wurzelordner meldet 5 statt 4;
   `Q:\NUL` ohne Laufwerk Q: meldet 3. Dateisperren (5Ch) melden Fehler 1 wie FreeDOS ohne `SHARE`.
+- **Sperre (A4b2, 30.12.2026, `FS.C`):** Um jeden Vorgang des Dateisystems liegt eine Sperre. Ruft ein residentes Programm aus einem Interrupt INT 21h mit einer Datei,
+  während der Kern mitten in einem Dateizugriff steckt, bekommt es sofort Fehler 32 (CF=1), ohne INT 24h und ohne dass der unterbrochene Aufruf etwas davon merkt. Es
+  wartet nie. Unter DOS ist so ein Aufruf ohnehin verboten (InDOS), dort zerstört er Daten; bis A4b1 kam er bis an den Zwischenspeicher.
+  - Was keine Dateien braucht (Datum, Version, Vektoren, Speicher, Bildschirm, Handles auf Geräte), geht auch dann.
+  - INT 24h und INT 28h kommen erst, wenn die Sperre frei ist. Während der Frage nach der anderen Diskette (INT 2Fh AX=4A00h) ist sie offen: Der Behandler darf Dateien lesen.
+  - Es ist eine Sperre für alle Laufwerke, denn sie teilen sich Puffer und Listen. Jeder Aufruf nennt sein Laufwerk, damit sie sich später teilen lässt.
+  - Endet ein Programm mitten in einem Vorgang, gilt wieder der Stand vor seinem Start. INT 13h fremder Programme behandelt der Kern wie bisher.
+  - Gesammelte Änderungen schreibt weiter die DOS-Maschine, kein Faden: Solange die Plattentreiber ohne DMA arbeiten, gewänne niemand Zeit.
 
 ## Abstürze und Schutz
 - **Ein Programm stürzt ab** (verbotener Befehl, Zugriff außerhalb, Division durch 0, Sprung in die Einsprünge des Kerns, zerstörter Stapel): der
@@ -245,7 +254,8 @@ Maßstab ist FreeDOS, verglichen Funktion für Funktion.
   Tastatur, Zeitgeber, Interrupt-Masken und DMA. Eine zerstörte Speicherkette wird repariert. Auf dem Schirm stehen Name, Ursache und Adresse, im
   Protokoll dazu die Register (`K32: ABSTURZ`). Die Uhrzeit kann um die Zeit nachgehen, in der das Programm den Zeitgeber verstellt hatte.
 - **Ein Programm endet und lässt Vektoren stehen**, die in seinen eigenen Speicher zeigen (etwa nach „Divide error“): Der Kern setzt sie auf den Stand
-  vor dem Programm. DOS tut das nicht, dort läuft der nächste Tastendruck in freien Speicher. Residente Programme sind nicht betroffen.
+  vor dem Programm. DOS tut das nicht, dort läuft der nächste Tastendruck in freien Speicher. Residente Programme sind nicht betroffen. Das gilt
+  nur für INT 00h bis 77h: Darüber (0:200h bis 3FFh) legen kleine residente Programme ihren Code ab.
 - **`LOCK` vor einem unpassenden Befehl** überspringt der Kern wie ein 8088, statt das Programm zu beenden.
 - **RD2 stürzt ab**: der Rest von `RD2.EXE` (`/P`) wartet auf eine Taste und startet neu. Trifft es auch ihn, startet der Kern die Oberfläche neu, nach
   dem vierten Mal nur noch `COMMAND.COM`.
@@ -338,7 +348,7 @@ gesundes Laufwerk galt als „nur noch lesbar“. Diese Meldung nennt jetzt auch
   - `sperr` und `entsperr`: Wer die Sperre schon hat, bekommt sie kein zweites Mal. Das gilt auch für einen Aufruf, der während des eigenen `luft` von oben kommt: Er würde sonst ewig warten.
   - Endet das Programm, während ein Treiber in `harre` oder mit einer Sperre in `luft` ist, rechnet der Treiber zu Ende, danach endet das Programm (zweistufiges Beenden, wie schon bei `luft`).
   - Fäden rufen kein DOS und kein BIOS und melden keine Laufwerke an. Läuft ein Stapel über, hält der Kern an und nennt den Faden. Noch benutzt kein ausgelieferter Treiber Fäden.
-  - Das Dateisystem braucht noch keine Sperren, weil nur die DOS-Maschine es benutzt. Sie kommen mit den Aufträgen (Plan A4b).
+  - Das Dateisystem hat eine eigene Sperre (`FS.C`, siehe Dateisysteme und Dateifunktionen). Fäden dürfen es nicht benutzen.
 - Schnittstelle 1.6 (30.12.2026, `src/k32/TREIBER.C`, `GERAET.C`, `PRUEF.C`; Treiber mit dem Kopf `RDK1` laufen unverändert): **Lebenslauf und Geräteliste**. Vorläufig, bis echte Treiber sie benutzen.
   - Kopf `RDK2`: Name, Fassung, benötigte Gebiete, Passliste und Prüfsumme über die ganze Datei. Der Kern gibt genau so viel BSS, wie der Treiber braucht (`RDK1`: immer 64 KB dazu), und
     nennt im Protokoll den Grund, wenn er eine Datei ablehnt. Gebaut wird mit `RDK0.ASM -dZWEI` und `tools/rdkmod.py`, Beispiel: `test/k32/TESTL.C`.
@@ -533,6 +543,7 @@ Derselbe Rechner mit IBM DHEA-36480 am 30.12.2026 (A4b1), Platte über das BIOS 
   unverändert zurückschreiben. `warte`: zwei Interruptquellen auf langsamer CPU, das Programm wartet mit HLT.
 - `test/platten.sh`: vier Platten mit verschiedener Geometrie, mit `ATA.K32`, über das BIOS und mit der aufgehobenen Fassung nach 1.x (`test/k32/ATA1.C`).
 - `test/tsr13.sh`: residentes Programm, das am Timer hängt und INT 13h schreibt, während der Kern arbeitet; Uhrzeit und Länge der Einträge.
+- `test/tsr21.sh`: residentes Programm, das aus INT 8 ohne Rücksicht auf InDOS Dateien öffnet, anhängt und sucht, während vorn kopiert, umbenannt und gelöscht wird.
 - `test/k32wechsel.sh`: Schnittstelle 1.1 mit einem Testtreiber (`test/k32`): FAT12, FAT16, FAT32 mit und ohne Partition, Wechsel mit offenen Dateien
   und mitten im Zugriff, Schreibschutz, leeres Laufwerk, `luft`, INT 2Fh, `DEVICE=RDUSB.SYS`, gescheiterter Treiberstart; Prüfung am Host.
 - `test/treiber32.sh`: Schnittstelle 1.6 (beschädigte Köpfe, Lebenslauf, Geräteliste, Prüfmodus, scheiternde Anforderungen bei jedem Treiberstart, Neustart und Ausschalten auf jedem Weg; Fäden, Wecken, Sperren, Dauerlauf mit Dateien und vier Fäden nebeneinander, Besitzliste, Uhr mit und ohne TSC bei verstelltem Zeitgeber, stehender TSC, Nacharbeit, Zeitgeber) und Lader mit einem Testtreiber (`test/k32/TESTE.C`), beschädigte Treiberdateien, Leitung ohne Besitzer, Prüfen
