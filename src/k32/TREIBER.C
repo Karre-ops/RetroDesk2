@@ -81,7 +81,7 @@ static void raeume(TR *t, int melden, int ab)     /* gescheitert oder entladen: 
 }
 
 /* ---- Laden ---- */
-static u32 pruefsumme(u32 c, const u8 *p, u32 n)  /* CRC-32, wie tools/rdkmod.py */
+u32 k_crc32(u32 c, const u8 *p, u32 n)  /* CRC-32, wie tools/rdkmod.py */
 {
     static u32 tab[16]; u32 i, v; int j; if (!tab[1]) for (i = 0; i < 16; i++) { for (v = i, j = 0; j < 4; j++) v = v & 1 ? v >> 1 ^ 0xEDB88320UL : v >> 1; tab[i] = v; }
     while (n--) { c ^= *p++; c = c >> 4 ^ tab[c & 15]; c = c >> 4 ^ tab[c & 15]; } return c;
@@ -122,7 +122,7 @@ static int geraete(TR *t)                         /* jedes freie Geraet, das pas
     }
     return n;
 }
-int kdrv_lade(const char *zeile)                  /* "PFAD PARAMETER"; 0 oder DOS-Fehler */
+int kdrv_lade(const char *zeile)                  /* "PFAD PARAMETER"; 0 oder DOS-Fehler, 100 = bleibt beim Start weg (START.C) */
 {
     static char z[128]; static SFT s; static u8 kopf[96]; u32 i, n, g, g2 = 0, bild, mem, nrel, ein, p, soll, lang; u8 *b; const char *q, *grund = 0; int e, f, ab, alt, zwei; TR *t;
     for (i = 0; zeile[i] && zeile[i] != ' ' && zeile[i] != 9 && i < 100; i++) kopie[i] = zeile[i]; kopie[i] = 0; while (zeile[i] == ' ') i++; q = zeile + i;
@@ -140,12 +140,13 @@ int kdrv_lade(const char *zeile)                  /* "PFAD PARAMETER"; 0 oder DO
     else if (zwei && mem > 0x400000UL) grund = "Bedarf an Speicher unsinnig";
     for (f = 0; f < MAXT && (f < ntr ? tr[f].n : 0); f++) ; if (!grund && f == MAXT) { grund = "zu viele Treiber"; e = 8; }
     if (grund) { drv[s.drv].offen--; kprintf("K32: %s: %s\n", z + p, grund); return e ? e : 11; }
+    if (start_vor(z + p, k_crc32(k_crc32(n, kopf, 96), (const u8 *)q, kslen(q)))) { drv[s.drv].offen--; return 100; }
     lang = zwei ? mem > n ? mem : n : n + 65536UL;   /* RDK1: 64 KB BSS, wie immer zugesagt */
     t = &tr[f]; if (!(b = (u8 *)kdrv_hol(lang, (u16)(f + 1)))) { drv[s.drv].offen--; kprintf("K32: %s: zu wenig Speicher, %u KB noetig\n", z + p, (lang + 1023) >> 10); return 8; }
     kcpy(b, kopf, 96); e = fs_read(&s, b + 96, n - 96, &g2); drv[s.drv].offen--;
     bild = D(b + 80); nrel = bild >= 92 && bild <= n - 4 ? D(b + bild) : 0; ein = D(b + 68); soll = D(b + 88);
     if (e || g2 != n - 96) grund = "nicht lesbar";
-    else if (zwei && (kset(b + 88, 0, 4), pruefsumme(0xFFFFFFFFUL, b, n) != ~soll)) grund = "Pruefsumme falsch, Datei beschaedigt";
+    else if (zwei && (kset(b + 88, 0, 4), k_crc32(0xFFFFFFFFUL, b, n) != ~soll)) grund = "Pruefsumme falsch, Datei beschaedigt";
     else if (bild < 92 || bild > n - 4 || nrel > (n - 4 - bild) / 4 || ein < 88 || ein >= bild || mem > lang || zwei && mem < bild) grund = "Kopf beschaedigt";
     for (i = 0; !grund && i < nrel; i++) { p = D(b + bild + 4 + i * 4); if (p > bild - 4) grund = "Verschiebung ausserhalb"; else D(b + p) += (u32)b; }
     if (!grund && D(b + 68) != ein + (u32)b) grund = "Einsprung nicht verschoben";

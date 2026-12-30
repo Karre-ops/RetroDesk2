@@ -10,7 +10,7 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned long u32;
 #define LIN(s, o) ((u8 *)(((u32)(u16)(s) << 4) + (u16)(o)))
 #define W(p) (*(u16 *)(p))
 #define D(p) (*(u32 *)(p))
-typedef struct { u32 boot, ext, conv, len, wahl; } KINFO;   /* wie info in K16.ASM und LADER.ASM; wahl: 0 = ohne Lader, 1 = RDKERN.SYS, 2 = RDKERN.ALT, +100h = weil ein anderer Kern nicht ging */
+typedef struct { u32 boot, ext, conv, len, wahl; } KINFO;   /* wie info in K16.ASM und LADER.ASM; wahl: 0 = ohne Lader, 1 = RDKERN.SYS, 2 = RDKERN.ALT, +100h = weil ein anderer Kern nicht ging, +200h = auf Probe, +400h = ohne Treiber; Bits 16 bis 31: Pruefsumme des Kerns */
 #pragma pack(push, 1)
 typedef struct {                                  /* Stapel nach ENTRY.ASM isr */
     u32 kgs, kfs, kes, kds, edi, esi, ebp, kesp, ebx, edx, ecx, eax, vec, err, eip, cs, fl, esp, ss, es, ds, fs, gs;
@@ -204,10 +204,14 @@ void dpb_bau(int d, u8 *p); int ioctl_blk(int d, u8 fkt, int fat32, u8 *p);
 void dpmi_vor(u32 stueck); u16 dpmi_psp(void); u16 dpmi_env(u16 psp); void dpmi_em(FRAME *f); void dpmi_ldt(void); int dpmi_wacht(FRAME *f); int dpmi_istint(FRAME *f);   /* laufendes DPMI-Programm; dessen Umgebung (im PSP steht ein Selektor); vor dem Wechsel zu f; 1 = Haltepunkt aus 0B00h, erledigt */ void dpmi_init(void); void dpmi_melden(FRAME *f); void dpmi_start(FRAME *f); void dpmi_weg(u16 psp); void dpmi_ende(FRAME *f, u16 ax); void dpmi_trap(FRAME *f); void dpmi_pruef(FRAME *f);
 void dpmi_roh(FRAME *f); void dpmi_cb(FRAME *f, u32 i); int dpmi_irq(FRAME *f, u8 n); int dpmi_tief(u32 *sp); void dpmi_stand(FRAME *f); void dpmi_setz(int tief, u32 sp);
 u32 dpmi_abbild(u32 phys, u32 n); int dpmi_abbildweg(int n);   /* fuer Treiber; weg: alle ab der n-ten aufgeben, < 0: nur zaehlen */
+/* START.C */
+void start_an(void); int start_vor(const char *name, u32 key); void start_ruhe(void); void start_alle(void); void start_gut(void); int start_art(void); int start_api(u16 was, const char *name, u8 *p);
+extern u8 probe_da;                               /* DOS.C: worauf dos_probe() wartet. 1 = neuer Kern auf Probe, 2 = Startvermerk */
+void sagen(const char *s);
 /* KDRV.C */
 void kdrv_init(void); int kdrv_irq(int irq); int kdrv_platte(int bios); u32 kdrv_fak(int bios); /* Sektoren zu 512 Bytes je Block des Geraets */ int kdrv_fremd(int bios, u32 *spt, u32 *koe); /* Platte ohne BIOS */ int kdrv_rw(int bios, u32 lba, u32 n, void *b, int wr); int kdrv_13(FRAME *f); int kdrv_leeren(int bios);
 extern u8 pruefpuf[4096]; int kdrv_belegt(int bios);   /* ein Plattentreiber wartet gerade mitten in einem Befehl */ void kdrv_enderuf(u32 ab, u32 n, u32 art);   /* ende() der Treiber dieses Bereichs */
-int kdrv_lade(const char *zeile); int kdrv_api(FRAME *f, u8 *si, u8 *di); u32 k_cpu(void); u32 kprot(u32 ab, u8 *z, u32 n);
+int kdrv_lade(const char *zeile); u32 k_crc32(u32 c, const u8 *p, u32 n); int kdrv_api(FRAME *f, u8 *si, u8 *di); u32 k_cpu(void); u32 kprot(u32 ab, u8 *z, u32 n);
 int kdrv_wbereit(int bios, u32 *n); int kdrv_wrw(int bios, u32 lba, u32 n, void *b, int wr); int kdrv_wleeren(int bios); int kdrv_wmeld(int bios);   /* Wechsellaufwerke; BIOS-Fehlercodes */
 int kdrv_2f(FRAME *f, u8 *dx, u8 *si, u8 *di, int cf); int kdrv_2fda(int ah); const EBENE *kdrv_wartet(const EBENE *e); u32 kdrv_stand(void); int kdrv_geladen(const char *name);   /* api, 2f: neues CF; wartet: innerste Ebene oberhalb von e, auf der ein Treiber oder das Dateisystem wartet; stand: DMA fremder Kanaele aus, liefert die IRQs der Treiber */
 int bes_nimm(u32 art, u32 ab, u32 n, u32 flags, u16 wer, const char *name, const void **hat); int bes_gib(u32 art, u32 ab, u16 wer); int bes_weg(u16 wer); int bes_menge(u16 wer); int bes_geraet(u16 wer, u32 g); int bes_api(FRAME *f, u8 *p);   /* BESITZ.C */

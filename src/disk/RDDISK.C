@@ -7,7 +7,8 @@
  *   wie int86x; liefert aus->x.ax, aus->x.cflag = Carry.
  * Export 3: WORD RddMerker(void): 1 = RDFORMAT soll nach einem Typwechsel weiterformatieren (PLAN_FS 4).
  * Export 4: WORD RddOffen(WORD lw): Zahl der offenen Dateien auf dem Laufwerk (0 = A:), vor dem Formatieren und Reparieren.
- * Export 5: WORD RddXms(WORD was, DWORD ab, void FAR *p, WORD n): ein Zwischenlager in XMS fuer DKOPIE, siehe RDDISK.H. */
+ * Export 5: WORD RddXms(WORD was, DWORD ab, void FAR *p, WORD n): ein Zwischenlager in XMS fuer DKOPIE, siehe RDDISK.H.
+ * Export 6: WORD RddStart(void): Startvermerk des 32-Bit-Kerns lesen (INT 2Fh, D70Bh), nach einem Haenger fragen; 1 = es gab etwas zu melden. */
 #include <i86.h>
 #include "RD2.H"
 #include "RDDISK.H"
@@ -136,5 +137,24 @@ static WORD RDEXPORT d_Offen(WORD lw)
     }
     return n;
 }
-static struct { WORD n; FARPROC f[5]; } ext = { 5, { (FARPROC)d_schluss, (FARPROC)d_Int, (FARPROC)d_Merker, (FARPROC)d_Offen, (FARPROC)d_Xms } };
+/* Startvermerk des 32-Bit-Kerns (docs/KERN32.md, Sicheres Laden): Ein Treiber, der haengt, bleibt weg, bis ihn jemand wieder erlaubt */
+static WORD d70b(WORD bx, void FAR *si, void FAR *di);   /* 0 = gut; unter DOS bleibt AX stehen */
+#pragma aux d70b = "push bp" "push ds" "mov ds,dx" "mov ax,0D70Bh" "int 2Fh" "pop ds" "pop bp" parm [bx] [dx si] [es di] value [ax] modify [cx dx es]
+static WORD RDEXPORT d_Start(void)
+{
+    static struct { BYTE art, vermerk, gelungen, n, neu, res[3]; char zu[8][12]; } k; static char t[180]; static SYSINFO s; WORD i; char *p = t; const char *q; BYTE en;
+    if (d70b(0, 0, &k)) return 0;
+    KernInfo(&s); en = (BYTE)(s.sprache == RD_LANG_EN);
+    if (k.art == 2) {
+        MsgBox(0, en ? "RD2 failed to start twice.\nNo drivers are loaded this time.\nThe next start loads them again."
+            : "RD2 kam zweimal nicht bis hierher.\nDarum sind diesmal keine Treiber geladen.\nDer n\x84" "chste Start l\x84" "dt sie wieder.", "RD", MB_OK | MB_WARN); return 1;
+    }
+    if (!k.neu || k.neu > 8) return 0;
+    for (i = 0; i < 12 && k.zu[k.neu - 1][i]; i++) *p++ = k.zu[k.neu - 1][i];
+    for (q = en ? " hung during the last start.\nRD2 is running without this driver.\n\nTry it again at the next start?"
+        : " hing beim letzten Start.\nRD2 l\x84uft diesmal ohne diesen Treiber.\n\nBeim n\x84" "chsten Start wieder versuchen?"; *q; ) *p++ = *q++;
+    *p = 0; if (MsgBox(0, t, "RD", MB_YESNO | MB_ASK) == ID_YES) { for (i = 0; i < 12; i++) t[i] = k.zu[k.neu - 1][i]; t[12] = 0; d70b(1, t, 0); }
+    return 1;
+}
+static struct { WORD n; FARPROC f[6]; } ext = { 6, { (FARPROC)d_schluss, (FARPROC)d_Int, (FARPROC)d_Merker, (FARPROC)d_Offen, (FARPROC)d_Xms, (FARPROC)d_Start } };
 void FAR * RDAPI RdModInit(void) { return &ext; }

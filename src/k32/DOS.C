@@ -81,7 +81,7 @@ static int mgroesse(u16 seg, u16 n, u16 *gr)
 
 /* ---- Konsole ---- */
 static void caus(u8 c) { FRAME r; fclr(&r); r.eax = c; v86_int(0x29, &r); }
-static void sagen(const char *s) { for (; *s; s++) { if (*s == '\n') caus('\r'); caus(*s); } }
+void sagen(const char *s) { for (; *s; s++) { if (*s == '\n') caus('\r'); caus(*s); } }
 static void tausgabe(u8 c)                         /* mit Tabulatoren: Spalte laut BIOS */
 {
     u32 n; if (c != 9) { caus(c); return; } for (n = 8 - (*(u8 *)(0x450 + 2 * (*(u8 *)0x462 & 7)) & 7); n; n--) caus(' ');
@@ -976,7 +976,7 @@ static void int21_(FRAME *f)
     if (KRIT && !kritfest(a)) KRIT = 0;           /* wie DOS: das Programm ist aus INT 24h herausgesprungen; sonst schriebe der Kern bis zu seinem Ende nichts mehr */
     if (dm.in24 && !KRIT && (u16)f->ss == dm.ss24 && (u16)f->esp >= dm.sp24) dm.in24 = 0;   /* sicher heraus: sein Stapel ist abgeraeumt. Sonst wird nicht noch einmal gefragt */
     if (a != 0x33 && a != 0x50 && a != 0x51 && a != 0x62 && a != 0x64) auf = regauf(f);
-    if (fat_wart) v86_sammeln(1); if (ki.wahl & 0x200) dos_probe();
+    if (fat_wart) v86_sammeln(1); if (probe_da) dos_probe();
     if (!strgfest(a) && strgc()) { abbruch(f); return; }
     for (;;) {
         letztlw = -1; gerfehl = 0; fat_halb = 0; falschd = 0; w = a == 0x15 || a == 0x16 || a == 0x22 || a == 0x28 || a == 0x40 || a == 0x3C || a == 0x39 || a == 0x41 || a == 0x56 || a == 5;
@@ -1048,13 +1048,13 @@ static void geraetezeile(char *z)                 /* DEVICE=NAME.K32: Kerntreibe
     if (i - p == 7 && gleich(z + p, "USB.K32") && kdrv_geladen("USB.K32")) return;
     if (i - p == 9 && gleich(z + p, "RDUSB.SYS") && kslen(z) < sizeof u) {   /* DOS-Treiber fuer USB: hier uebernimmt USB.K32 daneben, mit denselben Parametern */
         if (kdrv_geladen("USB.K32")) return;
-        kcpy(u, z, p); kcpy(u + p, "USB.K32", 7); kcpy(u + p + 7, z + i, kslen(z + i) + 1); if ((e = kdrv_lade(u)) == 0) return;
+        kcpy(u, z, p); kcpy(u + p, "USB.K32", 7); kcpy(u + p + 7, z + i, kslen(z + i) + 1); if ((e = kdrv_lade(u)) == 0 || e == 100) return;
         kprintf("K32: %s: Fehler %d\n", u, e); sagen(e == 2 || e == 3 ? "RD2-Kern: USB.K32 fehlt neben RDUSB.SYS, kein USB-Speicher\n" : "RD2-Kern: USB.K32 nicht geladen, kein USB-Speicher\n"); return;
     }
-    if (i > 4 && gleich(z + i - 4, ".K32")) { if ((e = kdrv_lade(z)) != 0) { kprintf("K32: %s: Fehler %d\n", z, e); sagen("RD2-Kern: Treiber nicht geladen: "); sagen(z); sagen("\n"); } }
+    if (i > 4 && gleich(z + i - 4, ".K32")) { if ((e = kdrv_lade(z)) != 0 && e != 100) { kprintf("K32: %s: Fehler %d\n", z, e); sagen("RD2-Kern: Treiber nicht geladen: "); sagen(z); sagen("\n"); } }
     else kprintf("K32: nicht geladen: %s\n", z);
 }
-static u32 probet, probei; static u8 probean;     /* Takt und Zahl der Zeitgeber-Interrupts beim Start der Oberflaeche; verbleibende Versuche, 0 = noch nicht gestartet */
+u8 probe_da; static u32 probet, probei; static u8 probean;     /* Takt und Zahl der Zeitgeber-Interrupts beim Start der Oberflaeche; verbleibende Versuche, 0 = noch nicht gestartet */
 /* Der Lader hat diesen Kern auf Probe gestartet (docs/KERN32.md): Ruft die Oberflaeche nach 10 s noch DOS, hat er bestanden. Der Vermerk faellt weg,
  * sonst naehme der Lader beim naechsten Mal den vorigen Kern. Als Lebenszeichen gelten auch HLT und Fragen nach Taste oder Maus: Einrichtung und
  * Schreibtisch warten ohne DOS (V86.C). Zwei Uhren: Die BIOS-Uhr kann jemand stellen, den Zeitgeber ein Programm schneller laufen lassen.
@@ -1062,14 +1062,15 @@ static u32 probet, probei; static u8 probean;     /* Takt und Zahl der Zeitgeber
 int dos_bewaehrt(void)
 {
     u32 n = *(volatile u32 *)0x46C, t = n - probet; if (n < probet) t += 0x1800B0;   /* Mitternacht */
-    return ki.wahl & 0x200 && probean && t >= 182 && irq0 - probei >= 182;
+    return probe_da && probean && t >= 182 && irq0 - probei >= 182;
 }
 void dos_probe(void)
 {
     static char z[] = "C:\\RDKERN.TST"; int e, l = letztlw, h = fat_halb; u8 g = gerfehl, d = falschd;
     if (!dos_bewaehrt() || !v86_frei()) return;
+    ++*(u8 *)INDOS; start_gut(); --*(u8 *)INDOS; letztlw = l; fat_halb = h; gerfehl = g; falschd = d; if (!probe_da) return;
     z[0] = (char)('A' + bootdrv); ++*(u8 *)INDOS; e = fs_del(z); --*(u8 *)INDOS; letztlw = l; fat_halb = h; gerfehl = g; falschd = d;
-    if (!e || e == 2 || !--probean) { ki.wahl &= ~0x200UL; kprintf("K32: neuer Kern bestaetigt%s\n", e && e != 2 ? ", Vermerk bleibt" : ""); }
+    if (!e || e == 2 || !--probean) { ki.wahl &= ~0x200UL; probe_da = 0; kprintf("K32: neuer Kern bestaetigt%s\n", e && e != 2 ? ", Vermerk bleibt" : ""); }
     else { probet = *(volatile u32 *)0x46C; probei = irq0; }           /* in 10 s noch einmal */
 }
 int dos_next(FRAME *f)                            /* 0: hierher gesprungen, waehrend ein Programm laeuft */
@@ -1087,15 +1088,15 @@ int dos_next(FRAME *f)                            /* 0: hierher gesprungen, waeh
         if (!gleich(z, "INSTALL") && !gleich(z, "SHELL")) { if (gleich(z, "DEVICE")) geraetezeile(z); continue; }
         { int sh = gleich(z, "SHELL"); while (*z && *z != '=') z++; if (*z) z++; while (*z == ' ') z++;
           if (sh) { if (kslen(z) < sizeof shz) kcpy(shz, z, kslen(z) + 1); continue; } }
-        if (starte(f, z) == -1) return 1;
+        start_ruhe(); if (starte(f, z) == -1) return 1;
     }
     if (shell && dm.sturzzahl) {                     /* die Oberflaeche ist abgestuerzt: neu starten, nach dreimal nur noch die Eingabe */
         kputs("K32: Oberflaeche abgestuerzt\n"); if (++abstuerze > 3) kcpy(shz, "C:\\COMMAND.COM /P", 18); if (abstuerze > 3) shz[0] = (char)('A' + bootdrv); if (abstuerze < 7) shell = 0;
     }
     dm.sturzzahl = 0;
-    if (shell++) { sagen("\nDie Oberflaeche ist beendet. Taste startet neu.\n"); while (cda()) cein(); cein(); v86_neustart(); }
+    if (shell++) { sagen("\nDie Oberflaeche ist beendet. Taste startet neu.\n"); start_gut(); while (cda()) cein(); cein(); v86_neustart(); }
     if (!shz[0]) { DENT t; kcpy(shz, "C:\\RD2\\RD2.EXE /P", 19); shz[0] = (char)('A' + bootdrv); fs_pfad("\\RD2\\RD2.EXE", pfad); if (fs_such(pfad, &t)) { kcpy(shz, "C:\\COMMAND.COM /P", 18); shz[0] = (char)('A' + bootdrv); } }
-    if (!probean) { probean = 5; probet = *(volatile u32 *)0x46C; probei = irq0; }
+    if (!probean) { start_alle(); probean = 5; probet = *(volatile u32 *)0x46C; probei = irq0; }
     { static char s2[160]; kcpy(s2, shz, sizeof s2); if (starte(f, s2) == -1) return 1; }
     sagen("Keine Oberflaeche gefunden (SHELL= in CONFIG.SYS). Diskette wechseln, Taste druecken.\n"); cein(); shell = 0;
     f->cs = STUBS >> 4; f->eip = S_NEXT * 4; f->fl = F_VM | 0x3202; return 1;
@@ -1131,6 +1132,7 @@ void dos_start(void)
     if (e) { fs_pfad("\\CONFIG.SYS", pfad); e = fs_open(pfad, s); }
     if (!e) { s->ref = 1; fs_read(s, cfg, 4096, &g); szu(s); } else kprintf("K32: CONFIG.SYS: %d\n", e);
     for (e = 0; e < (int)g; e++) if (cfg[e] == 26 || !cfg[e]) { cfg[e] = 0; break; } else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=COM1")) k_com1(); else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=NEUSTART")) k_auto = 1; else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=PRUEF") && ki.ext >= 7168) { k_pruef = 1; kprintf("K32: Pruefmodus\n"); }
+    if (ki.wahl & 0x200) probe_da = 1; start_an();
     for (e = 2; e < ndrv; e++) if (lw_unsauber(e)) g = 0xFFFFFFFFUL;
     if (g == 0xFFFFFFFFUL) { g = *(volatile u32 *)0x46C; while (*(volatile u32 *)0x46C - g < 36) v86_wait(); }   /* 2 s lesbar, gleich kommt die Oberflaeche */
     fclr(&f); f.cs = STUBS >> 4; f.eip = S_NEXT * 4; f.ss = dm.wurzel; f.esp = 0x400; f.fl = F_VM | 0x3202; f.ds = f.es = dm.wurzel;

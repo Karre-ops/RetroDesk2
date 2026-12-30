@@ -78,7 +78,7 @@ void v86_int(u8 nr, FRAME *r)
     liefern(); ruf(W(nr * 4UL + 2), W(nr * 4UL), r); dm.fest_ = alt;
     if (dm.abgebr) { dm.abgebr = 0; for (i = 0; i < 16; i++) eoi(i); r->fl |= F_CF; AH(r) = 0x20; }   /* das Programm endete mitten im Aufruf: gescheitert */
 }
-void v86_wait(void) { if (!faden_lauf() && !dm.offen) k_idle(); liefern(); if (fat_wart) v86_sammeln(1); if (ki.wahl & 0x200) dos_probe(); }   /* Leerlauf im Kern */
+void v86_wait(void) { if (!faden_lauf() && !dm.offen) k_idle(); liefern(); if (fat_wart) v86_sammeln(1); if (probe_da) dos_probe(); }   /* Leerlauf im Kern */
 void v86_luft(void) { k_fenster(); faden_lauf(); if (dm.stufe < VSTUFEN - 1) liefern(); }   /* nur zustellen, was schon wartet */
 
 /* Gesammeltes auf die Festplatten schreiben (FAT.C). Platten mit Treiber brauchen dafuer keinen Aufruf im V86-Modus und gehen darum fast immer; ueber
@@ -232,7 +232,7 @@ da_: n = *p & 1 ? gross ? 4 : 2 : 1;
     switch (*p) {
     case 0xCD: *(u16 *)&f->eip += (u16)(p + 2 - a); if ((p[1] == 0x1C || p[1] == 0x23 || p[1] == 0x24) && dpmi_irq(f, p[1])) return 1;
         if (f->fl & F_IF && p[1] != 0x1C && !(p[1] == 0x15 && (AH(f) & 0xFE) == 0x90)) dm.lint = p[1];
-        if (ki.wahl & 0x200 && (p[1] == 0x16 || p[1] == 0x28 || p[1] == 0x2F || p[1] == 0x33)) dm.lebt = (u8)dos_bewaehrt();   /* wartet die Oberflaeche ohne DOS, raeumt der naechste Takt den Vermerk weg */
+        if (probe_da && (p[1] == 0x16 || p[1] == 0x28 || p[1] == 0x2F || p[1] == 0x33)) dm.lebt = (u8)dos_bewaehrt();   /* wartet die Oberflaeche ohne DOS, raeumt der naechste Takt den Vermerk weg */
         if (p[1] == 0x2F && AH(f) == 0x15) { push(f, (u16)f->fl); push(f, (u16)f->cs); push(f, (u16)f->eip); f->cs = STUBS >> 4; f->eip = S_2FR * 4; dm.im2f++; }   /* kommt ueber S_2FR zurueck */
         springe(f, p[1]);
         /* Steht dort gleich der Einsprung des Kerns, ohne zweite Ausnahme weiter (INT 21h, 2Fh, 13h ...); hat jemand den Vektor verbogen, laeuft es wie sonst */
@@ -241,7 +241,7 @@ da_: n = *p & 1 ? gross ? 4 : 2 : 1;
     case 0xF4:
         if (p == (u8 *)0xFFFF0UL && !k_halt) v86_neustart();   /* Sprung nach FFFF:0, siehe v86_ffff0() */
         if (!(f->fl & F_IF)) { if (fat_wart && !dm.d_eigen && !dm.i13da && !kdrv_wartet(0)) v86_sichern(); k_idle(); return 1; }   /* CLI und HLT: der Rechner steht, wie ohne Kern. Kein IRQ gilt als zugestellt */
-        *(u16 *)&f->eip += (u16)(p + 1 - a); if (ki.wahl & 0x200) dm.lebt = (u8)dos_bewaehrt(); if (!dm.offen) k_idle(); return 2;
+        *(u16 *)&f->eip += (u16)(p + 1 - a); if (probe_da) dm.lebt = (u8)dos_bewaehrt(); if (!dm.offen) k_idle(); return 2;
     case 0xE4: case 0xE5: case 0xE6: case 0xE7: port(p[1], n, *p & 2, (u8 *)&f->eax); f->eip += p + 2 - a; return 2;
     case 0xEC: case 0xED: case 0xEE: case 0xEF: port(DX(f), n, *p & 2, (u8 *)&f->eax); f->eip += p + 1 - a; return 2;
     case 0x6C: case 0x6D: case 0x6E: case 0x6F:   /* INS, OUTS */

@@ -384,17 +384,18 @@ int kdrv_api(FRAME *f, u8 *si, u8 *p)
 {
     u32 i, n; int e = 0;
     switch (AL(f)) {
-    case 0x00: AX(f) = 0x5244; BX(f) = 0x0100; CX(f) = (u16)(0x007F | (ki.wahl & 3) << 8); DX(f) = (u16)tr_zahl(); return 0;   /* "RD", Fassung, Bits: DPMI, Treiber, Platten, Netz, Wechsellaufwerke, Besitzliste, Geraeteliste und D707h bis D70Ah; 8 bis 9: laufender Kern, 1 = RDKERN.SYS, 2 = RDKERN.ALT (KERNNEU) */
+    case 0x00: AX(f) = 0x5244; BX(f) = 0x0100; CX(f) = (u16)(0x007F | (ki.wahl & 3) << 8 | start_art() << 10); DX(f) = (u16)tr_zahl(); return 0;   /* "RD", Fassung, Bits: DPMI, Treiber, Platten, Netz, Wechsellaufwerke, Besitzliste, Geraeteliste und D707h bis D70Ah; 8 bis 9: laufender Kern, 1 = RDKERN.SYS, 2 = RDKERN.ALT (KERNNEU); 10 bis 11: abgesicherter Start, wie KSTART.art */
     case 0x01: D(p) = (0x100000UL >> 10) + ki.ext; D(p + 4) = kb_frei(); D(p + 8) = pg_frei * 4; D(p + 12) = ki.conv; D(p + 16) = kd.cpu; D(p + 20) = D(0x46C); W(p + 24) = (u16)tr_zahl(); W(p + 26) = (u16)nnz; for (n = i = 0; i < MAXP; i++) if (pl[i].da) n |= 1UL << i; W(p + 28) = (u16)n; for (n = i = 0; i < MAXW; i++) if (wl[i].da) n |= 1UL << wl[i].lw; W(p + 30) = (u16)(n >> 2); break;   /* 32 Bytes, Groessen in KB */
     case 0x02: e = tr_lies(BX(f), p); break;
     case 0x03: kprintf("K32: PSP %x laedt einen Treiber\n", dos_psp()); e = dm.inluft || dm.imdienst || *(u8 *)INDOS || *(u8 *)(INDOS - 1) ? 21 : kdrv_lade((char *)si); break;
     case 0x04: kputs((char *)si); break;
     case 0x05: AX(f) = (u16)kprot(BX(f), p, CX(f)); return 0;     /* Kernprotokoll ab BX */
-    case 0x06: if (!(ki.wahl & 3) || BX(f) != 1 && BX(f) != 2) { e = 1; break; } ki.wahl = ki.wahl & ~0x203UL | BX(f); break;   /* KERNNEU hat den laufenden Kern umbenannt */
+    case 0x06: if (!(ki.wahl & 3) || BX(f) != 1 && BX(f) != 2) { e = 1; break; } ki.wahl = ki.wahl & ~0x203UL | BX(f); probe_da &= ~1; break;   /* KERNNEU hat den laufenden Kern umbenannt */
     case 0x07: kprintf("K32: PSP %x entlaedt einen Treiber\n", dos_psp()); e = dm.inluft || dm.imdienst || *(u8 *)INDOS || *(u8 *)(INDOS - 1) ? 21 : tr_entlade((char *)si); break;   /* DS:SI Name mit Endung */
     case 0x08: e = dm.inluft || dm.imdienst || *(u8 *)INDOS || *(u8 *)(INDOS - 1) ? 21 : tr_schalter(BX(f), (char *)si); break;   /* BX Geraet, DS:SI "NAME=WERT" */
     case 0x09: e = pruef_api(f); break;
-    case 0x0A: if (BX(f) == 1) v86_neustart(); if (BX(f) != 2) { e = 1; break; } v86_schluss(KE_AUS); break;   /* 1: geordnet neu starten, kehrt nicht zurueck; 2: alles fuer das Ausschalten vorbereiten */
+    case 0x0A: if (BX(f) != 1 && BX(f) != 2) { e = 1; break; } if (v86_frei()) start_gut(); if (BX(f) == 1) v86_neustart(); v86_schluss(KE_AUS); break;   /* 1: geordnet neu starten, kehrt nicht zurueck; 2: alles fuer das Ausschalten vorbereiten */
+    case 0x0B: e = start_api(BX(f), (char *)si, p); break;
     case 0x20: case 0x21: case 0x22: e = bes_api(f, p); break;
     case 0x23: e = ger_api(BX(f), p); break;       /* Geraeteliste, Eintrag BX: KGER, 64 Bytes */
     case 0x10: if (BX(f) >= nnz || nz[BX(f)].senden == niemand) { e = 18; break; } kcpy(p, nz[BX(f)].mac, 6); break;

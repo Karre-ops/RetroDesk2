@@ -24,6 +24,7 @@ nebeneinander.
 | `RDKERN.ALT` | der vorige Kern |
 | `FDKERN.SYS` | FreeDOS-Kern |
 | `RDKERN.TST` | Vermerk: Der neue Kern ist auf Probe (512 Bytes). Fehlt im Normalfall |
+| `RDSTART.TST` | Startvermerk der Treiber, siehe Sicheres Laden. Bleibt liegen |
 
 - Liegt mehr als ein Kern da, erscheint eine Sekunde lang „F8 = Startauswahl“. Die Eingabetaste überspringt die Wartezeit.
 - Fehlt `RDKERN.SYS`, ist er beschädigt (Länge, CRC-32) oder nicht lesbar, meldet das der Lader, wartet 3 Sekunden oder auf eine Taste und startet
@@ -49,6 +50,26 @@ eine Startdiskette bereithalten.
 Treiber: Liegt in `QUELLE` ein anderer `NAME.K32` als auf dem Laufwerk, ersetzt `KERNNEU` ihn in jedem Ordner, aus dem `CONFIG.SYS` Treiber lädt, und in `\RD2`. Neue Treiber,
 die dort noch fehlen, kopiert es nicht. Der bisherige bleibt als `NAME.K3A` für den vorigen Kern: Der nimmt `NAME.K3A` zuerst, der aktuelle nur, wenn `NAME.K32`
 fehlt („nehme …“ im Protokoll). `/ZURUECK` tauscht auch sie.
+
+## Sicheres Laden
+Vor jedem Treiber aus `CONFIG.SYS` schreibt der Kern dessen Namen in `RDSTART.TST` (versteckt, 512 Bytes, Wurzelverzeichnis des Startlaufwerks) und leert die Platte. Der
+Datenträger gilt dabei als sauber beendet, ein Hänger beim Laden hinterlässt also kein „nicht sauber beendet“.
+
+- **Ein Treiber hängt beim Laden:** Beim nächsten Start bleibt genau dieser weg, die übrigen laden. RD2 meldet es und fragt, ob er beim nächsten Start wieder versucht werden soll.
+  Ohne Zustimmung bleibt er gesperrt, bis sich der Kern, der Treiber oder seine Parameter in `CONFIG.SYS` ändern. Höchstens acht Treiber sind zugleich gesperrt, danach fällt der älteste heraus.
+- **Alle Treiber laden, die Oberfläche kommt aber nicht:** Nach zwei solchen Starts hintereinander folgt einer ohne Treiber (alles über das BIOS). Der nächste lädt sie wieder.
+- **Gelungen** ist ein Start unter denselben Bedingungen wie beim neuen Kern auf Probe (10 Sekunden Oberfläche) oder wenn RD2 geordnet endet. Wer zweimal hintereinander in den ersten
+  10 Sekunden ausschaltet, bekommt darum einmal einen Start ohne Treiber.
+- **Abgesicherter Start von Hand:** F8, dann `4`. Liegt nur ein Kern auf dem Laufwerk, wartet der Lader nicht. F8 muss dann schon während der Meldungen des BIOS gedrückt sein.
+- **Von Diskette** wird kein Vermerk geschrieben, ebenso, wenn die Datei sich nicht anlegen lässt (Protokoll: „kein Startvermerk“). Dort hilft nur F8.
+- Treiber, die ein Programm später lädt (D703h), sind nicht betroffen.
+- **INT 2Fh, AX=D70Bh:** BX=0 liest `KSTART` (`sdk/RD2K32.H`) nach ES:DI, BX=1 erlaubt den Treiber DS:SI wieder (leerer Name: alle). Fehler in AX: 2 nicht gesperrt, 18 kein Vermerk möglich,
+  21 gerade nicht möglich, 29 nicht geschrieben.
+
+Im abgesicherten Start nimmt RD2 einfarbiges VGA statt des eingestellten Kartentreibers (D700h, CX Bit 10 und 11). `RD2.INI` bleibt unverändert, `/CGA` und `/HGC` gehen vor.
+
+Noch offen: Absturzbericht auf der Platte, `*.K32` über `TREIBER.LST`.
+Test: `test/lader.sh sicher meldung`.
 
 ## CONFIG.SYS
 Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide Kerne.

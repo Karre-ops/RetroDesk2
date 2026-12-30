@@ -224,10 +224,11 @@ static void starte(u8 nr)
     }
     if (neu) {
         if (~crc != k_crc) { meld(nr, "ist besch\x84" "digt (Pr\x81" "fsumme)"); return; }
-        i_len = k_len; startkern();
+        i_len = k_len; i_wahl |= k_crc << 16; startkern();
     }
     startdos();
 }
+static u16 sicher;                                /* 400h: ohne Treiber starten (START.C) */
 static void menue(u8 *wahl)
 {
     u8 i, j; u16 t;
@@ -241,11 +242,13 @@ static void menue(u8 *wahl)
         else text("RD2-Kern");
         text(", "); zahl(dat[i].len + 1023 >> 10); text(" KB\r\n");
     }
+    if (dat[0].da) text("  4  RDKERN.SYS  abgesichert, ohne Treiber\r\n");
     text("\r\nZiffer dr\x81" "cken, Eingabetaste = ");
     zeichen('1' + *wahl); text(": ");
     for (;;) {
         t = taste() & 0xFF;
         if (t == 13) break;
+        if (t == '4' && dat[0].da) { *wahl = 0; sicher = 0x400; zeichen('4'); text("\r\n"); return; }
         if (t >= '1' && t <= '3' && dat[t - '1'].da) { *wahl = (u8)(t - '1'); break; }
     }
     zeichen('1' + *wahl); text("\r\n");
@@ -267,12 +270,12 @@ void __cdecl lader(void)
             if ((i & 0xFF) == 13) break;
         }
         text("\r\n");
-    }
+    } else if (n) while ((i = taste()) != 0) if (i == 0x4200) { menue(&wahl); break; }   /* schon vorher gedrueckt; gewartet wird bei nur einem Kern nicht */
     if (!dat[0].da && n) { meld(0, "fehlt"); rueck = wahl != 0; }
     if (hing) { meld(0, "kam beim letzten Start nicht bis zum Ende"); rueck = 1; }
     while (n) {
         if (rueck) { text("Es startet "); text(aname[wahl]); text(".\r\n"); for (t = takt(); (u16)(takt() - t) < 55 && !taste();) ; }
-        i_wahl = wahl + 1 | (rueck ? 0x100 : 0) | (!wahl && probe ? 0x200 : 0);
+        i_wahl = wahl + 1 | (rueck ? 0x100 : 0) | (!wahl && probe ? 0x200 : 0) | (wahl < 2 ? sicher : 0);
         if (!wahl && probe == 1) { vermerk(1); probe = 2; }
         starte(wahl);
         dat[wahl].da = 0; rueck = 1; n--;

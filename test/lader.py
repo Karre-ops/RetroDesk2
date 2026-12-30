@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lader RDLADER.SYS (docs/KERN32.md, Abschnitt Lader) in QEMU: Dateisysteme, grosse, kaputte und fehlende Kerne, Startauswahl.
-Aufruf ueber test/lader.sh [FALL ...]. Abbilder in obj/lader."""
-import os, re, shutil, socket, struct, subprocess, sys, time
+Aufruf ueber test/lader.sh [FALL ...]; "sicher" und "meldung" nehmen alle Faelle zum Startvermerk der Treiber. Abbilder in obj/lader."""
+import os, re, shutil, socket, struct, subprocess, sys, time, zlib
 from concurrent.futures import ThreadPoolExecutor
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 O = 'obj/lader'; shutil.rmtree(O, True); os.makedirs(O)
@@ -282,8 +282,8 @@ kn('strom-zur-auf', {**QT, 'RDKERN.SYS': ALTN, 'RDKERN.TMP': neu, 'TRB/ATA.TMP':
 def rein(p, q=None):                                        # Vermerk "nicht sauber beendet" in FAT[1] weg, sonst lesen die mtools nichts
     if q: shutil.copy(p, q)
     with open(q or p, 'r+b') as f:
-        f.seek(32256); b = f.read(512); res, spf = struct.unpack_from('<H', b, 14)[0], struct.unpack_from('<H', b, 22)[0]
-        for i in range(b[16]): f.seek(32256 + (res + i * spf) * 512 + 2); f.write(b'\xff\xff')
+        f.seek(32256); b = f.read(512); res, spf = struct.unpack_from('<H', b, 14)[0], struct.unpack_from('<H', b, 22)[0]; g = 2 if spf else 4
+        for i in range(b[16]): f.seek(32256 + (res + i * (spf or struct.unpack_from('<I', b, 36)[0])) * 512 + g); f.write(b'\xff\xff' if g == 2 else b'\xff\xff\xff\x0f')
 def schnitt(name, dateien, befehl, soll):
     p = bild(name, {'KERNNEU.EXE': KN, 'AUTOEXEC.BAT': EIN % befehl, **dateien}, art='16', mb=20); log = p[:-4] + '.log'; open(log, 'wb').close(); b = lade(p)
     def stand(q):
@@ -318,6 +318,85 @@ for n, h in ('hlt', 'fb f4 ebfd'), ('taste', 'b400 cd16 ebfa'), ('frage', 'b401 
 # NACHT.COM: Uhr auf 2 s vor Mitternacht, 4 s lang DOS fragen, dann haengen
 NACHT = bytes.fromhex('b401 b91800 ba8c00 cd1a 31c08ed8 bb4900 8b0e6c04 b419 cd21 3b0e6c04 74f6 4b 75ef ebfe'.replace(' ', ''))
 fall('probe-nacht', {'RDKERN.SYS': neu, 'RDKERN.ALT': ALTN, 'RDKERN.TST': TST(b'1'), 'NACHT.COM': NACHT, 'CONFIG.SYS': b'SHELL=\\NACHT.COM\r\nRDKERN=COM1\r\n'}, [S], nicht=['bestaetigt'], art='16', warte=14, nach=tst(b'2'))
+# Sicheres Laden (START.C): RDSTART.TST merkt sich, welcher Treiber gerade geladen wird. Jeder Schritt ist ein Start auf demselben Abbild
+W = os.environ.get('WATCOM', '/opt/ow'); TE = O + '/TESTH'
+subprocess.run('nasm -f obj -o %s.r src/k32/drv/RDK0.ASM && wcc386 -q -3r -mf -s -zl -zls -zq -ox -wx -we -isdk -fo=%s.o test/k32/TESTH.C && python3 tools/rdkmod.py %s.K32 %s.r,%s.o && nasm -f bin -o %s.COM test/k32/STARTAPI.ASM' % ((TE,) * 6), shell=True, check=True,
+    env={**os.environ, 'PATH': W + '/binl64:' + W + '/binl:' + os.environ['PATH'], 'INCLUDE': W + '/h'}, stdout=subprocess.DEVNULL)
+TH = lade(TE + '.K32'); SA = lade(TE + '.COM'); GUT = 'K32: Start gelungen'; SPERR = 'TESTH.K32 gesperrt'; ABG = 'K32: abgesicherter Start'
+def kette(name, schritte, dateien={}, art='16', **bk):
+    """schritte: [(Parameter von TESTH, AUTOEXEC-Zeilen, muss auf COM1, darf nicht, dran danach, weiteres)]"""
+    p = bild(name, {'RDKERN.SYS': neu, 'TESTH.K32': TH, 'STARTAPI.COM': SA, 'WART.COM': WART, 'ATA.K32': lade('out/ATA.K32'), **dateien}, art=art, **bk); q = p if art == 'fd' else p + '@@32256'; gut = True
+    def hin(n, d): open(p + 'x', 'wb').write(d); run('mcopy', '-o', '-i', q, p + 'x', '::/' + n)
+    for i, (par, bat, da, nicht, dran, *mehr) in enumerate(schritte):
+        k = dict(mehr[0]) if mehr else {}; nach = k.pop('nach', None)
+        for n, d in k.pop('neu', {}).items(): hin(n, d)
+        hin('CONFIG.SYS', b'DEVICE=\\TESTH.K32 ' + par + b'\r\nDEVICE=\\ATA.K32\r\nSHELL=\\COMMAND.COM \\ /E:512 /P\r\nRDKERN=COM1\r\n')
+        hin('AUTOEXEC.BAT', b'@ECHO OFF\r\n' + bat + b'ECHO LAEUFT>COM1\r\n')
+        n = 0
+        while k.get('randvoll') and not subprocess.run(['mcopy', '-i', q, p + 'x', '::/V%d' % n], capture_output=True).returncode: n += 1
+        k.pop('randvoll', 0); c, s, d = lauf(p, warte=k.pop('warte', 30), **k)
+        if dran == 2 and par != b'N': rein(p)               # der Lauf endet mitten im Betrieb; nach einem Haenger beim Laden muss der Datentraeger dagegen sauber sein
+        r = subprocess.run(['mtype', '-i', q, '::/RDSTART.TST'], capture_output=True); v = r.stdout if not r.returncode else None
+        ist = None if v is None else v[9] if len(v) == 512 else -1
+        f = ['fehlt ' + x for x in da if x not in c and x not in s] + ['zuviel ' + x for x in nicht if x in c or x in s] + (['RDSTART.TST: %s statt %s, %s' % (ist, dran, r.stderr[:80])] if ist != dran else []) + (nach(q) if nach else [])
+        if f: gut = False; print('FEHLER %s, Start %d: %s\n  COM1: %r\n  Schirm: %s' % (name, i + 1, f, c[-900:], s[-400:]), flush=True); break
+    if gut: print('ok     %s (%d Starts)' % (name, len(schritte)), flush=True)
+    if name not in wahl: os.remove(p)
+    if os.path.exists(p + 'x'): os.remove(p + 'x')
+    return gut
+def sicher(name, *a, **k):
+    if not wahl or name in wahl or 'sicher' in wahl: auftrag.append(((name, *a), (lambda *x: kette(*x, **k))))
+def stand(art, *zu):
+    def f(q):
+        d = subprocess.run(['mtype', '-i', q, '::/STAND.BIN'], capture_output=True).stdout; ist = (d[0], [d[8 + i * 12:20 + i * 12].rstrip(b'\0').decode('latin-1') for i in range(d[3])]) if len(d) == 104 else d
+        return [] if ist == (art, list(zu)) else ['KSTART: %r' % (ist,)]
+    return f
+ATG = 'Treiber ATA.K32'; TAD = 'TESTH: laedt'; WA = b'WART\r\n'; ST_ = b'STARTAPI\r\n'
+for a in '16', '32':
+    sicher('sicher-haengt-' + a, [(b'H', b'', [TAD], [L], 1, {'warte': 12}), (b'H', ST_, ['TESTH.K32 kam beim letzten Start nicht zurueck', SPERR, ATG, L], [TAD], 2, {'nach': stand(0, 'TESTH.K32')}),
+        (b'H', WA, [SPERR, ATG, GUT, L], [TAD, 'kam beim'], 0), (b'S', ST_, [TAD, ATG, L], [SPERR], 2, {'nach': stand(0, 'TESTH.K32')}), (b'H', b'STARTAPI TESTH.K32\r\n' + ST_ + WA, [SPERR, 'STARTAPI=0', L], [TAD], 0, {'nach': stand(0)}), (b'H', b'', [TAD], [L, SPERR], 1, {'warte': 12})], art=a)
+sicher('sicher-offen', [(b'I', b'', [TAD], [L], 1, {'warte': 12}), (b'I', b'STARTAPI NIX.K32\r\nSTARTAPI *\r\n', [SPERR, ATG, 'STARTAPI=2', 'STARTAPI=0', L], [TAD], 2)])
+sicher('sicher-ausnahme', [(b'P', b'', [TAD, 'HALT'], [L], 1, {'warte': 12}), (b'P', b'', [SPERR, ATG, L], [TAD], 2)])
+sicher('sicher-fehler', [(b'F', WA, [TAD, ATG, GUT, L], [SPERR], 0), (b'F', b'', [TAD, ATG, L], [SPERR], 2)])
+SPAET = (b'N', WA, [TAD, ATG, 'haengt spaet'], [L, ABG], 2, {'warte': 14})
+sicher('sicher-spaet', [SPAET, SPAET, (b'N', ST_ + WA, [ABG + ' nach zwei Fehlstarts', 'zwei Fehlstarts, diesmal ohne', GUT, L], [TAD, ATG], 0, {'nach': stand(2)}), (b'S', WA, [TAD, ATG, GUT, L], [ABG], 0)])
+sicher('sicher-kern', [(b'H', b'', [TAD], [L], 1, {'warte': 12}), (b'H', b'', [TAD], [L, SPERR], 1, {'warte': 12, 'neu': {'RDKERN.SYS': g300}}), (b'H', b'', [SPERR, L], [TAD], 2)])
+def meldung(name, taste, ende, zu):
+    """RD2 fragt nach dem haengenden Treiber (RDDISK.MOD, Export 6): Bild obj/lader/NAME.ppm, danach die Taste"""
+    sys_ = [z.split()[0] for z in lade('tools/budget.txt').decode('latin-1').split('\n') if len(z.split()) > 3 and z.split()[3] == 'S' and not z.startswith('#')] + ['RDDISK.MOD']
+    d = {'RD2/RD2.INI': b'[System]\r\nGrafik=VGA16\r\nKlang=0\r\n', **{'RD2/' + x: lade('out/' + x) for x in sys_ if os.path.exists('out/' + x)}}
+    p = bild(name, {'RDKERN.SYS': neu, 'TESTH.K32': TH, 'CONFIG.SYS': b'DEVICE=\\TESTH.K32 H\r\nSET RDLOG=COM1\r\nSHELL=C:\\RD2\\RD2.EXE' + (b' /VGA' if ende == 1 else b'') + b' C:\\RD2\\SHELL.EXE\r\nRDKERN=COM1\r\n', **d}, art='16'); lauf(p, warte=8)
+    if ende == 2:                                           # zwei Fehlstarts: kein Treiber gesperrt
+        q = p + '@@32256'; run('mcopy', '-o', '-i', q, '::/RDSTART.TST', p + 'x'); v = bytearray(lade(p + 'x')); v[8] = 2; v[9] = 0; struct.pack_into('<I', v, 508, zlib.crc32(v[:508]) ^ 0xFFFFFFFF); open(p + 'x', 'wb').write(v); run('mcopy', '-o', '-i', q, p + 'x', '::/RDSTART.TST'); os.remove(p + 'x')
+    SOCK = '/tmp/qm%d_%s.sock' % (os.getpid(), name); ser = p[:-4] + '.txt'; os.remove(ser)
+    q = subprocess.Popen(['timeout', '60', 'qemu-system-i386', '-m', '16', '-display', 'none', '-no-reboot', '-serial', 'file:' + ser, '-monitor', 'unix:%s,server,nowait' % SOCK, '-drive', 'file=%s,format=raw,if=ide,index=0' % p, '-boot', 'c'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def warte(t, s=30):
+        z = time.time()
+        while time.time() - z < s:
+            if os.path.exists(ser) and t in lade(ser).decode('latin-1'): return True
+            time.sleep(0.2)
+        return False
+    f = [] if warte('Startbild') else ['RD2 kommt nicht']; time.sleep(5); vorher = 'SHELL: bereit' in lade(ser).decode('latin-1')
+    if vorher: f.append('keine Frage')
+    if ende == 2 and 'VGAM.DRV' not in lade(ser).decode('latin-1'): f.append('nicht einfarbiges VGA')
+    mon(SOCK, 'screendump %s.ppm' % p[:-4]); [mon(SOCK, 'sendkey ' + t) or time.sleep(0.3) for t in taste.split()]
+    if not warte('SHELL: bereit', 10): f.append('RD2 geht nicht weiter')
+    if ende == 2 and not warte('Start gelungen', 20): f.append('kein gelungener Start')
+    time.sleep(8)
+    try: mon(SOCK, 'quit')
+    except OSError: pass
+    q.wait(); rein(p); v = subprocess.run(['mtype', '-i', p + '@@32256', '::/RDSTART.TST'], capture_output=True).stdout
+    if len(v) != 512 or v[8] or v[9] or bool(v[28]) != zu: f.append('RDSTART.TST: %r' % v[:60])
+    print('%s %s' % ('FEHLER' if f else 'ok    ', name), f or '', '' if not f else lade(ser).decode('latin-1')[-600:], flush=True)
+    if not f: os.remove(p)
+    return not f
+if not wahl or 'meldung' in wahl:
+    for x in ('meldung-ja', 'ret', 1, False), ('meldung-nein', 'tab ret', 1, True), ('meldung-fehlstart', 'ret', 2, False): auftrag.append((x, meldung))
+sicher('sicher-neustart', [(b'S', b'STARTAPI /N\r\n', [GUT, 'K32: Neustart'], [L], 0)])
+sicher('sicher-diskette', [(b'S', WA, [TAD, L], [GUT], None)], art='fd')
+sicher('sicher-voll', [(b'S', b'', [TAD, ATG, 'kein Startvermerk', L], [], None, {'randvoll': 1})], voll=8)
+sicher('sicher-f8', [(b'H', WA, [ABG, 'abgesichert, ohne Treiber', L], [TAD, ATG], None, {'tasten': [F8, ('Ziffer', '4')]})], {'RDKERN.ALT': neu})
+sicher('sicher-f8-einer', [(b'H', WA, [ABG, L], [TAD, ATG], None, {'tasten': [('Booting', 'f8'), ('Ziffer', '4')]})])
 def einzeln(x):
     try: return x[1](*x[0]) if callable(x[1]) else pruefe(*x[0], **x[1])
     except Exception as e: print('FEHLER %s: %r' % (x[0][0], e), flush=True); return False

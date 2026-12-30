@@ -158,6 +158,7 @@ int main(void)
         if (CARRY) i = -1; else { kr.ax = 0x4100; kr.dx = (WORD)k_hpath("RD2.$$$"); rd_int(0x21, &kr); }
     }
     k_cpu = (BYTE)rd_cpudet();
+    if (!k_gfx && k_cpu >= CPU_386) { kr.ax = 0xD700; rd_int(0x2F, &kr); if (kr.ax == 0x5244 && kr.cx & 0xC00) k_gfx = GFX_VGAMONO; }   /* 32-Bit-Kern, abgesicherter Start */
     if ((k_home[0] | 0x20) < 'c' && k_cpu >= CPU_386 && da("RDFORMAT.EXE")) merker();   /* nur, wo die Shell den Merker auch abarbeiten kann */
     if ((i == -1 && INIRAM[0] != INIRAM_DA) || k_wart == 2) {
         static char tail[] = "\x07 /ERSTW\r";      /* W: Merker da */

@@ -242,6 +242,10 @@ typedef struct {
 typedef struct { u16 groesse, fassung; int (__cdecl *anmelden)(const KPLATTE2 *p); } KPLATTEN;   /* aus start: Nummer 80h.. oder -1. Der Kern vergleicht vorher, ob BIOS und Treiber dasselbe lesen. Eine Platte, die nachweislich
                                                    * keine des BIOS ist, bekommt die naechste freie Nummer, ihre Laufwerke kommen hinten dazu */
 
+/* INT 2Fh, AX=D70Bh: BX=0 liest KSTART nach ES:DI, BX=1 erlaubt den Treiber DS:SI wieder (leerer Name: alle) */
+#define KS_MAX 8
+typedef struct { u8 art, vermerk, gelungen, n, neu, res[3]; char zu[KS_MAX][12]; } KSTART;   /* art: 0 = gewoehnlicher Start, 1 = abgesichert gewaehlt, 2 = nach zwei Fehlstarts; vermerk: es wird einer gefuehrt; zu: gesperrte Treiber; neu: der zu[neu - 1] hing beim letzten Start */
+
 #ifdef K_H                                        /* nur fuer den Kern selbst */
 typedef struct { KPLATTE2 p; KPLATTE v1; u8 da, alt, tot, krank, bm, nr, nass, ohneleer; struct AUF_ *auf; u8 *puf; u8 fremd; u32 code, spt, koe, sekt, fak; } PL;   /* Platte 80h..; alt: Treiber nach 1.x (v1) */
 int auf_neu(PL *p, const void *q, u16 w); void auf_weg(PL *p); int gross_lies(int (__cdecl *lies)(void *g, u32 lba, u32 n, void *z), void *g, u32 fak, u32 lba, u32 n, u8 *z, u8 *puf); int auf_platte(PL *p, u32 bef, u32 lba, u32 n, u8 *b); const void *auf_gebiet(u32 g); int __cdecl kdrv_platte2(const KPLATTE2 *p); int k_struktur(void *z, u32 zn, const void *q, u32 mind);

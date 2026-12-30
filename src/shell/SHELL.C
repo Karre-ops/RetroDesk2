@@ -1093,6 +1093,7 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
       if (si.cpu >= CPU_386 && werkzeug(u, "RDDISK.MOD") && (h = ModLoad("RDDISK.MOD")) != 0) {
           mf = (WORD (RDAPI *)(void))ModProc(h, 3);   /* RDDISK Export 3: Merker in Sektor 2 einer Platte */
           if (mf && mf() && werkzeug(u, "RDFORMAT.EXE") && TaskExec(u, "/W", SW_SHOW)) fweiter = 1;   /* RDFORMAT startet danach INSTALL */
+          if ((mf = (WORD (RDAPI *)(void))ModProc(h, 6)) != 0) mf();   /* Export 6: hing beim letzten Start ein Treiber? */
           ModFree(h);
       } }
     { SYSINFO si; char p[80], u[80]; KernInfo(&si);   /* Menuepunkt nur von Diskette; RD2SETUP "I" startet die Installation auch aus einem Festplattenordner */
