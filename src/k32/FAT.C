@@ -43,7 +43,6 @@ static void frkurz(void) { while (nfr && fr[nfr - 1].d == LEER) nfr--; }
 static void vergiss(int d) { u32 i; for (i = 0; i < nfr; i++) if (fr[i].d == d) fr[i].d = LEER; frkurz();   /* nicht umordnen: freigeben() kann gerade fuer ein anderes Laufwerk mitten in fr[] stehen */
     for (i = 0; i < nnam; ) if (nam[i].d == d) nam[i] = nam[--nnam]; else i++; fat_wart &= ~(1UL << d); }
 
-int ohneleeren;                                   /* > 0: Schreibcache des Geraets nicht leeren */
 static int fehl(int e) { return e == 3 ? 19 : e == 0x80 ? 21 : e == 4 ? 27 : e == 0x10 ? 23 : e == 6 ? 34 : 31; }   /* BIOS -> DOS */
 static SEKT *finde(int b, u32 lba)
 {
@@ -62,7 +61,7 @@ static u8 *dat(SEKT *s) { return sd + ((u32)(s - sk) << 9); }
 /* nass: ab Abschnitt nass - 1 steht Geschriebenes vielleicht erst im Schreibcache; nassd: dasselbe fuer Daten, darauf warten nur Verzeichnisse */
 static int leer(int d)                            /* Schreibcache des Geraets leeren; 0 oder DOS-Fehler */
 {
-    DRV *v = &drv[d]; int e; if (ohneleeren) return 0;
+    DRV *v = &drv[d]; int e; if (dm.ohneleeren) return 0;
     if ((e = WL(v->bios) ? kdrv_wleeren(v->bios) : kdrv_leeren(v->bios)) != 0) return fehl(e); v->nass = v->nassd = 0; return 0;
 }
 /* Endgueltiger Schreibfehler: Ungeschriebenes verwerfen (der Rest passt zueinander, dafuer sorgen die Abschnitte), Laufwerk nur noch lesbar */
@@ -77,7 +76,7 @@ static void defekt(int d, int e)
     v->nurles = 1; v->verm = 4; v->befreit = 0; v->nass = v->nassd = 0; v->frei = 0xFFFFFFFFUL; v->such = 2; dreckig[d] = 0;
 }
 /* Fehler 3, 6 und 80h heilt bei Wechseldatentraegern der Benutzer: dort bleibt alles vorgemerkt */
-static int endlich(int d, int e) { return !i13da && !(TAUSCH(drv[d].bios) && (e == 19 || e == 21 || e == 34)); }
+static int endlich(int d, int e) { return !dm.i13da && !(TAUSCH(drv[d].bios) && (e == 19 || e == 21 || e == 34)); }
 #define NLEER 0x100                              /* raus(): der Fehler kam vom Leeren. Wechseldatentraeger: fehlt er, spaeter nochmals; sonst weiterschreiben und am Ende melden */
 static int zwischen(int d)                        /* Leeren zwischen zwei Stufen */
 {
@@ -102,7 +101,7 @@ static int vermerk(int d, int an)                 /* 0 oder DOS-Fehler, NLEER wi
     DRV *v = &drv[d]; u32 i, l = v->lba0 + v->fat0; int e; u8 *p, *b = VPUF(v); SEKT *x;
     if (an && !UNSER(v)) return 0; if (!an && !v->vneu && !(v->verm & 1)) return 0;
     if (!hatverm(v)) { v->verm = v->vneu = 0; return 0; }
-    if (!(p = vlies(v))) { if (i13da || kdrv_belegt(v->bios)) return 21; v->verm = v->vneu = 0; return 0; }   /* nicht lesbar: ohne Vermerk weiter wie bisher */
+    if (!(p = vlies(v))) { if (dm.i13da || kdrv_belegt(v->bios)) return 21; v->verm = v->vneu = 0; return 0; }   /* nicht lesbar: ohne Vermerk weiter wie bisher */
     if (v->vneu) { v->vneu = 0; v->verm = (u8)(*p & VBIT(v) ? 1 | v->verm & 4 : UNSER(v) ? 2 : 0); if (an ? !UNSER(v) : !(v->verm & 1)) return 0; }
     if (an) *p |= VBIT(v); else *p &= ~VBIT(v); v->verm |= 3;
     for (i = 0; i < v->nfat; i++) if ((e = bios_rw(v->bios, l + i * v->fatsz, 1, b, 1)) != 0) return fehl(e);
@@ -205,7 +204,7 @@ static int schreibe(int d, int ganz)              /* 0 oder der erste Fehler; Un
         if (!e && dreckig[k]) e = bis(k, ALLE);
         if (!e) {
             dreckig[k] = 0;
-            if (ganz) { if ((e = leer(k)) == 0) { for (a = 0; a < MAXSFT; a++) if (sft[a].drv == k) sft[a].wart = 0; if (!ohneleeren) {
+            if (ganz) { if ((e = leer(k)) == 0) { for (a = 0; a < MAXSFT; a++) if (sft[a].drv == k) sft[a].wart = 0; if (!dm.ohneleeren) {
                 drv[k].befreit = 0; if (ganz == 2 && drv[k].da && !geaendert(k) && (e = vermerk(k, 1)) != 0) { a = e & NLEER || endlich(k, e); e &= ~NLEER; if (a) defekt(k, e); }   /* FAT-Sektor 0 ist nicht mehr beschreibbar: gleich nur noch lesbar, sonst gelten die naechsten Aenderungen als gelungen und gehen beim Austragen verloren */
                 if (!drv[k].nurles) ruhig(k);
             } } else if (!TAUSCH(drv[k].bios)) defekt(k, e); }
@@ -235,7 +234,7 @@ void fat_faellig(int nurtreiber)                  /* nurtreiber: ohne BIOS-Aufru
 }
 void fat_ende(void)                               /* Neustart, Ausschalten, Halt: Platten mit Treiber stehen nie mitten in einem Vorgang, die uebrigen nur, wenn das BIOS frei ist */
 {
-    int d; for (d = 0; d < ndrv; d++) if (fat_wart >> d & 1 && (kdrv_platte(drv[d].bios) || !d_eigen && !i13da && !kdrv_wartet(0))) schreibe(d, 2);
+    int d; for (d = 0; d < ndrv; d++) if (fat_wart >> d & 1 && (kdrv_platte(drv[d].bios) || !dm.d_eigen && !dm.i13da && !kdrv_wartet(0))) schreibe(d, 2);
 }
 int fat_cache(int d) { return leer(d); }
 void fat_leerfehl(int b, int e)                   /* Leeren der Platte gescheitert: das kann Geschriebenes jedes Laufwerks darauf treffen, das naechste Leeren meldet trotzdem Erfolg */
@@ -249,7 +248,7 @@ void fat_bios13(int b, int art)
     int d; if (kdrv_belegt(b)) return;            /* der Zugriff wird abgelehnt */
     if (art == 1) fremdz++;                       /* das Dateisystem kann mitten in der Arbeit sein: eingelesen wird erst vor dem naechsten Aufruf neu */
     for (d = 0; d < ndrv; d++) if (drv[d].bios == b && aktiv(d)) {
-        if (dreckig[d] || UNSER(&drv[d]) && (art & 1 || art == 2 && !geaendert(d))) { if (!d_eigen) schreibe(d, art ? 2 : 1);   /* auch vor dem Lesen: sonst schreibt das Programm die FAT spaeter ohne den Vermerk zurueck */
+        if (dreckig[d] || UNSER(&drv[d]) && (art & 1 || art == 2 && !geaendert(d))) { if (!dm.d_eigen) schreibe(d, art ? 2 : 1);   /* auch vor dem Lesen: sonst schreibt das Programm die FAT spaeter ohne den Vermerk zurueck */
             else if (kdrv_platte(b)) bis(d, ALLE); }   /* d_eigen: Lesepuffer und BIOS sind gerade belegt */
         if (art == 1) { fat_weg(d); drv[d].alt = 1; if (kdrv_platte(b)) gemerkt(d); } else if (art == 2 && b < 0x80) drv[d].prf = 1;
     }
@@ -259,11 +258,11 @@ static int gleich(int d)                          /* liegt die Diskette, die zu 
 {
     DRV *v = &drv[d]; u32 i, k, n, g, sek; int e; if (!v->summe) return 0;
     if (v->spt) bios_geo(v->bios, &v->spt, &v->heads);
-    d_wechsel++; e = bios_rw(v->bios, 0, 1, pruef, 0); d_wechsel--; if (e) return -e; if (summe(pruef) != v->summe) return 0;
+    dm.d_wechsel++; e = bios_rw(v->bios, 0, 1, pruef, 0); dm.d_wechsel--; if (e) return -e; if (summe(pruef) != v->summe) return 0;
     if (d < 2 && v->nsec) for (i = 0; i < NKZ; i = k) {   /* Stuecke bis 16 Sektoren, nicht ueber die Grenze zwischen FAT und Wurzel */
         k = i + 1; if (!kz[d][i]) continue; g = i < v->fatsz ? v->fatsz : NKZ;
         for (n = 1; k < g && k < NKZ && k - i < 16; k++) if (kz[d][k]) n = k - i + 1;
-        sek = i < v->fatsz ? v->fat0 + i : v->root0 + i - v->fatsz; d_wechsel++; e = bios_rw(v->bios, sek, n, pruef, 0); d_wechsel--; if (e) return -e;
+        sek = i < v->fatsz ? v->fat0 + i : v->root0 + i - v->fatsz; dm.d_wechsel++; e = bios_rw(v->bios, sek, n, pruef, 0); dm.d_wechsel--; if (e) return -e;
         while (n--) if (kz[d][i + n] && summe(pruef + (n << 9)) != kz[d][i + n]) return 0;
     }
     return 1;
@@ -424,7 +423,7 @@ static int bpb(int d)
     DRV *v = &drv[d]; u8 *b = lauf; u32 s = 9, h = 2, n, res, alt = fat_hat(d) ? aufbau(v) : 0; int e;
     if (WL(v->bios) && (e = wsuchen(d)) != 0) return e;
     if (bios_geo(v->bios, &s, &h)) return 21;
-    d_wechsel++; e = bios_rw(v->bios, v->lba0, 1, b, 0); d_wechsel--; if (e) return fehl(e);
+    dm.d_wechsel++; e = bios_rw(v->bios, v->lba0, 1, b, 0); dm.d_wechsel--; if (e) return fehl(e);
     if (v->bios < 0x80) { n = summe(b); if (v->summe && v->summe != n) { h = v->spt; s = v->heads; verwerfen(v->bios); v->spt = h; v->heads = s; } v->summe = n; }
     if (W(b + 11) != 512 || !b[13] || !b[16] || (b[0] != 0xEB && b[0] != 0xE9) || WL(v->bios) && !fatboot(b)) {   /* auch DOS-1.x-Disketten ohne BPB */
         if (v->bios < 0x80) { s = v->spt ? v->spt : std[v->pt > 5 ? 5 : v->pt]; h = v->spt && v->heads ? v->heads : 2; bios_geo(v->bios, &s, &h); }   /* fuer rohe Zugriffe: wie mit 440Dh eingestellt oder nach der Laufwerksart */
@@ -469,7 +468,7 @@ static int alles(int d)
     for (i = 0; i < MAXSFT; i++) if (sft[i].ref && !sft[i].art && sft[i].drv == d && sft[i].neu && sft[i].gen == drv[d].gen && (e = fat_close(&sft[i])) != 0 && !erg) erg = e;
     e = fat_flush(d); return erg ? erg : e;
 }
-int fat_alles(int d) { int e; ohneleeren++; e = alles(d); ohneleeren--; return e; }
+int fat_alles(int d) { int e; dm.ohneleeren++; e = alles(d); dm.ohneleeren--; return e; }
 static int wbereit(int d)                         /* Treiber fragen: Datentraeger da, derselbe? */
 {
     DRV *v = &drv[d]; u32 n = 0; int i, e = 0;
@@ -511,7 +510,7 @@ static int waehlen(int d)
     if (!zw) sahweg(); umstellen(d); unsicher = (u8)(e < 0); zwilling = (u8)zw; v->prf = 0; v->zeit = TICKS;
     if (!auf) { v->da = 0; v->ordw = 1; kset(kz[d], 0, sizeof kz[d]); } if (v->spt) bios_geo(0, &v->spt, &v->heads); return 0;
 }
-int fat_waehl(int d) { return d < 2 && (d != phantom || unsicher) && fat_einlw() ? dos_raeumt ? 21 : waehlen(d) : 0; }
+int fat_waehl(int d) { return d < 2 && (d != phantom || unsicher) && fat_einlw() ? dm.dos_raeumt ? 21 : waehlen(d) : 0; }
 int drv_bereit(int d)
 {
     DRV *v; FRAME r; int e;
@@ -524,7 +523,7 @@ int drv_bereit(int d)
     if (!(v->bios & 0x80) && v->da && (v->prf || TICKS - v->zeit > 18)) {   /* Wechselleitung fragen, wenn laenger nichts war; Laufwerke ohne sie melden auch CF */
         fclr(&r); r.eax = 0x1600; r.edx = v->bios; k_int13(&r);
         if ((v->prf || r.fl & F_CF) && (e = fat_wechsel(v->bios)) < 0) { v->prf = 1; return fehl(-e); }
-        if ((v->prf || r.fl & F_CF) && e == 2) { falschd = 0; if (dos_raeumt) return 21; if ((e = waehlen(d)) != 0) return e; } v->zeit = TICKS;
+        if ((v->prf || r.fl & F_CF) && e == 2) { falschd = 0; if (dm.dos_raeumt) return 21; if ((e = waehlen(d)) != 0) return e; } v->zeit = TICKS;
     }
     if (!v->da) {
         if ((e = bpb(d)) != 0) return e; v->wechsel = 1; v->zeit = TICKS;

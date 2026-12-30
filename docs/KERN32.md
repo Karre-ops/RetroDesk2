@@ -77,6 +77,7 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 | `XMS.C`, `DPMI.C` | Speicher über 1 MB, DPMI-Host |
 | `BESITZ.C` | Besitzliste: wem gehören Ports, Leitungen, DMA-Kanäle und Gerätespeicher? |
 | `ZEIT.C` | Uhr, Zeitgeber, Nacharbeit nach Interrupts, kleine Speicherstücke |
+| `FADEN.C` | Fäden des Kerns, Warten und Wecken, Sperren |
 | `KDRV.C`, `drv/*` | Treiberlader, Dienste für Treiber, Kern-API; Treiber `ATA.K32`, `NE2000.K32`, `EL90X.K32` (Chipteil in `src/drv/EL90X.H`), `USB.K32` |
 
 Bauen: `build.sh` ruft `tools/mkk32.sh`. Ergebnisse in `out`: `RDLADER.SYS`, `RDKERN.SYS`, `KERNNEU.EXE`, `*.K32`, `KNETZ.DRV`.
@@ -96,6 +97,10 @@ Bis 4 MB belegt der Kern über 1 MB höchstens 800 KB (samt HMA, ohne Treiber): 
 Feste Tabellen holt der Kern beim Start mit `kalloc`. Kleine liegen dabei in den Enden der großen, sonst kostete jede eine volle Seite (4 KB).
 
 XMS und DPMI teilen sich einen Vorrat. Wann der Schreibpuffer der Dateisysteme geleert wird, steht im nächsten Abschnitt.
+
+**Zustand der DOS-Maschine.** Was zum laufenden Programm und seinen Vorfahren gehört (PSP, DTA, letzter Fehler, Kernebenen, wartende Interrupts, Programme im Schutzmodus, Absturzbilder),
+steht seit dem 29.12.2026 in einer Struktur `DOSM` (`K.H`), Variable `dm`. Es gibt genau eine Maschine. Noch außerhalb liegen XMS-Handles, HMA, Handletabelle, Port-Tabelle und Bildzustand. Die Trennung ist
+Vorarbeit für mehrere DOS-Programme nebeneinander, am Verhalten ändert sie nichts.
 
 ## Schreibregeln (`FAT.C`)
 Fällt der Strom mitten im Schreiben aus, bleiben Verzeichnisse und FAT brauchbar: schlimmstenfalls gehen Cluster verloren, die ein Prüfprogramm
@@ -320,6 +325,16 @@ Gebaut wird mit `wcc386` und `tools/rdkmod.py`, Muster in `src/k32/drv`.
     Bit 5 in CX von D700h sagt, dass es die Liste gibt. In RD2 übernimmt das `RDTREIB.MOD` (docs/HARDWARE.md).
   - Endet ein Programm, stürzt es ab oder scheitert ein Treiberstart, verschwinden die Einträge von selbst. Residente Programme behalten sie.
   - **Grenze:** Die Liste sperrt nichts. DOS-Programme und Treiber, die sie nicht kennen (auch `SB.DRV`), greifen weiter ungefragt zu. Platz ist für 96 Einträge.
+- Vertrag 1.5 (29.12.2026, `src/k32/FADEN.C`; ältere Treiber laufen unverändert): **Fäden**.
+  - `faden` startet eine Funktion als Kernarbeit mit eigenem Stapel (8 KB, darunter eine Schutzseite). Sie darf warten, ohne dass das Programm steht. Zahl der Fäden:
+    so viele, wie Speicher da ist, je 12 KB. Kehrt die Funktion zurück, ist der Faden zu Ende und sein Speicher frei.
+  - Umgeschaltet wird nie zwangsweise. Ein Faden läuft, bis er wartet, abgibt oder endet. Er kommt dran: im Leerlauf, während ein Treiber in `luft` oder `warteauf` ist, und auf dem Weg
+    zurück ins Programm. Rechnet das Programm nur, geschieht das mit jedem Interrupt, also spätestens nach 55 ms.
+  - `harre` und `wecke`: warten, bis jemand weckt, auch aus einem Interrupt. Nachsehen und Schlafenlegen ist eins, ein Wecken dazwischen geht nicht verloren.
+  - `sperr` und `entsperr`: Wer die Sperre schon hat, bekommt sie kein zweites Mal. Das gilt auch für einen Aufruf, der während des eigenen `luft` von oben kommt: Er würde sonst ewig warten.
+  - Endet das Programm, während ein Treiber in `harre` oder mit einer Sperre in `luft` ist, rechnet der Treiber zu Ende, danach endet das Programm (zweistufiges Beenden, wie schon bei `luft`).
+  - Fäden rufen kein DOS und kein BIOS und melden keine Laufwerke an. Läuft ein Stapel über, hält der Kern an und nennt den Faden. Noch benutzt kein ausgelieferter Treiber Fäden.
+  - Das Dateisystem braucht noch keine Sperren, weil nur die DOS-Maschine es benutzt. Sie kommen mit den Aufträgen (Plan A4b).
 - Laden: Ein Treiber gleichen Namens läuft nur einmal (Fehler 5), beschädigte Dateien lehnt der Kern ab (Fehler 11), AX=D703h während DOS arbeitet
   ebenfalls (Fehler 21).
 - Leitungen: Quittiert 1000-mal niemand einen Interrupt, sperrt der Kern die Leitung. Hängt ein DOS-Programm seinen Behandler später ein, bekommt es
@@ -478,7 +493,7 @@ Auf echter Hardware (ASUS SP97-V, Pentium MMX 333, S3 Trio/V, Award 4.51PG, Plat
 - `test/tsr13.sh`: residentes Programm, das am Timer hängt und INT 13h schreibt, während der Kern arbeitet; Uhrzeit und Länge der Einträge.
 - `test/k32wechsel.sh`: Schnittstelle 1.1 mit einem Testtreiber (`test/k32`): FAT12, FAT16, FAT32 mit und ohne Partition, Wechsel mit offenen Dateien
   und mitten im Zugriff, Schreibschutz, leeres Laufwerk, `luft`, INT 2Fh, `DEVICE=RDUSB.SYS`, gescheiterter Treiberstart; Prüfung am Host.
-- `test/treiber32.sh`: Schnittstelle 1.4 (Besitzliste, Uhr mit und ohne TSC bei verstelltem Zeitgeber, stehender TSC, Nacharbeit, Zeitgeber) und Lader mit einem Testtreiber (`test/k32/TESTE.C`), beschädigte Treiberdateien, Leitung ohne Besitzer, Prüfen
+- `test/treiber32.sh`: Schnittstelle 1.5 (Fäden, Wecken, Sperren, Dauerlauf mit Dateien und vier Fäden nebeneinander, Besitzliste, Uhr mit und ohne TSC bei verstelltem Zeitgeber, stehender TSC, Nacharbeit, Zeitgeber) und Lader mit einem Testtreiber (`test/k32/TESTE.C`), beschädigte Treiberdateien, Leitung ohne Besitzer, Prüfen
   eines defekten Sektors, eine Platte, die 15 s oder gar nicht antwortet, Strg+Alt+Entf mitten im Schreiben, berichtigte Lesefehler, falsche Angaben für `NE2000.K32`, Neustart und
   Ausschalten auf allen Wegen, Anhalten der vier USB-Controllertypen. `KOUT=ORDNER` nimmt einen anderen Stand.
 - `test/usbk32.sh`: `USB.K32` an allen vier Controllertypen: FAT12, FAT16, FAT32 mit und ohne Partition, Anstecken, Abziehen und Tauschen im

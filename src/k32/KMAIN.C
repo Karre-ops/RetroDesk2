@@ -60,7 +60,7 @@ void __cdecl kprintf(const char *f, ...)                  /* %s %d %u %x %c */
 void k_register(FRAME *f)
 {
     int i; u8 *p;
-    kprintf("  Ausnahme %x Fehler %x CS:IP %x:%x FL %x CR2 %x\n", f->vec, f->err, f->cs, f->eip, f->fl, k_cr2()); if (v86_irq >= 0) kprintf("  im Behandler von IRQ %u, Vektor %x:%x\n", v86_irq, W((v86_irq < 8 ? 8 + v86_irq : 0x68 + v86_irq) * 4UL + 2), W((v86_irq < 8 ? 8 + v86_irq : 0x68 + v86_irq) * 4UL));
+    kprintf("  Ausnahme %x Fehler %x CS:IP %x:%x FL %x CR2 %x\n", f->vec, f->err, f->cs, f->eip, f->fl, k_cr2()); if (dm.v86_irq >= 0) kprintf("  im Behandler von IRQ %u, Vektor %x:%x\n", dm.v86_irq, W((dm.v86_irq < 8 ? 8 + dm.v86_irq : 0x68 + dm.v86_irq) * 4UL + 2), W((dm.v86_irq < 8 ? 8 + dm.v86_irq : 0x68 + dm.v86_irq) * 4UL));
     kprintf("  AX %x BX %x CX %x DX %x SI %x DI %x BP %x\n", f->eax, f->ebx, f->ecx, f->edx, f->esi, f->edi, f->ebp);
     if (f->fl & F_VM) {
         kprintf("  SS:SP %x:%x DS %x ES %x\n  Code", f->ss, f->esp, f->ds, f->es);
@@ -84,8 +84,8 @@ void panik(const char *g, FRAME *f)
 {
     static u32 ab; u32 i, n; u16 *v; char c; int m, b;
     if (!k_halt) {
-        k_halt = 1; ab = protn > 640 ? protn - 640 : 0; while (ab && ab < protn && prot[(ab - 1) % sizeof prot] != '\n') ab++; m = d_eigen || kdrv_wartet(0); b = i13da; if (!f || !(f->fl & F_VM || f->cs & 3)) k_zu = 1;
-        kprintf("\nK32: HALT %s\n", g); if (f) k_register(f); v86_not();
+        k_halt = 1; ab = protn > 640 ? protn - 640 : 0; while (ab && ab < protn && prot[(ab - 1) % sizeof prot] != '\n') ab++; m = dm.d_eigen || kdrv_wartet(0); b = dm.i13da; if (!f || !(f->fl & F_VM || f->cs & 3)) k_zu = 1;
+        kprintf("\nK32: HALT %s\n", g); if (faden_name()) kprintf("  im Faden %s\n", faden_name()); if (f) k_register(f); v86_not();
         kputs(k_zu ? "Fehler im Kern: nicht Gespeichertes ist verloren.\n" : retten(m, b) ? "Nicht alles liess sich speichern.\n" : "Alles Gepufferte ist gespeichert.\n");
     } else if (k_halt == 1 && k_zu != 1) kputs("Fehler beim Speichern: nicht alles ist gespeichert.\n");
     k_zu = 1;
@@ -126,7 +126,7 @@ void doppelt(u32 sp)
     }
     k_clts(); gdt[7] &= ~0x200UL; k_ltr(0x18);   /* NT weg, zurueck auf die gewoehnliche TSS: das BIOS wird noch gebraucht */
     kset(&f, 0, sizeof f); f.vec = 8; f.eip = tss[8]; f.cs = tss[19]; f.fl = tss[9]; f.eax = tss[10]; f.ecx = tss[11]; f.edx = tss[12]; f.ebx = tss[13]; f.kesp = tss[14]; f.ebp = tss[15]; f.esi = tss[16]; f.edi = tss[17];
-    k_zu = 1; panik(c - schutz < 4096 || c - zeit_grenze() < 4096 ? "Kernstapel uebergelaufen" : "Doppelfehler", &f);
+    k_zu = 1; if (faden_stapel(c)) kprintf("K32: Stapel des Fadens %s uebergelaufen\n", faden_stapel(c)); panik(faden_stapel(c) || c - schutz < 4096 || c - zeit_grenze() < 4096 ? "Kernstapel uebergelaufen" : "Doppelfehler", &f);
 }
 u8 *kalloc(u32 n)
 {
@@ -151,9 +151,10 @@ int k_a20(int an)                                 /* liefert den alten Stand */
     int i, alt = k_a20da; if (!an == !alt) return alt; k_a20da = (u8)!alt;
     for (i = 0; i < 16; i++) t0[0x100 + i] = (u32)(k_a20da ? 0x100 + i : i) << 12 | 7; k_flush(); return alt;
 }
+DOSM dm;
 void kmain(KINFO *info)                           /* info: physisch, noch ohne Paging */
 {
-    u32 i, n, ram, *t, *d;
+    u32 i, n, ram, *t, *d; dm.v86_irq = -1; dm.pbas[0] = 8; dm.pbas[1] = 0x70;
     kcpy(&ki, (u8 *)info + KBASE, sizeof ki);
     ki.boot &= 0xFF; ki.conv &= 0xFFFF;
     ramende = ki.ext >= 0x3FFC00UL ? 0xFFFFF000UL : 0x100000UL + (ki.ext << 10);

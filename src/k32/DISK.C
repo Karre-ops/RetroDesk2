@@ -1,21 +1,19 @@
 /* DISK.C - Sektoren ueber INT 13h des BIOS im V86-Modus (docs/KERN32.md). Eigene Controller-Treiber setzen spaeter hier an. */
 #include "K.H"
-int d_eigen, d_wechsel;
 static struct { u8 da, lba; u32 spt, heads, zyl; } geo[6];   /* 0, 1 Disketten, 2 bis 5 = 80h bis 83h */
 #define G(b) (&geo[(b) & 0x80 ? 2 + ((b) & 3) : (b) & 1])
-static int erw; static u16 eax_, ecx_, edx_;      /* Aufruf des Kerns, der noch nicht am BIOS angekommen ist */
 void k_int13(FRAME *r)
 {
-    int e = erw; u16 a = eax_, c = ecx_, d = edx_;
-    d_eigen++; erw = 1; eax_ = AX(r); ecx_ = CX(r); edx_ = DX(r); ++*(u8 *)INDOS; v86_int(0x13, r); --*(u8 *)INDOS; erw = e; eax_ = a; ecx_ = c; edx_ = d; d_eigen--;   /* InDOS auch bei INT 20h, 27h, 13h und beim Aufraeumen: residente Programme sollen DOS jetzt nicht rufen */
+    int e = dm.erw; u16 a = dm.eax_, c = dm.ecx_, d = dm.edx_;
+    dm.d_eigen++; dm.erw = 1; dm.eax_ = AX(r); dm.ecx_ = CX(r); dm.edx_ = DX(r); ++*(u8 *)INDOS; v86_int(0x13, r); --*(u8 *)INDOS; dm.erw = e; dm.eax_ = a; dm.ecx_ = c; dm.edx_ = d; dm.d_eigen--;   /* InDOS auch bei INT 20h, 27h, 13h und beim Aufraeumen: residente Programme sollen DOS jetzt nicht rufen */
 }
 /* Der Zaehler d_eigen allein genuegt nicht: waehrend das BIOS wartet, laufen residente Programme. Unseren Aufruf erkennt man an der
  * Ruecksprungadresse oder, wenn ihn jemand weiterreicht, an den Registern */
 int d_erwartet(FRAME *f)
 {
-    u8 *s = LIN(f->ss, f->esp); if (!d_eigen || !erw) return 0;
-    if (!(W(s) == S_RET * 4 && W(s + 2) == STUBS >> 4) && !(AX(f) == eax_ && CX(f) == ecx_ && DX(f) == edx_)) return 0;
-    erw = 0; return 1;
+    u8 *s = LIN(f->ss, f->esp); if (!dm.d_eigen || !dm.erw) return 0;
+    if (!(W(s) == S_RET * 4 && W(s + 2) == STUBS >> 4) && !(AX(f) == dm.eax_ && CX(f) == dm.ecx_ && DX(f) == dm.edx_)) return 0;
+    dm.erw = 0; return 1;
 }
 
 static int geo_(int b, u32 *spt, u32 *heads)
@@ -56,14 +54,14 @@ static int stueck(int b, u32 lba, u32 n, u32 z, int wr)
         k_int13(&r);
         if (!(r.fl & F_CF)) return 0;
         if (AH(&r) == 0x11 && !wr) return n > 1 ? 0x11 : 0;   /* Lesefehler, den die Platte berichtigt hat: die Daten gelten. Viele BIOS hoeren nach diesem Sektor aber auf */
-        if (AH(&r) == 6 && !(b & 0x80) && !d_wechsel) return 6;
+        if (AH(&r) == 6 && !(b & 0x80) && !dm.d_wechsel) return 6;
         if (AH(&r) == 3 || AH(&r) == 0x80 && v) return AH(&r);   /* schreibgeschuetzt, keine Diskette */
         c = AH(&r); fclr(&r); r.edx = b; k_int13(&r);
         AH(&r) = (u8)c;
     }
     return AH(&r) ? AH(&r) : 1;
 }
-int bios_geo(int b, u32 *spt, u32 *heads) { int e; if (WL(b)) { *spt = 63; *heads = 255; return 0; } d_eigen++; e = geo_(b, spt, heads); d_eigen--; return e; }
+int bios_geo(int b, u32 *spt, u32 *heads) { int e; if (WL(b)) { *spt = 63; *heads = 255; return 0; } dm.d_eigen++; e = geo_(b, spt, heads); dm.d_eigen--; return e; }
 static int rw_(int b, u32 lba, u32 n, void *buf, int wr)
 {
     u8 *p = buf; u32 k, m, z, einz = 0; int e;    /* einz: so viele Sektoren einzeln lesen */
@@ -76,9 +74,9 @@ static int rw_(int b, u32 lba, u32 n, void *buf, int wr)
         z = (u32)p; if (!direkt(p, k << 9)) { z = BOUNCE; if (k > 16) k = 16; }   /* ohne Umweg: eine ganze Spur je Umdrehung */
         if (einz) { k = 1; einz--; }
         if (wr && z == BOUNCE) kcpy((u8 *)BOUNCE, p, k << 9);
-        if ((e = stueck(b, lba, k, z, wr)) == 6 && !(b & 0x80) && !d_wechsel) {   /* Diskette gewechselt: nur weiter, wenn es dieselbe ist */
+        if ((e = stueck(b, lba, k, z, wr)) == 6 && !(b & 0x80) && !dm.d_wechsel) {   /* Diskette gewechselt: nur weiter, wenn es dieselbe ist */
             if ((e = fat_wechsel(b)) != 0) return e < 0 ? -e : 6;
-            if (wr && z == BOUNCE) kcpy((u8 *)BOUNCE, p, k << 9); d_wechsel++; e = stueck(b, lba, k, z, wr); d_wechsel--;
+            if (wr && z == BOUNCE) kcpy((u8 *)BOUNCE, p, k << 9); dm.d_wechsel++; e = stueck(b, lba, k, z, wr); dm.d_wechsel--;
         }
         if (e == 0x11 && !wr) { einz = k; continue; }
         if (e) return e;
@@ -87,4 +85,4 @@ static int rw_(int b, u32 lba, u32 n, void *buf, int wr)
     }
     return 0;
 }
-int bios_rw(int b, u32 lba, u32 n, void *buf, int wr) { int e; if (wr && k_zu && !(k_zu == 2 && kdrv_platte(b))) return 3; d_eigen++; e = rw_(b, lba, n, buf, wr); d_eigen--; return e; }
+int bios_rw(int b, u32 lba, u32 n, void *buf, int wr) { int e; if (wr && k_zu && !(k_zu == 2 && kdrv_platte(b))) return 3; dm.d_eigen++; e = rw_(b, lba, n, buf, wr); dm.d_eigen--; return e; }

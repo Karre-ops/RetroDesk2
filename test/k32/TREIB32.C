@@ -9,7 +9,12 @@
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned long u32;
 static union REGS r; static struct SREGS s; static u8 buf[32768], bild[1600]; static char o[160]; static u8 __far *indos;
 #define TAKT (*(volatile u32 __far *)MK_FP(0x40, 0x6C))
+#ifdef ORT                                         /* echter Rechner: -dORT="C:\\A2\\", Ausgabe nach stdout, laedt TESTE.K32 selbst */
+static void aus(const char *z) { unsigned n; _dos_write(1, z, strlen(z), &n); }
+#else
+#define ORT "A:\\"
 static void aus(const char *z) { for (; *z; z++) { while (!(inp(0x3FD) & 0x20)) ; outp(0x3F8, *z); } }
+#endif
 static void ok(const char *t, int g) { aus(g ? "ok     " : "FEHLER "); aus(t); aus("\r\n"); }
 static void okz(const char *t, int g, u32 a, u32 b) { sprintf(o, "%s (%lu, %lu)", t, a, b); ok(o, g); }
 static void wert(const char *t, long v) { sprintf(o, "%s = %ld\r\n", t, v); aus(o); }
@@ -68,7 +73,7 @@ static void zeiten(void)
     okz("stellt sich viermal selbst neu", z[2] == 5, z[2], 0); okz("Kontexte richtig, Geloeschter kam nicht", !z[3] && !z[4] && !z[5], z[3], z[4]);
     d7(1, "", info, 0, 0); m = *(u32 *)(info + 4); neu(0x16); okz("kleine Stuecke: genullt, ausgerichtet, ohne Ueberschneidung", !z[0], z[0], 0); d7(1, "", info, 0, 0); n = *(u32 *)(info + 4); okz("Speicher wieder frei", m == n, m, n);
     neu(0x17); okz("wer sich ewig einreiht, blockiert nichts", z[0] == 1 && z[1] > 5 && z[1] < 5000 && z[2] == 1, z[1], z[2]);
-    for (i = 0; i < 3; i++) { d7(3, "A:\\TESTF.K32 F", info, 0, 0); if (r.x.ax != 31) break; } okz("Treiber mit laufendem Zeitgeber und Nacharbeit scheitert dreimal", i == 3, i, r.x.ax); pause(20);
+    for (i = 0; i < 3; i++) { d7(3, ORT "TESTF.K32 F", info, 0, 0); if (r.x.ax != 31) break; } okz("Treiber mit laufendem Zeitgeber und Nacharbeit scheitert dreimal", i == 3, i, r.x.ax); pause(20);
     d7(1, "", info, 0, 0); n = *(u32 *)(info + 4); okz("danach Speicher wie vorher", m == n, m, n); neu(0x13); ok("Nacharbeit danach nicht mehr aufgehalten", z[0] == 1);
 }
 /* ---- b: Besitzliste (Fassung 1.4); NE2000.K32 ist geladen ---- */
@@ -87,9 +92,45 @@ static void besitz(void)
     e = bs(0x20, 2, 5, 1, "PROG"); i = bs(0x20, 2, 3, 1, "PROG"); okz("Leitung: 5 frei, 3 gehoert der NE2000", !e && i == 5 && !strcmp(be.name, "NE2000.K32"), e, i); bs(0x21, 2, 5, 0, "");
     e = bs(0x20, 3, 1, 1, "PROG"); i = tn(0x23, 0, 0, 0); okz("DMA-Kanal des Programms: dmaan abgelehnt", !e && i == 1, e, i); bs(0x21, 3, 1, 0, "");
     e = tn(0x23, 0, 0, 0); i = bs(0x20, 3, 1, 1, "PROG"); okz("dmaan nimmt den Kanal", !e && i == 5 && !strcmp(be.name, "TESTE.K32"), e, i); tn(0x24, 0, 0, 0); e = bs(0x20, 3, 1, 1, "PROG"); okz("dmaaus gibt ihn zurueck", !e, e, 0);
-    e = d7(3, "A:\\TESTF.K32 F", &be, 0, 0); i = bs(0x20, 1, 0x2D0, 8, "PROG"); okz("gescheiterter Treiberstart hinterlaesst nichts", e == 31 && !i, e, i);
-    e = spawnl(P_WAIT, "A:\\TREIB32.EXE", "TREIB32", "B", NULL); i = bs(0x20, 1, 0x2E0, 8, "PROG"); okz("Programm zu Ende: seine Eintraege sind weg", e == 7 && !i, e, i);
+    e = d7(3, ORT "TESTF.K32 F", &be, 0, 0); i = bs(0x20, 1, 0x2D0, 8, "PROG"); okz("gescheiterter Treiberstart hinterlaesst nichts", e == 31 && !i, e, i);
+    e = spawnl(P_WAIT, ORT "TREIB32.EXE", "TREIB32", "B", NULL); i = bs(0x20, 1, 0x2E0, 8, "PROG"); okz("Programm zu Ende: seine Eintraege sind weg", e == 7 && !i, e, i);
     for (i = 0; !d7(0x22, "", &be, i, 0) && i < 200; i++) { if (!strcmp(be.name, "PROG")) k++; if (!strcmp(be.name, "NE2000.K32") && be.wer && be.wer <= 16) ne++; } okz("Liste lesen: NE2000 mit Ports und Leitung, das Programm mit dreien", ne == 2 && k == 3 && r.x.ax == 18, ne, k);
+}
+/* ---- f: Faeden, Wecken, Sperren (Fassung 1.5). d: Dauerlauf mit Dateien daneben ---- */
+static u32 xms(void) { static u8 info[32]; d7(1, "", info, 0, 0); return *(u32 *)(info + 4); }
+static void rechne(u16 t) { u32 a = TAKT; volatile u16 x = 0; while (TAKT - a < t) x++; }   /* kein INT, kein Port */
+static void ruhe(u16 t) { u32 a = TAKT; while (TAKT - a < t) { r.x.ax = 0x1680; int86(0x2F, &r, &r); } }   /* Leerlauf */
+static void (__interrupt __far *alt1cf)(void); static u16 nf;
+static void __interrupt __far ende1c(void) { if (++nf == 5) { _dos_setvect(0x1C, alt1cf); _asm { mov ax, 4C07h
+        int 21h } } _chain_intr(alt1cf); }
+static void faeden(void)
+{
+    u32 a, b; u16 e;
+    if (de(0) != 0x5445) d7(3, ORT "TESTE.K32", buf, 0, 0);
+    if (neu(0x30)) { ok("Dienste der Fassung 1.5", 0); return; }
+    okz("Faden wartet, fuenfmal geweckt: fuenf Durchgaenge, nicht im Wecken selbst", !z[0] && !z[1] && !z[2] && z[3] == 5, z[2], z[3]); okz("darin Interrupts offen, eigener Stapel", z[4] == 5 && !z[5], z[4], z[5]);
+    neu(0x31); okz("aus dem IRQ geweckt, Faden danach zu Ende", z[0] == 6 && z[1] == 1, z[0], z[1]); wert("us vom IRQ zum Faden", z[2]);
+    neu(0x32); rechne(12); neu(0x33); okz("harre mit Frist 300 ms, waehrend das Programm rechnet", z[0] == 1 && !z[1] && z[2] >= 300000UL && z[2] < 420000UL, z[1], z[2]);
+    neu(0x34); okz("Sperre: genommen, kein zweites Mal, vom Faden belegt", z[0] == 1 && !z[1] && !z[2], z[1], z[2]); okz("und nach dem Freigeben bekommen", z[3] == 1 && z[4] >= 5 && z[4] < 300 && z[6] == 1 && !z[5], z[3], z[4]);
+    neu(0x35); ruhe(110); neu(0x36); okz("drei Faeden an einer Sperre: nie zwei darin, jeder 30 Mal", z[0] == 3 && !z[1] && z[2] == 30 && z[3] == 30 && z[4] == 30, z[0], z[1]);
+    neu(0x37); rechne(36); neu(0x38); okz("Faden kommt dran, waehrend das Programm nur rechnet (2 s)", z[0] >= 30, z[0], 0); a = z[0]; pause(4);
+    neu(0x37); ruhe(36); neu(0x38); okz("im Leerlauf laeuft er jede Millisekunde", z[0] >= 1000, z[0], a); pause(4);
+    a = xms(); neu(0x39); b = xms(); okz("60 kurze Faeden, alle gelaufen", z[0] == 60 && !z[1], z[0], z[1]); okz("ihr Speicher ist zurueck", a == b, a, b); neu(0x39); b = xms(); okz("auch beim zweiten Mal", a == b, a, b);
+    neu(0x3A); okz("platte() im Faden abgelehnt", z[0] == 0xFFFFFFFFUL && z[1] == 1, z[0], z[1]);
+    a = xms(); e = d7(3, ORT "TESTF.K32 F", buf, 0, 0); pause(6); b = xms(); okz("gescheiterter Treiberstart: seine Faeden sind weg, Speicher zurueck", e == 31 && a == b, e, a - b);
+    e = spawnl(P_WAIT, ORT "TREIB32.EXE", "TREIB32", "E", NULL); neu(0x3C); okz("Programm endet, waehrend der Treiber mit Sperre wartet: er rechnet zu Ende, Sperre frei", e == 7 && z[0] == 1 && z[1] == 1, z[0], z[1]);
+}
+static void dauer(void)                           /* 40 s: Dateien auf Diskette und Platte, INT 21h, INT 10h, Rechnen; daneben vier Faeden */
+{
+    u32 a = xms(), t, i, n = 0, f = 0; int h; unsigned k, g; neu(0x3E); t = TAKT;
+    while (TAKT - t < 728) {
+        for (i = 0; i < sizeof buf; i++) buf[i] = (u8)(i * 7 + n); sprintf(o, "C:\\D%lu.BIN", n % 5);
+        if (_dos_creat(o, 0, &h)) { f++; n++; continue; } for (k = 0; k < 6; k++) if (_dos_write(h, buf, sizeof buf, &g) || g != sizeof buf) f++; _dos_close(h);
+        if (_dos_open(o, 0, &h)) { f++; n++; continue; } for (k = 0; k < 6; k++) { memset(buf, 0, sizeof buf); if (_dos_read(h, buf, sizeof buf, &g) || g != sizeof buf) f++; for (i = 0; i < sizeof buf; i++) if (buf[i] != (u8)(i * 7 + n)) { f += 100; break; } } _dos_close(h);
+        if (n % 4 == 3) { remove(o); r.h.ah = 3; r.h.bh = 0; int86(0x10, &r, &r); rechne(3); } n++;
+    }
+    neu(0x3F); okz("Dauerlauf: Dateien richtig", !f && n > 10, f, n); okz("Faeden: Speicher heil, alle vier beendet", !z[0] && z[1] == 4, z[0], z[1]);
+    okz("jeder Faden kam dran", z[2] > 100 && z[3] > 100 && z[4] > 100 && z[5] > 100, z[2], z[3]); okz("ebenso der dritte und vierte", z[4] > 100 && z[5] > 100, z[4], z[5]); pause(4); i = xms(); okz("Speicher zurueck", a == i, a, i); bdos(0x0D, 0, 0); ruhe(60);
 }
 /* ---- v: Pruefen (INT 13h 04h, 44h, 440Dh/0862h); Sektor 5000 ist defekt ---- */
 static u16 spt, koepfe;
@@ -158,11 +199,15 @@ int main(int c, char **v)
         mov sg, es
         mov of, bx } indos = (u8 __far *)MK_FP(sg, of); }
     if (a == 'B') return bs(0x20, 1, 0x2E0, 8, "KIND") ? 1 : 7;   /* nimmt etwas und gibt es nicht zurueck */
+    if (a == 'E') { alt1cf = _dos_getvect(0x1C); _dos_setvect(0x1C, ende1c); neu(0x3B); return 1; }   /* endet aus dem Zeitgeber, waehrend der Treiber harrt */
     aus("TREIB32 START\r\n");
     switch (a) {
     case 'a': api(); break;
     case 'z': zeiten(); break;
     case 'b': besitz(); break;
+    case 'f': faeden(); break;
+    case 'd': dauer(); break;
+    case 'U': neu(0x3D); aus("kein Halt\r\n"); break;
     case 'Z': aus("HOST: TSC\r\n"); taste(); pause(38 * 18); neu(0x11); ok("Uhr nie rueckwaerts", !z[0]); gegenrtc("Uhr geht wieder richtig", 5); break;   /* der Host laesst den TSC zu langsam erscheinen */
     case 'v': pruef(b == 'b'); break;
     case 'h': haenger(); break;

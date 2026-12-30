@@ -1,4 +1,4 @@
-/* RD2K32.H - Treiberschnittstelle des DOS-freien RD2-Kerns, Fassung 1.4 (docs/KERN32.md)
+/* RD2K32.H - Treiberschnittstelle des DOS-freien RD2-Kerns, Fassung 1.5 (docs/KERN32.md)
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING
  *
  * Ein Treiber ist eine Datei NAME.K32: flacher 32-Bit-Code, laeuft im Kern (Ring 0), gebaut mit tools/rdkmod.py. Er liefert
@@ -20,7 +20,7 @@
 #ifndef K_H
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned long u32;
 #endif
-#define KD_FASSUNG 0x0104                         /* 1.1: luft, wechsel, medium, lwleeren, dienst2f; 1.2: ende, takt; 1.3: Uhr, Nacharbeit, Zeitgeber, klein; 1.4: nimm, gib */
+#define KD_FASSUNG 0x0105                         /* 1.1: luft, wechsel, medium, lwleeren, dienst2f; 1.2: ende, takt; 1.3: Uhr, Nacharbeit, Zeitgeber, klein; 1.4: nimm, gib; 1.5: Faeden, harre, sperr */
 #define KD_HAT(d, dienst) ((d)->groesse >= (u32)(&((KDIENST *)0)->dienst + 1))
 /* Besitz, ab 1.4: ein Treiber nimmt Ports und Geraetespeicher, BEVOR er sie anfasst (auch nur zum Suchen), und gibt sie zurueck, wenn dort nichts fuer ihn ist.
  * Leitungen und DMA-Kanaele traegt der Kern selbst ein (irqan, dmaan bis dmaaus). Scheitert TreiberStart, raeumt der Kern auf. Mit den beiden Makros laeuft ein
@@ -45,6 +45,15 @@ typedef void (__cdecl *KENDE)(void *g, u32 art); typedef void (__cdecl *KTAKT)(v
  * Nacharbeit unterbricht den Treiber nur, waehrend er in luft() oder warteauf() ist: Daten, die beide benutzen, dabei mit nachhalt(1)..nachhalt(0) schuetzen */
 typedef struct KNACH_ { struct KNACH_ *nx; KTAKT f; void *g; u32 da, kenn; } KNACH;
 typedef struct KZEIT_ { struct KZEIT_ *nx; KTAKT f; void *g; u32 faellig, wieder, da, kenn; } KZEIT;   /* nx, faellig, da, kenn fuellt der Kern */
+
+/* Ab 1.5: FAEDEN. Ein Faden ist Arbeit, die warten darf, ohne dass das Programm steht: Interrupts offen, 8 KB Stapel (abzueglich der IRQs). Er laeuft, wenn das
+ * Programm in den Kern geht oder ein Interrupt kommt (also spaetestens nach 55 ms), im Leerlauf sofort, und auch waehrend ein Treiber in luft() oder warteauf()
+ * ist. Er gibt nur ab, wenn er wartet (harre, sperr, luft, warteauf, abgeben) oder endet (f kehrt zurueck); rechnet er laenger als etwa 10 ms am Stueck, stehen
+ * solange Programm, Maus und Klang. Verboten: platte, wechsel, netz, lwleeren, DOS, BIOS; Warten zwischen nachhalt(1) und nachhalt(0).
+ * Was ein Faden und der Treiber sonst beide benutzen, schuetzt eine Sperre. Beide Strukturen anfangs alles 0; der Kern merkt sie sich, solange jemand wartet */
+typedef struct { volatile u32 n; } KWARTE;        /* n: wie oft geweckt und noch nicht abgeholt */
+typedef struct { void *volatile wer; u32 warten; KWARTE w; } KSPERRE;
+#define KW_IMMER 0xFFFFFFFFUL
 
 typedef struct {                                  /* Platte: Sektoren zu 512 Bytes */
     u32 groesse; void *g; char name[40]; u32 sektoren;
@@ -114,6 +123,15 @@ typedef struct {
     /* ab 1.4 */
     int  (__cdecl *nimm)(u32 art, u32 ab, u32 n, u32 flags);   /* 0 = gehoert jetzt dir, 1 = gehoert schon jemandem (steht im Protokoll), 2 = unsinnig oder Liste voll */
     void (__cdecl *gib)(u32 art, u32 ab);
+    /* ab 1.5 */
+    int  (__cdecl *faden)(KTAKT f, void *g, const char *name);   /* f(g) als Faden; 0 = ok, 1 = kein Speicher. Nicht aus Interrupt oder Nacharbeit */
+    void (__cdecl *abgeben)(void);                /* im Faden: andere vorlassen; sonst ohne Wirkung */
+    int  (__cdecl *harre)(KWARTE *w, u32 ms);     /* warten, bis wecke(w) kam (1, ein Wecken ist damit verbraucht) oder die Zeit um ist (0). Ein frueheres Wecken gilt. ms = 0: nur nachsehen,
+                                                   * auch im IRQ. Fristen im Faden wie bei zeitan. Ausserhalb eines Fadens wartet es wie warteauf() */
+    void (__cdecl *wecke)(KWARTE *w);             /* von ueberall, auch aus IRQ und Nacharbeit */
+    int  (__cdecl *sperr)(KSPERRE *s, u32 ms);    /* 1 = gehoert jetzt mir, 0 = belegt. Aus IRQ und Nacharbeit nie wartend. Wer sie schon hat, bekommt 0: auch ein Aufruf, der waehrend
+                                                   * des eigenen luft() von oben kommt (Platte: Fehler 80h melden). Mehrere Sperren immer in derselben Reihenfolge */
+    void (__cdecl *entsperr)(KSPERRE *s);         /* nur der Besitzer */
 } KDIENST;
 
 /* Ports fuer Treiber (Open Watcom) */

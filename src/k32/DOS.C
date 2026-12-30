@@ -2,10 +2,8 @@
  * Alle Strukturen, die Programme lesen (PSP, JFT, MCB, Umgebung, InDOS), liegen wie bei DOS im unteren Speicher. */
 #include "K.H"
 u8 aktlw; int letztlw;
-static u16 cur, wurzel, dtas, dtao, strat, retcode, lasterr; static u8 brk_, verify_;
 static u16 jahr; static u8 monat, tag;
 static char pfad[128], pfad2[128]; static u8 *kopf;
-u8 pause; static u8 conpend; static char zeile[256], vorige[256]; static u32 zl, zp; static int vorl;   /* angefangene Eingabezeile von CON; die Zeile davor und ihre Laenge */
 #define PSP(s) ((u8 *)((u32)(u16)(s) << 4))
 #define KRIT (*(u8 *)(INDOS - 1))
 #define MB(s) PSP(s)
@@ -22,8 +20,8 @@ static u32 ticks(void)
     return (u32)CX(&r) << 16 | DX(&r);
 }
 static u32 hsek(void) { u32 t = ticks(); t = t * 5 + t * 591 / 1200; return t > 8639999UL ? 8639999UL : t; }
-u32 k_zeit(void) { u32 h; v86_fest++; h = hsek() / 100; v86_fest--; return h / 3600 << 11 | h / 60 % 60 << 5 | h % 60 / 2; }
-u32 k_datum(void) { v86_fest++; ticks(); v86_fest--; return (u32)(jahr - 1980) << 9 | (u32)monat << 5 | tag; }
+u32 k_zeit(void) { u32 h; dm.v86_fest++; h = hsek() / 100; dm.v86_fest--; return h / 3600 << 11 | h / 60 % 60 << 5 | h % 60 / 2; }
+u32 k_datum(void) { dm.v86_fest++; ticks(); dm.v86_fest--; return (u32)(jahr - 1980) << 9 | (u32)monat << 5 | tag; }
 static u8 wtag(void) { static const u8 t[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 }; u32 y = jahr - (monat < 3); return (u8)((y + y / 4 - y / 100 + y / 400 + t[monat - 1] + tag) % 7); }
 static void uhr_init(void)
 {
@@ -53,7 +51,7 @@ static int msammeln(void)                         /* freie Nachbarn zusammenlege
 }
 static int mhol(u16 n, u16 eig, u16 *seg, u16 *gr)
 {
-    u8 *m, *w = 0; u16 g = 0; int s = strat & 3;
+    u8 *m, *w = 0; u16 g = 0; int s = dm.strat & 3;
     if (msammeln()) return 7;
     for (m = MB(MCB0); m; m = mnaechst(m)) if (!W(m + 1)) {
         if (W(m + 3) > g) g = W(m + 3);
@@ -93,23 +91,23 @@ static int taste(u16 *t) { u32 k = W(0x41A); if (k == W(0x41C) || k > 0x3FE) ret
 static void tasteweg(void) { u16 a = W(0x480), e = W(0x482), k = (u16)(W(0x41A) + 2); if (!a || e <= a) { a = 0x1E; e = 0x3E; } W(0x41A) = k >= e ? a : k; }
 static int strgpause(void)                        /* INT 1Bh kam: der Merker faellt, mit ihm das Wort 0, das dazu im Puffer steht */
 {
-    u16 t; if (!pause) return 0; pause = 0; if (taste(&t) && !t) tasteweg(); return 1;
+    u16 t; if (!dm.pause) return 0; dm.pause = 0; if (taste(&t) && !t) tasteweg(); return 1;
 }
 static int strgc(void) { u16 t; if (strgpause()) return 1; if (!taste(&t) || (u8)t != 3) return 0; tasteweg(); return 1; }   /* Strg+C als naechste Taste oder Strg+Pause */
 static int cda(void)
 {
     FRAME r; for (;;) {
-        if (conpend || pause) return 1; fclr(&r); r.eax = 0x0100; v86_int(0x16, &r); if (r.fl & F_ZF) return 0; if (AX(&r) || pause) return 1;
+        if (dm.conpend || dm.pause) return 1; fclr(&r); r.eax = 0x0100; v86_int(0x16, &r); if (r.fl & F_ZF) return 0; if (AX(&r) || dm.pause) return 1;
         fclr(&r); v86_int(0x16, &r);              /* Wort 0 ohne Merker: das Programm hat INT 1Bh selbst */
     }
 }
 static u8 cein(void)
 {
     FRAME r; u8 c;
-    if (conpend) { c = conpend; conpend = 0; return c; }
+    if (dm.conpend) { c = dm.conpend; dm.conpend = 0; return c; }
     while (!cda()) { fclr(&r); v86_int(0x28, &r); v86_wait(); }
     if (strgpause()) return 3; fclr(&r); v86_int(0x16, &r); c = AL(&r);
-    if (!c) conpend = AH(&r); return c;
+    if (!c) dm.conpend = AH(&r); return c;
 }
 static void beenden(FRAME *f, u8 code, u8 art, u16 bleibt);
 /* Strg+C: INT 23h laeuft nicht als Aufruf des Kerns, sondern auf dem Stapel des Programms: springt der Behandler heraus, bleibt nichts haengen. Mit
@@ -118,8 +116,8 @@ static void beenden(FRAME *f, u8 code, u8 art, u16 bleibt);
 #define M23B 0x32DD
 static void abbruch(FRAME *f)
 {
-    u8 *m; zl = zp = 0; conpend = 0; sagen("^C\n");
-    if (dpmi_psp() == cur && dpmi_irq(f, 0x23)) { f->cs = STUBS >> 4; f->eip = S_21 * 4; f->fl = F_VM | 0x3002; return; }   /* Behandler im Schutzmodus: danach beginnt der Aufruf von vorn */
+    u8 *m; dm.zl = dm.zp = 0; dm.conpend = 0; sagen("^C\n");
+    if (dpmi_psp() == dm.cur && dpmi_irq(f, 0x23)) { f->cs = STUBS >> 4; f->eip = S_21 * 4; f->fl = F_VM | 0x3002; return; }   /* Behandler im Schutzmodus: danach beginnt der Aufruf von vorn */
     if (W(0x23 * 4 + 2) == STUBS >> 4) { beenden(f, 0, 1, 0); return; }   /* dort steht nur IRET */
     *(u16 *)&f->esp -= 28; m = LIN(f->ss, f->esp); W(m) = S_23R * 4; W(m + 2) = STUBS >> 4; W(m + 4) = F_IF | 0x3002; W(m + 6) = M23A; W(m + 8) = M23B;
     W(m + 10) = AX(f); W(m + 12) = BX(f); W(m + 14) = CX(f); W(m + 16) = DX(f); W(m + 18) = SI(f); W(m + 20) = DI(f); W(m + 22) = BP(f); W(m + 24) = (u16)f->ds; W(m + 26) = (u16)f->es;
@@ -198,7 +196,7 @@ static int netz(u8 fn, FRAME *r, const char *n1, const char *n2)   /* 0 oder DOS
     int d = -1; letztlw = -2;
     if (n1) { kcpy(SDA + 0x9E, n1, kslen(n1) + 1); d = n1[0] - 'A'; } if (n2) kcpy(SDA + 0x11E, n2, kslen(n2) + 1);
     if (d >= 0) { D(SDA + 0x282) = (u32)(CDSB >> 4) << 16 | d * 88; SDA[0x16] = (u8)d; }
-    W(SDA + 0x10) = cur; r->eax = 0x1100 | fn; r->ds = SDAB >> 4; r->fl |= F_CF; v86_int(0x2F, r);
+    W(SDA + 0x10) = dm.cur; r->eax = 0x1100 | fn; r->ds = SDAB >> 4; r->fl |= F_CF; v86_int(0x2F, r);
     return r->fl & F_CF ? AX(r) == (0x1100 | fn) || !AX(r) ? 1 : AX(r) : 0;
 }
 static int npfad(u8 fn, const char *z) { FRAME r; fclr(&r); return netz(fn, &r, z, 0); }
@@ -214,7 +212,7 @@ static int ndatei(SFT *s, u8 fn, u8 *b, u32 *n)
 {
     FRAME r; u8 *q = (u8 *)NSFT; int e;
     kcpy(q, nsft[s - sft], 60); D(q + 21) = s->pos; fclr(&r); r.es = NSFT >> 4; r.ecx = *n; D(SDA + 0x0C) = ((u32)b >> 4) << 16 | ((u32)b & 15);
-    e = netz(fn, &r, 0, 0); s->pos = D(q + 21); s->size = D(q + 17); kcpy(nsft[s - sft], q, 60); *n = CX(&r); D(SDA + 0x0C) = (u32)dtas << 16 | dtao; return e;
+    e = netz(fn, &r, 0, 0); s->pos = D(q + 21); s->size = D(q + 17); kcpy(nsft[s - sft], q, 60); *n = CX(&r); D(SDA + 0x0C) = (u32)dm.dtas << 16 | dm.dtao; return e;
 }
 
 static int nblock(SFT *s, u8 fn, u8 *b, u32 n, u32 *got)   /* lesen, schreiben. FCB-Aufrufe reichen bis 64 KB, in CX passt das nicht: 0 hiesse Dateiende und beim Schreiben abschneiden */
@@ -232,24 +230,23 @@ static u32 jn(u16 p)                              /* Eintraege der Handletabelle
     for (m = MB(MCB0); m && (m[0] == 'M' || m[0] == 'Z'); m = mnaechst(m)) if (t > m + 15 && t < m + (W(m + 3) + 1UL) * 16) return W(m + 1) && t + n <= m + (W(m + 3) + 1UL) * 16 ? n : 0;
     return 0;
 }
-static SFT *hsft(u16 h) { u8 n; if (h >= jn(cur)) return 0; n = jft(cur)[h]; return n < MAXSFT && sft[n].ref ? &sft[n] : 0; }
-static int hfrei(void) { u32 i, n = jn(cur); u8 *j = jft(cur); for (i = 0; i < n; i++) if (j[i] == 0xFF) return (int)i; return -1; }
+static SFT *hsft(u16 h) { u8 n; if (h >= jn(dm.cur)) return 0; n = jft(dm.cur)[h]; return n < MAXSFT && sft[n].ref ? &sft[n] : 0; }
+static int hfrei(void) { u32 i, n = jn(dm.cur); u8 *j = jft(dm.cur); for (i = 0; i < n; i++) if (j[i] == 0xFF) return (int)i; return -1; }
 static u16 *sfteig;                               /* wer die Datei geoeffnet hat */
-static SFT *sfrei(void) { int i; for (i = 0; i < MAXSFT; i++) if (!sft[i].ref) { kset(&sft[i], 0, sizeof(SFT)); sfteig[i] = cur; return &sft[i]; } return 0; }
-static int nurfrei;                               /* naechstes szu() schreibt nicht mehr */
+static SFT *sfrei(void) { int i; for (i = 0; i < MAXSFT; i++) if (!sft[i].ref) { kset(&sft[i], 0, sizeof(SFT)); sfteig[i] = dm.cur; return &sft[i]; } return 0; }
 static int szu(SFT *s)
 {
     int e = 0;
     if (s->ref == 1 && s->art == 5) { u32 n = 0; e = ndatei(s, 6, 0, &n); }
-    if (!s->art && !nurfrei) e = fat_close(s);    /* auch wenn noch ein Handle bleibt: residente Programme schliessen eine umgeleitete Ausgabe nie */
+    if (!s->art && !dm.nurfrei) e = fat_close(s);    /* auch wenn noch ein Handle bleibt: residente Programme schliessen eine umgeleitete Ausgabe nie */
     if (s->ref == 1 && !s->art && drv[s->drv].offen) drv[s->drv].offen--;
-    s->ref--; nurfrei = 0; return e;
+    s->ref--; dm.nurfrei = 0; return e;
 }
-static int hzu(u16 h) { SFT *s = hsft(h); if (!s) return 6; jft(cur)[h] = 0xFF; return szu(s); }
+static int hzu(u16 h) { SFT *s = hsft(h); if (!s) return 6; jft(dm.cur)[h] = 0xFF; return szu(s); }
 static int hzu3e(u16 h)                           /* 3Eh: bei einem Geraetefehler bleibt das Handle offen, bis INT 24h entschieden hat */
 {
     SFT *s = hsft(h); int e;
-    if (s && !s->art) { e = fat_close(s); if (e >= 19 && e <= 31) return e; nurfrei = 1; hzu(h); return e; }
+    if (s && !s->art) { e = fat_close(s); if (e >= 19 && e <= 31) return e; dm.nurfrei = 1; hzu(h); return e; }
     return hzu(h);
 }
 static int geraet(const char *n)                  /* Geraetename? Art, darueber die Nummer des Anschlusses; sonst 0. Eine Endung zaehlt nicht */
@@ -283,13 +280,13 @@ static int oeffnen(FRAME *f, const char *roh, int art, u8 mode, u8 attr)
         if ((e = fat_pfad(roh, pfad)) != 0) return e; if (fat_strich) return 3;
         if (art && attr & 8 && !netzlw(pfad[0] - 'A')) {   /* Name des Datentraegers; das Handle dazu nimmt nur an */
             u8 n[11]; u32 i = kslen(pfad); if (i < 4) return 5; while (pfad[i - 1] != '\\') i--; fat_fcb(pfad + i, n); if ((e = fat_name(pfad[0] - 'A', n, 1)) != 0) return e == 80 && art == 1 ? 5 : e;
-            s->art = 2; s->ref = 1; jft(cur)[h] = (u8)(s - sft); AX(f) = (u16)h; return 0;
+            s->art = 2; s->ref = 1; jft(dm.cur)[h] = (u8)(s - sft); AX(f) = (u16)h; return 0;
         }
         if (wild(pfad)) return art ? 3 : 2;
         if (netzlw(pfad[0] - 'A')) { if ((e = nauf(pfad, s, (u8)(art ? 0x17 : 0x16))) != 0) return e; } else
         if ((e = art ? fat_neu(pfad, attr, s, art == 2) : fat_open(pfad, s)) != 0) return e;
     }
-    s->ref = 1; jft(cur)[h] = (u8)(s - sft); AX(f) = (u16)h; return 0;
+    s->ref = 1; jft(dm.cur)[h] = (u8)(s - sft); AX(f) = (u16)h; return 0;
 }
 static int fread_(SFT *s, u8 *b, u32 n, u32 *g);
 static int hlesen(FRAME *f, SFT *s, u8 *b, u32 n, u32 *got)
@@ -307,11 +304,11 @@ static int hlesen(FRAME *f, SFT *s, u8 *b, u32 n, u32 *got)
     }
     if (s->art != 1) return 0;
     if (s->attr & 0x20) { while (k < n) { b[k++] = cein(); if (!cda()) break; } *got = k; return 0; }   /* roh */
-    if (zp >= zl) { r = zlesen(f, zeile, 250, vorige, vorl, 0); if (r < 0) return -1; kcpy(vorige, zeile, r); vorl = r; zeile[r] = 13; zeile[r + 1] = 10; sagen("\n"); zl = r + 2; zp = 0; }
-    while (k < n && zp < zl) b[k++] = zeile[zp++];
+    if (dm.zp >= dm.zl) { r = zlesen(f, dm.zeile, 250, dm.vorige, dm.vorl, 0); if (r < 0) return -1; kcpy(dm.vorige, dm.zeile, r); dm.vorl = r; dm.zeile[r] = 13; dm.zeile[r + 1] = 10; sagen("\n"); dm.zl = r + 2; dm.zp = 0; }
+    while (k < n && dm.zp < dm.zl) b[k++] = dm.zeile[dm.zp++];
     *got = k; return 0;
 }
-static u32 druckab; static u8 gerfehl;            /* so viele Zeichen des Aufrufs hat der Drucker schon, falls INT 24h wiederholt; Geraet mit Fehler (Art, Anschluss) */
+static u8 gerfehl;                                /* Geraet mit Fehler (Art, Anschluss) */
 static int drucke(int port, u8 c)                 /* 1 = Fehler. Bit 5 (Papier) allein ist keiner; Bit 0 zaehlt nicht, wenn es der Anschluss selbst dauernd zeigt */
 {
     FRAME r; u8 a; fclr(&r); r.eax = c; r.edx = port; v86_int(0x17, &r); a = AH(&r); if (!(a & 9)) return 0; if (a & 8) return 1;
@@ -323,10 +320,10 @@ static int hschreiben(FRAME *f, SFT *s, const u8 *b, u32 n, u32 *got)
     *got = 0; if (!(s->mode & 3)) return 5;
     if (!s->art) return fat_write(s, b, n, got);
     if (s->art == 5) return nblock(s, 9, (u8 *)b, n, got);
-    i = 0; if (s->art == 4) { i = druckab; druckab = 0; }
+    i = 0; if (s->art == 4) { i = dm.druckab; dm.druckab = 0; }
     for (; i < n; i++) {
         if (s->art == 1) { if (s->attr & 0x20) { caus(b[i]); continue; } if (b[i] == 26) break; if (AH(f) != 6 && strgc()) { abbruch(f); return -1; } tausgabe(b[i]); }
-        else if (s->art == 4) { if (drucke(s->port, b[i])) { druckab = i; gerfehl = (u8)(s->port << 4 | 4); return 28; } }
+        else if (s->art == 4) { if (drucke(s->port, b[i])) { dm.druckab = i; gerfehl = (u8)(s->port << 4 | 4); return 28; } }
         else if (s->art == 3) { fclr(&r); r.eax = 0x0100 | b[i]; r.edx = s->port; v86_int(0x14, &r); }
     }
     *got = i; return 0;
@@ -340,30 +337,26 @@ static int reinhol(FRAME *f)                      /* Zeichen von Handle 0; -1 ab
 static int reinda(void) { SFT *s = hsft(0); if (!s || s->art == 1) return cda(); return (!s->art || s->art == 5) && s->pos < s->size; }
 
 /* ---- Programme ---- */
-static void setzpsp(u16 p) { cur = p; W(SDA + 0x10) = p; }   /* beides liest mancher im DOS-Datenbereich */
-static void setzdta(u16 s, u16 o) { dtas = s; dtao = o; D(SDA + 0x0C) = (u32)s << 16 | o; }
-#define NEB 24
-static EBENE eb[NEB];                             /* je Programm: auf welcher Kernebene es laeuft (0, oder tiefer, wenn es aus einem gespiegelten INT 21h kam) */
-static struct { u16 psp, bleibt; u8 code, art; } ende_;   /* Programmende, das auf einen Treiber wartet */
+static void setzpsp(u16 p) { dm.cur = p; W(SDA + 0x10) = p; }   /* beides liest mancher im DOS-Datenbereich */
+static void setzdta(u16 s, u16 o) { dm.dtas = s; dm.dtao = o; D(SDA + 0x0C) = (u32)s << 16 | o; }
 /* Was ein Absturz beschaedigt haben kann, vor dem Start des Programms gesichert, je Programm eine Kernseite */
 #define SUNTEN 0xE00                              /* Vektoren, BIOS-Daten, Einspruenge des Kerns */
 typedef struct { u8 unten[SUNTEN], elt[256], psp[24], stap[24], name[8]; u16 eltern, ss, sp; u8 m1, m2; } BILD;
-static u32 bild_[NEB]; static u16 davor[NEB]; static int sturzzahl; static u16 oben, sturz; static const char *sturzg; static u32 sturzcs, sturzip; static u8 sturzpm; u8 dos_raeumt;
 static const char *haltg; static FRAME haltf;      /* zweiter Absturz beim Aufraeumen, mitten im Dateisystem: anhalten, sobald das fertig ist */
 /* oben: zuletzt gestartetes Programm; sturz: abgestuerztes, das noch zu beenden ist; dos_raeumt: das Aufraeumen laeuft, ein Fehler darin haelt den Rechner an */
-static BILD *bild(u16 p) { int i; for (i = 0; i < NEB; i++) if (p && eb[i].psp == p) return bild_[i] ? (BILD *)P2V(bild_[i]) : 0; return 0; }
-static void ebeneweg(u16 p) { int i; for (i = 0; i < NEB; i++) if (p && eb[i].psp == p) { if (oben == p) oben = davor[i]; if (bild_[i]) pg_free(bild_[i]); bild_[i] = 0; eb[i].psp = 0; } }
+static BILD *bild(u16 p) { int i; for (i = 0; i < NEB; i++) if (p && dm.eb[i].psp == p) return dm.bild_[i] ? (BILD *)P2V(dm.bild_[i]) : 0; return 0; }
+static void ebeneweg(u16 p) { int i; for (i = 0; i < NEB; i++) if (p && dm.eb[i].psp == p) { if (dm.oben == p) dm.oben = dm.davor[i]; if (dm.bild_[i]) pg_free(dm.bild_[i]); dm.bild_[i] = 0; dm.eb[i].psp = 0; } }
 static void ebeneneu(u16 p)                       /* cur ist noch das Elternprogramm, dessen Register liegen schon auf seinem Stapel */
 {
-    int i, k = 0; BILD *b; u8 *q = PSP(cur); ebeneweg(p); for (i = 0; i < NEB; i++) if (!eb[i].psp) k = i;
-    if (eb[k].psp) ebeneweg(eb[k].psp); k_ebene(&eb[k]); eb[k].psp = p; eb[k].a20 = k_a20da; if (ende_.psp == p) ende_.psp = 0; eb[k].indos = (u8)(*(u8 *)INDOS ? *(u8 *)INDOS - 1 : 0);
-    if ((bild_[k] = pg_alloc()) != 0) {
-        b = (BILD *)P2V(bild_[k]); kcpy(b->unten, 0, SUNTEN); kcpy(b->elt, q, 256); kcpy(b->psp, PSP(p), 24); b->eltern = cur; b->sp = W(q + 0x2E); b->ss = W(q + 0x30); kcpy(b->stap, LIN(b->ss, b->sp), 24);
+    int i, k = 0; BILD *b; u8 *q = PSP(dm.cur); ebeneweg(p); for (i = 0; i < NEB; i++) if (!dm.eb[i].psp) k = i;
+    if (dm.eb[k].psp) ebeneweg(dm.eb[k].psp); k_ebene(&dm.eb[k]); dm.eb[k].psp = p; dm.eb[k].a20 = k_a20da; if (dm.ende_.psp == p) dm.ende_.psp = 0; dm.eb[k].indos = (u8)(*(u8 *)INDOS ? *(u8 *)INDOS - 1 : 0);
+    if ((dm.bild_[k] = pg_alloc()) != 0) {
+        b = (BILD *)P2V(dm.bild_[k]); kcpy(b->unten, 0, SUNTEN); kcpy(b->elt, q, 256); kcpy(b->psp, PSP(p), 24); b->eltern = dm.cur; b->sp = W(q + 0x2E); b->ss = W(q + 0x30); kcpy(b->stap, LIN(b->ss, b->sp), 24);
         kcpy(b->name, PSP(p) - 8, 8); b->m1 = k_inb(0x21); b->m2 = k_inb(0xA1);
     }
-    davor[k] = oben; oben = p;
+    dm.davor[k] = dm.oben; dm.oben = p;
 }
-const EBENE *dos_ebene(u16 p) { int i; for (i = 0; i < NEB; i++) if (p && eb[i].psp == p) return &eb[i]; return 0; }
+const EBENE *dos_ebene(u16 p) { int i; for (i = 0; i < NEB; i++) if (p && dm.eb[i].psp == p) return &dm.eb[i]; return 0; }
 static void pspneu(u16 p, u16 ende, u16 eltern)
 {
     u8 *q = PSP(p); int i; u8 *j; u32 n;
@@ -384,7 +377,7 @@ static void mflick(void)                          /* zerstoerte Kette: das Stuec
 {
     u8 *m = MB(MCB0), *n, *x;
     if (m[0] == 'M' || m[0] == 'Z') while (m[0] == 'M' && ((n = mnaechst(m))[0] == 'M' || n[0] == 'Z')) m = n;
-    else { m[0] = 'M'; W(m + 1) = wurzel; W(m + 3) = WGR; return; }   /* der erste Block gehoert immer dem Kern */
+    else { m[0] = 'M'; W(m + 1) = dm.wurzel; W(m + 3) = WGR; return; }   /* der erste Block gehoert immer dem Kern */
     n = m + (W(m + 3) + 1UL) * 16; if (m[0] == 'M' && W(m + 1) && n < MOBEN) { m = n; W(m + 1) = 0; }   /* belegter Block mit guter Laenge: der Kopf dahinter ist zerstoert */
     for (x = m + 16; x < MOBEN && ((x[0] != 'M' && x[0] != 'Z') || !mende(x)); x += 16) ;
     m[0] = (u8)(x < MOBEN ? 'M' : 'Z'); W(m + 3) = (u16)(((u32)(x - m) >> 4) - 1); kprintf("K32: Speicherkette repariert ab %x\n", (u32)m >> 4);
@@ -414,7 +407,7 @@ static int regauf(FRAME *f)
 {
     u16 sp = (u16)f->esp; u8 *m; if (sp < 18) return 0; sp -= 18; m = LIN(f->ss, sp);
     W(m) = AX(f); W(m + 2) = BX(f); W(m + 4) = CX(f); W(m + 6) = DX(f); W(m + 8) = SI(f); W(m + 10) = DI(f); W(m + 12) = BP(f); W(m + 14) = (u16)f->ds; W(m + 16) = (u16)f->es;
-    m = PSP(cur); W(m + 0x2E) = sp; W(m + 0x30) = (u16)f->ss; return 1;
+    m = PSP(dm.cur); W(m + 0x2E) = sp; W(m + 0x30) = (u16)f->ss; return 1;
 }
 static void regzu(FRAME *f)                       /* und zurueck, SS:SP zeigt auf sie */
 {
@@ -422,7 +415,7 @@ static void regzu(FRAME *f)                       /* und zurueck, SS:SP zeigt au
 }
 static int startlade(FRAME *f, SFT *s, u8 *pb, u8 al)
 {
-    u32 bild, hdr = 0, n, el, pl; u16 seg, env = 0, par = cur, max, gr, want, src; int exe, e; u8 *q, *m, *t; u32 g; FRAME r;
+    u32 bild, hdr = 0, n, el, pl; u16 seg, env = 0, par = dm.cur, max, gr, want, src; int exe, e; u8 *q, *m, *t; u32 g; FRAME r;
     s->pos = 0; kset(kopf, 0, 512); if ((e = fread_(s, kopf, 512, &g)) != 0) return e;
     exe = g >= 28 && (W(kopf) == 0x5A4D || W(kopf) == 0x4D5A);
     if (exe) { hdr = (u32)W(kopf + 8) << 4; bild = ((u32)W(kopf + 4) << 9) - (W(kopf + 2) & 511 ? 512 - (W(kopf + 2) & 511) : 0); if (bild < hdr) return 11; bild -= hdr; if (s->size < hdr) return 11; if (bild > s->size - hdr) bild = s->size - hdr; }
@@ -456,7 +449,7 @@ static int startlade(FRAME *f, SFT *s, u8 *pb, u8 al)
     m = LIN(W(pb + 4), W(pb + 2)); kcpy(q + 0x80, m, 128);
     kcpy(q + 0x5C, LIN(W(pb + 8), W(pb + 6)), 16); kcpy(q + 0x6C, LIN(W(pb + 12), W(pb + 10)), 16);
     regauf(f); if (al == 0) { ebeneneu(seg); k_a20(0); }   /* mit ausgeschaltetem A20 wie bei DOS: viele Packer (EXEPACK) rechnen mit Segmenten, die unter 0 durchlaufen */
-    { u16 t; if (pause && !(taste(&t) && !t)) pause = 0; }   /* Strg+Pause galt noch dem vorigen Programm, es hat die Taste schon abgeholt */
+    { u16 t; if (dm.pause && !(taste(&t) && !t)) dm.pause = 0; }   /* Strg+Pause galt noch dem vorigen Programm, es hat die Taste schon abgeholt */
     setzpsp(seg); setzdta(seg, 0x80);
     r = *f; r.ds = r.es = seg;
     if (exe) { r.cs = (u16)(seg + 16 + W(kopf + 0x16)); r.eip = W(kopf + 0x14); r.ss = (u16)(seg + 16 + W(kopf + 0x0E)); r.esp = W(kopf + 0x10); }
@@ -475,7 +468,6 @@ static int ausfuehren(FRAME *f, const char *roh, u8 *pb, u8 al)
     if (al != 3 && fat_wart) fat_flush(-1);       /* stuerzt das Programm ab, ist wenigstens alles davor sicher */
     s->ref = 1; e = startlade(f, s, pb, al); szu(s); return e;
 }
-u8 in24;                                          /* INT 24h laeuft oder kam nicht zurueck */
 int dos_da(u16 p) { u8 *m = mfind(p); return m && W(m + 1) == p; }
 static u16 besitz(u16 seg, u16 off)               /* wem gehoert der Block, in den der Vektor zeigt? 0 = niemandem */
 {
@@ -486,15 +478,15 @@ static u16 besitz(u16 seg, u16 off)               /* wem gehoert der Block, in d
 static void haken(u16 p) { BILD *b = bild(p); u32 i; if (b) for (i = 0; i < 1024; i += 4) if (D(i) != D(b->unten + i) && besitz(W(i + 2), W(i)) == p) D(i) = D(b->unten + i); }
 static void beenden(FRAME *f, u8 code, u8 art, u16 bleibt)   /* art 0 normal, 1 Strg+C, 2 Fehler, 3 resident */
 {
-    u8 *q = PSP(cur), *m; u16 par = W(q + 0x16), gr, i, n; const EBENE *eb_ = dos_ebene(cur); EBENE ziel;
-    if (kdrv_wartet(eb_)) dos_spaeter(cur, code, art, bleibt);
-    retcode = (u16)(art << 8 | code); im2f = in24 = 0; i13da = (u8)(eb_ ? eb_->i13 : 0);   /* das Programm kann mitten in einem INT 13h enden */
-    fat_stumm(cur); if (par == cur) { kprintf("K32: oberstes Programm endet nicht\n"); par = wurzel; }
-    if (art == 3) { mgroesse(cur, bleibt, &gr); if ((m = mfind(cur)) != 0) m[5] = RESIDENT; }
-    else { n = (u16)jn(cur); for (i = 0; i < n; i++) if (jft(cur)[i] != 0xFF) hzu(i); for (i = 0; i < MAXSFT; i++) if (sfteig[i] == cur) { if (sft[i].ref && sft[i].fcb) szu(&sft[i]); sfteig[i] = 0; } xms_weg(cur, 1); }   /* die PSP-Nummer bekommt bald ein anderes Programm */
+    u8 *q = PSP(dm.cur), *m; u16 par = W(q + 0x16), gr, i, n; const EBENE *eb_ = dos_ebene(dm.cur); EBENE ziel;
+    if (kdrv_wartet(eb_)) dos_spaeter(dm.cur, code, art, bleibt);
+    dm.retcode = (u16)(art << 8 | code); dm.im2f = dm.in24 = 0; dm.i13da = (u8)(eb_ ? eb_->i13 : 0);   /* das Programm kann mitten in einem INT 13h enden */
+    fat_stumm(dm.cur); if (par == dm.cur) { kprintf("K32: oberstes Programm endet nicht\n"); par = dm.wurzel; }
+    if (art == 3) { mgroesse(dm.cur, bleibt, &gr); if ((m = mfind(dm.cur)) != 0) m[5] = RESIDENT; }
+    else { n = (u16)jn(dm.cur); for (i = 0; i < n; i++) if (jft(dm.cur)[i] != 0xFF) hzu(i); for (i = 0; i < MAXSFT; i++) if (sfteig[i] == dm.cur) { if (sft[i].ref && sft[i].fcb) szu(&sft[i]); sfteig[i] = 0; } xms_weg(dm.cur, 1); }   /* die PSP-Nummer bekommt bald ein anderes Programm */
     D(0x22 * 4) = D(q + 0x0A); D(0x23 * 4) = D(q + 0x0E); D(0x24 * 4) = D(q + 0x12); k_a20(eb_ ? eb_->a20 : 0);
-    { u32 r = D(q + 0x0A); if (art != 3) { haken(cur); bes_weg(cur); mweg(cur); }
-      dpmi_weg(cur); fat_flush(-1); dos_raeumt = 0; if (haltg) panik(haltg, &haltf); if (ende_.psp == cur) ende_.psp = 0; setzpsp(par); setzdta(par, 0x80); q = PSP(par);
+    { u32 r = D(q + 0x0A); if (art != 3) { haken(dm.cur); bes_weg(dm.cur); mweg(dm.cur); }
+      dpmi_weg(dm.cur); fat_flush(-1); dm.dos_raeumt = 0; if (haltg) panik(haltg, &haltf); if (dm.ende_.psp == dm.cur) dm.ende_.psp = 0; setzpsp(par); setzdta(par, 0x80); q = PSP(par);
       if (W(q + 0x30) || W(q + 0x2E)) { f->ss = W(q + 0x30); f->esp = W(q + 0x2E); regzu(f); } else *(u16 *)&f->esp -= 6;   /* das Elternprogramm hat DOS noch nie gerufen: sein Stapel ist unbekannt */
       m = LIN(f->ss, f->esp); W(m) = (u16)r; W(m + 2) = (u16)(r >> 16); W(m + 4) = (u16)((W(m + 4) & ~F_CF) | F_IF);
       f->cs = STUBS >> 4; f->eip = 2 * 4 + 1; f->fl = F_VM | 0x3002; AX(f) = 0;
@@ -502,24 +494,24 @@ static void beenden(FRAME *f, u8 code, u8 art, u16 bleibt)   /* art 0 normal, 1 
 }
 void dos_spaeter(u16 p, u8 code, u8 art, u16 bleibt)   /* ein Treiber wartet noch fuer dieses Programm: er rechnet mit luft() zu Ende, danach folgt dos_faellig() */
 {
-    if (!ende_.psp) { ende_.psp = p; ende_.code = code; ende_.art = art; ende_.bleibt = bleibt; } k_abbruch(kdrv_wartet(dos_ebene(p)));
+    if (!dm.ende_.psp) { dm.ende_.psp = p; dm.ende_.code = code; dm.ende_.art = art; dm.ende_.bleibt = bleibt; } k_abbruch(kdrv_wartet(dos_ebene(p)));
 }
 /* ---- Absturz ----
  * Der Kern beendet das Programm (und was es gestartet hat) und bringt den Rechner auf den Stand vor dessen Start. Getan wird das in
  * sturzende() auf der Ebene des Programms: dorthin fuehrt ein HLT-Stueck (S_STURZ), geschachtelte Aufrufe sind dann verworfen. Wartet noch ein
  * Treiber oder das Dateisystem, rechnet es erst zu Ende (dos_faellig). */
-static void sturzstub(const EBENE *e) { FRAME r; fclr(&r); r.cs = STUBS >> 4; r.eip = S_STURZ * 4; r.ss = VSTAPEL >> 4; r.esp = VSTGR; r.fl = F_VM | 0x3002; ende_.psp = 0; k_basis(&r, e); }
-static int lebt(u16 seg, u16 off) { u16 p = besitz(seg, off); return p && p != sturz; }   /* zeigt der Vektor in den Block eines Programms, das nicht abgestuerzt ist (etwa eines residenten)? */
+static void sturzstub(const EBENE *e) { FRAME r; fclr(&r); r.cs = STUBS >> 4; r.eip = S_STURZ * 4; r.ss = VSTAPEL >> 4; r.esp = VSTGR; r.fl = F_VM | 0x3002; dm.ende_.psp = 0; k_basis(&r, e); }
+static int lebt(u16 seg, u16 off) { u16 p = besitz(seg, off); return p && p != dm.sturz; }   /* zeigt der Vektor in den Block eines Programms, das nicht abgestuerzt ist (etwa eines residenten)? */
 static void vektoren(BILD *b) { u32 i; if (b && !haltg) for (i = 0; i < 1024; i += 4) if (D(i) != D(b->unten + i) && !lebt(W(i + 2), W(i))) D(i) = D(b->unten + i); }
 static void einspr(BILD *b) { if (b) { kcpy((u8 *)STUBS, b->unten + STUBS, S_ZAHL * 4); kcpy((u8 *)PSTUBS, b->unten + PSTUBS, SUNTEN - PSTUBS); } }   /* gleich gebraucht: S_STURZ */
 void dos_sturz(FRAME *f, const char *g, u16 p)
 {
-    const EBENE *e; if (!p) p = oben;
+    const EBENE *e; if (!p) p = dm.oben;
     /* ein residentes Programm stuerzt weiter ab, waehrend das Dateisystem fuer das Aufraeumen schreibt: ohne die Haken der Programme zu Ende
      * schreiben lassen (der Aufruf scheitert und wird wiederholt), dann haelt beenden() an */
-    if (dos_raeumt && !k_halt && !haltg && (e = kdrv_wartet(0)) != 0) { haltg = g; haltf = *f; v86_not(); k_abbruch(e); }
-    if (k_halt || dos_raeumt || haltg || !p || !(e = dos_ebene(p))) panik(g, f);
-    kprintf("K32: ABSTURZ PSP %x: %s\n", p, g); k_register(f); if (!sturz) { sturz = p; sturzg = g; sturzcs = f->cs; sturzip = f->eip; sturzpm = (u8)!(f->fl & F_VM); vektoren(bild(p)); einspr(bild(p)); }
+    if (dm.dos_raeumt && !k_halt && !haltg && (e = kdrv_wartet(0)) != 0) { haltg = g; haltf = *f; v86_not(); k_abbruch(e); }
+    if (k_halt || dm.dos_raeumt || haltg || !p || !(e = dos_ebene(p))) panik(g, f);
+    kprintf("K32: ABSTURZ PSP %x: %s\n", p, g); k_register(f); if (!dm.sturz) { dm.sturz = p; dm.sturzg = g; dm.sturzcs = f->cs; dm.sturzip = f->eip; dm.sturzpm = (u8)!(f->fl & F_VM); vektoren(bild(p)); einspr(bild(p)); }
     if (kdrv_wartet(e)) dos_spaeter(p, 0xFF, 0, 0); sturzstub(e);
 }
 static void hex(char *z, u32 v, int n) { while (n--) { z[n] = "0123456789ABCDEF"[v & 15]; v >>= 4; } }
@@ -532,17 +524,17 @@ static int geerbt(int i)                          /* Handles residenter Programm
 }
 static void opfer(u16 p)                          /* Handles; dann Dateien, die ueber die Handletabelle nicht mehr zu finden sind; XMS */
 {
-    int i, k; u32 j; cur = p; for (j = jn(p); j-- > 0; ) if (jft(p)[j] != 0xFF) hzu((u16)j);
+    int i, k; u32 j; dm.cur = p; for (j = jn(p); j-- > 0; ) if (jft(p)[j] != 0xFF) hzu((u16)j);
     for (i = 0; i < MAXSFT; i++) if (sft[i].ref && sfteig[i] == p) { sfteig[i] = 0; if (sft[i].ref > (k = geerbt(i))) { sft[i].ref = (u8)(k + 1); szu(&sft[i]); } } xms_weg(p, 0);
 }
 void dos_sturzende(FRAME *f)
 {
-    BILD *b; u8 *q; u32 i; u16 p; char t[20]; if (!sturz) dos_sturz(f, "Sprung in den Kern", 0); dos_raeumt = 1;
-    if (cur != sturz && cur != wurzel && !dos_ebene(cur) && !resident(cur)) { p = cur; dpmi_weg(p); bes_weg(p); mweg(p); }   /* mit Funktion 50h gewechselt; ein residentes Programm bleibt */
+    BILD *b; u8 *q; u32 i; u16 p; char t[20]; if (!dm.sturz) dos_sturz(f, "Sprung in den Kern", 0); dm.dos_raeumt = 1;
+    if (dm.cur != dm.sturz && dm.cur != dm.wurzel && !dos_ebene(dm.cur) && !resident(dm.cur)) { p = dm.cur; dpmi_weg(p); bes_weg(p); mweg(p); }   /* mit Funktion 50h gewechselt; ein residentes Programm bleibt */
     for (;;) {                                    /* von innen nach aussen */
-        p = oben; if (!p) p = sturz; dpmi_weg(p); b = bild(p); vektoren(b); if (p == sturz) break; opfer(p); bes_weg(p); mweg(p); ebeneweg(p);
+        p = dm.oben; if (!p) p = dm.sturz; dpmi_weg(p); b = bild(p); vektoren(b); if (p == dm.sturz) break; opfer(p); bes_weg(p); mweg(p); ebeneweg(p);
     }
-    cur = sturz; q = PSP(cur); nls(); conpend = 0; zl = zp = 0; nurfrei = 0; KRIT = in24 = 0;
+    dm.cur = dm.sturz; q = PSP(dm.cur); nls(); dm.conpend = 0; dm.zl = dm.zp = 0; dm.nurfrei = 0; KRIT = dm.in24 = 0;
     if (b) {
         kcpy((u8 *)0x600, b->unten + 0x600, SUNTEN - 0x600); *(u8 *)(SYSV + 0x20) = (u8)ndrv; kcpy(q, b->psp, 24); kcpy(PSP(b->eltern), b->elt, 256); kcpy(LIN(b->ss, b->sp), b->stap, 24);
         kcpy((u8 *)0x400, b->unten + 0x400, 0x17); kcpy((u8 *)0x475, b->unten + 0x475, 15); kcpy((u8 *)0x4A8, b->unten + 0x4A8, 4);
@@ -552,16 +544,16 @@ void dos_sturzende(FRAME *f)
     }
     for (i = 0; i < 26; i++) if (drv_gibt((int)i)) W(CDS(i) + 67) = 0x4000;
     { FRAME r; fclr(&r); r.eax = b && b->unten[0x449] == 7 ? 7 : 3; v86_int(0x10, &r); }
-    sagen("Programm "); for (i = 0; b && i < 8 && b->name[i]; i++) caus(b->name[i]); sagen(" abgestuerzt: "); sagen(sturzg); sagen(" bei ");
-    hex(t, sturzcs, 4); t[4] = ':'; hex(t + 5, sturzip, sturzpm ? 8 : 4); t[sturzpm ? 13 : 9] = 0; sagen(t); sagen("\nEs wurde beendet.\n");
-    p = b ? b->eltern : W(q + 0x16); sturz = 0; opfer(cur); if (p == wurzel) sturzzahl++; beenden(f, 0xFF, 0, 0);
+    sagen("Programm "); for (i = 0; b && i < 8 && b->name[i]; i++) caus(b->name[i]); sagen(" abgestuerzt: "); sagen(dm.sturzg); sagen(" bei ");
+    hex(t, dm.sturzcs, 4); t[4] = ':'; hex(t + 5, dm.sturzip, dm.sturzpm ? 8 : 4); t[dm.sturzpm ? 13 : 9] = 0; sagen(t); sagen("\nEs wurde beendet.\n");
+    p = b ? b->eltern : W(q + 0x16); dm.sturz = 0; opfer(dm.cur); if (p == dm.wurzel) dm.sturzzahl++; beenden(f, 0xFF, 0, 0);
 }
 void dos_faellig(FRAME *f)                        /* aus trap(): f ist der Rahmen, mit dem es weiterginge */
 {
-    const EBENE *e; u8 c = ende_.code, a = ende_.art;
-    if (dos_raeumt) return; if (sturz) { if (!kdrv_wartet(e = dos_ebene(sturz))) sturzstub(e); return; }
-    if (!ende_.psp || ende_.psp != cur) return; e = dos_ebene(cur); if (kdrv_wartet(e) || (e ? k_tiefer(e) : v86_stufe())) return;
-    ende_.psp = 0; if (f->fl & F_VM) beenden(f, c, a, ende_.bleibt); else { dpmi_ende(f, (u16)((a == 3 ? 0x3100 : 0x4C00) | c)); DX(f) = ende_.bleibt; }
+    const EBENE *e; u8 c = dm.ende_.code, a = dm.ende_.art;
+    if (dm.dos_raeumt) return; if (dm.sturz) { if (!kdrv_wartet(e = dos_ebene(dm.sturz))) sturzstub(e); return; }
+    if (!dm.ende_.psp || dm.ende_.psp != dm.cur) return; e = dos_ebene(dm.cur); if (kdrv_wartet(e) || (e ? k_tiefer(e) : v86_stufe())) return;
+    dm.ende_.psp = 0; if (f->fl & F_VM) beenden(f, c, a, dm.ende_.bleibt); else { dpmi_ende(f, (u16)((a == 3 ? 0x3100 : 0x4C00) | c)); DX(f) = dm.ende_.bleibt; }
 }
 
 /* 52h: Ketten der offenen Dateien und der Laufwerke, wie DOS sie im Speicher fuehrt. Sie gelten fuer den Augenblick des Aufrufs; Platz ist fuer die ersten
@@ -655,7 +647,7 @@ static int fcbname(int lw, const u8 *n, char *z)  /* FCB-Name -> pfad mit aktuel
 }
 static int fcbpasst(SFT *s, u8 *q) { int i; for (i = 0; i < 11 && s->name[i] == gross(q[1 + i]); i++) ; return i == 11 && s->ref && s->fcb && s->drv == lwnr(q[0]); }
 /* Viele Programme pruefen mit 0Fh und legen dann mit 16h neu an oder loeschen, ohne zu schliessen: eigene FCB auf diesen Namen vorher schliessen */
-static void fcblos(int d, const u8 *n) { u8 q[12]; int i; q[0] = (u8)(d + 1); kcpy(q + 1, n, 11); for (i = 0; i < MAXSFT; i++) if (sfteig[i] == cur && fcbpasst(&sft[i], q)) szu(&sft[i]); }
+static void fcblos(int d, const u8 *n) { u8 q[12]; int i; q[0] = (u8)(d + 1); kcpy(q + 1, n, 11); for (i = 0; i < MAXSFT; i++) if (sfteig[i] == dm.cur && fcbpasst(&sft[i], q)) szu(&sft[i]); }
 static void fcbzeigt(u8 *q, SFT *s) { q[0x18] = (u8)(s - sft); q[0x19] = 0xFC; W(q + 0x1A) = fcbzeit[s - sft] = ++fcbuhr; }
 static int fcbauf(u8 *q, int neu, u8 attr)        /* neu: anlegen oder leeren */
 {
@@ -681,8 +673,8 @@ static SFT *fcbsft(u8 *q, int *e)                 /* offener Eintrag zum FCB; ve
 }
 static int fcbio(FRAME *f, u8 *q, u32 satz, u32 zahl, int wr, u32 *fertig)   /* < 0 Rahmen fertig, sonst AL: 0 gut, 1 Ende oder voll, 2 Puffer zu klein, 3 letzter Satz mit 0 aufgefuellt */
 {
-    SFT *s; int e; u32 g = W(q + 0x0E), n, k; u8 *b = LIN(dtas, dtao); *fertig = 0; if (!(s = fcbsft(q, &e))) { fcberr = e; return 1; }
-    n = zahl * g; if (n > 0x10000UL - dtao) { zahl = (0x10000UL - dtao) / g; if (!zahl) return 2; n = zahl * g; e = 2; }
+    SFT *s; int e; u32 g = W(q + 0x0E), n, k; u8 *b = LIN(dm.dtas, dm.dtao); *fertig = 0; if (!(s = fcbsft(q, &e))) { fcberr = e; return 1; }
+    n = zahl * g; if (n > 0x10000UL - dm.dtao) { zahl = (0x10000UL - dm.dtao) / g; if (!zahl) return 2; n = zahl * g; e = 2; }
     s->pos = satz * g; if (satz && s->pos / satz != g || !zahl && !wr) return !!zahl;
     if (wr) {
         k = e; e = hschreiben(f, s, b, n, &n); if (e < 0) return -1; if (!s->art || s->art == 5) D(q + 0x10) = s->size; W(q + 0x14) = (u16)k_datum(); W(q + 0x16) = (u16)k_zeit();
@@ -693,7 +685,7 @@ static int fcbio(FRAME *f, u8 *q, u32 satz, u32 zahl, int wr, u32 *fertig)   /* 
 }
 static int fcbsuche(u8 *x, u8 *q, int neu)        /* 11h, 12h: der Stand steht im FCB ab 0Ch; der Treffer mit Kopf und Verzeichniseintrag im DTA */
 {
-    static u8 t[43]; int e, d = lwnr(q[0]); u8 *z = LIN(dtas, dtao), attr = x != q ? x[6] : 0;
+    static u8 t[43]; int e, d = lwnr(q[0]); u8 *z = LIN(dm.dtas, dm.dtao), attr = x != q ? x[6] : 0;
     if (neu) { if ((e = fcbname(d, q + 1, pfad)) != 0) return e; q[0x14] = (u8)d; }
     else { d = q[0x14] & 0x7F; t[0] = q[0x14] & 0x80 ? q[0x15] : (u8)(d + 1); for (e = 1; e < 12; e++) t[e] = gross(q[e]); t[12] = attr; D(t + 13) = D(q + 0x0C); D(t + 17) = D(q + 0x10); }
     if ((e = suche(t, neu, attr)) != 0) return e;
@@ -729,7 +721,7 @@ static int fcbfn(FRAME *f)
     if (a == 0x13 || a == 0x17) { if ((e = fcbmenge(q, attr, a == 0x17)) == 0) { AL(f) = 0; return -2; } return e; }
     if (a == 0x10) {
         if (q[0x19] != 0xFC) return 6; s = &sft[q[0x18] % MAXSFT]; if (!fcbpasst(s, q)) { q[0x19] = 0; AL(f) = 0; return -2; }   /* schon verdraengt, also geschlossen */
-        if (!s->art && (e = fat_close(s)) >= 19 && e <= 31) return e; nurfrei = !s->art; e = szu(s); q[0x19] = 0; if (e) return e; AL(f) = 0; return -2;
+        if (!s->art && (e = fat_close(s)) >= 19 && e <= 31) return e; dm.nurfrei = !s->art; e = szu(s); q[0x19] = 0; if (e) return e; AL(f) = 0; return -2;
     }
     if (!W(q + 0x0E)) W(q + 0x0E) = 128; n = W(q + 0x0C) * 128UL + (q[0x20] & 127); z = W(q + 0x0E) < 64 ? D(q + 0x21) : D(q + 0x21) & 0xFFFFFFUL;
     if (a == 0x23) {
@@ -742,7 +734,7 @@ static int fcbfn(FRAME *f)
     if (a >= 0x27) { CX(f) = (u16)k; n += k; if (W(q + 0x0E) < 64) D(q + 0x21) = n; else { W(q + 0x21) = (u16)n; q[0x23] = (u8)(n >> 16); } }
     else if (a < 0x20 && k) n++;
     if (a >= 0x27 || a < 0x20) { W(q + 0x0C) = (u16)(n >> 7); q[0x20] = (u8)(n & 127); }
-    if (fcberr) lasterr = (u16)fcberr; AL(f) = (u8)e; return -2;
+    if (fcberr) dm.lasterr = (u16)fcberr; AL(f) = (u8)e; return -2;
 }
 static const u8 *fehlart(u16 e)                   /* 59h: Klasse, Massnahme, Ort */
 {
@@ -773,7 +765,7 @@ static int tu21(FRAME *f)                         /* 0 ok (CF 0), > 0 Fehler, -1
     case 0x19: AL(f) = aktlw; return -2;
     case 0x1A: setzdta((u16)f->ds, DX(f)); return -2;
     case 0x25: W(AL(f) * 4UL) = DX(f); W(AL(f) * 4UL + 2) = (u16)f->ds; return -2;
-    case 0x26: p = PSP(DX(f)); kcpy(p, PSP(cur), 256); D(p + 0x0A) = D(0x22 * 4); D(p + 0x0E) = D(0x23 * 4); D(p + 0x12) = D(0x24 * 4); return -2;
+    case 0x26: p = PSP(DX(f)); kcpy(p, PSP(dm.cur), 256); D(p + 0x0A) = D(0x22 * 4); D(p + 0x0E) = D(0x23 * 4); D(p + 0x12) = D(0x24 * 4); return -2;
     case 0x29: {
         const char *q = (char *)LIN(f->ds, SI(f)), *q0 = q; u8 *z = LIN(f->es, DI(f)), m[11]; char t[80]; int k = 0, a = AL(f), pk = 0;   /* a: Bit 0 Trenner uebergehen, 1 bis 3 Laufwerk, Name, Endung nur aendern, wenn genannt */
         if (AL(f) & 1) while (*q == ' ' || *q == 9 || *q == ';' || *q == ',' || *q == '=') q++; else while (*q == ' ' || *q == 9) q++;
@@ -792,13 +784,13 @@ static int tu21(FRAME *f)                         /* 0 ok (CF 0), > 0 Fehler, -1
         n = (CH(f) * 3600UL + CL(f) * 60 + DH(f)) * 100 + DL(f); n = n / 5 - n / 5 * 591 / 6591; if (n > 0x1800AFUL) n = 0x1800AFUL; ticks();
         fclr(&r); r.eax = 0x0100; r.ecx = n >> 16; r.edx = n & 0xFFFF; v86_int(0x1A, &r);
         fclr(&r); r.eax = 0x0300; CH(&r) = zubcd(CH(f)); CL(&r) = zubcd(CL(f)); DH(&r) = zubcd(DH(f)); v86_int(0x1A, &r); AL(f) = 0; return -2; }
-    case 0x2E: verify_ = AL(f); return -2;
-    case 0x2F: f->es = dtas; BX(f) = dtao; return -2;
+    case 0x2E: dm.verify_ = AL(f); return -2;
+    case 0x2F: f->es = dm.dtas; BX(f) = dm.dtao; return -2;
     case 0x30: AX(f) = 0x0A07; BX(f) = 0xFD00; CX(f) = 0; return -2;
     case 0x31: beenden(f, AL(f), 3, DX(f) < 6 ? 6 : DX(f)); return -1;
     case 0x33:
         switch (AL(f)) {
-        case 0: DL(f) = brk_; return 0; case 1: brk_ = DL(f) & 1; return 0; case 2: d = brk_; brk_ = DL(f) & 1; DL(f) = (u8)d; return 0;
+        case 0: DL(f) = dm.brk_; return 0; case 1: dm.brk_ = DL(f) & 1; return 0; case 2: d = dm.brk_; dm.brk_ = DL(f) & 1; DL(f) = (u8)d; return 0;
         case 5: DL(f) = (u8)(bootdrv + 1); return 0; case 6: BX(f) = 0x0A07; DX(f) = 0; return 0;
         } AL(f) = 0xFF; return -2;
     case 0x34: f->es = INDOS >> 4; BX(f) = INDOS & 15; return -2;
@@ -829,7 +821,7 @@ static int tu21(FRAME *f)                         /* 0 ok (CF 0), > 0 Fehler, -1
         switch (AL(f)) {
         case 0: if (!(s = hsft(BX(f)))) return 6; AX(f) = DX(f) = angabe(s); return 0;
         case 1: if (!(s = hsft(BX(f)))) return 6; if (!s->art) return 1; s->attr = DL(f) & 0x20; return 0;
-        case 6: if (!(s = hsft(BX(f)))) return 6; AL(f) = (u8)(s->art == 1 ? (cda() || zp < zl ? 0xFF : 0) : s->art || s->pos < s->size ? 0xFF : 0); return 0;
+        case 6: if (!(s = hsft(BX(f)))) return 6; AL(f) = (u8)(s->art == 1 ? (cda() || dm.zp < dm.zl ? 0xFF : 0) : s->art || s->pos < s->size ? 0xFF : 0); return 0;
         case 7: if (!hsft(BX(f))) return 6; AL(f) = 0xFF; return 0;
         case 8: d = lwnr(BL(f)); if (netzlw(d)) return 1; if (!drv_gibt(d)) return 15; AX(f) = (u16)(TAUSCH(drv[d].bios) ? 0 : 1); return 0;
         case 9: d = lwnr(BL(f)); if (netzlw(d)) { DX(f) = 0x1000; return 0; } if (!drv_gibt(d)) return 15; DX(f) = (u16)(WL(drv[d].bios) ? 0x0842 : drv[d].bios & 0x80 ? 2 : 0); return 0;
@@ -843,30 +835,30 @@ static int tu21(FRAME *f)                         /* 0 ok (CF 0), > 0 Fehler, -1
             d = lwnr(BL(f)); if (netzlw(d)) { AL(f) = 0; return 0; } if (!drv_gibt(d)) return 15; if (d > 1 || !fat_einlw()) { AL(f) = 0; return 0; }
             if (AL(f) == 15) fat_phantom(d); AL(f) = (u8)(phantom + 1); return 0;
         } return 1;
-    case 0x45: if (!(s = hsft(BX(f)))) return 6; if ((d = hfrei()) < 0) return 4; jft(cur)[d] = (u8)(s - sft); s->ref++; AX(f) = (u16)d; return 0;
-    case 0x46: if (!(s = hsft(BX(f))) || CX(f) >= jn(cur)) return 6; if (BX(f) == CX(f)) return 0; if (hsft(CX(f))) hzu(CX(f)); jft(cur)[CX(f)] = (u8)(s - sft); s->ref++; return 0;
+    case 0x45: if (!(s = hsft(BX(f)))) return 6; if ((d = hfrei()) < 0) return 4; jft(dm.cur)[d] = (u8)(s - sft); s->ref++; AX(f) = (u16)d; return 0;
+    case 0x46: if (!(s = hsft(BX(f))) || CX(f) >= jn(dm.cur)) return 6; if (BX(f) == CX(f)) return 0; if (hsft(CX(f))) hzu(CX(f)); jft(dm.cur)[CX(f)] = (u8)(s - sft); s->ref++; return 0;
     case 0x47: d = lwnr(DL(f)); if (!lw_da(d)) return 15; p = LIN(f->ds, SI(f)); kcpy(p, drv[d].cwd, kslen(drv[d].cwd) + 1); AX(f) = 0x100; return 0;
-    case 0x48: if ((e = mhol(BX(f), cur, &w, &w2)) != 0) { BX(f) = w2; return e; } AX(f) = w; return 0;
+    case 0x48: if ((e = mhol(BX(f), dm.cur, &w, &w2)) != 0) { BX(f) = w2; return e; } AX(f) = w; return 0;
     case 0x49: if (!(p = mfind((u16)f->es))) return 9; W(p + 1) = 0; return msammeln();
     case 0x4A: if ((e = mgroesse((u16)f->es, BX(f), &w)) != 0) { if (e == 8) BX(f) = w; return e; } return 0;
     case 0x4B: return ausfuehren(f, (char *)dx, LIN(f->es, BX(f)), AL(f));
     case 0x4C: beenden(f, AL(f), 0, 0); return -1;
-    case 0x4D: AX(f) = retcode; retcode = 0; return 0;
+    case 0x4D: AX(f) = dm.retcode; dm.retcode = 0; return 0;
     case 0x4E:
-        if (!*dx) return 2; if (!wild((char *)dx) && geraet((char *)dx)) return gersuche((char *)dx, LIN(dtas, dtao));
-        if ((e = name(f, (u16)f->ds, DX(f), pfad)) != 0) return e; if (fat_strich) return 3; return suche(LIN(dtas, dtao), 1, CL(f));
-    case 0x4F: return suche(LIN(dtas, dtao), 0, 0);
+        if (!*dx) return 2; if (!wild((char *)dx) && geraet((char *)dx)) return gersuche((char *)dx, LIN(dm.dtas, dm.dtao));
+        if ((e = name(f, (u16)f->ds, DX(f), pfad)) != 0) return e; if (fat_strich) return 3; return suche(LIN(dm.dtas, dm.dtao), 1, CL(f));
+    case 0x4F: return suche(LIN(dm.dtas, dm.dtao), 0, 0);
     case 0x50: setzpsp(BX(f)); return -2;
-    case 0x51: case 0x62: BX(f) = cur; return -2;
+    case 0x51: case 0x62: BX(f) = dm.cur; return -2;
     case 0x52: listen(); f->es = SYSV >> 4; BX(f) = SYSV & 15; return -2;
-    case 0x54: AL(f) = verify_; return -2;
-    case 0x55: pspneu(DX(f), SI(f), cur); W(PSP(DX(f)) + 0x2C) = W(PSP(cur) + 0x2C); setzpsp(DX(f)); return -2;
+    case 0x54: AL(f) = dm.verify_; return -2;
+    case 0x55: pspneu(DX(f), SI(f), dm.cur); W(PSP(DX(f)) + 0x2C) = W(PSP(dm.cur) + 0x2C); setzpsp(DX(f)); return -2;
     case 0x56: if ((e = name(f, (u16)f->ds, DX(f), pfad)) != 0 || (e = name(f, (u16)f->es, DI(f), pfad2)) != 0) return e; if (wild(pfad) || wild(pfad2)) return 2; if (geraet(pfad2)) return 5; if (netzlw(pfad[0] - 'A')) { FRAME r; fclr(&r); return netz(0x11, &r, pfad, pfad2); } return fat_ren(pfad, pfad2);
     case 0x57: if (!(s = hsft(BX(f)))) return 6; if (!AL(f)) { CX(f) = s->zeit; DX(f) = s->datum; return 0; } if (AL(f) > 1) return 1; s->zeit = CX(f); s->datum = DX(f); if (s->neu != 3) s->neu = 2; return 0;
     case 0x58:
-        switch (AL(f)) { case 0: AX(f) = strat; return 0; case 1: if ((BL(f) & 0x3F) > 2 || BL(f) >= 0xC0) return 1; strat = BL(f); return 0; case 2: AL(f) = 0; return 0; } return 1;
-    case 0x59: AX(f) = lasterr; p = (u8 *)fehlart(lasterr); BX(f) = (u16)(p[1] << 8 | p[2]); CH(f) = p[3]; return -2;
-    case 0x5D: if (AL(f) == 6) { f->ds = SDAB >> 4; SI(f) = 0; CX(f) = 0x7A0; DX(f) = 0x18; return 0; } if (AL(f) == 10) { lasterr = W(dx); return 0; } return 1;   /* 10: Fehler fuer 59h setzen */
+        switch (AL(f)) { case 0: AX(f) = dm.strat; return 0; case 1: if ((BL(f) & 0x3F) > 2 || BL(f) >= 0xC0) return 1; dm.strat = BL(f); return 0; case 2: AL(f) = 0; return 0; } return 1;
+    case 0x59: AX(f) = dm.lasterr; p = (u8 *)fehlart(dm.lasterr); BX(f) = (u16)(p[1] << 8 | p[2]); CH(f) = p[3]; return -2;
+    case 0x5D: if (AL(f) == 6) { f->ds = SDAB >> 4; SI(f) = 0; CX(f) = 0x7A0; DX(f) = 0x18; return 0; } if (AL(f) == 10) { dm.lasterr = W(dx); return 0; } return 1;   /* 10: Fehler fuer 59h setzen */
     case 0x5E: if (AL(f)) return 1; kset(dx, ' ', 15); dx[15] = 0; CX(f) = 0; return 0;   /* Rechnername: keiner */
     case 0x5F: if (AL(f) == 7 && lw_da(DL(f))) return 0; return AL(f) == 7 ? 15 : 1;   /* Laufwerk einschalten: ist es immer */
     case 0x5A: {
@@ -891,9 +883,9 @@ static int tu21(FRAME *f)                         /* 0 ok (CF 0), > 0 Fehler, -1
         return 1;
     case 0x66: if (AL(f) == 1) { BX(f) = DX(f) = 437; } return 0;
     case 0x67:
-        w = (u16)jn(cur); if (BX(f) <= w) return 0;
-        if ((e = mhol((u16)((BX(f) + 15) >> 4), cur, &w2, 0)) != 0) return e;
-        p = LIN(w2, 0); kset(p, 0xFF, (BX(f) + 15) & ~15); kcpy(p, jft(cur), w); { u8 *q = PSP(cur); if (W(q + 0x36) != cur && (p = mfind(W(q + 0x36))) != 0) W(p + 1) = 0; W(q + 0x32) = BX(f); W(q + 0x34) = 0; W(q + 0x36) = w2; } return 0;
+        w = (u16)jn(dm.cur); if (BX(f) <= w) return 0;
+        if ((e = mhol((u16)((BX(f) + 15) >> 4), dm.cur, &w2, 0)) != 0) return e;
+        p = LIN(w2, 0); kset(p, 0xFF, (BX(f) + 15) & ~15); kcpy(p, jft(dm.cur), w); { u8 *q = PSP(dm.cur); if (W(q + 0x36) != dm.cur && (p = mfind(W(q + 0x36))) != 0) W(p + 1) = 0; W(q + 0x32) = BX(f); W(q + 0x34) = 0; W(q + 0x36) = w2; } return 0;
     case 0x68: case 0x6A: if (!(s = hsft(BX(f)))) return 6; return s->art ? 0 : (e = drv_bereit(s->drv)) != 0 || (e = fat_close(s)) != 0 ? e : fat_flush(s->drv);
     case 0x69: if (AL(f)) return 1; d = lwnr(BL(f)); if ((e = drv_bereit(d)) != 0) return e; W(dx) = 0; D(dx + 2) = drv[d].serial; kcpy(dx + 6, "NO NAME    ", 11); kcpy(dx + 17, drv[d].ft == 12 ? "FAT12   " : drv[d].ft == 16 ? "FAT16   " : "FAT32   ", 8); return 0;
     case 0x6C: {
@@ -920,28 +912,27 @@ static int tu21(FRAME *f)                         /* 0 ok (CF 0), > 0 Fehler, -1
         { DRV *v = &drv[d]; u32 sp = v->spc, t = v->ncl; while (t > 0xFFF6 && sp < 64) { t >>= 1; sp <<= 1; } if (t > 0xFFF6) t = 0xFFF6; dpb_bau(d, (u8 *)DPBB); AL(f) = (u8)sp; CX(f) = 512; DX(f) = (u16)t; }
         f->ds = DPBB >> 4; BX(f) = (DPBB & 15) + 0x17; return -2; }
     if (AH(f) == 0x18 || AH(f) >= 0x1D && AH(f) <= 0x20 || AH(f) == 0x61 || AH(f) == 0x6B || AH(f) > 0x6C) { AL(f) = 0; return -2; }   /* gibt es auch bei DOS nicht */
-    kprintf("K32: INT 21h AX=%x fehlt (PSP %x)\n", AX(f), cur); return 1;
+    kprintf("K32: INT 21h AX=%x fehlt (PSP %x)\n", AX(f), dm.cur); return 1;
 }
 
 static int kritfest(u8 a) { return a <= 0x0C || a == 0x25 || a >= 0x2A && a <= 0x2D || a == 0x30 || a >= 0x33 && a <= 0x35 || a == 0x50 || a == 0x51 || a == 0x59 || a == 0x62 || a == 0x64 || a == 0x65; }   /* darf ein Behandler von INT 24h rufen */
-static int strgfest(u8 a) { return !a || a == 6 || a == 7 || a > 12 && !brk_ || a == 0x31 || a == 0x33 || a == 0x4C || a == 0x4D || a == 0x50 || a == 0x51 || a == 0x59 || a == 0x62 || a == 0x64; }   /* hier wird nicht nach Strg+C gesehen; BREAK ON: bei allen anderen */
+static int strgfest(u8 a) { return !a || a == 6 || a == 7 || a > 12 && !dm.brk_ || a == 0x31 || a == 0x33 || a == 0x4C || a == 0x4D || a == 0x50 || a == 0x51 || a == 0x59 || a == 0x62 || a == 0x64; }   /* hier wird nicht nach Strg+C gesehen; BREAK ON: bei allen anderen */
 static void fertig(FRAME *f, int e)               /* Ergebnis von tu21() an das Programm */
 {
-    druckab = 0; if (AH(f) == 0x3E && e >= 19 && e <= 31) { nurfrei = 1; hzu(BX(f)); nurfrei = 0; }   /* nicht wiederholt: das Handle ist trotzdem zu */
-    if (e > 0) { lasterr = (u16)e; if (istfcb(AH(f))) { AL(f) = (u8)(AH(f) == 0x14 || AH(f) == 0x15 || AH(f) >= 0x21 && AH(f) != 0x23 ? 1 : 0xFF); return; } AX(f) = (u16)e; setcf(f, 1); } else if (!e) setcf(f, 0);
+    dm.druckab = 0; if (AH(f) == 0x3E && e >= 19 && e <= 31) { dm.nurfrei = 1; hzu(BX(f)); dm.nurfrei = 0; }   /* nicht wiederholt: das Handle ist trotzdem zu */
+    if (e > 0) { dm.lasterr = (u16)e; if (istfcb(AH(f))) { AL(f) = (u8)(AH(f) == 0x14 || AH(f) == 0x15 || AH(f) >= 0x21 && AH(f) != 0x23 ? 1 : 0xFF); return; } AX(f) = (u16)e; setcf(f, 1); } else if (!e) setcf(f, 0);
 }
 /* Geraetefehler: INT 24h laeuft nicht als Aufruf des Kerns, sondern wie INT 23h auf dem Stapel des Programms, darueber dessen Register und sein INT 21h. Der
  * Behandler darf also auch "IP, CS, Flags weg, neun Register holen, IRET". Mit IRET geht es ueber S_24R nach entscheid() */
-static u16 ss24, sp24; static u8 e24, halb24, halbneu; static u32 druck24;   /* halbneu, druck24 gelten nur fuer den wiederholten Aufruf, nicht fuer Aufrufe des Behandlers oder aus Interrupts */
 static void entscheid(FRAME *f, u8 a)             /* Antwort: 1 wiederholen, 2 beenden, sonst Fehler melden */
 {
-    KRIT = in24 = 0; f->cs = STUBS >> 4; f->fl = F_VM | 0x3002; f->eip = S_21 * 4;
-    if (a == 1) { halbneu = (u8)(halb24 | 0x80); return; } druckab = 0; if (a == 2) { beenden(f, 0, 2, 0); return; }
-    f->eip++; fertig(f, e24);
+    KRIT = dm.in24 = 0; f->cs = STUBS >> 4; f->fl = F_VM | 0x3002; f->eip = S_21 * 4;
+    if (a == 1) { dm.halbneu = (u8)(dm.halb24 | 0x80); return; } dm.druckab = 0; if (a == 2) { beenden(f, 0, 2, 0); return; }
+    f->eip++; fertig(f, dm.e24);
 }
 void dos_24(FRAME *f)
 {
-    u8 a = AL(f); if (!in24 || (u16)f->ss != ss24 || (u16)f->esp != sp24) { dos_sturz(f, "Sprung in den Kern", 0); return; } regzu(f); entscheid(f, a);
+    u8 a = AL(f); if (!dm.in24 || (u16)f->ss != dm.ss24 || (u16)f->esp != dm.sp24) { dos_sturz(f, "Sprung in den Kern", 0); return; } regzu(f); entscheid(f, a);
 }
 static void frage24(FRAME *f, int e, int wr, u8 halb)
 {
@@ -950,8 +941,8 @@ static void frage24(FRAME *f, int e, int wr, u8 halb)
         m = (u8 *)GERK; kset(m, 0, 18); m[18] = 0xCB; D(m) = 0xFFFFFFFFUL; W(m + 4) = 0x8000; W(m + 6) = W(m + 8) = 18; kcpy(m + 10, ger + ((gerfehl & 15) - 3) * 8, 8); if (gerfehl >> 4) { kcpy(m + 10, (gerfehl & 15) == 4 ? "LPT" : "COM", 3); m[13] = (u8)('1' + (gerfehl >> 4)); }
         ax |= 0x8000; seg = GERK >> 4; kopf_ = GERK & 15;
     }
-    lasterr = (u16)e; e24 = (u8)e; halb24 = halb; druck24 = druckab; in24 = KRIT = 1; ss24 = (u16)f->ss; sp24 = (u16)(f->esp - 18);
-    if (dpmi_psp() == cur) {                      /* Behandler im Schutzmodus (0205h) zuerst */
+    dm.lasterr = (u16)e; dm.e24 = (u8)e; dm.halb24 = halb; dm.druck24 = dm.druckab; dm.in24 = KRIT = 1; dm.ss24 = (u16)f->ss; dm.sp24 = (u16)(f->esp - 18);
+    if (dpmi_psp() == dm.cur) {                      /* Behandler im Schutzmodus (0205h) zuerst */
         FRAME r; fclr(&r); r.eax = ax; r.edi = e - 19; r.ebp = seg; r.esi = kopf_; r.fl = F_VM; w = *indos; *indos = 0; if (dpmi_irq(&r, 0x24)) { *indos = w; entscheid(f, AL(&r)); return; } *indos = w;
     }
     *(u16 *)&f->esp -= 24; m = LIN(f->ss, f->esp); W(m) = S_24R * 4; W(m + 2) = STUBS >> 4; W(m + 4) = F_IF | 0x3002;
@@ -959,10 +950,10 @@ static void frage24(FRAME *f, int e, int wr, u8 halb)
 }
 void int21(FRAME *f)
 {
-    int e, w, neu = 0, auf = 0; u8 a = AH(f), halb = 0; druckab = 0;
-    if (halbneu && (u16)f->ss == ss24 && (u16)f->esp == (u16)(sp24 + 18)) { halb = (u8)(halbneu & 0x7F); druckab = druck24; halbneu = 0; }
+    int e, w, neu = 0, auf = 0; u8 a = AH(f), halb = 0; dm.druckab = 0;
+    if (dm.halbneu && (u16)f->ss == dm.ss24 && (u16)f->esp == (u16)(dm.sp24 + 18)) { halb = (u8)(dm.halbneu & 0x7F); dm.druckab = dm.druck24; dm.halbneu = 0; }
     if (KRIT && !kritfest(a)) KRIT = 0;           /* wie DOS: das Programm ist aus INT 24h herausgesprungen; sonst schriebe der Kern bis zu seinem Ende nichts mehr */
-    if (in24 && !KRIT && (u16)f->ss == ss24 && (u16)f->esp >= sp24) in24 = 0;   /* sicher heraus: sein Stapel ist abgeraeumt. Sonst wird nicht noch einmal gefragt */
+    if (dm.in24 && !KRIT && (u16)f->ss == dm.ss24 && (u16)f->esp >= dm.sp24) dm.in24 = 0;   /* sicher heraus: sein Stapel ist abgeraeumt. Sonst wird nicht noch einmal gefragt */
     if (a != 0x33 && a != 0x50 && a != 0x51 && a != 0x62 && a != 0x64) auf = regauf(f);
     if (fat_wart) v86_sammeln(1); if (ki.wahl & 0x200) dos_probe();
     if (!strgfest(a) && strgc()) { abbruch(f); return; }
@@ -973,8 +964,8 @@ void int21(FRAME *f)
         if (e == 34 && !neu && a != 0x3E && a != 0x3F && a != 0x40 && a != 0x68 && a != 0x6A) { neu = 1; continue; }   /* andere Diskette, der Name gilt auch dort */
         break;
     }
-    if (e >= 19 && e <= 31 && !in24 && !sturz && letztlw >= 0 && letztlw < ndrv) drv[letztlw].sfehl = 0;   /* jetzt erfaehrt es das Programm */
-    if (e < 19 || e > 31 || in24 || letztlw == -2 || sturz || !auf) { fertig(f, e); return; }   /* Netzlaufwerke melden selbst */
+    if (e >= 19 && e <= 31 && !dm.in24 && !dm.sturz && letztlw >= 0 && letztlw < ndrv) drv[letztlw].sfehl = 0;   /* jetzt erfaehrt es das Programm */
+    if (e < 19 || e > 31 || dm.in24 || letztlw == -2 || dm.sturz || !auf) { fertig(f, e); return; }   /* Netzlaufwerke melden selbst */
     frage24(f, e, w, (u8)(a == 0x39 || a == 0x3A || a == 0x41 || a == 0x43 || a == 0x56 ? fat_halb : 0));   /* RD2 merkt sich dort die Nummer und antwortet mit "Fehler melden" */
 }
 /* CALL 5 wie bei CP/M: CL = Funktion bis 24h. Auf dem Stapel: weiter Ruecksprung (dessen CS gilt), darueber der nahe des Programms */
@@ -984,10 +975,10 @@ void dos_c5(FRAME *f)
     if (CL(f) > 0x24) { AL(f) = 0; f->eip = S_21 * 4 + 1; return; } AH(f) = CL(f); f->eip = S_21 * 4;
 }
 u32 dos_par(u16 seg) { u8 *m = mfind(seg); return m ? W(m + 3) : 0; }
-int dos_hol(u16 par, u16 *seg, u16 *gr) { return mhol(par, cur, seg, gr); }
+int dos_hol(u16 par, u16 *seg, u16 *gr) { return mhol(par, dm.cur, seg, gr); }
 int dos_frei(u16 seg) { u8 *p = mfind(seg); if (!p) return 9; W(p + 1) = 0; return msammeln(); }
 int dos_gr(u16 seg, u16 par, u16 *gr) { return mgroesse(seg, par, gr); }
-u16 dos_psp(void) { return cur; }
+u16 dos_psp(void) { return dm.cur; }
 void int20(FRAME *f) { beenden(f, 0, 0, 0); }
 void int27(FRAME *f) { beenden(f, 0, 3, (u16)((DX(f) + 15UL) >> 4)); }
 void int2526(FRAME *f, int wr)
@@ -1018,12 +1009,12 @@ static u8 cfg[4097]; static u32 cp; static int shell, abstuerze; static char shz
 static int gleich(const char *a, const char *b) { while (*b) { if (gross(*a) != (u8)*b) return 0; a++; b++; } return 1; }
 static int starte(FRAME *f, char *z)              /* Zeile "PFAD PARAMETER" */
 {
-    static u8 pb[22]; char *a = z; u8 *q = LIN(wurzel, 0x100), c; u32 n; int e;
+    static u8 pb[22]; char *a = z; u8 *q = LIN(dm.wurzel, 0x100), c; u32 n; int e;
     while (*a && *a != ' ' && *a != 9 && *a != '/') a++;
     c = *a; *a = 0; kcpy(pfad2, z, kslen(z) + 1); *a = c;
     n = kslen(a); if (n > 126) n = 126;
     q[0] = (u8)n; kcpy(q + 1, a, n); q[n + 1] = 13;
-    kset(pb, 0, 22); W(pb + 2) = 0x100; W(pb + 4) = wurzel; W(pb + 6) = W(pb + 10) = 0x5C; W(pb + 8) = W(pb + 12) = wurzel;
+    kset(pb, 0, 22); W(pb + 2) = 0x100; W(pb + 4) = dm.wurzel; W(pb + 6) = W(pb + 10) = 0x5C; W(pb + 8) = W(pb + 12) = dm.wurzel;
     kprintf("K32: starte %s%s\n", pfad2, a);
     e = ausfuehren(f, pfad2, pb, 0);
     if (e != -1) { kprintf("K32: %s: Fehler %d\n", pfad2, e); sagen("RD2-Kern: "); sagen(pfad2); sagen(" startet nicht\n"); }
@@ -1062,10 +1053,10 @@ void dos_probe(void)
 }
 int dos_next(FRAME *f)                            /* 0: hierher gesprungen, waehrend ein Programm laeuft */
 {
-    char *z; static const char *leer = " \t"; (void)leer; if (cur != wurzel) return 0;
-    cur = wurzel; f->ss = wurzel; f->esp = 0x3FA;
-    W(LIN(wurzel, 0x3FA)) = S_NEXT * 4; W(LIN(wurzel, 0x3FC)) = STUBS >> 4; W(LIN(wurzel, 0x3FE)) = 0x3202;
-    if (retcode) kprintf("K32: Ende mit %x\n", retcode);
+    char *z; static const char *leer = " \t"; (void)leer; if (dm.cur != dm.wurzel) return 0;
+    dm.cur = dm.wurzel; f->ss = dm.wurzel; f->esp = 0x3FA;
+    W(LIN(dm.wurzel, 0x3FA)) = S_NEXT * 4; W(LIN(dm.wurzel, 0x3FC)) = STUBS >> 4; W(LIN(dm.wurzel, 0x3FE)) = 0x3202;
+    if (dm.retcode) kprintf("K32: Ende mit %x\n", dm.retcode);
     while (cfg[cp]) {
         z = (char *)cfg + cp; while (cfg[cp] && cfg[cp] != 10 && cfg[cp] != 13) cp++;
         while (cfg[cp] == 10 || cfg[cp] == 13) cfg[cp++] = 0;
@@ -1077,10 +1068,10 @@ int dos_next(FRAME *f)                            /* 0: hierher gesprungen, waeh
           if (sh) { if (kslen(z) < sizeof shz) kcpy(shz, z, kslen(z) + 1); continue; } }
         if (starte(f, z) == -1) return 1;
     }
-    if (shell && sturzzahl) {                     /* die Oberflaeche ist abgestuerzt: neu starten, nach dreimal nur noch die Eingabe */
+    if (shell && dm.sturzzahl) {                     /* die Oberflaeche ist abgestuerzt: neu starten, nach dreimal nur noch die Eingabe */
         kputs("K32: Oberflaeche abgestuerzt\n"); if (++abstuerze > 3) kcpy(shz, "C:\\COMMAND.COM /P", 18); if (abstuerze > 3) shz[0] = (char)('A' + bootdrv); if (abstuerze < 7) shell = 0;
     }
-    sturzzahl = 0;
+    dm.sturzzahl = 0;
     if (shell++) { sagen("\nDie Oberflaeche ist beendet. Taste startet neu.\n"); while (cda()) cein(); cein(); v86_sichern(); kdrv_ende(1); W(0x472) = 0x1234; for (;;) { k_outb(0x64, 0xFE); k_idle(); } }
     if (!shz[0]) { DENT t; kcpy(shz, "C:\\RD2\\RD2.EXE /P", 19); shz[0] = (char)('A' + bootdrv); fat_pfad("\\RD2\\RD2.EXE", pfad); if (fat_such(pfad, &t)) { kcpy(shz, "C:\\COMMAND.COM /P", 18); shz[0] = (char)('A' + bootdrv); } }
     if (!probean) { probean = 5; probet = *(volatile u32 *)0x46C; probei = irq0; }
@@ -1106,10 +1097,10 @@ void dos_init(void)
     for (i = 0; i < 3; i++) if (*(u16 *)(0x408 + i * 2)) { FRAME r; fclr(&r); r.eax = 0x0100; r.edx = i; v86_int(0x17, &r); }   /* wie DOS: Drucker zuruecksetzen */
     for (i = 0; i < 26; i++) { u8 *c = CDS(i); c[0] = (u8)('A' + i); c[1] = ':'; c[2] = '\\'; W(c + 67) = (u16)(i < ndrv ? 0x4000 : 0); D(c + 69) = D(c + 73) = 0xFFFFFFFFUL; W(c + 79) = 2; }
     for (i = 0; i < 3; i++) { sft[i].ref = 1; sft[i].mode = 2; sft[i].art = (u8)(i ? i == 1 ? 3 : 4 : 1); }
-    mhol(WGR, 0, &wurzel, 0); W(mfind(wurzel) + 1) = wurzel; pspneu(wurzel, (u16)(wurzel + WGR), 0); W(PSP(wurzel) + 0x16) = wurzel;
-    { u8 *j = jft(wurzel); j[0] = j[1] = j[2] = 0; j[3] = 1; j[4] = 2; sft[0].ref = 3; }
-    setzpsp(wurzel); setzdta(wurzel, 0x80);
-    { u16 e; mhol(64, wurzel, &e, 0); envp = LIN(e, 0); kset(envp, 0, 1024); kcpy(envp, "PATH=.", 7); envn = 7; W(PSP(wurzel) + 0x2C) = e; }
+    mhol(WGR, 0, &dm.wurzel, 0); W(mfind(dm.wurzel) + 1) = dm.wurzel; pspneu(dm.wurzel, (u16)(dm.wurzel + WGR), 0); W(PSP(dm.wurzel) + 0x16) = dm.wurzel;
+    { u8 *j = jft(dm.wurzel); j[0] = j[1] = j[2] = 0; j[3] = 1; j[4] = 2; sft[0].ref = 3; }
+    setzpsp(dm.wurzel); setzdta(dm.wurzel, 0x80);
+    { u16 e; mhol(64, dm.wurzel, &e, 0); envp = LIN(e, 0); kset(envp, 0, 1024); kcpy(envp, "PATH=.", 7); envn = 7; W(PSP(dm.wurzel) + 0x2C) = e; }
 }
 void dos_start(void)
 {
@@ -1120,6 +1111,6 @@ void dos_start(void)
     for (e = 0; e < (int)g; e++) if (cfg[e] == 26 || !cfg[e]) { cfg[e] = 0; break; } else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=COM1")) k_com1(); else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=NEUSTART")) k_auto = 1;
     for (e = 2; e < ndrv; e++) if (fat_unsauber(e)) { kprintf("K32: %c: nicht sauber beendet\n", 'A' + e); sagen("RD2-Kern: "); caus((u8)('A' + e)); sagen(": nicht sauber beendet, bitte mit DPRUEF pruefen\n"); g = 0xFFFFFFFFUL; }
     if (g == 0xFFFFFFFFUL) { g = *(volatile u32 *)0x46C; while (*(volatile u32 *)0x46C - g < 36) v86_wait(); }   /* 2 s lesbar, gleich kommt die Oberflaeche */
-    fclr(&f); f.cs = STUBS >> 4; f.eip = S_NEXT * 4; f.ss = wurzel; f.esp = 0x400; f.fl = F_VM | 0x3202; f.ds = f.es = wurzel;
+    fclr(&f); f.cs = STUBS >> 4; f.eip = S_NEXT * 4; f.ss = dm.wurzel; f.esp = 0x400; f.fl = F_VM | 0x3202; f.ds = f.es = dm.wurzel;
     v86_go(&f);
 }

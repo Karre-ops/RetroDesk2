@@ -6,7 +6,7 @@ segment _BSS use32 public align=16 class=BSS
 segment _STAPEL use32 public align=4096 class=BSS
 group DGROUP _DATA _BSS _STAPEL
 extern kmain_, trap_, doppelt_, _edata, _end
-global _kstapel, kstart, _tss, k_pgon_, v86_go_, v86_exit_, _go_esp, _isrtab, k_idle_, k_ret_, _gdt, dfein_, k_trap_, k_msr_, _msr_f, _msr_e, k_nstapel_, _nstapel, _huellen, _hziel, _hret
+global _kstapel, kstart, _tss, k_pgon_, v86_go_, v86_exit_, _go_esp, _isrtab, k_idle_, k_ret_, _gdt, dfein_, k_trap_, k_msr_, _msr_f, _msr_e, k_nstapel_, k_wechsel_, _nstapel, _huellen, _hziel, _hret
 
 HUELLEN equ 32
 segment _TEXT
@@ -142,6 +142,25 @@ v86_go_:
         mov  [_tss+4], esp
         mov  esp, eax
         jmp  isr_raus
+; void k_wechsel(u32 *alt, u32 neu): Kernstapel wechseln (FADEN.C, d_faden legt den ersten so an). Interrupts sind gesperrt; Segmente sind im Kern immer gleich
+k_wechsel_:
+        push ebx
+        push ecx
+        push edx
+        push esi
+        push edi
+        push ebp
+        push dword 0
+        mov  [eax], esp
+        mov  esp, edx
+        pop  eax
+        pop  ebp
+        pop  edi
+        pop  esi
+        pop  edx
+        pop  ecx
+        pop  ebx
+        ret
 k_ret_: mov  esp, eax                   ; void k_ret(FRAME *f): mit Rahmen f weiter, kehrt nicht zurueck
         jmp  isr_raus
 v86_exit_:

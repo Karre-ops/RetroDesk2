@@ -108,25 +108,49 @@ extern KINFO ki; extern u8 *kheap_; u8 *kalloc(u32 n);   /* nur beim Start, wird
 u32 pg_alloc(void); void pg_free(u32 p); extern u32 pg_frei;
 extern int ohnexms;                               /* CONFIG.SYS: RDKERN=NOXMS */
 extern u32 xms0, xmsn;                            /* physischer Bereich fuer XMS (Bytes) */
-extern u32 ramende; extern int k_fpu, k_halt; extern u8 k_zu, k_auto; extern int v86_irq;             /* Ende des Hauptspeichers, physisch; Koprozessor vorhanden; k_halt: panik() laeuft; k_zu: bios_rw() schreibt nicht mehr, 2: nur noch auf Platten mit Treiber */
+extern u32 ramende; extern int k_fpu, k_halt; extern u8 k_zu, k_auto;             /* Ende des Hauptspeichers, physisch; Koprozessor vorhanden; k_halt: panik() laeuft; k_zu: bios_rw() schreibt nicht mehr, 2: nur noch auf Platten mit Treiber */
 /* V86.C */
 void v86_init(void); void v86_int(u8 nr, FRAME *r); void fclr(FRAME *r); void trap(FRAME *f); void v86_wait(void); void v86_luft(void); int v86_stufe(void); void v86_sammeln(int tief); int v86_frei(void); void dos_probe(void); int dos_bewaehrt(void); void v86_sichern(void);   /* faellige Schreibabschnitte, wenn es gerade geht; alles, bevor der Rechner steht */
 typedef struct { u16 psp; u8 stufe, tief, indos, krit, i13, a20; int eigen, wechsel, ohnel, fest; u32 esp0, go, pmsp; } EBENE;   /* Kernebene, auf der ein Programm gestartet wurde oder ein Treiber wartet */
+/* Zustand der DOS-Maschine: alles, was zu dem Programm gehoert, das gerade laeuft, zu seinen Vorfahren und zu den Kernebenen darunter. Vorerst gibt es genau
+ * eine, darum steht dm fest da. Was dem Rechner gehoert (Dateisystem, Treiber, Uhr, Besitz, Speicherverwaltung, Faeden), hat hier nichts zu suchen */
+#define NEB 24                                    /* Programme uebereinander */
+#define NCL 4                                     /* DPMI-Programme uebereinander */
+typedef struct {
+    /* Ebenen und Interrupts (V86.C) */
+    u32 offen;                                    /* waehrend des Kerns eingetroffene IRQs, Bit = Nummer */
+    FRAME *rueck[VSTUFEN]; int stufe, v86_fest; const EBENE *fest_;   /* v86_fest > 0: das Dateisystem braucht den Aufruf, ein Programmende darin wartet; fest_: Ebene des innersten solchen Aufrufs */
+    u32 basesp0, basgo, reste; int abgebr, v86_irq;   /* unterste Ebene: tss.esp0 und go_esp; Behandler, die ueber S_REST zurueckkommen; der Behandler kam nicht zurueck, das EOI fehlt vielleicht; v86_irq: dessen Behandler ruft der Kern gerade, -1 keiner */
+    u8 im2f, lint, lebt, i13da, k60, pbas[2];     /* CD-Dienste (INT 2Fh AH=15h) laufen gerade: RDCD spricht selbst mit dem Anschluss; letzter Softwareinterrupt des Programms; die Probe ist bestanden (dos_probe); ein INT 13h ist im BIOS
+                                                   * und noch nicht zurueck; Port 60h gesperrt; Vektoren von IRQ 0 und IRQ 8, siehe v86_fremdirq() */
+    /* Warten (KDRV.C, DISK.C, FAT.C) */
+    int inluft; const EBENE *luft_; u8 imdienst, dosruht;   /* ein Treiber wartet, solange laufen fremde Behandler; Ebene des innersten */
+    int d_eigen, d_wechsel, ohneleeren, erw; u16 eax_, ecx_, edx_;   /* > 0: der Kern ist mitten in einem Plattenzugriff; Fehler 6 (Wechsel) still wiederholen; Schreibcache des Geraets nicht leeren; Aufruf des Kerns, der noch nicht am BIOS angekommen ist */
+    /* Programme (DOS.C) */
+    u16 cur, wurzel, dtas, dtao, strat, retcode, lasterr; u8 brk_, verify_, in24, dos_raeumt;   /* in24: INT 24h laeuft oder kam nicht zurueck; dos_raeumt: ein abgestuerztes Programm wird gerade beendet */
+    EBENE eb[NEB]; struct { u16 psp, bleibt; u8 code, art; } ende_;   /* je Programm: auf welcher Kernebene es laeuft (0, oder tiefer, wenn es aus einem gespiegelten INT 21h kam); Programmende, das auf einen Treiber wartet */
+    u32 bild_[NEB]; u16 davor[NEB], oben, sturz; int sturzzahl; const char *sturzg; u32 sturzcs, sturzip; u8 sturzpm;
+    u16 ss24, sp24; u8 e24, halb24, halbneu; u32 druck24, druckab; int nurfrei;   /* halbneu, druck24 gelten nur fuer den wiederholten Aufruf, nicht fuer Aufrufe des Behandlers oder aus Interrupts; druckab: so viele Zeichen des Aufrufs hat
+                                                   * der Drucker schon, falls INT 24h wiederholt; nurfrei: naechstes szu() schreibt nicht mehr */
+    u8 pause, conpend; char zeile[256], vorige[256]; u32 zl, zp; int vorl;   /* angefangene Eingabezeile von CON; die Zeile davor und ihre Laenge */
+    /* Schutzmodus (DPMI.C) */
+    struct CLIENT_ *cl, *kl[NCL]; int ncl;        /* laufendes Programm, kl[0..ncl-1] geschachtelt */
+    struct { u8 da, cl; u16 psel, ssel, ssel2; u32 poff, soff; u16 stk; } cb[16];
+    struct { FRAME *f; u32 alt; u8 n, gemeldet; } lauf_[8]; int tief;
+    u8 wda, wtreffer, wcl; u32 wadr[4], w7;       /* Haltepunkte (INT 31h 0Bxxh) */
+} DOSM;
+extern DOSM dm;
 void k_ebene(EBENE *e); int k_tiefer(const EBENE *e); void k_basis(FRAME *f, const EBENE *e);
-extern int v86_fest; extern const EBENE *fest_;   /* > 0: das Dateisystem braucht den Aufruf, ein Programmende darin wartet; Ebene des innersten solchen Aufrufs */
 void v86_unten(void); void v86_stand(u8 m1, u8 m2); void v86_text(void); void v86_not(void);   /* Einspruenge anlegen; PIC, Zeitgeber, Tastatur auf bekannten Stand; Textmodus ueber das BIOS, auch aus panik(); not: Vektoren und PIC fuer das letzte Speichern */
 void k_abbruch(const EBENE *e);                   /* alles oberhalb eines wartenden Treibers verwerfen und dort weiter; kehrt nicht zurueck */
 int v86_fremdirq(u32 vektor); int v86_0f(FRAME *f, u8 *p, int a32); extern void k_trap(FRAME *f);   /* ein Programm hat den PIC umgestellt: IRQ, der auf dem Vektor ankam, oder -1; 0F-Befehl nachbilden: Laenge, 0 = unbekannt; k_trap: als waere der Interrupt in f gerade gekommen */
 void v86_ruf(u16 cs, u16 ip, FRAME *r, int mitfl, u8 *kop, u32 n);   /* mitfl: Ruecksprung mit IRET; kop: n Worte auf den Stapel */
 void setcf(FRAME *f, int an);                     /* CF im gestapelten Flagwort des Aufrufers */
-extern u16 bioscs[256], biosip[256]; extern u8 im2f; extern u32 irq0;   /* ein CD-Dienst laeuft; Zeitgeberinterrupts */
+extern u16 bioscs[256], biosip[256]; extern u32 irq0;   /* Zeitgeberinterrupts */
 /* DISK.C */
 int bios_rw(int bios, u32 lba, u32 n, void *buf, int wr);   /* 0 = ok, sonst BIOS-Fehler */
 int bios_geo(int bios, u32 *spt, u32 *heads);
-extern int d_wechsel;                             /* > 0: Fehler 6 (Wechsel) still wiederholen */
-extern int d_eigen;                               /* > 0: der Kern ist mitten in einem Plattenzugriff */
 u8 irqvek(int i);                                 /* Vektor von IRQ i im V86-Modus */
-extern u8 i13da;                                  /* ein INT 13h ist im BIOS und noch nicht zurueck (V86.C) */
 void k_int13(FRAME *r); int d_erwartet(FRAME *f); /* INT 13h des Kerns; ist der eingetroffene Aufruf dieser? */
 /* FAT.C */
 #define MAXDRV 26
@@ -145,7 +169,7 @@ typedef struct { u8 ref, art, drv, attr, mode, neu, lose, wart, port, fcb, lang;
 extern SFT sft[MAXSFT];
 void fat_init(void); void fat_vor(void); void lw_suchen(void); int drv_bereit(int d);       /* 0 oder DOS-Fehler */
 int drv_gibt(int d);                              /* eigenes Laufwerk; zwischen den Buchstaben koennen Luecken sein */
-extern int ohneleeren; void fat_neuedisk(int bios); int fat_alles(int d);   /* Gepuffertes verwerfen; alles samt offener Dateien schreiben, ohne den Schreibcache des Geraets */
+void fat_neuedisk(int bios); int fat_alles(int d);   /* Gepuffertes verwerfen; alles samt offener Dateien schreiben, ohne den Schreibcache des Geraets */
 int fat_pfad(const char *p, char *voll);          /* nach X:\A\B, gross; Fehler oder 0 */
 int fat_such(const char *voll, DENT *e);          /* 0 ok, 2 Datei, 3 Pfad */
 int fat_dir(const char *voll, u32 *cl);           /* Ordner -> Startcluster (0 = Wurzel) */
@@ -161,10 +185,9 @@ extern int fat_strich, fat_halb; u8 fat_gross(u8 c); int fat_name(int d, const u
 extern u32 fat_wart; int fat_reif(void); void fat_faellig(int nurtreiber); void fat_ende(void); int fat_cache(int d); void fat_leerfehl(int bios, int e);   /* Festplatten sammeln: Bit je Laufwerk mit noch nicht Dauerhaftem; ist etwas faellig?; Faelliges schreiben; vor dem Ausschalten alles; nur den Schreibcache leeren */
 /* DOS.C */
 extern u8 aktlw; extern int letztlw; int lw_da(int d);   /* Laufwerk vorhanden, auch Netz und CD */ void lw_wurzel(int d); int dos_lwfrage(int d, const char *text, int nochmal);   /* Aufforderung zum Diskettenwechsel */ int lw_neu(int bios, int lw); void lw_weg(int d); int dos_next(FRAME *f); void landruf(FRAME *f);
-void dos_init(void); void dos_vor(void); extern u8 *ger_sek; void dos_start(void); void int21(FRAME *f); void int2f(FRAME *f); void int20(FRAME *f); void int27(FRAME *f); void dos_23(FRAME *f); void dos_24(FRAME *f); void dos_c5(FRAME *f); u32 dos_par(u16 seg);   /* Absaetze eines Blocks */ extern u8 pause;   /* Strg+Pause gedrueckt */
+void dos_init(void); void dos_vor(void); extern u8 *ger_sek; void dos_start(void); void int21(FRAME *f); void int2f(FRAME *f); void int20(FRAME *f); void int27(FRAME *f); void dos_23(FRAME *f); void dos_24(FRAME *f); void dos_c5(FRAME *f); u32 dos_par(u16 seg);   /* Absaetze eines Blocks */ 
 void int2526(FRAME *f, int wr); u32 k_datum(void); u32 k_zeit(void);   /* DOS-Formate */
 int dos_hol(u16 par, u16 *seg, u16 *gr); int dos_frei(u16 seg); int dos_gr(u16 seg, u16 par, u16 *gr); u16 dos_psp(void); const EBENE *dos_ebene(u16 psp);
-extern u8 dos_raeumt;                             /* ein abgestuerztes Programm wird gerade beendet */
 void dos_sturz(FRAME *f, const char *grund, u16 psp); void dos_sturzende(FRAME *f);   /* Absturz: das Programm endet (0: das zuletzt gestartete). Kehrt nicht zurueck. sturzende: auf seiner Ebene, vom Stub S_STURZ */
 void dos_spaeter(u16 psp, u8 code, u8 art, u16 bleibt); void dos_faellig(FRAME *f);   /* Programmende, waehrend ein Treiber wartet: merken, spaeter nachholen */
 /* GERPAR.C */
@@ -183,6 +206,9 @@ int bes_nimm(u32 art, u32 ab, u32 n, u32 flags, u16 wer, const char *name, const
 #define KN_STILL 0x80                             /* nur mit dmaan() genommen, dmaaus() gibt es zurueck */
 int dos_da(u16 p);                                /* gibt es dieses Programm noch? */
 u32 kdrv_kennung(void); void *kdrv_hol(u32 n); void *k_huelle(void *f); extern int imirq;   /* > 0: ein Interrupt oder Nacharbeit eines Treibers laeuft */
+/* FADEN.C */
+int faden_lauf(void); void faden_irq(void); int faden_ich(void); const char *faden_name(void); const char *faden_stapel(u32 a); void faden_treiber(const u8 *weg, u32 lang); void __cdecl faden_ab(void); extern u8 faden_reif;   /* lauf: die DOS-Maschine gibt ab; ich: laeuft gerade ein Faden? */
+int kdrv_warteauf(volatile u32 *z, u32 ms); u32 k_ms(void); u32 k_us(void);
 /* ZEIT.C */
 void zeit_eichen(u32 takte); void zeit_irq0(int pm); void zeit_nach(void); int zeit_will(void); u8 zeit_port(u32 p, int aus, u8 v); void zeit_stand(void); u32 zeit_grenze(void); int zeit_frei(void *v); u32 zeit_halt(void); void zeit_treiber(const u8 *weg, u32 n, u32 halt);
 #define KB_TREIBER 250                            /* darunter Treiber im Start, darueber DPMI-Bloecke */

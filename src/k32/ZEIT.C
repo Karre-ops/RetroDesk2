@@ -64,6 +64,8 @@ static void lauf_uhr(void)
 }
 static u32 __cdecl z_us(void) { lauf_uhr(); return zz[1]; }
 static u32 __cdecl z_ms(void) { u32 n; lauf_uhr(); n = (zz[1] - msalt) / 1000; msz += n; msalt += n * 1000; return msz; }
+u32 k_ms(void) { u32 fl = k_sperre(), n = z_ms(); k_wieder(fl); return n; }
+u32 k_us(void) { u32 fl = k_sperre(), n = z_us(); k_wieder(fl); return n; }
 static void aufpit(void) { tsc = 0; zeit_stand(); falle(1); zeit_stand(); pit.blind = 1; pit.summe = palt = 0; kprintf("K32: TSC steht zeitweise, Uhr nach dem Zeitgeber\n"); }
 void zeit_eichen(u32 takte)                       /* Prozessortakte waehrend 11932 Takten des Zeitgebers; 0 = kein TSC */
 {
@@ -123,6 +125,7 @@ static int __cdecl z_zeitan(KZEIT *z, u32 ms, u32 wieder)
     if (!z || !z->f || ms > 0x3FFFFFFFUL || wieder > 0x3FFFFFFFUL) return 1; zeit_weg(z);
     z->faellig = z_ms() + ms + 1; z->wieder = wieder; z->kenn = kdrv_kennung(); z->da = 1; z->nx = zk; zk = z; frueh(); return 0;   /* + 1: die laufende Millisekunde ist angebrochen */
 }
+int zeit_an(KZEIT *z, u32 ms) { return z_zeitan(z, ms, 0); }
 static int __cdecl z_zeitaus(KZEIT *z) { return zeit_weg(z); }
 static int __cdecl z_zeitauswarten(KZEIT *z)      /* Nacharbeit laeuft immer ganz durch, bevor der gewoehnliche Kern weitermacht: nach dem Loeschen ruft ihn niemand mehr */
 {

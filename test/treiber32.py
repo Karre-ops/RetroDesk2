@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Treiberschicht des 32-Bit-Kerns in QEMU, aufgerufen von test/treiber32.sh. treiber32.py [FALL...]; KOUT=ORDNER nimmt RDKERN.SYS und *.K32 von dort.
 api: Dienste der Fassung 1.2, Lader, Leitung ohne Besitzer. pruef: INT 13h 04h, 44h und 440Dh/62h an einem defekten Sektor. haengt: Platte antwortet
-15 s oder gar nicht. entf: Strg+Alt+Entf mitten im Schreiben. elf: berichtigte Lesefehler (11h). netz: NE2000.K32. ende: Neustart und Ausschalten, auch mit laufenden USB-Controllern."""
+15 s oder gar nicht. entf: Strg+Alt+Entf mitten im Schreiben. elf: berichtigte Lesefehler (11h). netz: NE2000.K32. faden: Faeden, Wecken, Sperren. dauer: Dateien und Faeden nebeneinander. ende: Neustart und Ausschalten, auch mit laufenden USB-Controllern."""
 import os, re, socket, struct, subprocess, sys, time
 H = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(H); sys.path.insert(0, H + '/test/k32')
 from fsop import platte, fsck, V
@@ -149,6 +149,18 @@ def besitz():
     for x in ('Port 310-313 fuer TESTE.K32 abgelehnt, gehoert NE2000.K32', 'Port 300-31F fuer PROG abgelehnt, gehoert NE2000.K32', 'IRQ 3 fuer PROG abgelehnt, gehoert NE2000.K32', 'DMA 1 fuer TESTE.K32 abgelehnt, gehoert PROG', 'Port 60-60 fuer TESTE.K32 abgelehnt, gehoert Rechner'): ok('besitz: Protokoll nennt beide: ' + x, x in d)
 
 
+def faden():
+    open(O + 'TESTF.K32', 'wb').write(open(O + 'TESTE.K32', 'rb').read())
+    d, w, _ = lauf('faden', ['TESTE.K32'], 'f', dateien=[O + 'TESTE.K32', O + 'TESTF.K32']); fertig('faden', d)
+    for x in ('platte() ist im Interrupt, in der Nacharbeit und in einem Faden verboten', 'entsperr() von einem, der die Sperre nicht hat'): ok('faden: Protokoll: ' + x, x in d)
+    d, w, _ = lauf('ueberlauf', ['TESTE.K32'], 'U', dateien=[O + 'TESTE.K32']); ok('ueberlauf: Stapel eines Fadens: Halt mit Namen, nichts beschaedigt', 'Stapel des Fadens tief uebergelaufen' in d and 'HALT Kernstapel uebergelaufen' in d and 'kein Halt' not in d, d[-200:] if 'HALT' not in d else '')
+
+
+def dauer():
+    for n, extra, tr in (('dauer_bios', [], []), ('dauer_ata', [], ['ATA.K32'])):
+        f = O + n + '.hd'; platte(f, 20, 16, 2); d, w, _ = lauf(n, tr + ['TESTE.K32'], 'd', ['-drive', f'file={f},format=raw,if=ide,index=0'], dateien=[O + 'TESTE.K32'], zeit=110); fertig(n, d); e, a = fsck(f); ok(n + ': Dateisystem heil', not e, a[-200:] if e else '')
+
+
 def ende():
     for b, was, art in (('1', 'INT 19h', 1), ('2', 'Port 64h', 1), ('3', 'Port 92h', 1), ('4', 'APM aus', 2), ('5', 'APM Bereitschaft', 0)):
         n = 'ende' + b; d, w, aus = lauf(n, ['TESTE.K32'], 'e' + b, dateien=[O + 'TESTE.K32'], zeit=30); z = re.findall(r'TESTE: ende (\d), (\w+)', d)
@@ -162,6 +174,6 @@ def ende():
             ok(f'{n}: Neustart {was}: Controller vorher angehalten', aus and 'JETZT' in d and 'zu kurz' not in d and a and z and z[-1] > a[-1] and (b == 'w' or w.get('Sticks') == 1), (len(a), len(z)))
 
 
-F = {'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'besitz': besitz, 'ende': ende}
+F = {'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'besitz': besitz, 'faden': faden, 'dauer': dauer, 'ende': ende}
 for x in sys.argv[1:] or F: F[x]()
 sys.exit(1 if schlecht else 0)
