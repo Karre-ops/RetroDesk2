@@ -308,7 +308,7 @@ Maßstab ist FreeDOS, verglichen Funktion für Funktion.
   - INT 24h und INT 28h kommen erst, wenn die Sperre frei ist. Während der Frage nach der anderen Diskette (INT 2Fh AX=4A00h) ist sie offen: Der Behandler darf Dateien lesen.
   - Es ist eine Sperre für alle Laufwerke, denn sie teilen sich Puffer und Listen. Jeder Aufruf nennt sein Laufwerk, damit sie sich später teilen lässt.
   - Endet ein Programm mitten in einem Vorgang, gilt wieder der Stand vor seinem Start. INT 13h fremder Programme behandelt der Kern wie bisher.
-  - Gesammelte Änderungen schreibt weiter die DOS-Maschine, kein Faden: Solange die Plattentreiber ohne DMA arbeiten, gewänne niemand Zeit.
+  - Gesammelte Änderungen schreibt weiter die DOS-Maschine, kein Faden: Nur mit DMA (`ATA.K32` an Intel PIIX) gewänne ein Faden Zeit, ohne DMA niemand.
 
 ## Abstürze und Schutz
 - **Ein Programm stürzt ab** (verbotener Befehl, Zugriff außerhalb, Division durch 0, Sprung in die Einsprünge des Kerns, zerstörter Stapel): der
@@ -432,8 +432,10 @@ gesundes Laufwerk galt als „nur noch lesbar“. Diese Meldung nennt jetzt auch
     Busmaster und meldet die Platte bis zum Neustart ab. Sie geht dann auch nicht an das BIOS zurück: Niemand weiß, in welchem Zustand sie ist.
   - Direkt in den Speicher eines Programms überträgt nur eine PCI-Karte, der der Kern den Busmaster nehmen kann. Alle anderen benutzen einen Zwischenpuffer des Kerns, der notfalls liegen bleibt.
   - `dmahol` liefert Speicher nach Ausrichtung, Grenze, höchster Adresse und Stückzahl, `stuecke` die Liste zu vorhandenem Speicher.
-  - **Kurzer Weg:** Ein Treiber mit `sofort` bedient den Zugriff ohne Auftrag. `ATA.K32` arbeitet nur so, weiter mit PIO. Auch das Retten von Daten nach einem Kernfehler geht nur über diesen Weg.
-  - **Noch nicht:** IDE-DMA, mehrere Aufträge zugleich, Rückruf beim Fertigmelden, Platten ohne BIOS-Nummer, andere Sektorgrößen.
+  - **Kurzer Weg:** Ein Treiber mit `sofort` bedient den Zugriff ohne Auftrag. So arbeitet `ATA.K32` mit PIO. Mit DMA gibt er den Zugriff mit `KPL_AUFTRAG` als Auftrag zurück.
+    Meldet ein Treiber `KPL_NOT`, ruft der Kern `sofort` mit `KPB_NOT`, wenn kein Auftrag möglich ist: beim Retten nach einem Kernfehler, im Interrupt und in einem Faden. Der Treiber muss dann alles ohne Interrupt erledigen.
+  - Ein IDE-Anschluss ist ein ISA-Gerät, der Busmaster gehört dem PCI-Controller darüber (`eltern`). Der Kern nimmt ihn dort weg, wenn eine Platte nicht mehr antwortet.
+  - **Noch nicht:** mehrere Aufträge zugleich, Rückruf beim Fertigmelden, Platten ohne BIOS-Nummer, andere Sektorgrößen.
 - **Ein Abschluss für alle Wege** (`v86_schluss`): INT 19h, Strg+Alt+Entf, Port 64h und 92h, Sprung nach FFFF:0, APM und D70Ah. Erst schreiben die Dateisysteme, dann ruhen die Geräte, der jüngste Treiber zuerst,
   zusammen höchstens 15 s. Vor einem Neustart nimmt der Kern jedem Gerät, dem ein Treiber den Busmaster gegeben hat, diesen wieder weg und hält ISA-DMA an. Schaltet der Rechner nicht ab, laufen die Geräte nach 3 s weiter.
   - Für FFFF:0 liegt die letzte Seite des BIOS (FF000h bis FFFFFh) als Kopie im RAM, an FFFF0h steht dort `F4` statt `EA`. Ein Programm, das genau dieses Byte liest, sieht den Unterschied.
@@ -449,6 +451,24 @@ gesundes Laufwerk galt als „nur noch lesbar“. Diese Meldung nennt jetzt auch
   Eine Platte darf bis 30 s zum Anlaufen brauchen. Nach einer Zeitüberschreitung wartet der Treiber nur noch 2 s, bis wieder ein Befehl gelingt.
   Währenddessen laufen Uhr und residente Programme weiter; greift eines davon auf eine Platte zu, bekommt es Fehler 80h.
   Tasten kommen erst an, wenn die Platte fertig ist, spätestens nach 10 s je Zugriff: Strg+Alt+Entf startet sonst mitten im Schreiben neu.
+- **DMA in `ATA.K32`** (B1, 30.12.2026), nur an Intel PIIX (8086:1230), PIIX3 (7010) und PIIX4 (7111); jeder andere Chipsatz bleibt bei PIO:
+  - Der Treiber stellt nichts am Chipsatz um. Er übernimmt die Zeitwerte des BIOS und wählt dazu die Betriebsart: am PIIX und PIIX3 Multiword-DMA, am PIIX4 nur UDMA.
+    Multiword-DMA kann den PIIX4 anhalten (Intel, Erratum 10). Mit dem Chipsatz 450NX, ohne LBA oder neben einem CD-Laufwerk am selben Anschluss gibt es kein DMA.
+  - Vorher liest er zweimal 64 KB mit DMA, vergleicht sie mit PIO und verlangt den Interrupt. Weicht etwas ab, bleibt es bei PIO. Im Protokoll steht das Ergebnis je Platte.
+  - DMA gilt ab 4 KB je Zugriff, kleinere Zugriffe gehen mit PIO. Scheitert ein Zugriff mit DMA, wiederholt ihn der Treiber mit PIO. Nach drei solchen Fällen oder einem Zugriff ohne Ende bleibt die Platte bis zum Neustart bei PIO.
+  - Abschalten: `DEVICE=ATA.K32 /PIO`.
+  - Geprüft nur in QEMU und 86Box, **noch nicht auf echter Hardware**.
+  - Messung in 86Box am 30.12.2026 mit `KMESS`, Datei 1 MB, Mittel in KB/s, keine Takte verloren. PIIX3: Board P/I-P55T2P4, Award-BIOS, Pentium MMX 233, Multiword-DMA 2.
+    PIIX4: Board AN430TX, PhoenixBIOS 4.0 vom 03.03.1998, Pentium MMX 200, UDMA:
+
+    | | PIIX3 DMA | PIIX3 PIO | PIIX4 UDMA | PIIX4 PIO |
+    |---|---|---|---|---|
+    | Lesen, Block 4096 | 11721 | 1773 | 11564 | 1834 |
+    | Lesen, Block 32768 | 14243 | 9851 | 24099 | 9671 |
+    | Schreiben, Block 4096 | 10460 | 21838 | 10239 | 19049 |
+    | Schreiben, Block 32768 | 12711 | 22095 | 19777 | 19500 |
+
+    PIO schreibt in 86Box schneller, als PIO 4 auf echter Hardware kann (16,6 MB/s). Ob DMA beim Schreiben kleiner Blöcke wirklich langsamer ist, muss ein echter Rechner zeigen, ebenso die gesparte Rechenzeit.
 - Prüfen ohne Lesen in den Speicher (INT 13h AH=04h und 44h an einer Platte mit eigenem Treiber, 440Dh/0862h an jeder) liest die Sektoren wirklich;
   ein defekter meldet einen Fehler (440Dh: 23). Vorher meldete der Kern immer Erfolg.
 - Meldet das BIOS AH=11h (Daten berichtigt), liest der Kern die Sektoren einzeln und nimmt sie an, statt den Zugriff scheitern zu lassen.
@@ -632,6 +652,8 @@ Derselbe Rechner mit IBM DHEA-36480 am 30.12.2026 (A4b1), Platte über das BIOS 
   Betrieb, auch mit offenen Dateien und mitten im Schreiben, Schreibschutz, Auswerfen, Hubs, Fehler, langsame und hängende Speicher,
   `DEVICE=RDUSB.SYS`, Bedienung in RD2; Prüfung am Host mit mtools und `fsck.fat`. Teil `fall`: Einzelfehler wie gleiche Kennung,
   Programmende mitten im Treiber, Zeitüberschreitung, Abziehen mitten in einer Übertragung.
+- `test/treiber32.sh dma`: IDE-DMA an QEMUs PIIX3 mit und ohne `/PIO`, neben einem CD-Laufwerk und mit fünf eingebauten Störungen (`test/k32/ATAT.C`: falsche Daten beim Probelesen, kein Interrupt,
+  Zugriff ohne Ende, wiederholte und einmalige DMA-Fehler). Die Dateien müssen danach stimmen.
 - `test/treiber32.sh netz usbneu`: Netz- und USB-Treiber entladen und neu laden, an ISA, PCI und ohne Leitung, USB auch mitten in der Suche; dazu die Fassungen mit dem Kopf RDK1.
 - `test/netz.sh`: Fall `k32` prüft `NE2000.K32` mit DHCP, TCP, UDP und Lauschen.
 - `test/el90x.sh`: `EL90X.K32` gegen ein Registermodell der Karte (Fälle `32` und `gegen` laufen ohne Emulator), am Kern ohne Karte wird er abgelehnt.

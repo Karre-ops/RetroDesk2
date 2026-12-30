@@ -230,8 +230,10 @@ typedef struct { u16 groesse, fassung; void (__cdecl *fertig)(KAUFTRAG *a, long 
 #define KPB_LESEN     1                           /* Befehle an Platten */
 #define KPB_SCHREIBEN 2
 #define KPB_LEEREN    3                           /* Schreibcache der Platte; 0 = bestaetigt, 1 = kennt sie nicht */
+#define KPB_NOT    0x100                          /* dazu bei sofort() mit KPL_NOT: jetzt geht kein Auftrag (nach einem Kernfehler, im Interrupt, im Faden) */
 #define KPL_DMA     1                             /* Merkmale: das Geraet greift selbst auf die Liste zu, dma gilt */
 #define KPL_LEEREN  2                             /* absenden() versteht KPB_LEEREN */
+#define KPL_NOT     4                             /* sofort() versteht KPB_NOT und kann dann alles ohne Auftrag */
 #define KPL_AUFTRAG (-1)                          /* sofort(): bitte als Auftrag */
 typedef struct {
     u16 groesse, fassung; GERNR geraet; void *g; char name[40]; u32 sektoren, sektorenh, blockgroesse, merkmale, maxn, frist_ms;   /* 1; blockgroesse 512, 1024, 2048 oder 4096: sektoren, lba, n, block, zahl und maxn zaehlen in solchen Bloecken, ueber 512 liest der Kern nur; maxn: je Auftrag, zusammen bis 64 KB;
@@ -251,7 +253,7 @@ typedef struct { u16 groesse, fassung; int (__cdecl *anmelden)(const KPLATTE2 *p
 typedef struct { u8 art, vermerk, gelungen, n, neu, bericht, res[2]; char zu[KS_MAX][12]; } KSTART;   /* art: 0 = gewoehnlicher Start, 1 = abgesichert gewaehlt, 2 = nach zwei Fehlstarts; vermerk: es wird einer gefuehrt; zu: gesperrte Treiber; neu: der zu[neu - 1] hing beim letzten Start; bericht: RDSTURZ.TXT enthaelt einen neuen */
 
 #ifdef K_H                                        /* nur fuer den Kern selbst */
-typedef struct { KPLATTE2 p; KPLATTE v1; u8 da, alt, tot, krank, bm, nr, nass, ohneleer; struct AUF_ *auf; u8 *puf; u8 fremd; u32 code, spt, koe, sekt, fak; } PL;   /* Platte 80h..; alt: Treiber nach 1.x (v1) */
+typedef struct { KPLATTE2 p; KPLATTE v1; u8 da, alt, tot, krank, bm, nr, nass, ohneleer; struct AUF_ *auf; u8 *puf; u8 fremd; u32 bmort, code, spt, koe, sekt, fak; } PL;   /* Platte 80h..; alt: Treiber nach 1.x (v1) */
 int auf_neu(PL *p, const void *q, u16 w); void auf_weg(PL *p); int gross_lies(int (__cdecl *lies)(void *g, u32 lba, u32 n, void *z), void *g, u32 fak, u32 lba, u32 n, u8 *z, u8 *puf); int auf_platte(PL *p, u32 bef, u32 lba, u32 n, u8 *b); const void *auf_gebiet(u32 g); int __cdecl kdrv_platte2(const KPLATTE2 *p); int k_struktur(void *z, u32 zn, const void *q, u32 mind);
 KGER *ger(GERNR g); int ger_passt(const KGER *x, const KPASS *p, u32 n); int kdrv_pcisuche(u32 hst, u32 ger, u32 nr, KPCI *g); extern KDIENST kd; void pruef_sperre(const void *w, const KSPERRE *s, int nimmt);
 int __cdecl faden_harre(KWARTE *w, u32 ms); void __cdecl faden_wecke(KWARTE *w); int faden_neu(KTAKT f, void *g, const char *name, u16 wer);

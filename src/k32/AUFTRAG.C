@@ -61,7 +61,8 @@ int auf_neu(PL *p, const void *q, u16 w)          /* Anmeldung pruefen und Vorra
     i = z->blockgroesse; if (i != 512 && i != 1024 && i != 2048 && i != 4096 || z->sektoren > 0xFFFFFFFFUL / (i >> 9)) return 1; p->fak = i >> 9;   /* bis 2 TB */
     p->code = z->sofort ? (u32)z->sofort : (u32)z->absenden; if (!z->absenden) return 0;
     if (!z->abbrechen || !z->ruecksetzen || !z->maxn) return 1; if (z->maxn > 128 / p->fak) z->maxn = 128 / p->fak;
-    if (z->merkmale & KPL_DMA) { if (!gut(&z->dma)) return 1; g = ger(z->geraet); p->bm = (u8)(g && g->bus == KBUS_PCI && g->treiber == w); }
+    if (z->merkmale & KPL_DMA) { if (!gut(&z->dma)) return 1; g = ger(z->geraet); if (g && g->bus != KBUS_PCI && g->treiber == w && g->eltern) { g = ger(g->eltern); if (g && g->bus == KBUS_PCI && (!g->treiber || g->treiber == w)) p->bm = 1; }   /* IDE-Anschluss: den Busmaster hat der Controller davor */
+        else p->bm = (u8)(g && g->bus == KBUS_PCI && g->treiber == w); if (p->bm) p->bmort = g->ort; }
     else { z->dma.groesse = sizeof z->dma; z->dma.fassung = 1; z->dma.ausr = z->dma.grenze = z->dma.hoechst = z->dma.maxstueck = 0; z->dma.stuecke = MAXST; }
     if (!(p->auf = (AUF *)kdrv_hol(NAUF * sizeof(AUF), w)) || !(p->puf = (u8 *)dmahol(&z->dma, z->maxn * z->blockgroesse, l, &k, w))) { auf_weg(p); kprintf("K32: %s: kein Speicher fuer Auftraege\n", z->name); return 1; }
     for (i = 0; i < MAXP && vorrat[i]; i++) ; if (i == MAXP) { auf_weg(p); return 1; } vorrat[i] = p->auf; return 0;
@@ -74,7 +75,7 @@ static int stufen(PL *p, AUF *a)                  /* die Frist ist um: 1 = kam d
     z->abbrechen(z->g, &a->a); if (warte(a, 2000)) return 1;
     kprintf("K32: %s: setze das Geraet zurueck\n", z->name); z->ruecksetzen(z->g, 1); if (warte(a, 3000)) return 1;
     kprintf("K32: %s: setze den Controller zurueck\n", z->name); z->ruecksetzen(z->g, 2); if (warte(a, 5000)) return 1;
-    if (p->bm) { u32 o = ger(z->geraet)->ort; kdrv_pcischr(o, 4, kdrv_pcilies(o, 4) & 0xFFFB); }
+    if (p->bm) { u32 o = p->bmort; kdrv_pcischr(o, 4, kdrv_pcilies(o, 4) & 0xFFFB); }
     if (a->zust == A_UNTERWEGS) a->zust = A_GESPERRT; p->tot = 1; kprintf("K32: %s antwortet nicht mehr und ist bis zum Neustart abgemeldet\n", z->name); return 0;
 }
 static int einer(PL *p, u32 bef, u32 lba, u32 n, u8 *b)   /* ein Auftrag; 0 oder BIOS-Fehlercode */
@@ -96,10 +97,10 @@ static int einer(PL *p, u32 bef, u32 lba, u32 n, u8 *b)   /* ein Auftrag; 0 oder
 }
 static int platte(PL *p, u32 bef, u32 lba, u32 n, u8 *b)   /* in Bloecken des Geraets, aus der DOS-Maschine, hoechstens einer zugleich (pllauf). 0, BIOS-Fehlercode oder bei KPB_LEEREN 1 = kennt die Platte nicht */
 {
-    int e; u32 k;
+    int e, not_ = k_halt || imirq || faden_ich(); u32 k;
     if (p->alt) { KPLATTE *v = &p->v1; return bef == KPB_LEEREN ? v->leeren ? v->leeren(v->g) : 1 : bef == KPB_LESEN ? v->lesen(v->g, lba, n, b) : v->schreiben(v->g, lba, n, b); }
-    if (p->tot) return 0x80; if (p->p.sofort && (e = p->p.sofort(p->p.g, bef, lba, n, b)) != KPL_AUFTRAG) return e;
-    if (!p->auf || k_halt || imirq || faden_ich()) return 0x80;   /* nach einem Kernfehler gibt es weder Interrupts noch Faeden: nur der kurze Weg */
+    if (p->tot) return 0x80; if (p->p.sofort && (e = p->p.sofort(p->p.g, not_ && p->p.merkmale & KPL_NOT ? bef | KPB_NOT : bef, lba, n, b)) != KPL_AUFTRAG) return e;
+    if (!p->auf || not_) return 0x80;   /* nach einem Kernfehler gibt es weder Interrupts noch Faeden: nur der kurze Weg */
     if (bef == KPB_LEEREN) return p->p.merkmale & KPL_LEEREN ? einer(p, bef, 0, 0, 0) : 1;
     for (e = 0; n && !e; n -= k, lba += k, b += k * p->p.blockgroesse) { k = n > p->p.maxn ? p->p.maxn : n; e = einer(p, bef, lba, k, b); } return e;
 }

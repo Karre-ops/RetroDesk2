@@ -190,6 +190,22 @@ def dauer():
         f = O + n + '.hd'; platte(f, 20, 16, 2); d, w, _ = lauf(n, tr + ['TESTE.K32'], 'd', ['-drive', f'file={f},format=raw,if=ide,index=0'], dateien=[O + 'TESTE.K32'], zeit=110); fertig(n, d); e, a = fsck(f); ok(n + ': Dateisystem heil', not e, a[-200:] if e else '')
 
 
+def dma():
+    """IDE-DMA am PIIX3 von QEMU: jede Stoerung endet bei PIO, nie bei falschen Daten"""
+    AN, AUS = 'Probelesen stimmt', 'ab jetzt ohne DMA'
+    F = (('an', 'ATA.K32', [AN], [AUS, 'kein DMA', 'DMA-Fehler']), ('pio', 'ATA.K32 /PIO', [], ['DMA']), ('cd', 'ATA.K32', [], ['DMA']),
+         ('daten', 'ATAT1.K32', ['kein DMA: Probelesen liefert andere Daten'], [AN]), ('irq', 'ATAT2.K32', ['kein DMA: Probelesen ohne Ende'], [AN]),
+         ('haengt', 'ATAT3.K32', [AN, 'breche ab', 'kommt nicht zum Ende, ' + AUS], ['abgemeldet']), ('fehler', 'ATAT4.K32', [AN, 'unzuverlaessig, ' + AUS], ['abgemeldet']), ('einmal', 'ATAT5.K32', [AN, 'DMA-Fehler'], [AUS]))
+    def einer(x):
+        n, t, da, weg = x; n = 'dma_' + n; f = O + n + '.hd'; platte(f, 20, 16, 2); time.sleep(F.index(x) % 4)
+        extra = ['-drive', f'file={f},format=raw,if=ide,index=0,cache=unsafe'] + (['-drive', 'if=ide,index=1,media=cdrom'] if n == 'dma_cd' else [])
+        d, w, _ = lauf(n, [t, 'TESTE.K32'], 'd', extra, dateien=[O + 'TESTE.K32', *[O + f'ATAT{i}.K32' for i in range(1, 6)]], zeit=150); return n, da, weg, f, d
+    with ThreadPoolExecutor(4) as ex:
+        for n, da, weg, f, d in ex.map(einer, F):
+            fertig(n, d); z = '\n'.join(x for x in d.split('\n') if x.startswith('ATA: ') or 'K32: ATA-Platte' in x or 'zurueckgegeben' in x); e, a = fsck(f); ok(n + ': Dateisystem heil', not e, a[-200:] if e else '')
+            ok(n + ': Meldungen wie erwartet', 'laeuft ueber ATA-Platte' in d and all(x in z for x in da) and not any(x in z for x in weg + ['zurueckgegeben']), z[-400:] if not all(x in z for x in da) or any(x in z for x in weg + ['zurueckgegeben']) else '')
+
+
 def ende():
     for b, was, art in (('1', 'INT 19h', 1), ('2', 'Port 64h', 1), ('3', 'Port 92h', 1), ('4', 'APM aus', 2), ('5', 'APM Bereitschaft', 0), ('6', 'FFFF:0', 1), ('7', 'Dienst D70Ah', 1)):
         n = 'ende' + b; d, w, aus = lauf(n, ['TESTE.K32'], 'e' + b, dateien=[O + 'TESTE.K32'], zeit=30); z = re.findall(r'TESTE: ende (\d), (\w+)', d)
@@ -284,6 +300,6 @@ def schluss():
             if b == '8': ok(f'{n}: danach laufen die Geraete weiter', 'weiter\n' in j and len(re.findall('Geraet \\d+ laeuft weiter, 0', j)) == 3)
 
 
-F = {'kopf': kopf, 'leben': leben, 'auftrag': auftrag, 'pruefmodus': pruefmodus, 't4': t4, 'schluss': schluss, 'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'usbneu': usbneu, 'usbtempo': usbtempo, 'besitz': besitz, 'faden': faden, 'dauer': dauer, 'ende': ende}
+F = {'kopf': kopf, 'leben': leben, 'auftrag': auftrag, 'pruefmodus': pruefmodus, 't4': t4, 'schluss': schluss, 'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'usbneu': usbneu, 'usbtempo': usbtempo, 'besitz': besitz, 'faden': faden, 'dauer': dauer, 'dma': dma, 'ende': ende}
 for x in sys.argv[1:] or F: F[x]()
 sys.exit(1 if schlecht else 0)

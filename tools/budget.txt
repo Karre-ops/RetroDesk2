@@ -140,7 +140,7 @@ RDKERN.SYS     163840    0   L  (28.12.2026: 160 KB, geladen vom Lader RDLADER.S
 RDLADER.SYS      8192    0   L  Lader des 32-Bit-Kerns, liegt als KERNEL.SYS auf dem Startlaufwerk, hoechstens 24 KB (28.12.2026, docs/KERN32.md)
 KERNNEU.EXE     20480    0   L  neuen 32-Bit-Kern aufspielen, der vorige bleibt startbar (28.12.2026, docs/KERN32.md)
 TREIBER.KLS      4096    0   L  Liste der Kerntreiber fuer RDKERN.SYS (tools/mktlst.py, docs/KERN32.md, 30.12.2026)
-ATA.K32          8192    0   L  Kerntreiber: Festplatten an IDE (docs/KERN32.md)
+ATA.K32         10240    0   L  Kerntreiber: Festplatten an IDE (docs/KERN32.md)
 NE2000.K32       8192    0   L  Kerntreiber: Netzkarten NE2000 (docs/KERN32.md)
 EL90X.K32       12288    0   L  Kerntreiber: Netzkarte 3Com 3C905B-TX, mit Interrupt (docs/KERN32.md, 28.12.2026)
 USB.K32          32768    0   L  Kerntreiber: USB-Speicher an UHCI, OHCI, EHCI, xHCI (docs/KERN32.md)
