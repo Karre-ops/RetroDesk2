@@ -9,6 +9,8 @@
 #define LOWB BYTE __far *
 #define TAKTF static void RDAPI
 static BYTE __far *bios(void) { return BiosPtr(); }
+#include "RD32INT.H"
+static DWORD seiten(void) { static DWORD b[12]; R32 r; b[5] = 0xFFFFFFFFUL; r.eax = 0x0500; r.edi = (DWORD)b; rd32_int31(&r); return b[5]; }   /* freie Seiten beim DPMI-Host */
 #else
 #include <i86.h>
 #include "RD2.H"
@@ -78,14 +80,22 @@ short RDAPI RdMain(HINST inst, LPCSTR cmd, WORD show)
     (void)show;
     if (cmd && cmd[0] == 'C') {                   /* Kind: Takt anmelden, dann ohne API rechnen bis TaskKill */
         volatile DWORD x = 0;
+#ifdef __386__
+        { BYTE *s = rd32_alloc(204800UL); if (s) s[204799UL] = 1; else DbgPrint("GESAMT: Kind Speicher FEHLER"); }   /* muss nach TaskKill zurueck sein */
+#endif
         if (TaktSet(takt, 1)) DbgPrint("GESAMT: Kind Takt ok"); else DbgHex("GESAMT: Kind Takt FEHLER", LastError());
         for (;;) x++;
     }
 #ifdef __386__
     if (cmd && cmd[0] == 'K') {                   /* neunmal Kind starten und abschiessen: mehr als die 8 RD32-Plaetze */
-        char pf[80]; HTASK t; WORD n;
+        char pf[80]; HTASK t; WORD n; DWORD s1 = 0, s2;
         InstRes(inst, pf, sizeof pf);
-        for (i = 0, n = 0; i < 9; i++) { t = TaskExec(pf, "C", SW_SHOW); if (t) n++; warte(400); if (t) TaskKill(t, 0); warte(200); }
+        for (i = 0, n = 0; i < 9; i++) {
+            t = TaskExec(pf, "C", SW_SHOW); if (t) n++; warte(400); if (t) TaskKill(t, 0); warte(200);
+            if (!i) s1 = seiten();                /* ab dem zweiten Kind darf nichts mehr fehlen */
+        }
+        s2 = seiten(); DbgHex("GESAMT: Seiten nach Kind 1", s1); DbgHex("GESAMT: Seiten nach Kind 9", s2);
+        DbgPrint(s1 && s2 != 0xFFFFFFFFUL && s2 + 4 >= s1 ? "GESAMT: Kinder: Speicher zurueck" : "GESAMT: Kinder: Speicher FEHLT");
         DbgHex("GESAMT: Kinder gestartet und beendet", n);
     }
 #endif

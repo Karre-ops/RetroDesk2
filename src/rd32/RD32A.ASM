@@ -418,6 +418,8 @@ svc_pm:
     je   s_wort
     cmp  ax, 6
     je   s_vorrat
+    cmp  ax, 7
+    je   s_free
     mov  ax, 0FFFFh
     jmp  s_err
 s_vorrat:                             ; -> g_b freie KB, ohne den Rest, den s_alloc stehen laesst
@@ -547,11 +549,13 @@ s_wort:                               ; g_b Ziel (linear), g_c Doppelwort: ein Z
     mov  dword ptr es:[edi], ecx
     pop  es
     jmp  s_ok
-s_free:                               ; g_c Handle, g_d Selektoren
+s_free:                               ; g_c Handle, g_d Selektoren (Dienst 7: nur das Handle)
     mov  di, word ptr g_c
     mov  si, word ptr g_c+2
     mov  ax, 0502h
     int  31h
+    cmp  g_svcnr, 7
+    je   s_ok
     mov  bx, word ptr g_d
     mov  ax, 0001h
     int  31h

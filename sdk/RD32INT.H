@@ -37,6 +37,7 @@ void rd32_int31(R32 *r);
 #define PROCS ((void * __far *)(TB + TB_PROCS))
 #define XFREI (XBUF - 96)
 #define TB_RUECK (TB_XBUF + XBUF)                 /* Rueckschaltung: Zahl, dann je 10 Bytes Art, Adresse, Wert. RD32.MOD schreibt sie bei jedem Programmende (Voodoo: Monitor) */
+#define TB_BLK (TB_RUECK + 44)                   /* lineare Adresse der 32 Eintraege {Adresse, Handle} aus RD32PRG.C: RD32.MOD gibt den Speicher frei, wenn das Programm nicht mehr dazu kommt (0 = aelteres Programm) */
 #define TB_XP 126
 #define TB_BSTAPEL 102                            /* SP fuer BIOS-Aufrufe ueber DPMI 0300h (1 KB am Ende des Taskblocks; 0 = aeltere RD32.MOD, dann nimmt der Host seinen) */
 #define BSTAPEL(m) ((m)->sp = TW(TB_BSTAPEL), (m)->ss = (WORD)((m)->sp ? rd32_tlin >> 4 : 0))

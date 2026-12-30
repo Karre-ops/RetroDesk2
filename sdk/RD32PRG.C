@@ -75,6 +75,7 @@ int rd32_main(void)
 {
     WORD i; int r;
     rd32_xp = 0; for (i = 0; i < 8; i++) PROCS[i] = 0;
+    TD(TB_BLK) = rd32_base + (DWORD)blk;          /* Abbruch: RD32.MOD gibt diese Bloecke frei */
     TD(68) = 0;                                   /* Systemtakt: noch kein TaktSet (PLAN_API 2b) */
     { static char cmd[128]; for (i = 0; i < 127 && (cmd[i] = (char)TB[TB_CMD + i]) != 0; i++) ; cmd[i] = 0;   /* Befehlszeile nah kopieren */
       if (!setjmp(rd32_jb)) r = RdMain(TW(TB_INST), cmd, TW(TB_SHOW)); else r = rd32_ecode; }

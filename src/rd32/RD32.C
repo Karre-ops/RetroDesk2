@@ -32,6 +32,8 @@
 #define TB_XBUF 320
 #define XBUF 3072
 #define TB_RUECK (TB_XBUF + XBUF)               /* wie RD32INT.H */
+#define TB_BLK (TB_RUECK + 44)                  /* wie RD32INT.H: Speicherliste des Programms */
+#define NBLK 32
 #define TB_BSTAPEL 102                          /* SP (SS = Taskblock) fuer BIOS-Aufrufe ueber DPMI 0300h: der Host gibt sonst nur 256 Bytes */
 #define TBSIZE (TB_RUECK + 48 + 1024)
 
@@ -53,7 +55,7 @@ extern WORD g_preon, g_cs32[8], g_extb, g_exnr; extern DWORD g_tblin[8], g_pmin[
 #pragma aux g_pmin "_*"; 
 #pragma aux g_pstub "_*"; 
 #pragma aux g_exeip "_*";
-static struct { DWORD hdl, sels; HMEM htb; } tk[8];
+static struct { DWORD hdl, sels; HMEM htb; DWORD lin, len; } tk[8];
 extern void __far svc_call(WORD nr);
 extern void __far rm_start(WORD tb);
 extern void __far rm_api(void); extern void __far rm_cbret(void);
@@ -211,7 +213,7 @@ static short RDEXPORT run32(HINST inst, LPCSTR cmd, WORD show)
     for (k = 0; k < 8 && g.tab[2 * k]; k++) ;
     if (k == 8) goto weg;
     g.tab[2 * k] = W(TB_HTASK); g.tab[2 * k + 1] = tseg;
-    tk[k].hdl = hdl; tk[k].sels = sels; tk[k].htb = htb;
+    tk[k].hdl = hdl; tk[k].sels = sels; tk[k].htb = htb; tk[k].lin = lin; tk[k].len = gesamt;
     *(DWORD __far *)MK_FP(tseg, 68) = 0; *(DWORD __far *)MK_FP(tseg, 72) = 0;          /* Systemtakt: kein Rueckruf, bevor das Programm TaktSet ruft (TB+68) */
     g_tblin[k] = (DWORD)tseg << 4; g_pmin[k] = h.brende; g_pstub[k] = h.pre; g_cs32[k] = (WORD)sels;
     DbgPrint("RD32: Start");
@@ -233,9 +235,17 @@ static void rueck(WORD tseg)                      /* Liste TB_RUECK: ein 3D-Trei
     for (; n; n--, p += 5) if (p[0] == 1) pciw(p[2], p[1], p[3], p[4]); else if (p[0] == 2) { g.b = *(DWORD FAR *)(p + 1); g.c = *(DWORD FAR *)(p + 3); svc_call(5); }
     DbgPrint("RD32: Karte zurueckgeschaltet");
 }
+static void bloecke(WORD k)                       /* Speicher, den ein abgebrochenes Programm mit rd32_alloc geholt hat (nach normalem Ende ist die Liste leer) */
+{
+    WORD tseg = g.tab[2 * k + 1], i, n = 0; DWORD FAR *p = (DWORD FAR *)MK_FP(tseg, TB_XBUF); DWORD a = *(DWORD FAR *)MK_FP(tseg, TB_BLK);
+    if (a < tk[k].lin || a - tk[k].lin > tk[k].len - NBLK * 8) return;   /* 0 = aelteres Programm; sonst nur im eigenen Bild lesen */
+    g.a = a; g.b = ((DWORD)tseg << 4) + TB_XBUF; g.c = NBLK * 8; svc_call(2);
+    for (i = 0; i < NBLK; i++, p += 2) if (p[0] && p[1] && p[1] != tk[k].hdl) { g.c = p[1]; svc_call(7); n++; }
+    if (n) DbgHex("RD32: Speicher des abgebrochenen Programms frei, Bloecke", n);
+}
 static void frei(WORD k)                          /* Platz k aufgeben: kein Takt, Taskblock und DPMI-Speicher frei */
 {
-    rueck(g.tab[2 * k + 1]);
+    rueck(g.tab[2 * k + 1]); bloecke(k);
     g_cs32[k] = 0; *(DWORD __far *)MK_FP(g.tab[2 * k + 1], 68) = 0;
     g.tab[2 * k] = 0; g.c = tk[k].hdl; g.d = tk[k].sels; svc_call(3); MemFree(tk[k].htb);
 }

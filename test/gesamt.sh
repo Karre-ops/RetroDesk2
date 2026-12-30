@@ -42,4 +42,5 @@ for n in 1 2; do
 done
 T=$(echo "$L" | awk '/RD2: RetroDesk 2 Kern/{k++} k==2')
 pruef "32 Bit: neunmal Kind mit TaktSet gestartet und per TaskKill beendet (RD32-Plaetze frei)" "[ \$(echo \"\$T\" | grep -c 'GESAMT: Kind Takt ok') = 9 ] && echo \"\$T\" | grep -q 'GESAMT: Kinder gestartet und beendet 0x00000009'"
+pruef "32 Bit: Speicher (rd32_alloc) der neun abgewuergten Kinder zurueck" "echo \"\$T\" | grep -q 'GESAMT: Kinder: Speicher zurueck'"
 [ $F = 0 ] && echo "gesamt: alle ok" || echo "gesamt: FEHLER"; exit $F
