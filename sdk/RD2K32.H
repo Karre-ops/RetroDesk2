@@ -168,7 +168,7 @@ typedef struct {                                  /* 64 Bytes */
 } KGER;
 #define KP_UNGEPRUEFT 1                           /* Teststand je Zeile der Passliste, wie HT_* in RD2DRV.H */
 #define KP_EMULATOR   2
-#define KP_HARDWARE   3                           /* nur damit laedt ihn der Kern von selbst (TREIBER.LST) */
+#define KP_HARDWARE   3                           /* nur damit laedt ihn der Kern von selbst (TREIBER.KLS) */
 typedef struct { u16 bus, hst, ger, stand; u32 klasse, maske; } KPASS;         /* hst, ger: FFFFh = jeder; klasse zaehlt nur in den Bits von maske (PCI: FFFF00h = Klasse und Unterklasse) */
 typedef struct { u16 gebiet, fassung; } KGEB;
 typedef struct {

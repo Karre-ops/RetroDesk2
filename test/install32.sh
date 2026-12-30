@@ -14,7 +14,7 @@ schritt() { if waitser "$1" ${3:-1} ${4:-90}; then echo "ok     $2"; return 0; e
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 . test/gemein.inc; frisch verteilung
 cp $V/2_386_144MB/RD2_386A.IMG obj/i32_a.img; cp $V/2_386_144MB/RD2_386B.IMG obj/i32_b.img
-[ -z "$KERN32" ] || { bash tools/kernauf.sh obj/i32_a.img out/RDKERN.SYS; mattrib +h +s -i obj/i32_a.img ::/RDKERN.SYS; }   # KERN32=1: Startdiskette mit dem DOS-freien Kern, er muss mit auf C:
+[ -z "$KERN32" ] || { bash tools/kernauf.sh obj/i32_a.img out/RDKERN.SYS; mattrib +h +s -i obj/i32_a.img ::/RDKERN.SYS; }; [ -n "$KERN32" ] || bash tools/kernauf.sh obj/i32_a.img src/disk/fdkern/F32/KERNEL.SYS   # ohne: reiner FreeDOS-Weg. KERN32=1: Startdiskette mit dem DOS-freien Kern, er muss mit auf C:
 md5sum obj/i32_[ab].img > obj/i32_md5.txt
 HD=obj/i32_hd.img; ZYL=609; NSEK=$((ZYL*16*63-63)); P=$HD@@32256
 python3 - $HD $NSEK $ZYL <<'PY'

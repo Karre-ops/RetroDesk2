@@ -19,11 +19,13 @@ hinten und wird fuer die Installation nicht gebraucht.
   Auf einem 386 fragt das Setup danach: Esc.)
 
 2_386_144MB    386, 486, Pentium (16 und 32 Bit), 1,44-MB-Laufwerk
-  RD2_386A.IMG Diskette A RD2SYSTEM: bootfaehig (FAT32-Kern), System,
-               Programme, Grundtreiber, RD2/32, CWSDPMI
-  RD2_386B.IMG Diskette B RD2 TREIBER: Netzwerk und weitere Treiber
+  RD2_386A.IMG Diskette A RD2SYSTEM: bootfaehig (32-Bit-Kern RDKERN, ab
+               3 MB; darunter oder nach F8 FreeDOS), System, Programme,
+               Grundtreiber, RD2/32, CWSDPMI
+  RD2_386B.IMG Diskette B RD2 TREIBER: Netzwerk und weitere Treiber, auch
+               die des 32-Bit-Kerns (*.K32)
   RD2_386C.IMG Diskette C RD2 SDK: SDK und SDK32
-  Laeuft auch auf 8088 und 286, dann ohne 32-Bit-Teile.
+  Fuer 8088 und 286 bitte die Saetze 1_XT_360KB oder 5_XT_720KB nehmen.
 
 5_XT_720KB     PC XT, 8088/V20, 286 mit 720-KB-Laufwerk (3,5 Zoll DD)
   RD2_720A.IMG Diskette A RD2SYSTEM: bootfaehig, FreeDOS-Kern, RD2, Setup,

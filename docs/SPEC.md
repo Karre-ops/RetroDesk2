@@ -213,7 +213,7 @@ weder formatieren noch löschen.
   MS-DOS 5 die Platte liest. Ab 386 fragt Anlegen „mit FAT32?“ und nutzt LBA (INT-13h-Erweiterungen, Typen
   0Ch/0Eh/0Fh hinter 8 GB), wenn das BIOS es kann. Die Partitionstabelle wird vor dem Schreiben gesichert
   (`RD2\MBRn.BAK`).
-- **Kerne:** XT-Satz FreeDOS 2046 8086/FAT16. Die 386-Medien starten mit 8086/FAT32 und bringen den FAT16-Kern als
+- **Kerne:** XT-Satz FreeDOS 2046 8086/FAT16. Die 386-Medien starten seit 30.12.2026 mit `RDKERN.SYS` (`docs/KERN32.md`, „Installation“), FreeDOS 8086/FAT32 liegt als `FDKERN.SYS` daneben. Ohne `RDKERN.SYS` gilt wie bisher: Sie bringen den FAT16-Kern als
   `\RD2\K16\KERNEL.SYS` mit; auf die Festplatte kommt der FAT16-Kern, bei FAT32 der FAT32-Kern. `RDSYS.EXE`
   (FreeDOS SYS) schreibt FAT12-, FAT16- und FAT32-Startsektoren (CHS und LBA).
 - `DriveInfo` zählt Festplatten über 7303h (FAT32-Kern) und meldet über 4 GB den Höchstwert `0xFFFFFFFF`.

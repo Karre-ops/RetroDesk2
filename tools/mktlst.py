@@ -13,9 +13,10 @@ Aufbau (Little Endian):
             "RDTX", WORD Fassung 0x0100, WORD Dateien, WORD 32, WORD Kennungen, WORD 16, WORD CRC der ganzen Liste (Feld = 0), DWORD 0
             je Datei der Treiberdiskette: Name, Laenge, CRC-16/CCITT, Version und API aus dem RD2-Block
             je Kennung (HWKENN, "RDKN"): Nummer der Datei, HWID. Auch *.3DT, damit eine 3D-Karte nicht als unbekannt gilt.
-  Kern      seit 30.12.2026, hinter dem Anhang und in dessen CRC enthalten: die Kerntreiber *.K32 fuer den 32-Bit-Kern
-            (src/k32/LISTE.C), eigener Abschnitt, damit RD2 sie nicht fuer seine 16-Bit-Treiber haelt.
-            "RDTK", WORD Fassung 0x0100, WORD Dateien, WORD 16, WORD Zeilen, WORD 20, WORD 0, DWORD CRC-32 des Abschnitts (Feld = 0)
+
+TREIBER.KLS (30.12.2026): die Kerntreiber *.K32 fuer den 32-Bit-Kern (src/k32/LISTE.C). Eigene Datei: sie liegt nach der Installation in
+RD2\\TREIBER, und wo TREIBER.LST liegt, gilt der Ordner RD2 als Treiberquelle, aus der nichts geloescht wird (RDHW.C).
+            "RDTK", WORD Fassung 0x0100, WORD Dateien, WORD 16, WORD Zeilen, WORD 20, WORD 0, DWORD CRC-32 der Datei (Feld = 0)
             je Datei: Name (13), BYTE art (1 = nur auf Wunsch), WORD Version; je Zeile der Passliste: WORD Datei, WORD Teststand, KPASS
 Aufruf: mktlst.py <Ausgabeordner>      schreibt <Ausgabeordner>/TREIBER.LST
 """
@@ -66,7 +67,7 @@ def block(d):
     return struct.unpack_from('<H', d, b + 28)[0], struct.unpack_from('<H', d, b + 4)[0]
 
 def kern(o):
-    """Abschnitt RDTK aus TreiberInfo (KTINFO, sdk/RD2K32.H) jedes *.K32 mit Passliste."""
+    """TREIBER.KLS aus TreiberInfo (KTINFO, sdk/RD2K32.H) jedes *.K32 mit Passliste."""
     dat = b''; zeilen = b''; nd = nz = 0
     for f in sorted(x for x in os.listdir(o) if x.upper().endswith('.K32')):
         d = open(os.path.join(o, f), 'rb').read()
@@ -102,8 +103,7 @@ def anhang(o, vorn, mit):
         for x in kennungen(d, n):
             ids += struct.pack('<H', i) + x + b'\0\0'; nid += 1
     k = lambda c: b'RDTX' + struct.pack('<HHHHHHI', 0x0100, len(namen), 32, nid, 16, c, 0)
-    kt, kd, kz = kern(o)
-    return k(crc(vorn + k(0) + dat + ids + kt)) + dat + ids + kt, len(namen), nid, kd, kz
+    return k(crc(vorn + k(0) + dat + ids)) + dat + ids, len(namen), nid
 
 def main():
     o = sys.argv[1]
@@ -119,8 +119,11 @@ def main():
             sys.exit('mktlst: Name zu lang: %s' % f)
         saetze.append(n.ljust(13, b'\0') + h)
     vorn = b'RDTL' + struct.pack('<HHH', 0x0100, len(saetze), SATZ) + b''.join(saetze)
-    x, nd, ni, kd, kz = anhang(o, vorn, [z[:13].rstrip(b'\0').decode('ascii') for z in saetze])
+    x, nd, ni = anhang(o, vorn, [z[:13].rstrip(b'\0').decode('ascii') for z in saetze])
     open(os.path.join(o, 'TREIBER.LST'), 'wb').write(vorn + x)
-    print('mktlst: %d Treiber, %d Dateien, %d Kennungen, %d Kerntreiber mit %d Zeilen in TREIBER.LST (%d Bytes)' % (len(saetze), nd, ni, kd, kz, len(vorn) + len(x)))
+    print('mktlst: %d Treiber, %d Dateien, %d Kennungen in TREIBER.LST (%d Bytes)' % (len(saetze), nd, ni, len(vorn) + len(x)))
+    kt, kd, kz = kern(o)
+    open(os.path.join(o, 'TREIBER.KLS'), 'wb').write(kt)
+    print('mktlst: %d Kerntreiber mit %d Zeilen in TREIBER.KLS (%d Bytes)' % (kd, kz, len(kt)))
 
 main()

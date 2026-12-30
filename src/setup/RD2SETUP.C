@@ -647,7 +647,7 @@ static int startfaehig(char lw, int y, const char *k)   /* Variante A: leere Pla
     zeile(y, e == 0 ? "Festplatte ist startfaehig (FreeDOS-Kern)." : "FEHLER: Festplatte nicht startfaehig (SYS).");
     return e == 0 ? 1 : -1;
 }
-static const char *muster[] = { "*.EXE", "*.MOD", "*.DRV", "*.FNT", "*.LNG", "*.BIN", "*.DAT", "*.HLP", "*.COM", "*.KBD", "*.M32", "*.3DT", "*.SYS", 0 };   /* BIN: RDSWAP.BIN, DAT: FARBSYM.DAT, HLP: Hilfe, COM: RDKEYB */
+static const char *muster[] = { "*.EXE", "*.MOD", "*.DRV", "*.FNT", "*.LNG", "*.BIN", "*.DAT", "*.HLP", "*.COM", "*.KBD", "*.M32", "*.K32", "*.KLS", "*.3DT", "*.SYS", 0 };   /* BIN: RDSWAP.BIN, DAT: FARBSYM.DAT, HLP: Hilfe, COM: RDKEYB */
 /* BEDARF CPU einer RD2-Datei (Ressource 10 im RD2-Block, PLAN_32BIT): 32-Bit-Teile nicht auf Rechner unter 386 (Karsten, 20.11.2026) */
 static int zu_neu(const char *p)
 {
@@ -751,7 +751,8 @@ static void installieren(void)
     if (i == 1 && k) zeile(y + 3, "Hinweis: SET und PATH der AUTOEXEC.BAT gelten mit RD2 als Shell nicht.");
     sprintf(z, "%sKERNEL.SYS", ziel);            /* FreeDOS-Kern von Diskette 1 mitnehmen, RDSYS kommt mit Diskette 3 */
     if ((ziel[0] & 0xDF) == 'C' && i != -2 && i != -3 && !hatsys('C')) {   /* 386-Medien: FAT16-Kern in RD2\K16, Startkern FAT32 nur fuer FAT32 (PLAN_FS 5) */
-        int k32; sprintf(nach, "%c:\\RDKERN.SYS", quelle[0]);   /* DOS-freier Kern: KERNEL.SYS ist nur der Lader, RDKERN.SYS kommt gleich nach C:\ (RDSYS kennt ihn nicht) */
+        int k32; sprintf(nach, "%c:\\FDKERN.SYS", quelle[0]); if (gibts(nach)) kopieren(nach, "C:\\FDKERN.SYS");   /* FreeDOS: den nimmt der Lader, wenn RDKERN.SYS nicht geht */
+        sprintf(nach, "%c:\\RDKERN.SYS", quelle[0]);   /* DOS-freier Kern: KERNEL.SYS ist nur der Lader, RDKERN.SYS kommt gleich nach C:\ (RDSYS kennt ihn nicht) */
         if ((k32 = gibts(nach)) != 0 && !kopieren(nach, KERN32)) { z[0] = 0; zeile(y + 4, "FEHLER: Festplatte nicht startfaehig (RDKERN.SYS)."); }
         sprintf(nach, "%c:\\RD2\\K16\\KERNEL.SYS", quelle[0]); if (k32 || !gibts(nach) || fat32c()) sprintf(nach, "%c:\\KERNEL.SYS", quelle[0]);
         if (z[0] && (!gibts(nach) || !kopieren(nach, z))) z[0] = 0;

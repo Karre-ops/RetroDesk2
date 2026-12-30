@@ -28,7 +28,7 @@ static char FAR *pu; static HMEM hpu; static WORD puf;
 static DWORD gesamt, fertig; static WORD dnr, ndat, nfehl, verloren;
 static char buf[6144], neu[6144], pathz[128];
 
-static const char *const muster[] = { "*.EXE", "*.MOD", "*.DRV", "*.FNT", "*.LNG", "*.BIN", "*.DAT", "*.HLP", "*.COM", "*.TXT", "*.KBD", "COPYING", "*.M32", "*.3DT", "*.SYS", 0 };   /* die letzten drei nur ab 386 */
+static const char *const muster[] = { "*.EXE", "*.MOD", "*.DRV", "*.FNT", "*.LNG", "*.BIN", "*.DAT", "*.HLP", "*.COM", "*.TXT", "*.K*", "COPYING", "*.M32", "*.3DT", "*.SYS", 0 };   /* die letzten drei nur ab 386; K*: KBD, dazu K32 und KLS von den 386-Medien */
 static const char *const nicht[] = { "REM", "ECHO", "SET", "PATH", "PROMPT", "CLS", "GOTO", "IF", "CALL", "PAUSE", "FOR",
                                      "SHIFT", "VER", "CD", "CHDIR", "COMMAND", "WIN", "DOSSHELL", "EXIT", 0 };
 
@@ -466,9 +466,11 @@ static BOOL ziel_fat32(void)                      /* Ziellaufwerk FAT32? Startse
 }
 static void kern(void)                            /* passenden DOS-Kern von Diskette 1 nach ziel, RDSYS nimmt ihn am Schluss von dort */
 {
-    static char k[] = "A:\\RDKERN.SYS"; BOOL k32;   /* DOS-freier Kern: KERNEL.SYS ist nur der Lader. Der Kern kommt gleich nach C:\, RDSYS kennt ihn nicht */
-    k[0] = quelle[0]; cpy(pfad, k); k[0] = 'C';
-    if ((k32 = gibts(pfad)) != 0) kop(pfad, k, k + 3);
+    static char k[] = "A:\\RDKERN.SYS"; BOOL k32; WORD i;   /* DOS-freier Kern: KERNEL.SYS ist nur der Lader. Der Kern kommt gleich nach C:\, RDSYS kennt ihn nicht */
+    for (i = 0; i < 2; i++) {                     /* zuerst FDKERN.SYS (FreeDOS): den nimmt der Lader, wenn RDKERN.SYS nicht geht oder der Speicher nicht reicht */
+        k[3] = "FR"[i]; k[0] = quelle[0]; cpy(pfad, k); k[0] = 'C';
+        if ((k32 = gibts(pfad)) != 0) kop(pfad, k, k + 3);
+    }
     cpy(pfad, quelle); cat(pfad, "K16\\KERNEL.SYS");   /* 386-Medien: Startkern FAT32, FAT16-Kern in RD2\K16 (Vorgabe auf der Platte) */
     if (!k32 && gibts(pfad) && !ziel_fat32()) DbgPrint("INSTALL: Kern FAT16");
     else { if (gibts(pfad)) DbgPrint("INSTALL: Kern FAT32"); cpy(pfad, "A:\\KERNEL.SYS"); pfad[0] = quelle[0]; }

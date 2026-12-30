@@ -125,7 +125,7 @@ RD2.HLP         16384    0   P  Hilfetext RD2 (deutsch), Format docs/HILFE.md
 EPSON9.DRV       3072    3   P  (22.12.2026: Vorgabe-Drucker auf Diskette 2, damit die Installation Diskette 4 nur bei Bedarf braucht)
 ESCP24.DRV       2048    6   H  Epson ESC/P 24 Nadeln und ESC/P2 (LQ, Stylus, NEC, Star, OKI, Canon BJ), 180 dpi (PLAN_API 7, 24.11.2026)
 PCL.DRV          3072    3   H  HP PCL 3/5 (LaserJet ab IIP, DeskJet ab 500), 300 dpi, PackBits (PLAN_API 7, 24.11.2026)
-TREIBER.LST      8192    0   H  Liste der Treiber (tools/mktlst.py): Bedingungen fuer Setup und Hardwareverwaltung (21.12.2026)
+TREIBER.LST      4096    0   H  Liste der Treiber (tools/mktlst.py): Bedingungen fuer Setup und Hardwareverwaltung (21.12.2026)
 RDDISK.MOD       4096    4   P  Laufwerkszugriff fuer RDFORMAT/RD2SETUP: INT 13h, INT 21h IOCTL 44xxh, 60h, INT 25h/26h (24.10.)
 CDSPIEL.EXE      8192   12   P  CD-Spieler (Musik-CDs) und Auswerfen, sdk/CD.C (22.12.2026)
 RDCD.COM        11264    0   P  CD-ROM-Treiber (ATAPI, ISO 9660, Musik, ersetzt MSCDEX), resident ca. 17 KB, nur mit CD-Laufwerk geladen (22.12.2026)
@@ -139,6 +139,7 @@ KNETZ.DRV        2048    5   L  Netz fuer RDTCP ueber einen Treiber des DOS-frei
 RDKERN.SYS     163840    0   L  (28.12.2026: 160 KB, geladen vom Lader RDLADER.SYS; ueber 128 KB startet er nur noch mit ihm. Speicherbedarf: test/lader.sh 4mb) DOS-freier 32-Bit-Kern (ab 386, 3 MB), docs/KERN32.md
 RDLADER.SYS      8192    0   L  Lader des 32-Bit-Kerns, liegt als KERNEL.SYS auf dem Startlaufwerk, hoechstens 24 KB (28.12.2026, docs/KERN32.md)
 KERNNEU.EXE     20480    0   L  neuen 32-Bit-Kern aufspielen, der vorige bleibt startbar (28.12.2026, docs/KERN32.md)
+TREIBER.KLS      4096    0   L  Liste der Kerntreiber fuer RDKERN.SYS (tools/mktlst.py, docs/KERN32.md, 30.12.2026)
 ATA.K32          8192    0   L  Kerntreiber: Festplatten an IDE (docs/KERN32.md)
 NE2000.K32       8192    0   L  Kerntreiber: Netzkarten NE2000 (docs/KERN32.md)
 EL90X.K32       12288    0   L  Kerntreiber: Netzkarte 3Com 3C905B-TX, mit Interrupt (docs/KERN32.md, 28.12.2026)

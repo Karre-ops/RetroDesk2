@@ -431,7 +431,7 @@ sicher('sicher-diskette', [(b'S', WA, [TAD, L], [GUT], None)], art='fd')
 sicher('sicher-voll', [(b'S', b'', [TAD, ATG, 'kein Startvermerk', L], [], None, {'randvoll': 1})], voll=8)
 sicher('sicher-f8', [(b'H', WA, [ABG, 'abgesichert, ohne Treiber', L], [TAD, ATG], None, {'tasten': [F8, ('Ziffer', '4')]})], {'RDKERN.ALT': neu})
 sicher('sicher-f8-einer', [(b'H', WA, [ABG, L], [TAD, ATG], None, {'tasten': [('Booting', 'f8'), ('Ziffer', '4')]})])
-# Laden ueber TREIBER.LST (LISTE.C). TESTR.K32 in Fassungen: Klasse Netz (die e1000 von QEMU) oder genau 10EC:8029
+# Laden ueber TREIBER.KLS (LISTE.C). TESTR.K32 in Fassungen: Klasse Netz (die e1000 von QEMU) oder genau 10EC:8029
 def treiberw():
     d = O + '/w'; os.makedirs(d, exist_ok=True); [os.remove(d + '/' + x) for x in os.listdir(d)]; erg = {}
     env = {**os.environ, 'PATH': W + '/binl64:' + W + '/binl:' + os.environ['PATH'], 'INCLUDE': W + '/h'}; run('nasm', '-f', 'obj', '-dZWEI', '-o', d + '/R.obj', 'src/k32/drv/RDK0.ASM')
@@ -443,8 +443,8 @@ def mitliste(name, wer, aendern=None, ohne=()):
     """Dateien fuer \\RD2\\TREIBER: die Treiber aus wer und ihre Liste"""
     d = O + '/w_' + name; os.makedirs(d, exist_ok=True); [os.remove(d + '/' + x) for x in os.listdir(d)]
     for n in wer.split(): open('%s/%s.K32' % (d, n), 'wb').write(TW[n] if n in TW else lade('out/%s.K32' % n))
-    subprocess.run([sys.executable, 'tools/mktlst.py', d], check=True, stdout=subprocess.DEVNULL); l = lade(d + '/TREIBER.LST'); l = aendern(l) if aendern else l
-    return {'RD2/TREIBER/TREIBER.LST': l, **{'RD2/TREIBER/%s.K32' % n: lade('%s/%s.K32' % (d, n)) for n in wer.split() if n not in ohne}}
+    subprocess.run([sys.executable, 'tools/mktlst.py', d], check=True, stdout=subprocess.DEVNULL); l = lade(d + '/TREIBER.KLS'); l = aendern(l) if aendern else l
+    return {'RD2/TREIBER/TREIBER.KLS': l, **{'RD2/TREIBER/%s.K32' % n: lade('%s/%s.K32' % (d, n)) for n in wer.split() if n not in ohne}}
 def liste(name, dateien, *schritte):
     """schritte: (Zeilen fuer CONFIG.SYS, muss auf COM1 stehen, darf nicht, Weiteres fuer lauf)"""
     p = bild(name, {'RDKERN.SYS': neu, 'AUTOEXEC.BAT': b'@ECHO OFF\r\nECHO LAEUFT>COM1\r\n', **dateien}, art='16'); f = []
@@ -454,24 +454,24 @@ def liste(name, dateien, *schritte):
         if f: print('FEHLER %s, Start %d: %s\n%s' % (name, i + 1, f, c[-1500:]), flush=True); return False
     print('ok     %s (%d Starts)' % (name, len(schritte)), flush=True); os.remove(p); return True
 if not wahl or any(x.startswith('liste') for x in wahl):
-    TW = treiberw(); an = lambda x: 'TESTR: %s an Geraet' % x; aus = lambda x: x + '.K32 aus TREIBER.LST'; P_ = b'DEVICE=\\RD2\\TREIBER\\'; ALLE = b'RDKERN=TREIBER\r\n'; UNG = 'noch nicht auf echter Hardware'; NIE = 'ohne gueltige Liste'
+    TW = treiberw(); an = lambda x: 'TESTR: %s an Geraet' % x; aus = lambda x: x + '.K32 aus TREIBER.KLS'; P_ = b'DEVICE=\\RD2\\TREIBER\\'; ALLE = b'RDKERN=TREIBER\r\n'; UNG = 'noch nicht auf echter Hardware'; NIE = 'TREIBER.KLS beschaedigt'
     kipp = lambda l: l[:-3] + bytes([l[-3] ^ 1]) + l[-2:]
     for n, d, *s in [
         ('liste-klasse', mitliste('klasse', 'WA WB'), (b'', [aus('WB'), an('WB'), L], ['WA.K32'])),
         ('liste-genau', mitliste('genau', 'WA WB WG'), (b'', [an('WB'), an('WG'), L], ['WA.K32'], {'dazu': ('-device', 'e1000', '-device', 'ne2k_pci')})),
-        ('liste-stand', mitliste('stand', 'WE'), (b'', [UNG, L], ['aus TREIBER.LST', 'TESTR']), (ALLE, [an('WE'), L], [UNG])),
+        ('liste-stand', mitliste('stand', 'WE'), (b'', [UNG, L], ['aus TREIBER.KLS', 'TESTR']), (ALLE, [an('WE'), L], [UNG])),
         ('liste-wunsch', mitliste('wunsch', 'WW'), (ALLE, [L], ['WW.K32', UNG]), (P_ + b'WW.K32\r\n', [an('WW'), L], [aus('WW')])),
         ('liste-aus', mitliste('aus', 'WA WB'), (P_ + b'WB.K32 /AUS\r\n', ['abgeschaltet', an('WA'), L], [an('WB')]), (b'DEVICE=WA.K32 /AUS\r\nDEVICE=WB.K32 /AUS\r\n', [L], ['TESTR'])),
-        ('liste-device', mitliste('device', 'WA WB'), (P_ + b'WA.K32 P1\r\n', ['Zeile P1', an('WA'), L], ['aus TREIBER.LST', 'schon geladen'])),
+        ('liste-device', mitliste('device', 'WA WB'), (P_ + b'WA.K32 P1\r\n', ['Zeile P1', an('WA'), L], ['aus TREIBER.KLS', 'schon geladen'])),
         ('liste-haengt', mitliste('haengt', 'WB WH'), (b'', [aus('WH'), 'TESTR: haengt'], [L], {'warte': 12}), (b'', ['WH.K32 gesperrt', an('WB'), L], ['TESTR: haengt'])),
         ('liste-gesperrt', mitliste('gesperrt', 'WH'), (P_ + b'WH.K32 P\r\n', ['TESTR: haengt'], [L], {'warte': 12}), (P_ + b'WH.K32 P\r\n', ['WH.K32 gesperrt', L], ['TESTR: haengt', aus('WH')])),
         ('liste-nein', mitliste('nein', 'WA WN'), (b'', [aus('WN'), 'kein passendes', an('WA'), L], [])),
         ('liste-fehlt', mitliste('fehlt', 'WA WB', ohne=('WB',)), (b'', ['WB.K32: Fehler 2', an('WA'), L], [])),
         ('liste-kaputt', mitliste('kaputt', 'WA', kipp), (b'', [NIE, L], ['TESTR'])),
         ('liste-kurz', mitliste('kurz', 'WA', lambda l: l[:-10]), (b'', [NIE, L], ['TESTR'])),
-        ('liste-alt', mitliste('alt', 'WA', lambda l: l[:l.index(b'RDTK')]), (b'', [NIE, L], ['TESTR'])),
-        ('liste-ohne', {}, (b'', [L], ['TREIBER.LST'])),
-        ('liste-f8', mitliste('f8', 'WA'), (b'', [ABG, L], ['TESTR'], {'tasten': [('Booting', 'f8'), ('Ziffer', '4')]})),
+        ('liste-alt', mitliste('alt', 'WA', lambda l: l[:4] + b'\0\2' + l[6:]), (b'', [NIE, L], ['TESTR'])),
+        ('liste-ohne', {}, (b'', [L], ['TREIBER.KLS'])),
+        ('liste-f8', {'RDKERN.ALT': neu, **mitliste('f8', 'WA')}, (b'', [ABG, L], ['TESTR'], {'tasten': [F8, ('Ziffer', '4')]})),
         ('liste-echt', mitliste('echt', 'ATA EL90X NE2000 USB'), (b'', [UNG, L], ['Treiber USB', 'Treiber ATA', 'Treiber NE'], {'dazu': ('-usb', '-device', 'ne2k_pci')}), (ALLE, [aus('USB'), 'Treiber USB.K32', L], ['Treiber ATA', 'Treiber NE'], {'dazu': ('-usb', '-device', 'ne2k_pci')}))]:
         if not wahl or n in wahl or 'liste' in wahl: auftrag.append(((n, d, *s), liste))
 def einzeln(x):

@@ -52,6 +52,16 @@ Treiber: Liegt in `QUELLE` ein anderer `NAME.K32` als auf dem Laufwerk, ersetzt 
 die dort noch fehlen, kopiert es nicht. Der bisherige bleibt als `NAME.K3A` für den vorigen Kern: Der nimmt `NAME.K3A` zuerst, der aktuelle nur, wenn `NAME.K32`
 fehlt („nehme …“ im Protokoll). `/ZURUECK` tauscht auch sie.
 
+## Installation
+Seit dem 30.12.2026 starten der 1,44-MB-Satz ab 386, die CD und das USB-Abbild mit diesem Kern. In der Wurzel liegen der Lader als `KERNEL.SYS`, `RDKERN.SYS` und FreeDOS als `FDKERN.SYS`.
+Mit weniger als 3 MB startet der Lader FreeDOS von selbst, sonst nach F8. Einen 8088 oder 286 startet dieser Satz nicht mehr, dafür gibt es die XT-Sätze mit FreeDOS.
+
+- `INSTALL.EXE` und `RD2SETUP.EXE` kopieren alle drei nach `C:\`, die Kerntreiber (`*.K32`) samt `TREIBER.KLS` nach `RD2\TREIBER` und `KERNNEU.EXE` nach `RD2\PROG`. `CONFIG.SYS` bekommt keine Zeile für sie.
+- Hat `C:` schon ein DOS, bleibt es wie bisher. Dann bringt `KERNNEU` den Kern auf die Platte.
+- Das ZIP für die Festplatte enthält den Kern nicht: Es läuft unter dem vorhandenen DOS.
+
+Test: `test/install_k32.sh`, `test/install32.sh` (mit und ohne `KERN32=1`), `test/verteil.sh`.
+
 ## Sicheres Laden
 Vor jedem Treiber aus `CONFIG.SYS` schreibt der Kern dessen Namen in `RDSTART.TST` (versteckt, 512 Bytes, Wurzelverzeichnis des Startlaufwerks) und leert die Platte. Der
 Datenträger gilt dabei als sauber beendet, ein Hänger beim Laden hinterlässt also kein „nicht sauber beendet“.
@@ -72,8 +82,8 @@ Im abgesicherten Start nimmt RD2 einfarbiges VGA statt des eingestellten Kartent
 Test: `test/lader.sh sicher meldung`.
 
 ## Treiber von selbst laden
-Nach der letzten Zeile aus `CONFIG.SYS` sucht der Kern zu jedem PCI-Gerät, das noch niemand bedient, einen Treiber in `\RD2\TREIBER\TREIBER.LST` auf dem Startlaufwerk und lädt ihn aus
-demselben Ordner. Fehlt die Liste, geschieht nichts. Beschädigt oder ohne Abschnitt für Kerntreiber: eine Zeile im Protokoll, der Start geht weiter.
+Nach der letzten Zeile aus `CONFIG.SYS` sucht der Kern zu jedem PCI-Gerät, das noch niemand bedient, einen Treiber in `\RD2\TREIBER\TREIBER.KLS` auf dem Startlaufwerk und lädt ihn aus
+demselben Ordner. Fehlt die Liste, geschieht nichts. Ist sie beschädigt: eine Zeile im Protokoll, der Start geht weiter.
 
 - **Von selbst** kommt nur, was an genau dieser Zeile der Passliste auf echter Hardware lief (`KP_HARDWARE`). Zurzeit ist das keiner der mitgelieferten Treiber. Passt einer, der nur im Emulator
   geprüft ist, steht das im Protokoll. `RDKERN=TREIBER` in `CONFIG.SYS` lädt auch diese.
@@ -83,7 +93,8 @@ demselben Ordner. Fehlt die Liste, geschieht nichts. Beschädigt oder ohne Absch
 - **Rangfolge:** genaue Kennung vor Klasse, dann Teststand, dann Version. Der beste Treffer über alle Geräte lädt zuerst, denn ein Treiber nimmt gleich jedes Gerät, das zu ihm passt. Scheitert er,
   kommt der nächstbeste.
 - Startvermerk und abgesicherter Start gelten wie bei `DEVICE=`.
-- Die Liste schreibt `tools/mktlst.py` beim Bau aus `TreiberInfo` jedes `*.K32` (Abschnitt `RDTK`, eigene CRC-32). Die 16-Bit-Hardwareverwaltung sieht diese Treiber nicht.
+- Die Liste schreibt `tools/mktlst.py` beim Bau aus `TreiberInfo` jedes `*.K32`, mit CRC-32. Sie ist bewusst nicht Teil von `TREIBER.LST`: Wo die liegt, gilt ein Ordner RD2 als Treiberquelle, und
+  die Hardwareverwaltung entfernt dort keine Treiber.
 
 Test: `test/lader.sh liste`, `test/treiberliste.sh`.
 
@@ -124,7 +135,7 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 | `ENTRY.ASM`, `KMAIN.C` | GDT, IDT, Umschalten in den V86-Modus und zurück; Speicherverwaltung, Ausgabe |
 | `V86.C` | Ausnahmen, Interrupts verteilen, BIOS-Aufrufe des Kerns |
 | `DOS.C`, `GERPAR.C` | INT 21h, Programme, Speicherblöcke, CONFIG.SYS, Netzlaufwerke (Redirector); Geräteparameter, DPB |
-| `START.C`, `STURZ.C`, `LISTE.C` | Startvermerk; Absturzbericht; Treiber nach `TREIBER.LST` laden |
+| `START.C`, `STURZ.C`, `LISTE.C` | Startvermerk; Absturzbericht; Treiber nach `TREIBER.KLS` laden |
 | `FS.C` | Sperre um jeden Vorgang des Dateisystems |
 | `FAT.C`, `DISK.C` | Dateisysteme mit Zwischenspeicher; Sektoren über BIOS oder Treiber |
 | `XMS.C`, `DPMI.C` | Speicher über 1 MB, DPMI-Host |
@@ -654,8 +665,6 @@ Derselbe Rechner mit IBM DHEA-36480 am 30.12.2026 (A4b1), Platte über das BIOS 
 - USB: `USB.K32` ist auf echter Hardware noch nicht geprüft. Unter DOS bleibt `RDUSB.SYS`; dazu kommt ein 16-Bit-Treiber ab 8088 für 8-Bit-ISA-Karten mit
   CH375 (geplant). Der Teil für den Chip soll in beiden Treibern derselbe sein.
 - Laufwerke hinter `RDCD.COM` laufen über die Redirector-Schnittstelle, einen eigenen CD-Treiber gibt es noch nicht.
-- Installation: `INSTALL.EXE` richtet noch das FreeDOS-System ein, der neue Kern und seine Treiber (`*.K32`) sind auf keiner
-  Verteildiskette und werden von Hand hingelegt.
 - Mehrere V86-Aufgaben (DOS im Fenster), lange Dateinamen, Grafik- und Klangtreiber im Kern.
 - Volle Verträglichkeit mit jedem DOS-Programm lässt sich nicht zusagen. Programme, die selbst in den Schutzmodus schalten (VCPI, eigene
   Extender ohne DPMI), laufen nicht.

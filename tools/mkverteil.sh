@@ -17,8 +17,13 @@ for i in 1 2 3 4 5 6; do mkdir $T/d$i; mcopy -s -n -i out/set/RD2_$i.IMG "::/*" 
 nasm -f bin -o $T/mbr.bin tools/mbr.asm
 cfg() { printf 'INSTALL=%s:\\RD2\\RDKEYB.COM DE\r\nINSTALL=%s:\\RD2\\RDMAUS.COM\r\nINSTALL=%s:\\RD2\\CWSDPMI.EXE -p -s-\r\nSHELL=%s:\\RD2\\RD2.EXE /P %s:\\RD2\\SHELL.EXE\r\n' $1 $1 $1 $1 $1 > $T/CONFIG.$1; [ -z "$TESTLOG" ] || printf 'SET RDLOG=COM1\r\n' >> $T/CONFIG.$1; }
 cfg A; cfg C
-K32=src/disk/fdkern/F32/KERNEL.SYS   # FreeDOS 2046 8086/FAT32: Startkern der 386-Medien (laeuft auch auf 8088/286), XT-Satz bleibt FAT16
-diskette() {   # $1 Abbild  $2 KB  $3 Name  $4 Boot (1 FAT32-Kern + RD2/K16, 2 FAT16-Kern wie der 360-KB-Satz, 0 nein)  danach Quellordner: RD2-Teile (dX/RD2) und Unterordner (dX/SDK ...)
+# Startkern der 386-Medien seit 30.12.2026: RDKERN.SYS mit seinem Lader als KERNEL.SYS (docs/KERN32.md, ab 386 und 3 MB). FreeDOS 2046 8086/FAT32 liegt als
+# FDKERN.SYS daneben: mit weniger Speicher startet es von selbst, sonst nach F8. Die XT-Saetze behalten FreeDOS mit FAT16.
+kern() {   # $1 Abbild oder Abbild@@Versatz
+  mcopy -i $1 out/RDLADER.SYS ::/KERNEL.SYS; mcopy -i $1 out/RDKERN.SYS ::/RDKERN.SYS; mcopy -i $1 src/disk/fdkern/F32/KERNEL.SYS ::/FDKERN.SYS; mattrib +h +s -i $1 ::/RDKERN.SYS ::/FDKERN.SYS
+}
+mkdir -p $T/k32/RD2; cp out/ATA.K32 out/NE2000.K32 out/EL90X.K32 out/USB.K32 out/TREIBER.KLS out/KERNNEU.EXE $T/k32/RD2/   # Kerntreiber, ihre Liste und das Programm zum Aufspielen
+diskette() {   # $1 Abbild  $2 KB  $3 Name  $4 Boot (1 RDKERN.SYS + RD2/K16, 2 FAT16-Kern wie der 360-KB-Satz, 0 nein)  danach Quellordner: RD2-Teile (dX/RD2) und Unterordner (dX/SDK ...)
   local img=$1 kb=$2 lbl="$3" boot=$4; shift 4
   rm -f $img; mformat -C -f $kb -v "$lbl" -N $(echo "$img" | md5sum | cut -c1-8) -i $img ::   # eigene Seriennummer je Diskette: ohne Wechselleitung (XT) erkennt DOS den Wechsel nur daran (18.12.2026)
   if [ $boot != 0 ]; then
@@ -28,7 +33,7 @@ s = open(sys.argv[1], 'rb').read(512); f = open(sys.argv[2], 'r+b'); d = bytearr
 d[0:3] = s[0:3]; d[0x3E:0x200] = s[0x3E:0x200]   # FreeDOS-Bootsektor (FAT12, laedt KERNEL.SYS), BPB bleibt
 f.seek(0); f.write(d)
 PY
-    if [ $boot = 1 ]; then mcopy -i $img $K32 ::/KERNEL.SYS; mcopy -i $img $T/CONFIG.A ::/CONFIG.SYS   # Startkern FAT32 (PLAN_FS 1)
+    if [ $boot = 1 ]; then kern $img; mcopy -i $img $T/CONFIG.A ::/CONFIG.SYS
     else mcopy -i $img $T/d1/KERNEL.SYS $T/d1/CONFIG.SYS ::/; fi
     mcopy -i $img $T/d1/LIZENZ.TXT ::/
   fi
@@ -43,7 +48,7 @@ PY
 cp out/set/RD2_1.IMG out/set/RD2_2.IMG out/set/RD2_3.IMG out/set/RD2_4.IMG out/set/RD2_6.IMG $V/1_XT_360KB/   # 4: RD2 TREIBER, 6: RD2 SDK (22.12.2026)
 # 2: 1,44 MB (ab 386)
 diskette $V/2_386_144MB/RD2_386A.IMG 1440 RD2SYSTEM 1 $T/d1/RD2 $T/d2/RD2 $T/d5/RD2
-diskette $V/2_386_144MB/RD2_386B.IMG 1440 "RD2 TREIBER" 0 $T/d3/RD2 $T/d4/TREIBER   # Netz und Treiber zusammen: ein Wechsel weniger
+diskette $V/2_386_144MB/RD2_386B.IMG 1440 "RD2 TREIBER" 0 $T/d3/RD2 $T/k32/RD2 $T/d4/TREIBER   # Netz und Treiber zusammen: ein Wechsel weniger
 diskette $V/2_386_144MB/RD2_386C.IMG 1440 "RD2 SDK" 0 $T/d6/SDK $T/d5/SDK32   # SDK hinten, eigene Diskette (22.12.2026)
 # 5: 720 KB (8088 bis 286 mit 3,5-Zoll-DD-Laufwerk; C nur ab 386)
 diskette $V/5_XT_720KB/RD2_720A.IMG 720 RD2SYSTEM 2 $T/d1/RD2 $T/d2/RD2
@@ -53,7 +58,7 @@ diskette $V/5_XT_720KB/RD2_720D.IMG 720 "RD2 SDK" 0 $T/d6/SDK $T/d5/SDK32
 # 3: Festplatte (ZIP)
 R=$T/ftp bash tools/mkftp.sh >/dev/null; cp $T/ftp/RD2_HDD.ZIP $V/3_FESTPLATTE/
 # 4: CD (2,88-MB-Abzug + Ordner RD2) und USB (Festplattenabbild)
-diskette $T/RD2_288.IMG 2880 RD2SYSTEM 1 $T/d1/RD2 $T/d2/RD2 $T/d3/RD2 $T/d5/RD2 $T/d6/SDK $T/d5/SDK32 $T/d4/TREIBER
+diskette $T/RD2_288.IMG 2880 RD2SYSTEM 1 $T/d1/RD2 $T/d2/RD2 $T/d3/RD2 $T/d5/RD2 $T/k32/RD2 $T/d6/SDK $T/d5/SDK32 $T/d4/TREIBER
 python3 - $T/RD2_288.IMG obj/hd $V/4_CD_USB/RD2_CD.ISO <<'PY'
 import sys, os, pycdlib
 boot, baum, aus = sys.argv[1:4]
@@ -81,8 +86,8 @@ p[0:3] = v[0:3]; p[0x3E:0x200] = v[0x3E:0x200]; p[0x24] = 0x80   # FreeDOS-Start
 open(img, 'wb').write(bytes(mbr) + bytes(62*512) + bytes(p))
 PY
 rm -f $T/usb.part
-mcopy -i $P $K32 ::/KERNEL.SYS; mcopy -i $P $T/CONFIG.C ::/CONFIG.SYS; mcopy -i $P $T/d1/COPYING $T/d1/LIZENZ.TXT $T/d1/QUELLEN.TXT ::/
-mmd -i $P ::/RD2; mmd -i $P ::/RD2/K16; mcopy -i $P $T/d1/KERNEL.SYS ::/RD2/K16/KERNEL.SYS; for d in 1 2 3 5; do mcopy -o -i $P $T/d$d/RD2/* ::/RD2/; done; mcopy -s -i $P $T/d6/SDK $T/d5/SDK32 $T/d4/TREIBER ::/
+kern $P; mcopy -i $P $T/CONFIG.C ::/CONFIG.SYS; mcopy -i $P $T/d1/COPYING $T/d1/LIZENZ.TXT $T/d1/QUELLEN.TXT ::/
+mmd -i $P ::/RD2; mmd -i $P ::/RD2/K16; mcopy -i $P $T/d1/KERNEL.SYS ::/RD2/K16/KERNEL.SYS; mcopy -i $P $T/k32/RD2/* ::/RD2/; for d in 1 2 3 5; do mcopy -o -i $P $T/d$d/RD2/* ::/RD2/; done; mcopy -s -i $P $T/d6/SDK $T/d5/SDK32 $T/d4/TREIBER ::/
 sed 's/$/\r/' tools/dist/VERTEIL.TXT > $V/LIESMICH.TXT
 (cd $V && find . -type f ! -name SHA256.TXT ! -name LIESMICH.TXT | sort | sed 's|^\./||' | xargs sha256sum > SHA256.TXT)
 for f in $(cd $V && find . -type f | sort); do printf '%-34s %9d\n' "${f#./}" $(stat -c %s $V/$f); done

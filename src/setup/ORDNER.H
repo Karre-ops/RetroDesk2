@@ -10,7 +10,7 @@ static const char *const od_n[5] = { "", "SYSTEM\\", "TREIBER\\", "PROG\\", "DEM
 static const char *const od_t[5] = {              /* einzelne Namen, gehen vor den Endungen */
     " RD2.EXE SHELL.EXE RD2SETUP.EXE COMMAND.COM KERNEL.SYS ", " RDKEYB.COM CWSDPMI.EXE RDSYS.EXE ", " RDMAUS.COM RDCD.COM ", " ",
     " VOLL2D.EXE VOLL32.EXE FEN32.EXE TAFEL3D.EXE WUERFEL.EXE SCHUTZ32.EXE GESAMT32.EXE TESTC32.EXE TESTMOD.EXE TESTM32.M32 VESA32.EXE TAKT32.EXE " };
-static const char *const od_e[5] = { " ", " .MOD .FNT .LNG .DAT .HLP .KBD .M32 ", " .DRV .3DT .SYS ", " .EXE ", " " };
+static const char *const od_e[5] = { " ", " .MOD .FNT .LNG .DAT .HLP .KBD .M32 ", " .DRV .3DT .SYS .K32 .KLS ", " .EXE ", " " };
 static int od_nr(const char *name)                /* Ordner einer mitgelieferten Datei (Name in Grossbuchstaben ohne Pfad) */
 {
     static char t[16]; int i, r; const char *q;   /* static: Module laufen mit fremdem Stapel */
