@@ -73,6 +73,6 @@ int main(void)
     /* mitten im Schreiben */
     host("AN M"); suche(); ok("Speicher M", text('F', 'M')); h = neu("F:\\LANG.BIN"); aus("HOST: MITTEN M\r\n"); t = TAKT;
     for (e = 0, i = 0; !e && TAKT - t < 400; i++) { if (i == 128) { i = 0; r.x.ax = 0x4200; r.x.bx = h; r.x.cx = r.x.dx = 0; intdos(&r, &r); } e = schreib(h, 8192); if (!e && !(i & 15)) e = _dos_commit(h); } t = TAKT - t; okz("mitten im Schreiben abgezogen: Fehler, kein Haenger, Takte", e != 0 && t < 400, t); _dos_close(h);
-    _bios_keybrd(_KEYBRD_READ); host("AN K"); k = suche(); okz("danach geht ein anderer", k == 1 && gleich("F:\\GROSS.BIN", 300000UL), k); ok("Auswerfen", !d5(3, 0));
+    _bios_keybrd(_KEYBRD_READ); host("AN K"); k = suche(); okz("danach geht ein anderer, wieder als G:", k == 1 && gleich("G:\\GROSS.BIN", 300000UL), k); ok("Auswerfen", !d5(3, 1));
     aus("USB ENDE\r\n"); return 0;
 }

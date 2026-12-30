@@ -34,7 +34,7 @@ typedef struct DEV {
 } DEV;
 typedef struct {                                  /* Laufwerk */
     DEV *d; u8 da, med, wech, schr, lesb, hctyp, port, aus, fest;   /* da: Speicher antwortet; med: Datentraeger da, Groesse bekannt; wech: Wechsel noch melden; schr: beschrieben und nicht bestaetigt geleert */
-    u32 sek, ken; char name[25]; int lw;          /* lesb: FAT gefunden; ken: Kennung zum Wiedererkennen; aus: Zeitueberschreitungen in Folge; fest: blieb bei der Suche durchgehend unter seiner Adresse */
+    u32 sek, bs, ken, merk; char name[25]; int lw;          /* lesb: FAT gefunden; ken: Kennung zum Wiedererkennen; sek zaehlt in Bloecken zu bs Bytes; merk: ken des letzten Speichers unter diesem Buchstaben; aus: Zeitueberschreitungen in Folge; fest: blieb bei der Suche durchgehend unter seiner Adresse */
 } EINHEIT;
 
 static const KDIENST *k_;
@@ -583,7 +583,7 @@ static int msc(EINHEIT *u, u32 lba, u32 n, int wr_)   /* n Sektoren (<= 64) in/a
     u8 c[10]; int r = 0, k, um = 0, an = 0;
     c[0] = (u8)(wr_ ? 0x2A : 0x28); c[1] = 0; c[2] = (u8)(lba >> 24); c[3] = (u8)(lba >> 16); c[4] = (u8)(lba >> 8); c[5] = (u8)lba; c[6] = 0; c[7] = 0; c[8] = (u8)n; c[9] = 0;
     for (k = 0; k < 3; k++) {
-        if ((r = scsi(u->d, c, 10, !wr_, bbus, n << 9)) == 0) { u->aus = 0; return 0; }
+        if ((r = scsi(u->d, c, 10, !wr_, bbus, n * u->bs)) == 0) { u->aus = 0; return 0; }
         if (r == 1) {
             ursache(u->d); if (wr_ && sns == 7) return 3;
             if (getauscht()) { if (u->med) { u->med = 0; return 6; } u->wech = 1; }   /* nie wiederholen, es traefe den neuen Datentraeger */
@@ -602,7 +602,7 @@ static int msc(EINHEIT *u, u32 lba, u32 n, int wr_)   /* n Sektoren (<= 64) in/a
     return 0x20;
 }
 /* FAT vorhanden? Dazu die Kennung zum Wiedererkennen: Name, Groesse, Partition, BPB mit Seriennummer */
-static int ist_boot(const u8 *s) { return (s[0] == 0xEB || s[0] == 0xE9) && !s[11] && s[12] == 2 && s[13] && (s[14] || s[15]) && s[16] && s[16] <= 2; }
+static int ist_boot(const u8 *s, u32 bs) { return (s[0] == 0xEB || s[0] == 0xE9) && !s[11] && (s[12] == 2 || s[12] == bs >> 8) && s[13] && (s[14] || s[15]) && s[16] && s[16] <= 2; }
 static void misch(u32 *k, const u8 *p, u32 n) { while (n--) *k = (*k << 5 | *k >> 27) ^ *p++; }
 static int fatt(u8 t) { return t == 1 || t == 4 || t == 6 || t == 0x0E || t == 0x0B || t == 0x0C; }
 static u32 partition(EINHEIT *u)                  /* in bb steht der MBR: Anfang der ersten FAT-Partition, sonst der ersten logischen (wie im Kern); 0 = keine */
@@ -621,9 +621,9 @@ static void boot(EINHEIT *u)
 {
     u32 i, off = 0, k = 0x5555;
     u->lesb = 0; u->ken = 0; if (msc(u, 0, 1, 0) || bb[510] != 0x55 || bb[511] != 0xAA) return;
-    if (!ist_boot(bb)) {
+    if (!ist_boot(bb, u->bs)) {
         off = partition(u);
-        if (!off || off >= u->sek || msc(u, off, 1, 0) || !ist_boot(bb)) return;
+        if (!off || off >= u->sek || msc(u, off, 1, 0) || !ist_boot(bb, u->bs)) return;
     }
     misch(&k, (u8 *)&u->sek, 4); misch(&k, (u8 *)&off, 4); misch(&k, bb + 11, 80); for (i = 0; u->name[i]; i++) misch(&k, (u8 *)&u->name[i], 1);
     u->lesb = 1; u->ken = k ? k : 1; dbg("FAT ab Sektor", off);
@@ -634,7 +634,7 @@ static int kapaz(EINHEIT *u)                      /* READ CAPACITY; 0 = ok, dann
     for (i = 0; i < 3; i++) { if (scsi(d, c, 10, 1, PHYS(KL), 8) == 0 && daten == 8) break; if (!dran(d)) return 1; ursache(d); if (getauscht()) u->wech = 1; ms(100); }
     if (i == 3) return 1;
     d->resf = (u8)(W32(cbw + 32, 8) != 0);        /* alle 8 Bytes da und trotzdem ein Rest: Angabe ist unbrauchbar */
-    if (KL[4] || KL[5] || KL[6] != 2 || KL[7]) { dbg("Sektorgroesse nicht 512", (u32)KL[6] << 8 | KL[7]); return 1; }
+    u->bs = (u32)KL[6] << 8 | KL[7]; if (KL[4] || KL[5] || u->bs != 512 && u->bs != 1024 && u->bs != 2048 && u->bs != 4096) { dbg("Sektorgroesse", u->bs); return 1; }
     u->sek = ((u32)KL[0] << 24 | (u32)KL[1] << 16 | (u32)KL[2] << 8 | KL[3]) + 1; if (!u->sek) u->sek = 0xFFFFFFFFUL;
     dbg("Sektoren", u->sek); boot(u); if (!u->da) return 1;
     u->med = 1; return 0;
@@ -651,6 +651,7 @@ static int cache(EINHEIT *u)                      /* SYNCHRONIZE CACHE; 0 = best
     }
     dbg("Cache leeren gescheitert", r); return r == E_ZEIT ? 0x80 : 0x20;
 }
+static void leer(EINHEIT *u);
 static int msc_an(DEV *d)
 {
     static const u8 inq[6] = { 0x12, 0, 0, 0, 36, 0 }; EINHEIT *u = 0; int r, k; u32 i;
@@ -670,7 +671,11 @@ static int msc_an(DEV *d)
     }
     u->d = d; u->da = 1; u->med = u->wech = u->schr = u->aus = 0; u->hctyp = d->hc->typ; u->port = d->port;
     if (kapaz(u)) { u->d = 0; u->da = 0; return E_FEHL; }
-    u->wech = 0; return 0;                        /* den Neuen meldet suche() mit medium() */
+    u->wech = 0;
+    if (u->merk != u->ken) for (i = 0; i < nein; i++) if (!ein[i].d && ein[i].merk == u->ken && u->ken) {   /* war schon einmal da: wieder unter seinem Buchstaben */
+        r = ein[i].lw; ein[i] = *u; ein[i].lw = r; ein[i].merk = u->ken; leer(u); dbg("wiedererkannt, Einheit", i); return 0;
+    }
+    u->merk = u->ken; return 0;                     /* den Neuen meldet suche() mit medium() */
 }
 
 /* ======================================================================== Aufzaehlen */
@@ -950,14 +955,16 @@ static int rw(EINHEIT *u, u32 lba, u32 n, u8 *p, int wr_)
     if (!dranne()) return 0xAA; /* nicht bereit; 80h hiesse "weg" */
     if (!u->d || !u->da) { lass(); return 0x80; }
     auftrag(RWZEIT); if (!u->med && kapaz(u)) e = 0x80; else if (u->wech) { u->wech = 0; e = 6; } else if (lba + n < lba || lba + n > u->sek) e = 4;
+    if (wr_ && u->bs != 512) e = 3;               /* der Kern liest nur */
     while (n && !e) {
-        k = n > BB >> 9 ? BB >> 9 : n; auftrag(RWZEIT); if (wr_) { kop32(bb, p, k << 7); u->schr = 1; }
-        if (!(e = msc(u, lba, k, wr_)) && !wr_) kop32(p, bb, k << 7);
-        lba += k; n -= k; p += k << 9;
+        k = n > BB / u->bs ? BB / u->bs : n; auftrag(RWZEIT); if (wr_) { kop32(bb, p, k << 7); u->schr = 1; }
+        if (!(e = msc(u, lba, k, wr_)) && !wr_) kop32(p, bb, k * u->bs >> 2);
+        lba += k; n -= k; p += k * u->bs;
     }
     if (e) dbg(wr_ ? "Schreiben gescheitert" : "Lesen gescheitert", e);
     lass(); return e;
 }
+static u32 __cdecl block(void *g) { return ((EINHEIT *)g)->bs; }
 static int __cdecl lesen(void *g, u32 lba, u32 n, void *z) { return rw((EINHEIT *)g, lba, n, (u8 *)z, 0); }
 static int __cdecl schreiben(void *g, u32 lba, u32 n, const void *q) { return rw((EINHEIT *)g, lba, n, (u8 *)q, 1); }
 static int __cdecl leeren(void *g) { int e; if (!dranne()) return 0xAA; auftrag(RWZEIT); e = cache((EINHEIT *)g); lass(); return e; }
@@ -972,7 +979,7 @@ static void __cdecl api(KREGS *r)                 /* INT 2Fh AH=D5h, wie RDUSB.S
     case 7: if (!bl) suchan(); r->ax = (u16)(ah | sucht); r->dx = suchlauf; break;   /* BL = 0: Suche beginnen und nicht warten; sonst nur nachsehen. AL = 1: laeuft noch, DX = Zahl der Speicher */
     case 2:                                       /* Laufwerk bl: 32 Bytes */
         if (bl >= nein) { r->ax |= 0xFF; break; }
-        z[0] = (u8)(u->d && u->da && u->med && u->lesb); z[1] = (u8)u->lw; z[2] = u->d ? u->hctyp : 0; z[3] = u->port; *(u32 *)(z + 4) = u->d ? u->sek : 0;
+        z[0] = (u8)(u->d && u->da && u->med && u->lesb); z[1] = (u8)u->lw; z[2] = u->d ? u->hctyp : 0; z[3] = u->port; *(u32 *)(z + 4) = u->d ? u->sek * (u->bs >> 9) : 0;
         for (i = 0; i < 24; i++) z[8 + i] = (u8)u->name[i]; r->ax = ah; break;
     case 3:                                       /* auswerfen; AL = 1: nicht alles bestaetigt geschrieben */
         r->ax = ah; if (bl >= nein || !u->d) break; if (dranne()) lass(); else { r->ax = ah | 1; break; }
@@ -989,7 +996,7 @@ static int anmelden(void)                         /* mit dem ersten Controller: 
 {
     static KWECHSEL w; static const char nm[] = "USB-Speicher"; u32 i, n[5] = { 0, 0, 0, 0, 0 }; int l; KGER k; GERNR g;
     if (!da2f && k_->dienst2f(0xD5, api)) { k_->melde("USB: INT 2Fh AH=D5h ist belegt\n"); return 2; } da2f = 1;
-    w.groesse = sizeof w; w.bereit = bereit; w.lesen = lesen; w.schreiben = schreiben; w.leeren = leeren; for (i = 0; nm[i]; i++) w.name[i] = nm[i];
+    w.groesse = sizeof w; w.bereit = bereit; w.lesen = lesen; w.schreiben = schreiben; w.leeren = leeren; w.block = block; for (i = 0; nm[i]; i++) w.name[i] = nm[i];
     for (i = 0; i < nein; i++) {                  /* RDUSB.EXE rechnet mit aufeinanderfolgenden Buchstaben */
         w.g = &ein[i]; ein[i].lw = -1; l = k_->wechsel(&w, i ? (int)(erstlw + i) : wunsch);
         if (!i && wunsch >= 0 && l != wunsch) { k_->melde("USB: Laufwerk %c: nicht frei\n", 'A' + wunsch); if (l < 0) l = k_->wechsel(&w, -1); }

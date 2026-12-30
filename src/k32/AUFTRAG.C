@@ -11,7 +11,7 @@ extern u32 hret;
 #define NAUF 4                                    /* reihum: eine zweite Fertigmeldung trifft dann keinen neuen Auftrag */
 enum { A_FREI, A_UNTERWEGS, A_FERTIG, A_GESPERRT };
 typedef struct AUF_ { KAUFTRAG a; volatile u32 signal; volatile u8 zust; KSTUECK l[MAXST]; } AUF;
-static AUF *vorrat[4];                            /* je Platte einer, fuer die Pruefung in fertig() */
+static AUF *vorrat[MAXP];                           /* je Platte einer, fuer die Pruefung in fertig() */
 
 /* ---- Gebiet 2: Speicher ---- */
 static u32 phys(u32 v, int schreibt)              /* Busadresse zu einer Adresse im Kern oder Programm + 1; 0 = nicht da, nicht beschreibbar oder kein Hauptspeicher */
@@ -47,8 +47,8 @@ static int __cdecl d_stuecke(const KDMA *b, const void *p, u32 n, u32 schreibt, 
 /* ---- Gebiet 1: Fertigmeldung, von ueberall, auch aus dem Interrupt ---- */
 static void __cdecl d_fertig(KAUFTRAG *k, long erg, u32 n)
 {
-    AUF *a = (AUF *)k; const char *was; int i; for (i = 0; i < 4; i++) if (vorrat[i] && (u32)k - (u32)vorrat[i] < NAUF * sizeof(AUF) && !(((u32)k - (u32)vorrat[i]) % sizeof(AUF))) break;
-    if (i == 4) was = "unbekannter Auftrag fertig gemeldet"; else if (a->zust == A_GESPERRT) was = "Auftrag nach dem Abmelden fertig gemeldet"; else if (a->zust != A_UNTERWEGS) was = "Auftrag zweimal fertig gemeldet"; else was = 0;
+    AUF *a = (AUF *)k; const char *was; int i; for (i = 0; i < MAXP; i++) if (vorrat[i] && (u32)k - (u32)vorrat[i] < NAUF * sizeof(AUF) && !(((u32)k - (u32)vorrat[i]) % sizeof(AUF))) break;
+    if (i == MAXP) was = "unbekannter Auftrag fertig gemeldet"; else if (a->zust == A_GESPERRT) was = "Auftrag nach dem Abmelden fertig gemeldet"; else if (a->zust != A_UNTERWEGS) was = "Auftrag zweimal fertig gemeldet"; else was = 0;
     if (was) { static u8 oft; if (oft < 20) { oft++; kprintf("K32: %s: %s, ohne Wirkung\n", tr_name(tr_wer(hret)), was); } return; }
     a->a.ergebnis = erg; a->a.fertig = n; a->zust = A_FERTIG; a->signal = 1;
 }
@@ -57,15 +57,16 @@ static void __cdecl d_fertig(KAUFTRAG *k, long erg, u32 n)
 int auf_neu(PL *p, const void *q, u16 w)          /* Anmeldung pruefen und Vorrat anlegen: 0 = ok */
 {
     KSTUECK l[MAXST]; u32 k = MAXST, i; KPLATTE2 *z = &p->p; KGER *g; if (k_struktur(z, sizeof *z, q, sizeof *z) || z->fassung != 1) return 1;
-    z->name[39] = 0; if (!z->sofort && !z->absenden || !z->sektoren || z->sektorenh || z->blockgroesse != 512) return 1;   /* andere Groessen und mehr als 2 TB: A4b4 */
+    z->name[39] = 0; if (!z->sofort && !z->absenden || !z->sektoren || z->sektorenh) return 1;
+    i = z->blockgroesse; if (i != 512 && i != 1024 && i != 2048 && i != 4096 || z->sektoren > 0xFFFFFFFFUL / (i >> 9)) return 1; p->fak = i >> 9;   /* bis 2 TB */
     p->code = z->sofort ? (u32)z->sofort : (u32)z->absenden; if (!z->absenden) return 0;
-    if (!z->abbrechen || !z->ruecksetzen || !z->maxn) return 1; if (z->maxn > 128) z->maxn = 128;
+    if (!z->abbrechen || !z->ruecksetzen || !z->maxn) return 1; if (z->maxn > 128 / p->fak) z->maxn = 128 / p->fak;
     if (z->merkmale & KPL_DMA) { if (!gut(&z->dma)) return 1; g = ger(z->geraet); p->bm = (u8)(g && g->bus == KBUS_PCI && g->treiber == w); }
     else { z->dma.groesse = sizeof z->dma; z->dma.fassung = 1; z->dma.ausr = z->dma.grenze = z->dma.hoechst = z->dma.maxstueck = 0; z->dma.stuecke = MAXST; }
-    if (!(p->auf = (AUF *)kdrv_hol(NAUF * sizeof(AUF), w)) || !(p->puf = (u8 *)dmahol(&z->dma, z->maxn << 9, l, &k, w))) { auf_weg(p); kprintf("K32: %s: kein Speicher fuer Auftraege\n", z->name); return 1; }
-    for (i = 0; i < 4 && vorrat[i]; i++) ; if (i == 4) { auf_weg(p); return 1; } vorrat[i] = p->auf; return 0;
+    if (!(p->auf = (AUF *)kdrv_hol(NAUF * sizeof(AUF), w)) || !(p->puf = (u8 *)dmahol(&z->dma, z->maxn * z->blockgroesse, l, &k, w))) { auf_weg(p); kprintf("K32: %s: kein Speicher fuer Auftraege\n", z->name); return 1; }
+    for (i = 0; i < MAXP && vorrat[i]; i++) ; if (i == MAXP) { auf_weg(p); return 1; } vorrat[i] = p->auf; return 0;
 }
-void auf_weg(PL *p) { int i; for (i = 0; i < 4; i++) if (p->auf && vorrat[i] == p->auf) vorrat[i] = 0; if (p->auf) kb_free1(V2P(p->auf)); if (p->puf) kb_free1(V2P(p->puf)); p->auf = 0; p->puf = 0; }
+void auf_weg(PL *p) { int i; for (i = 0; i < MAXP; i++) if (p->auf && vorrat[i] == p->auf) vorrat[i] = 0; if (p->auf) kb_free1(V2P(p->auf)); if (p->puf) kb_free1(V2P(p->puf)); p->auf = 0; p->puf = 0; }
 static int warte(AUF *a, u32 ms) { return kdrv_warteauf(&a->signal, ms); }
 static int stufen(PL *p, AUF *a)                  /* die Frist ist um: 1 = kam doch noch zurueck */
 {
@@ -78,7 +79,7 @@ static int stufen(PL *p, AUF *a)                  /* die Frist ist um: 1 = kam d
 }
 static int einer(PL *p, u32 bef, u32 lba, u32 n, u8 *b)   /* ein Auftrag; 0 oder BIOS-Fehlercode */
 {
-    KPLATTE2 *z = &p->p; AUF *a = 0; int i, e, st = 0, direkt = 0, liest = bef == KPB_LESEN; u32 s = n << 9; long r;
+    KPLATTE2 *z = &p->p; AUF *a = 0; int i, e, st = 0, direkt = 0, liest = bef == KPB_LESEN; u32 s = n * z->blockgroesse; long r;
     for (i = 0; i < NAUF; i++) { p->nr = (u8)((p->nr + 1) % NAUF); if (p->auf[p->nr].zust == A_FREI) { a = &p->auf[p->nr]; break; } } if (!a) return 0x80;
     kset(a, 0, sizeof *a);
     if (n) {
@@ -93,14 +94,30 @@ static int einer(PL *p, u32 bef, u32 lba, u32 n, u8 *b)   /* ein Auftrag; 0 oder
     if (s != a->a.laenge) { kprintf("K32: %s: %u statt %u Bytes\n", z->name, s, a->a.laenge); return 0x20; }
     p->krank = 0; if (n && liest && !direkt) kcpy(b, p->puf, s); return 0;
 }
-int auf_platte(PL *p, u32 bef, u32 lba, u32 n, u8 *b)   /* aus der DOS-Maschine, hoechstens einer zugleich (pllauf). 0, BIOS-Fehlercode oder bei KPB_LEEREN 1 = kennt die Platte nicht */
+static int platte(PL *p, u32 bef, u32 lba, u32 n, u8 *b)   /* in Bloecken des Geraets, aus der DOS-Maschine, hoechstens einer zugleich (pllauf). 0, BIOS-Fehlercode oder bei KPB_LEEREN 1 = kennt die Platte nicht */
 {
     int e; u32 k;
     if (p->alt) { KPLATTE *v = &p->v1; return bef == KPB_LEEREN ? v->leeren ? v->leeren(v->g) : 1 : bef == KPB_LESEN ? v->lesen(v->g, lba, n, b) : v->schreiben(v->g, lba, n, b); }
     if (p->tot) return 0x80; if (p->p.sofort && (e = p->p.sofort(p->p.g, bef, lba, n, b)) != KPL_AUFTRAG) return e;
     if (!p->auf || k_halt || imirq || faden_ich()) return 0x80;   /* nach einem Kernfehler gibt es weder Interrupts noch Faeden: nur der kurze Weg */
     if (bef == KPB_LEEREN) return p->p.merkmale & KPL_LEEREN ? einer(p, bef, 0, 0, 0) : 1;
-    for (e = 0; n && !e; n -= k, lba += k, b += k << 9) { k = n > p->p.maxn ? p->p.maxn : n; e = einer(p, bef, lba, k, b); } return e;
+    for (e = 0; n && !e; n -= k, lba += k, b += k * p->p.blockgroesse) { k = n > p->p.maxn ? p->p.maxn : n; e = einer(p, bef, lba, k, b); } return e;
+}
+
+/* Bloecke groesser als 512 Bytes, nur lesend: ein kleinerer Schreibzugriff muesste den Block erst lesen, und ein Stromausfall traefe dann auch die Nachbarn */
+int gross_lies(int (__cdecl *lies)(void *g, u32 lba, u32 n, void *z), void *g, u32 fak, u32 lba, u32 n, u8 *z, u8 *puf)
+{
+    u32 o, k; int e;
+    for (; n; n -= k, lba += k, z += k << 9) {
+        o = lba % fak; if (!o && n >= fak) { k = n / fak; if ((e = lies(g, lba / fak, k, z)) != 0) return e; k *= fak; continue; }
+        if ((e = lies(g, lba / fak, 1, puf)) != 0) return e; k = fak - o; if (k > n) k = n; kcpy(z, puf + (o << 9), k << 9);
+    }
+    return 0;
+}
+static int __cdecl pllies(void *g, u32 lba, u32 n, void *z) { return platte((PL *)g, KPB_LESEN, lba, n, (u8 *)z); }
+int auf_platte(PL *p, u32 bef, u32 lba, u32 n, u8 *b)   /* in Sektoren zu 512 Bytes */
+{
+    static u8 puf[4096]; if (p->fak <= 1 || bef == KPB_LEEREN) return platte(p, bef, lba, n, b); return bef == KPB_LESEN ? gross_lies(pllies, p, p->fak, lba, n, b, puf) : 3;
 }
 
 static KGRUND t1; static KSPEICHER t2; static KPLATTEN t5;

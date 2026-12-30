@@ -136,6 +136,8 @@ Programmierschnittstelle sind dieselben. Nur in QEMU geprüft. Unterschiede:
 - Auch die erste logische Partition wird gefunden, wenn es keine primäre FAT-Partition gibt.
 - Kein HIMEM, kein EMM386, kein Speicher unter 640 KB für den Treiber.
 - Ohne USB-Controller bleibt der Treiber nicht geladen und belegt keine Laufwerksbuchstaben.
+- Speicher mit 1024, 2048 oder 4096 Bytes je Block sind ab A4b4 mit `USB.K32` lesbar, aber nicht beschreibbar.
+- Ein Speicher, der schon einmal da war, bekommt seinen Buchstaben wieder, solange der frei ist. Erkannt wird er an Name, Größe und Seriennummer der FAT. Das gilt bis zum Neustart.
 - Die Suche läuft im Kern als Faden. D501h wartet wie bisher auf ihr Ende. **D507h** (nur `USB.K32`) mit BL = 0 beginnt sie und kehrt gleich zurück, mit BL = 1 sieht es nur
   nach: AL = 1 läuft noch, 0 fertig, DX = Zahl der Speicher. Ein Zugriff auf ein USB-Laufwerk wartet solange. D502h und D504h melden währenddessen AL = FFh und CX = 0.
 - Fristen: Ein Block bis 32 KB darf mit allen Wiederholungen 30 s dauern, eine Suche 120 s. Neustart, Ausschalten und Entladen brechen beides ab.

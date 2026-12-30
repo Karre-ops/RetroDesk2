@@ -383,30 +383,30 @@ u32 fat_frei(int d)
 
 /* ---- Laufwerke ---- */
 static int fattyp(u8 t) { return t == 1 || t == 4 || t == 6 || t == 0xB || t == 0xC || t == 0xE; }
-static int fatboot(const u8 *b)                   /* glaubhafter Bootsektor mit FAT? */
+static int fatboot(const u8 *b, u32 fak)                 /* glaubhafter Bootsektor mit FAT? */
 {
-    u32 n = W(b + 19) ? W(b + 19) : D(b + 32), f = W(b + 22) ? W(b + 22) : D(b + 36), s = b[13];
-    return (b[0] == 0xEB || b[0] == 0xE9) && W(b + 11) == 512 && s && !(s & (s - 1)) && W(b + 14) && b[16] && b[16] <= 4 && b[21] >= 0xF0 && f && f < 0x1000000UL && n > W(b + 14) + b[16] * f + (W(b + 17) + 15) / 16;
+    u32 n = W(b + 19) ? W(b + 19) : D(b + 32), f = W(b + 22) ? W(b + 22) : D(b + 36), s = b[13], w = W(b + 11) >> 9; if (!w) return 0;
+    return (b[0] == 0xEB || b[0] == 0xE9) && (W(b + 11) == 512 || W(b + 11) == fak << 9) && s && !(s & (s - 1)) && W(b + 14) && b[16] && b[16] <= 4 && b[21] >= 0xF0 && f && f < 0x1000000UL && n > W(b + 14) + b[16] * f + (W(b + 17) + 16 * w - 1) / (16 * w);
 }
 static int wsuchen(int d)                         /* Wechseldatentraeger: ohne Einteilung ab Sektor 0, sonst die erste FAT-Partition, erste logische oder irgendeine */
 {
-    DRV *v = &drv[d]; u8 *b = lauf, tab[64], *p; int e, i, k, t; u32 a, n, ext, res; u8 med;
+    DRV *v = &drv[d]; u8 *b = lauf, tab[64], *p; int e, i, k, t; u32 a, n, ext, res, fak = kdrv_fak(v->bios); u8 med;   /* Partitionstabellen zaehlen in Bloecken des Geraets */
     if ((e = bios_rw(v->bios, 0, 1, b, 0)) != 0) return fehl(e);
     v->lba0 = 0; v->pn = v->msek; v->pt = (u8)(v->msek > 1048576UL ? 0x0C : 6);
     if (W(b + 510) != 0xAA55) return 0;
     kcpy(tab, b + 446, 64); for (i = k = 0; i < 4; i++) { if (tab[i * 16] & 0x7F) return 0; if (tab[i * 16 + 4]) k = 1; } if (!k) return 0;
-    if (fatboot(b)) {                             /* beides: gehoert der Bootsektor wirklich zu einer FAT? */
-        res = W(b + 14); med = b[21]; if ((e = bios_rw(v->bios, res, 1, b, 0)) != 0) return fehl(e);
+    if (fatboot(b, fak)) {                           /* beides: gehoert der Bootsektor wirklich zu einer FAT? */
+        res = W(b + 14) * (W(b + 11) >> 9); med = b[21]; if ((e = bios_rw(v->bios, res, 1, b, 0)) != 0) return fehl(e);
         if (b[0] == med && b[1] == 0xFF) return 0;
     }
     for (k = 0; k < 3; k++) for (i = 0; i < 4; i++) {
-        p = tab + i * 16; t = p[4]; a = D(p + 8); n = D(p + 12); if (!t || t == 0xEE || !a || !n || a >= v->msek) continue;
+        p = tab + i * 16; t = p[4]; a = D(p + 8) * fak; n = D(p + 12) * fak; if (!t || t == 0xEE || !a || !n || a >= v->msek) continue;
         if (t == 5 || t == 0xF) {
             if (k != 1) continue;
             for (ext = a, t = 0; t < 24; t++) {
                 if ((e = bios_rw(v->bios, ext, 1, b, 0)) != 0) return fehl(e); if (W(b + 510) != 0xAA55) break;
-                if (fattyp(b[450]) && ext + D(b + 454) < v->msek) { v->lba0 = ext + D(b + 454); v->pn = D(b + 458); v->pt = b[450]; goto da; }
-                if (b[466] != 5 && b[466] != 0xF || a + D(b + 470) >= v->msek) break; ext = a + D(b + 470);
+                if (fattyp(b[450]) && ext + D(b + 454) * fak < v->msek) { v->lba0 = ext + D(b + 454) * fak; v->pn = D(b + 458) * fak; v->pt = b[450]; goto da; }
+                if (b[466] != 5 && b[466] != 0xF || a + D(b + 470) * fak >= v->msek) break; ext = a + D(b + 470) * fak;
             }
             continue;
         }
@@ -420,19 +420,21 @@ static u32 aufbau(DRV *v) { return v->serial * 31 + v->data0 * 37 + v->fatsz * 4
 static int bpb(int d)
 {
     static const u8 std[6] = { 9, 9, 15, 9, 18, 36 };
-    DRV *v = &drv[d]; u8 *b = lauf; u32 s = 9, h = 2, n, res, alt = fat_hat(d) ? aufbau(v) : 0; int e;
+    DRV *v = &drv[d]; u8 *b = lauf; u32 s = 9, h = 2, n, res, f = 1, alt = fat_hat(d) ? aufbau(v) : 0; int e;
     if (WL(v->bios) && (e = wsuchen(d)) != 0) return e;
     if (bios_geo(v->bios, &s, &h)) return 21;
     dm.d_wechsel++; e = bios_rw(v->bios, v->lba0, 1, b, 0); dm.d_wechsel--; if (e) return fehl(e);
     if (v->bios < 0x80) { n = summe(b); if (v->summe && v->summe != n) { h = v->spt; s = v->heads; verwerfen(v->bios); v->spt = h; v->heads = s; } v->summe = n; }
-    if (W(b + 11) != 512 || !b[13] || !b[16] || (b[0] != 0xEB && b[0] != 0xE9) || WL(v->bios) && !fatboot(b)) {   /* auch DOS-1.x-Disketten ohne BPB */
+    if (v->bios & 0x80 && (n = kdrv_fak(v->bios)) > 1) { if (W(b + 11) == n << 9) f = n; if (!v->nurles) kprintf("K32: %c: Bloecke zu %u Bytes, nur lesbar\n", 'A' + d, n << 9); v->nurles = 1; v->verm = 4; }   /* DISK.C nimmt nichts zum Schreiben an */
+    if (W(b + 11) != f << 9 || !b[13] || !b[16] || (b[0] != 0xEB && b[0] != 0xE9) || WL(v->bios) && !fatboot(b, f)) {   /* auch DOS-1.x-Disketten ohne BPB */
         if (v->bios < 0x80) { s = v->spt ? v->spt : std[v->pt > 5 ? 5 : v->pt]; h = v->spt && v->heads ? v->heads : 2; bios_geo(v->bios, &s, &h); }   /* fuer rohe Zugriffe: wie mit 440Dh eingestellt oder nach der Laufwerksart */
         if (WL(v->bios)) { v->spt = s; v->heads = h; }
         return 26;
     }
-    ovz.d = -1; v->spc = b[13]; v->nfat = b[16]; v->rootn = W(b + 17); v->media = b[21];
-    v->nsec = W(b + 19) ? W(b + 19) : D(b + 32); v->fatsz = W(b + 22) ? W(b + 22) : D(b + 36);
-    v->fat0 = res = W(b + 14); v->root0 = v->fat0 + v->nfat * v->fatsz; v->data0 = v->root0 + (v->rootn + 15) / 16;
+    if (b[13] * f > 128 || (W(b + 22) ? W(b + 22) : D(b + 36)) > 0xFFFFFFUL / f || (W(b + 19) ? W(b + 19) : D(b + 32)) > 0xFFFFFFFFUL / f) return 26;
+    ovz.d = -1; v->spc = b[13] * f; v->nfat = b[16]; v->rootn = W(b + 17); v->media = b[21];
+    v->nsec = (W(b + 19) ? W(b + 19) : D(b + 32)) * f; v->fatsz = (W(b + 22) ? W(b + 22) : D(b + 36)) * f;   /* ab hier alles in Sektoren zu 512 Bytes */
+    v->fat0 = res = W(b + 14) * f; v->root0 = v->fat0 + v->nfat * v->fatsz; v->data0 = v->root0 + (v->rootn + 16 * f - 1) / (16 * f) * f;
     if (!res || v->fatsz >= 0x1000000UL || v->nsec <= v->data0) return 26;
     v->ncl = (v->nsec - v->data0) / v->spc; v->ft = (u8)(!W(b + 22) ? 32 : v->ncl < 4085 ? 12 : 16);
     /* die Art folgt aus den Angaben, benutzt wird nur, was in der Partition und in der FAT Platz hat */
@@ -440,7 +442,7 @@ static int bpb(int d)
     n = v->ft == 12 ? v->fatsz * 1024 / 3 : v->fatsz * (v->ft == 16 ? 256 : 128); if (n > (v->ft == 16 ? 0xFFF7UL : 0x0FFFFFF7UL)) n = v->ft == 16 ? 0xFFF7UL : 0x0FFFFFF7UL;
     if (n < 3) return 26; if (v->ncl > n - 2) v->ncl = n - 2; if (!v->ncl) return 26;
     n = v->ft == 32 ? 64 : 36;
-    v->rootcl = v->ft == 32 ? D(b + 44) & 0x0FFFFFFFUL : 0; v->infos = v->ft == 32 ? W(b + 48) : 0;
+    v->rootcl = v->ft == 32 ? D(b + 44) & 0x0FFFFFFFUL : 0; v->infos = v->ft == 32 ? W(b + 48) * f : 0;
     if (v->ft == 32) {                            /* unbekannte Fassung oder Wurzel ausserhalb: Finger weg. Ohne Spiegelung gilt nur eine FAT */
         if (W(b + 42) || v->rootcl < 2 || v->rootcl >= v->ncl + 2) return 26;
         if (b[40] & 0x80) { if ((b[40] & 15) >= v->nfat) return 26; v->fat0 += (b[40] & 15) * v->fatsz; v->nfat = 1; }
@@ -545,34 +547,39 @@ void fat_init(void)
     sk = (SEKT *)kalloc(nset * NWEG * sizeof(SEKT)); sd = kalloc(nset * NWEG * 512); lauf = kalloc(8192); pruef = kalloc(8192 + 512);
 }
 void fat_vor(void) { nam = (struct NAM *)kalloc(NNAM * sizeof *nam); kz = (u32 (*)[NKZ])kalloc(2 * sizeof *kz); }   /* zuletzt: passt in die Enden der grossen Tabellen */
-void lw_suchen(void)                              /* nach v86_init: Disketten, dann Partitionen wie DOS (primaer je Platte, dann logische) */
+/* Partitionen einer Platte. art 0: die aktive primaere, sonst die erste; 1: die logischen; 2: die uebrigen primaeren. Die Tabellen zaehlen in Bloecken des Geraets */
+static void teile(int bios, int art, void (*neu)(int bios, u32 lba0, u8 pt, u32 pn))
 {
-    int b, i, nf, nh; u32 s, h, basis, ext; u8 *p = lauf; u8 mbr[4][64], gut[4], erst[4]; u32 war[24];
-    nf = W(0x410) & 1 ? ((W(0x410) >> 6) & 3) + 1 : 0; nh = *(u8 *)0x475; if (nh > 4) nh = 4; if (nf > 2) nf = 2;
-    neudrv(0, 0, diskart(0), 0); neudrv(nf > 1 ? 1 : 0, 0, diskart(nf > 1), 0);
-    if (!nf) drv[0].bios = drv[1].bios = 0x7F;
-    for (b = 0; b < nh; b++) {
-        gut[b] = 0; if (bios_geo(0x80 + b, &s, &h) || bios_rw(0x80 + b, 0, 1, p, 0) || W(p + 510) != 0xAA55) continue;
-        kcpy(mbr[b], p + 446, 64); gut[b] = 1;
-        for (erst[b] = 4, i = 3; i >= 0; i--) if (fattyp(mbr[b][i * 16 + 4]) && (mbr[b][i * 16] & 0x80 || erst[b] == 4 || !(mbr[b][erst[b] * 16] & 0x80))) erst[b] = (u8)i;   /* die aktive, sonst die erste */
-        if ((i = erst[b]) < 4) neudrv(0x80 + b, D(mbr[b] + i * 16 + 8), mbr[b][i * 16 + 4], D(mbr[b] + i * 16 + 12));
-    }
-    for (b = 0; b < nh; b++) if (gut[b]) {
-        for (i = 0; i < 4; i++) {
-            u8 t = mbr[b][i * 16 + 4]; if (t != 5 && t != 0xF) continue;
-            basis = ext = D(mbr[b] + i * 16 + 8);
-            for (s = 0; s < 24 && ndrv < MAXDRV; s++) {
-                for (h = 0; h < s && war[h] != ext; h++) ; if (h < s) break; war[s] = ext;   /* Kette im Kreis */
-                if (bios_rw(0x80 + b, ext, 1, p, 0) || W(p + 510) != 0xAA55) break;
-                if (fattyp(p[446 + 4])) neudrv(0x80 + b, ext + D(p + 446 + 8), p[446 + 4], D(p + 446 + 12));
-                if (p[462 + 4] != 5 && p[462 + 4] != 0xF) break;
-                ext = basis + D(p + 462 + 8);
-            }
+    static u8 p[512]; u8 m[64]; int i, erst = 4; u32 s, h, basis, ext, war[24], f = kdrv_fak(bios);
+    if (bios_rw(bios, 0, 1, p, 0) || W(p + 510) != 0xAA55) return; kcpy(m, p + 446, 64);
+    for (i = 3; i >= 0; i--) if (fattyp(m[i * 16 + 4]) && (m[i * 16] & 0x80 || erst == 4 || !(m[erst * 16] & 0x80))) erst = i;
+    if (art != 1) { for (i = 0; i < 4; i++) if (fattyp(m[i * 16 + 4]) && (i == erst) == !art) neu(bios, D(m + i * 16 + 8) * f, m[i * 16 + 4], D(m + i * 16 + 12) * f); return; }
+    for (i = 0; i < 4; i++) {
+        u8 t = m[i * 16 + 4]; if (t != 5 && t != 0xF) continue;
+        basis = ext = D(m + i * 16 + 8);
+        for (s = 0; s < 24; s++) {
+            for (h = 0; h < s && war[h] != ext; h++) ; if (h < s) break; war[s] = ext;   /* Kette im Kreis */
+            if (bios_rw(bios, ext * f, 1, p, 0) || W(p + 510) != 0xAA55) break;
+            if (fattyp(p[446 + 4])) neu(bios, (ext + D(p + 446 + 8)) * f, p[446 + 4], D(p + 446 + 12) * f);
+            if (p[462 + 4] != 5 && p[462 + 4] != 0xF) break;
+            ext = basis + D(p + 462 + 8);
         }
     }
-    for (b = 0; b < nh; b++) if (gut[b]) {        /* weitere primaere */
-        for (i = 0; i < 4 && ndrv < MAXDRV; i++) if (i != erst[b] && fattyp(mbr[b][i * 16 + 4])) neudrv(0x80 + b, D(mbr[b] + i * 16 + 8), mbr[b][i * 16 + 4], D(mbr[b] + i * 16 + 12));
-    }
+}
+static void vorn(int bios, u32 lba0, u8 pt, u32 pn) { if (ndrv < MAXDRV) neudrv(bios, lba0, pt, pn); }
+static void hinten(int bios, u32 lba0, u8 pt, u32 pn)   /* vorhandene Buchstaben bleiben */
+{
+    int d = lw_neu(bios, -1); if (d < 0) { kprintf("K32: kein Laufwerksbuchstabe frei\n"); return; } drv[d].lba0 = lba0; drv[d].pt = pt; drv[d].pn = pn; kprintf("K32: %c: Platte %x ab %u\n", 'A' + d, bios, lba0);
+    lw_unsauber(d);
+}
+void lw_platte(int bios) { int k; for (k = 0; k < 3; k++) teile(bios, k, hinten); }
+void lw_suchen(void)                              /* nach v86_init: Disketten, dann Partitionen wie DOS (primaer je Platte, dann logische) */
+{
+    int b, i, k, nf, nh; u32 s, h;
+    nf = W(0x410) & 1 ? ((W(0x410) >> 6) & 3) + 1 : 0; nh = *(u8 *)0x475; if (nh > MAXBP) nh = MAXBP; if (nf > 2) nf = 2;
+    neudrv(0, 0, diskart(0), 0); neudrv(nf > 1 ? 1 : 0, 0, diskart(nf > 1), 0);
+    if (!nf) drv[0].bios = drv[1].bios = 0x7F;
+    for (k = 0; k < 3; k++) for (b = 0; b < nh; b++) if (!bios_geo(0x80 + b, &s, &h)) teile(0x80 + b, k, vorn);
     bootdrv = 0; for (i = 0; i < ndrv; i++) if (drv[i].bios == ki.boot) { bootdrv = i; break; }
     for (i = 2; i < ndrv; i++) kprintf("K32: %c: BIOS %x ab %u\n", 'A' + i, drv[i].bios, drv[i].lba0);
 }

@@ -72,6 +72,8 @@ typedef struct {                                  /* Laufwerk mit Wechseldatentr
     int (__cdecl *lesen)(void *g, u32 lba, u32 n, void *z);            /* wie KPLATTE; n beliebig; 6 = gewechselt, 3 = schreibgeschuetzt, 80h = weg */
     int (__cdecl *schreiben)(void *g, u32 lba, u32 n, const void *q);
     int (__cdecl *leeren)(void *g);                                    /* Schreibcache des Geraets; 0 = bestaetigt */
+    u32 (__cdecl *block)(void *g);                                     /* Blockgroesse des Datentraegers: 512, 1024, 2048 oder 4096, gefragt nach bereit() = 0. Dann zaehlen bereit und lesen in solchen Bloecken,
+                                                                        * und ueber 512 liest der Kern nur. Darf fehlen (0 oder kuerzere groesse) */
 } KWECHSEL;
 typedef struct {                                  /* Register bei INT 2Fh; Zeiger sind schon linear; wie viel dahinter gueltig ist, muss der Treiber wissen */
     u16 ax, bx, cx, dx, si, di; u8 cf, frei; u8 *dsdx, *dssi, *esdi;
@@ -228,7 +230,7 @@ typedef struct { u16 groesse, fassung; void (__cdecl *fertig)(KAUFTRAG *a, long 
 #define KPL_LEEREN  2                             /* absenden() versteht KPB_LEEREN */
 #define KPL_AUFTRAG (-1)                          /* sofort(): bitte als Auftrag */
 typedef struct {
-    u16 groesse, fassung; GERNR geraet; void *g; char name[40]; u32 sektoren, sektorenh, blockgroesse, merkmale, maxn, frist_ms;   /* 1; blockgroesse vorerst immer 512; maxn: Sektoren je Auftrag, bis 128;
+    u16 groesse, fassung; GERNR geraet; void *g; char name[40]; u32 sektoren, sektorenh, blockgroesse, merkmale, maxn, frist_ms;   /* 1; blockgroesse 512, 1024, 2048 oder 4096: sektoren, lba, n, block, zahl und maxn zaehlen in solchen Bloecken, ueber 512 liest der Kern nur; maxn: je Auftrag, zusammen bis 64 KB;
                                                    * frist_ms: 0 = 30 s, so lange darf eine Platte zum Anlaufen brauchen */
     KDMA dma;
     int (__cdecl *sofort)(void *g, u32 befehl, u32 lba, u32 n, void *p);  /* kurzer Weg ohne Auftrag, n beliebig: 0 oder BIOS-Fehlercode. Langes Warten mit luft(). Nur ueber ihn rettet der Kern nach
@@ -237,11 +239,12 @@ typedef struct {
     void (__cdecl *abbrechen)(void *g, KAUFTRAG *a);
     void (__cdecl *ruecksetzen)(void *g, int stufe);
 } KPLATTE2;
-typedef struct { u16 groesse, fassung; int (__cdecl *anmelden)(const KPLATTE2 *p); } KPLATTEN;   /* aus start: BIOS-Nummer 80h.. oder -1. Der Kern vergleicht vorher, ob BIOS und Treiber dasselbe lesen */
+typedef struct { u16 groesse, fassung; int (__cdecl *anmelden)(const KPLATTE2 *p); } KPLATTEN;   /* aus start: Nummer 80h.. oder -1. Der Kern vergleicht vorher, ob BIOS und Treiber dasselbe lesen. Eine Platte, die nachweislich
+                                                   * keine des BIOS ist, bekommt die naechste freie Nummer, ihre Laufwerke kommen hinten dazu */
 
 #ifdef K_H                                        /* nur fuer den Kern selbst */
-typedef struct { KPLATTE2 p; KPLATTE v1; u8 da, alt, tot, krank, bm, nr, nass, ohneleer; struct AUF_ *auf; u8 *puf; u32 code, spt, koe, sekt; } PL;   /* Platte 80h..; alt: Treiber nach 1.x (v1) */
-int auf_neu(PL *p, const void *q, u16 w); void auf_weg(PL *p); int auf_platte(PL *p, u32 bef, u32 lba, u32 n, u8 *b); const void *auf_gebiet(u32 g); int __cdecl kdrv_platte2(const KPLATTE2 *p); int k_struktur(void *z, u32 zn, const void *q, u32 mind);
+typedef struct { KPLATTE2 p; KPLATTE v1; u8 da, alt, tot, krank, bm, nr, nass, ohneleer; struct AUF_ *auf; u8 *puf; u8 fremd; u32 code, spt, koe, sekt, fak; } PL;   /* Platte 80h..; alt: Treiber nach 1.x (v1) */
+int auf_neu(PL *p, const void *q, u16 w); void auf_weg(PL *p); int gross_lies(int (__cdecl *lies)(void *g, u32 lba, u32 n, void *z), void *g, u32 fak, u32 lba, u32 n, u8 *z, u8 *puf); int auf_platte(PL *p, u32 bef, u32 lba, u32 n, u8 *b); const void *auf_gebiet(u32 g); int __cdecl kdrv_platte2(const KPLATTE2 *p); int k_struktur(void *z, u32 zn, const void *q, u32 mind);
 KGER *ger(GERNR g); int ger_passt(const KGER *x, const KPASS *p, u32 n); int kdrv_pcisuche(u32 hst, u32 ger, u32 nr, KPCI *g); extern KDIENST kd; void pruef_sperre(const void *w, const KSPERRE *s, int nimmt);
 int __cdecl faden_harre(KWARTE *w, u32 ms); void __cdecl faden_wecke(KWARTE *w); int faden_neu(KTAKT f, void *g, const char *name, u16 wer);
 #endif

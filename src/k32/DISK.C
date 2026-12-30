@@ -1,7 +1,7 @@
 /* DISK.C - Sektoren ueber INT 13h des BIOS im V86-Modus (docs/KERN32.md). Eigene Controller-Treiber setzen spaeter hier an. */
 #include "K.H"
-static struct { u8 da, lba; u32 spt, heads, zyl; } geo[6];   /* 0, 1 Disketten, 2 bis 5 = 80h bis 83h */
-#define G(b) (&geo[(b) & 0x80 ? 2 + ((b) & 3) : (b) & 1])
+static struct { u8 da, lba; u32 spt, heads, zyl; } geo[2 + MAXBP];   /* 0, 1 Disketten, dann 80h bis 87h */
+#define G(b) (&geo[(b) & 0x80 ? 2 + ((b) & MAXBP - 1) : (b) & 1])
 void k_int13(FRAME *r)
 {
     int e = dm.erw; u16 a = dm.eax_, c = dm.ecx_, d = dm.edx_;
@@ -18,7 +18,7 @@ int d_erwartet(FRAME *f)
 
 static int geo_(int b, u32 *spt, u32 *heads)
 {
-    FRAME r; if (b > 0x83) return 1;
+    FRAME r; if (b >= 0x80 + MAXBP) return 1;
     if (b & 0x80 && !G(b)->da) {
         fclr(&r); r.eax = 0x0800; r.edx = b; k_int13(&r);
         if (r.fl & F_CF || AH(&r)) return 1;
@@ -61,13 +61,13 @@ static int stueck(int b, u32 lba, u32 n, u32 z, int wr)
     }
     return AH(&r) ? AH(&r) : 1;
 }
-int bios_geo(int b, u32 *spt, u32 *heads) { int e; if (WL(b)) { *spt = 63; *heads = 255; return 0; } dm.d_eigen++; e = geo_(b, spt, heads); dm.d_eigen--; return e; }
+int bios_geo(int b, u32 *spt, u32 *heads) { int e; if (WL(b)) { *spt = 63; *heads = 255; return 0; } if (kdrv_fremd(b, spt, heads)) return 0; dm.d_eigen++; e = geo_(b, spt, heads); dm.d_eigen--; return e; }
 static int rw_(int b, u32 lba, u32 n, void *buf, int wr)
 {
     u8 *p = buf; u32 k, m, z, einz = 0; int e;    /* einz: so viele Sektoren einzeln lesen */
     if (WL(b)) return kdrv_wrw(b, lba, n, buf, wr);
-    if (!G(b)->da) return 1;
     if (kdrv_platte(b)) return kdrv_rw(b, lba, n, buf, wr);
+    if (b >= 0x80 + MAXBP || !G(b)->da) return 1;
     while (n) {
         k = n > 64 ? 64 : n;
         if (!mitlba(b, lba)) { m = G(b)->spt - lba % G(b)->spt; if (k > m) k = m; }

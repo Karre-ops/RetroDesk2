@@ -3,11 +3,11 @@
 #include "RD2K32.H"
 #define NRING 32
 static struct { KIRQ f; void *g; u8 irq, flags; } ih[16]; static u32 irqda, leer[16], vek0[16]; static u8 frueher[2];
-static PL pl[4]; static u8 plfehl;
+static PL pl[MAXP]; static u8 plfehl;
 static int pllauf; static u32 plus; static u8 tastzu;   /* > 0: ein Plattentreiber ist mitten in einem Befehl; plus: us, die er schon wartet; tastzu: IRQ 1 solange gesperrt */
 static struct { KENDE f; void *g; } en[8]; static struct { KTAKT f; void *g; u32 ms, t; } zg[8];
 static KNETZ nz[2]; static int nnz; static int __cdecl niemand(void *g, const void *r, u32 n); static struct { u8 *d; u16 len[NRING]; volatile u32 ein, aus; u32 verworfen; } nr[2];
-static struct { u8 da, lw, nass; volatile u8 meld; u32 sekt; KWECHSEL w; } wl[MAXW];   /* BIOS-Nummern ab E0h; meld: medium() gerufen, nass: seit leeren() geschrieben */
+static struct { u8 da, lw, nass; volatile u8 meld; u32 sekt, fak; KWECHSEL w; } wl[MAXW];   /* BIOS-Nummern ab E0h; meld: medium() gerufen, nass: seit leeren() geschrieben */
 static struct { u8 ah; void (__cdecl *f)(KREGS *); } d2f[4]; int imirq;
 static u8 dmada, dmavoll, dmatc; static u16 dmawer[8];   /* wer den Kanal gestellt hat */
 static u32 jems = 1000; KDIENST kd; extern u32 hret;
@@ -183,39 +183,65 @@ static int __cdecl d_takt(KTAKT f, void *g, u32 ms)
 
 /* ---- Platten: der Treiber ersetzt das BIOS erst, wenn beide nachweislich dieselbe Platte lesen ---- */
 static int nurkern(const char *was) { if (!imirq && !faden_ich()) return 0; kprintf("K32: %s ist im Interrupt, in der Nacharbeit und in einem Faden verboten\n", was); return 1; }
+static u8 pla[512], plb[512]; u8 pruefpuf[4096];  /* pruefpuf: was nur auf Lesbarkeit geprueft wird, auch in GERPAR.C, niemand wertet es aus; hier acht Sektoren zum Vergleichen */
+static int trlies(PL *p, u32 lba, u32 n, u8 *z) { int e; u8 i13 = dm.i13da; dm.i13da = 1; plan(1); e = auf_platte(p, KPB_LESEN, lba, n, z); plan(0); dm.i13da = i13; return e; }
+static int leersek(const u8 *s) { u32 i; for (i = 1; i < 512 && s[i] == s[0]; i++) ; return i == 512; }
+/* Ist die Platte des Treibers bestimmt nicht die BIOS-Platte b? Manche BIOS und Bootmanager zeigen dieselbe Platte versetzt. Doppelt eingehaengt gingen ihre Daten kaputt, deshalb: beide
+ * Sektoren 0 haben Inhalt, sind verschieden, und keiner steht in den ersten 64 Sektoren der anderen. pla, plb: Sektor 0 ueber BIOS und Treiber */
+static int andere(PL *p, int b)
+{
+    u32 s, i; if (bios_rw(b, 0, 1, pla, 0) || trlies(p, 0, 1, plb) || leersek(pla) || leersek(plb) || !kcmp(pla, plb, 512)) return 0;
+    for (s = 0; s < 64; s += 8) {
+        if (bios_rw(b, s, 8, pruefpuf, 0)) return 0; for (i = 0; i < 8; i++) if (!kcmp(pruefpuf + i * 512, plb, 512)) return 0;
+        if (trlies(p, s, 8, pruefpuf)) return 0; for (i = 0; i < 8; i++) if (!kcmp(pruefpuf + i * 512, pla, 512)) return 0;
+    }
+    return 1;
+}
 static int gleich(PL *p)                          /* welche BIOS-Platte ist es? Nummer 0.. oder -1 */
 {
-    static u8 a[512], b[512]; int i, k, e, n = *(u8 *)0x475, wahl = -1; u32 s, h, probe[3]; u8 i13; const char *name = p->alt ? p->v1.name : p->p.name; if (n > 4) n = 4;
+    int i, k, n = *(u8 *)0x475, wahl = -1, sicher = 1; u32 s, h, probe[3]; const char *name = p->alt ? p->v1.name : p->p.name;
+    if (n > MAXBP) sicher = 0, n = MAXBP;
     for (i = 0; i < n; i++) {
-        if (pl[i].da || bios_geo(0x80 + i, &s, &h)) continue;
+        if (pl[i].da) continue; if (bios_geo(0x80 + i, &s, &h)) { sicher = 0; continue; }
         probe[0] = 0; probe[1] = s; probe[2] = s * h;
-        for (k = 0; k < 3; k++) { if (bios_rw(0x80 + i, probe[k], 1, a, 0)) break; i13 = dm.i13da; dm.i13da = 1; plan(1); e = auf_platte(p, KPB_LESEN, probe[k], 1, b); plan(0); dm.i13da = i13; if (e || kcmp(a, b, 512)) break; }
+        for (k = 0; k < 3; k++) if (bios_rw(0x80 + i, probe[k], 1, pla, 0) || trlies(p, probe[k], 1, plb) || kcmp(pla, plb, 512)) break;
         if (k < 3) continue;
         if (wahl >= 0) { kprintf("K32: %s: nicht eindeutig, BIOS bleibt zustaendig\n", name); return -1; }
         wahl = i; p->spt = s; p->koe = h;
     }
-    if (wahl < 0) { kprintf("K32: %s: keine passende BIOS-Platte\n", name); return -1; }
-    p->da = 1; pl[wahl] = *p; kprintf("K32: Platte %x laeuft ueber %s, %u MB\n", 0x80 + wahl, name, p->sekt >> 11); return wahl;
+    if (wahl >= 0) { if (p->fak > 1) { kprintf("K32: %s: Bloecke zu %u Bytes, BIOS bleibt zustaendig\n", name, p->fak << 9); return -1; } }
+    else {
+        for (i = 0; i < n && sicher; i++) if (!pl[i].da && !andere(p, 0x80 + i)) sicher = 0;
+        if (!sicher || trlies(p, 0, 1, plb)) { kprintf("K32: %s: keine passende BIOS-Platte\n", name); return -1; }
+        if (!leersek(plb)) for (i = 0; i < MAXP; i++) if (pl[i].da && (trlies(&pl[i], 0, 1, pla) || !kcmp(pla, plb, 512))) {   /* Kopie: welche von beiden das BIOS meint, ist nicht zu erkennen. Nicht lesbar: im Zweifel auch weg */
+            kprintf("K32: %s: Kopie von Platte %x oder diese nicht lesbar, bleibt weg\n", name, 0x80 + i); return -1; }
+        for (i = n; i < MAXP && pl[i].da; i++) ; if (i == MAXP) { kprintf("K32: %s: zu viele Platten\n", name); return -1; }
+        wahl = i; p->spt = 63; p->koe = 255; p->fremd = 1;
+    }
+    p->da = 1; pl[wahl] = *p; kprintf("K32: Platte %x laeuft ueber %s, %u MB%s\n", 0x80 + wahl, name, p->sekt >> 11, p->fremd ? ", ohne BIOS" : "");
+    if (p->fremd) lw_platte(0x80 + wahl); return wahl;
 }
 static PL plneu;                                  /* wird gerade geprueft; nur in der DOS-Maschine, nie verschachtelt */
 static int __cdecl d_platte(const KPLATTE *p)     /* nach 1.x */
 {
     int e; if (tr_bitte(1, p, 0, &e)) return e; if (nurkern("platte()") || SOLL("platte") || p->groesse < sizeof(KPLATTE) - 4) return -1;
-    kset(&plneu, 0, sizeof plneu); kcpy(&plneu.v1, p, p->groesse < sizeof(KPLATTE) ? p->groesse : sizeof(KPLATTE)); plneu.alt = 1; plneu.code = (u32)p->lesen; plneu.sekt = p->sektoren; e = gleich(&plneu); return e < 0 ? e : 0x80 + e;
+    kset(&plneu, 0, sizeof plneu); kcpy(&plneu.v1, p, p->groesse < sizeof(KPLATTE) ? p->groesse : sizeof(KPLATTE)); plneu.alt = 1; plneu.code = (u32)p->lesen; plneu.sekt = p->sektoren; plneu.fak = 1; e = gleich(&plneu); return e < 0 ? e : 0x80 + e;
 }
 int __cdecl kdrv_platte2(const KPLATTE2 *p)       /* Gebiet 5 */
 {
     int e; u16 w; if (tr_bitte(4, p, 0, &e)) return e; if (nurkern("anmelden()") || SOLL("anmelden")) return -1; w = tr_wer((u32)(p->sofort ? (void *)p->sofort : (void *)p->absenden));
-    kset(&plneu, 0, sizeof plneu); if (!w || auf_neu(&plneu, p, w)) { kprintf("K32: %s: Anmeldung der Platte abgelehnt\n", tr_name(w)); return -1; } plneu.sekt = p->sektoren; if ((e = gleich(&plneu)) < 0) { auf_weg(&plneu); return -1; } return 0x80 + e;
+    kset(&plneu, 0, sizeof plneu); if (!w || auf_neu(&plneu, p, w)) { kprintf("K32: %s: Anmeldung der Platte abgelehnt\n", tr_name(w)); return -1; } plneu.sekt = p->sektoren * plneu.fak; if ((e = gleich(&plneu)) < 0) { auf_weg(&plneu); return -1; } return 0x80 + e;
 }
-int kdrv_platte(int bios) { return bios >= 0x80 && bios < 0x84 && pl[bios - 0x80].da; }
+int kdrv_platte(int bios) { return bios >= 0x80 && bios < 0x80 + MAXP && pl[bios - 0x80].da; }
+int kdrv_fremd(int bios, u32 *spt, u32 *koe) { if (!kdrv_platte(bios) || !pl[bios - 0x80].fremd) return 0; *spt = pl[bios - 0x80].spt; *koe = pl[bios - 0x80].koe; return 1; }
+u32 kdrv_fak(int bios) { u32 k = WL(bios) ? wl[bios - WBIOS].fak : kdrv_platte(bios) ? pl[bios - 0x80].fak : 1; return k ? k : 1; }
 /* Der Treiber darf mit luft() warten. Wer dabei dazwischenkommt, findet das BIOS (i13da) und jede Platte mit Treiber belegt: sie haengen
  * vielleicht am selben Kabel. Nur panik() darf hinein, der Treiber bricht den angefangenen Befehl dann ab */
 int kdrv_belegt(int bios) { return pllauf && !k_halt && kdrv_platte(bios); }
 int kdrv_rw(int bios, u32 lba, u32 n, void *b, int wr)
 {
     PL *p = &pl[bios - 0x80]; int e = 0, v; u8 a = dm.i13da; if (kdrv_belegt(bios)) return 0x80;
-    if (lba + n > p->sekt || lba + n < lba) return 4; if (wr) p->nass = 1;
+    if (lba + n > p->sekt || lba + n < lba) return 4; if (wr) { if (p->fak > 1) return 3; p->nass = 1; }
     plan(1); dm.i13da = 1;
     for (v = 0; v < 3; v++) { e = auf_platte(p, wr ? KPB_SCHREIBEN : KPB_LESEN, lba, n, (u8 *)b); if (!e || e == 0x80 && v) break; }   /* antwortet nicht: nur noch einmal */
     dm.i13da = a; plan(0); return e;
@@ -223,10 +249,9 @@ int kdrv_rw(int bios, u32 lba, u32 n, void *b, int wr)
 int kdrv_leeren(int bios)                         /* Schreibcache der Platte; Platten ohne Treiber oder ohne diesen Befehl: kein Fehler, aber auch keine Zusage */
 {
     /* kein zweiter Versuch: nach einem Fehler wirft die Platte den Sektor weg und meldet beim naechsten Leeren Erfolg */
-    PL *p = &pl[bios & 3]; int e; u8 a = dm.i13da; if (kdrv_belegt(bios)) return 0x80; if (!kdrv_platte(bios) || p->ohneleer || !p->nass) return 0;
+    PL *p; int e; u8 a = dm.i13da; if (kdrv_belegt(bios)) return 0x80; if (!kdrv_platte(bios)) return 0; p = &pl[bios - 0x80]; if ( p->ohneleer || !p->nass) return 0;
     plan(1); dm.i13da = 1; e = auf_platte(p, KPB_LEEREN, 0, 0, 0); dm.i13da = a; plan(0); if (e == 1) { p->ohneleer = 1; e = 0; } if (!e) p->nass = 0; else fat_leerfehl(bios, e); return e;
 }
-u8 pruefpuf[4096];                                /* was nur auf Lesbarkeit geprueft wird, auch in GERPAR.C: niemand wertet es aus */
 static int pruefen(int d, u32 lba, u32 n)         /* Lesbarkeit; die Daten bleiben hier */
 {
     u8 *b = pruefpuf; u32 k; int e = 0; for (; n && !e; n -= k, lba += k) { k = n > 8 ? 8 : n; e = kdrv_rw(d, lba, k, b, 0); } return e;
@@ -258,24 +283,29 @@ int kdrv_13(FRAME *f)                             /* INT 13h auf eine Platte mit
 #define WX(b) (&wl[(b) - WBIOS])
 static int __cdecl d_wechselan(const KWECHSEL *k, int lw)
 {
-    int i, d; if (tr_bitte(2, k, lw, &d)) return d; if (nurkern("wechsel()") || SOLL("wechsel") || k->groesse < sizeof(KWECHSEL)) return -1;
+    int i, d; if (tr_bitte(2, k, lw, &d)) return d; if (nurkern("wechsel()") || SOLL("wechsel") || k->groesse < sizeof(KWECHSEL) - 4) return -1;
     for (i = 0; i < MAXW && wl[i].da; i++) ;
     if (i == MAXW || (d = lw_neu(WBIOS + i, lw)) < 0) return -1;
-    kset(&wl[i], 0, sizeof wl[i]); wl[i].w = *k; wl[i].lw = (u8)d; wl[i].da = 1; kprintf("K32: %c: %s\n", 'A' + d, k->name); return d;
+    kset(&wl[i], 0, sizeof wl[i]); kcpy(&wl[i].w, k, k->groesse < sizeof(KWECHSEL) ? k->groesse : sizeof(KWECHSEL)); wl[i].lw = (u8)d; wl[i].da = 1; kprintf("K32: %c: %s\n", 'A' + d, k->name); return d;
 }
 int kdrv_wmeld(int b) { int m = WX(b)->meld; WX(b)->meld = 0; if (m) WX(b)->nass = 0; return m; }   /* wurde medium() gerufen? */
 int kdrv_wbereit(int b, u32 *n)
 {
     int e; if (!WX(b)->da || dm.inluft) return 0x80;   /* aus einem Behandler, waehrend ein Treiber arbeitet: nicht hinein */
-    e = WX(b)->w.bereit(WX(b)->w.g, n); if (!e) WX(b)->sekt = *n; if (e == 6) WX(b)->nass = 0; return e;
+    e = WX(b)->w.bereit(WX(b)->w.g, n); if (!e) {
+        u32 (__cdecl *bl)(void *) = WX(b)->w.block, g = bl ? bl(WX(b)->w.g) : 512; if (g != 512 && g != 1024 && g != 2048 && g != 4096 || *n > 0xFFFFFFFFUL / (g >> 9)) return 0x20;
+        WX(b)->fak = g >> 9; *n *= WX(b)->fak; WX(b)->sekt = *n;
+    }
+    if (e == 6) WX(b)->nass = 0; return e;
 }
 int kdrv_wrw(int b, u32 lba, u32 n, void *p, int wr)
 {
-    KWECHSEL *w = &WX(b)->w; int e = 0; u32 s = WX(b)->sekt;
+    static u8 puf[4096]; KWECHSEL *w = &WX(b)->w; int e = 0; u32 s = WX(b)->sekt;
     if (!WX(b)->da || dm.inluft) return 0x80; if (!n) return 0;
     if (!WX(b)->meld) {
         if (s && (lba >= s || n > s - lba)) return 4;
-        if (wr) WX(b)->nass = 1; e = wr ? w->schreiben(w->g, lba, n, p) : w->lesen(w->g, lba, n, p);
+        if (WX(b)->fak > 1) { if (wr) return 3; e = gross_lies(w->lesen, w->g, WX(b)->fak, lba, n, (u8 *)p, puf); }
+        else { if (wr) WX(b)->nass = 1; e = wr ? w->schreiben(w->g, lba, n, p) : w->lesen(w->g, lba, n, p); }
     }
     if (kdrv_wmeld(b)) e = 6; if (e == 6) { WX(b)->nass = 0; fat_neuedisk(b); }   /* nichts vom alten Datentraeger darf bleiben */
     return e;
@@ -330,7 +360,7 @@ int kdrv_loese(u32 ab, u32 n, u16 w)              /* abmelden, bevor der Speiche
 {
     int i, k = 0; for (i = 1; i < 8; i++) if (dmada >> i & 1 && dmawer[i] == w) { d_dmaaus(i); k++; }
     for (i = 0; i < 16; i++) if (ih[i].f && IMB(ih[i].f)) { d_irqaus(i + 1); k++; }
-    for (i = 0; i < 4; i++) if (pl[i].da && IMB(pl[i].code)) { auf_weg(&pl[i]); pl[i].da = 0; }
+    for (i = 0; i < MAXP; i++) if (pl[i].da && IMB(pl[i].code)) { int d; for (d = ndrv - 1; d > 1; d--) if (pl[i].fremd && d < ndrv && drv[d].bios == 0x80 + i) lw_weg(d); auf_weg(&pl[i]); pl[i].da = 0; }
     for (i = 0; i < MAXW; i++) if (wl[i].da && IMB(wl[i].w.bereit)) { lw_weg(wl[i].lw); wl[i].da = 0; }
     for (i = 0; i < 8; i++) { if (en[i].f && IMB(en[i].f)) en[i].f = 0; if (zg[i].f && IMB(zg[i].f)) { zg[i].f = 0; k++; } }
     for (i = 0; i < 4; i++) if (d2f[i].f && IMB(d2f[i].f)) d2f[i].f = 0;
@@ -341,7 +371,7 @@ int kdrv_loese(u32 ab, u32 n, u16 w)              /* abmelden, bevor der Speiche
 int kdrv_hatirq(u32 ab, u32 n) { int i; for (i = 0; i < 16; i++) if (ih[i].f && IMB(ih[i].f)) return 1; return 0; }
 int kdrv_benutzt(u32 ab, u32 n)                   /* Festplatten bleiben, solange der Kern laeuft; Wechsellaufwerke, solange dort Dateien offen sind */
 {
-    int i; for (i = 0; i < 4; i++) if (pl[i].da && IMB(pl[i].code)) return 1;
+    int i; for (i = 0; i < MAXP; i++) if (pl[i].da && IMB(pl[i].code)) return 1;
     for (i = 0; i < MAXW; i++) if (wl[i].da && IMB(wl[i].w.bereit) && (drv[wl[i].lw].offen || wl[i].lw == aktlw || fs_alles(wl[i].lw))) return 1; return 0;
 }
 int kdrv_fuer(int art, const void *p, int lw) { return art == 4 ? kdrv_platte2((const KPLATTE2 *)p) : art == 1 ? d_platte((const KPLATTE *)p) : art == 2 ? d_wechselan((const KWECHSEL *)p, lw) : d_netz((const KNETZ *)p); }
@@ -355,7 +385,7 @@ int kdrv_api(FRAME *f, u8 *si, u8 *p)
     u32 i, n; int e = 0;
     switch (AL(f)) {
     case 0x00: AX(f) = 0x5244; BX(f) = 0x0100; CX(f) = (u16)(0x007F | (ki.wahl & 3) << 8); DX(f) = (u16)tr_zahl(); return 0;   /* "RD", Fassung, Bits: DPMI, Treiber, Platten, Netz, Wechsellaufwerke, Besitzliste, Geraeteliste und D707h bis D70Ah; 8 bis 9: laufender Kern, 1 = RDKERN.SYS, 2 = RDKERN.ALT (KERNNEU) */
-    case 0x01: D(p) = (0x100000UL >> 10) + ki.ext; D(p + 4) = kb_frei(); D(p + 8) = pg_frei * 4; D(p + 12) = ki.conv; D(p + 16) = kd.cpu; D(p + 20) = D(0x46C); W(p + 24) = (u16)tr_zahl(); W(p + 26) = (u16)nnz; W(p + 28) = (u16)(pl[0].da | pl[1].da << 1 | pl[2].da << 2 | pl[3].da << 3); for (n = i = 0; i < MAXW; i++) if (wl[i].da) n |= 1UL << wl[i].lw; W(p + 30) = (u16)(n >> 2); break;   /* 32 Bytes, Groessen in KB */
+    case 0x01: D(p) = (0x100000UL >> 10) + ki.ext; D(p + 4) = kb_frei(); D(p + 8) = pg_frei * 4; D(p + 12) = ki.conv; D(p + 16) = kd.cpu; D(p + 20) = D(0x46C); W(p + 24) = (u16)tr_zahl(); W(p + 26) = (u16)nnz; for (n = i = 0; i < MAXP; i++) if (pl[i].da) n |= 1UL << i; W(p + 28) = (u16)n; for (n = i = 0; i < MAXW; i++) if (wl[i].da) n |= 1UL << wl[i].lw; W(p + 30) = (u16)(n >> 2); break;   /* 32 Bytes, Groessen in KB */
     case 0x02: e = tr_lies(BX(f), p); break;
     case 0x03: kprintf("K32: PSP %x laedt einen Treiber\n", dos_psp()); e = dm.inluft || dm.imdienst || *(u8 *)INDOS || *(u8 *)(INDOS - 1) ? 21 : kdrv_lade((char *)si); break;
     case 0x04: kputs((char *)si); break;

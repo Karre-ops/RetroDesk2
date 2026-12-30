@@ -66,6 +66,8 @@ typedef struct {                                  /* Stapel nach ENTRY.ASM isr *
 /* BIOS-Nummern der Laufwerke: 0, 1 Disketten, 80h.. Platten, ab E0h Wechsellaufwerke der Kerntreiber (KWECHSEL), FFh kein Laufwerk */
 #define WBIOS   0xE0
 #define MAXW    8
+#define MAXP    16                                /* Platten 80h bis 8Fh, mit und ohne BIOS */
+#define MAXBP   8                                 /* so viele davon ueber das BIOS */
 #define KEINLW  0xFF
 #define WL(b)   ((b) >= WBIOS && (b) < WBIOS + MAXW)
 #define TAUSCH(b) ((b) < 0x80 || WL(b))           /* der Datentraeger kann wechseln */
@@ -167,7 +169,7 @@ typedef struct { u8 ref, art, drv, attr, mode, neu, lose, wart, port, fcb, lang;
       /* art 0 Datei, 1 CON, 2 NUL, 3 AUX, 4 PRN, 5 Netzlaufwerk */
 #define MAXSFT 128
 extern SFT sft[MAXSFT];
-void fat_init(void); void fat_vor(void); void lw_suchen(void); int drv_bereit(int d);       /* 0 oder DOS-Fehler */
+void fat_init(void); void fat_vor(void); void lw_suchen(void); void lw_platte(int bios); /* Laufwerke einer Platte, die das BIOS nicht kennt, hinten anhaengen */ int drv_bereit(int d);       /* 0 oder DOS-Fehler */
 int drv_gibt(int d);                              /* eigenes Laufwerk; zwischen den Buchstaben koennen Luecken sein */
 void fat_neuedisk(int bios); int fat_alles(int d);   /* Gepuffertes verwerfen; alles samt offener Dateien schreiben, ohne den Schreibcache des Geraets */
 int fat_pfad(const char *p, char *voll);          /* nach X:\A\B, gross; Fehler oder 0 */
@@ -190,7 +192,7 @@ int fs_open(const char *voll, SFT *s); int fs_neu(const char *voll, u8 attr, SFT
 int fs_del(const char *voll); int fs_ren(const char *a, const char *b); int fs_mk(const char *voll); int fs_rm(const char *voll); int fs_name(int d, const u8 *n, int art); int fs_flush(int d); int fs_ruhe(int d); int fs_alles(int d);
 int fs_attr(const char *voll, int neu); int fs_unsauber(int d); u32 fs_platz(int d); /* freie Cluster */ void fs_weg(int d); void fs_bios13(int bios, int art); int fs_ioctl(int d, u8 fkt, int fat32, u8 *p);
 /* DOS.C */
-extern u8 aktlw; extern int letztlw; int lw_da(int d);   /* Laufwerk vorhanden, auch Netz und CD */ void lw_wurzel(int d); int dos_lwfrage(int d, const char *text, int nochmal);   /* Aufforderung zum Diskettenwechsel */ int lw_neu(int bios, int lw); void lw_weg(int d); int dos_next(FRAME *f); void landruf(FRAME *f);
+extern u8 aktlw; extern int letztlw; int lw_da(int d);   /* Laufwerk vorhanden, auch Netz und CD */ void lw_wurzel(int d); int dos_lwfrage(int d, const char *text, int nochmal);   /* Aufforderung zum Diskettenwechsel */ int lw_unsauber(int d); /* fragen und melden */ int lw_neu(int bios, int lw); void lw_weg(int d); int dos_next(FRAME *f); void landruf(FRAME *f);
 void dos_init(void); void dos_vor(void); extern u8 *ger_sek; void dos_start(void); void int21(FRAME *f); void int2f(FRAME *f); void int20(FRAME *f); void int27(FRAME *f); void dos_23(FRAME *f); void dos_24(FRAME *f); void dos_c5(FRAME *f); u32 dos_par(u16 seg);   /* Absaetze eines Blocks */ 
 void int2526(FRAME *f, int wr); u32 k_datum(void); u32 k_zeit(void);   /* DOS-Formate */
 int dos_hol(u16 par, u16 *seg, u16 *gr); int dos_frei(u16 seg); int dos_gr(u16 seg, u16 par, u16 *gr); u16 dos_psp(void); const EBENE *dos_ebene(u16 psp);
@@ -203,7 +205,7 @@ void dpmi_vor(u32 stueck); u16 dpmi_psp(void); u16 dpmi_env(u16 psp); void dpmi_
 void dpmi_roh(FRAME *f); void dpmi_cb(FRAME *f, u32 i); int dpmi_irq(FRAME *f, u8 n); int dpmi_tief(u32 *sp); void dpmi_stand(FRAME *f); void dpmi_setz(int tief, u32 sp);
 u32 dpmi_abbild(u32 phys, u32 n); int dpmi_abbildweg(int n);   /* fuer Treiber; weg: alle ab der n-ten aufgeben, < 0: nur zaehlen */
 /* KDRV.C */
-void kdrv_init(void); int kdrv_irq(int irq); int kdrv_platte(int bios); int kdrv_rw(int bios, u32 lba, u32 n, void *b, int wr); int kdrv_13(FRAME *f); int kdrv_leeren(int bios);
+void kdrv_init(void); int kdrv_irq(int irq); int kdrv_platte(int bios); u32 kdrv_fak(int bios); /* Sektoren zu 512 Bytes je Block des Geraets */ int kdrv_fremd(int bios, u32 *spt, u32 *koe); /* Platte ohne BIOS */ int kdrv_rw(int bios, u32 lba, u32 n, void *b, int wr); int kdrv_13(FRAME *f); int kdrv_leeren(int bios);
 extern u8 pruefpuf[4096]; int kdrv_belegt(int bios);   /* ein Plattentreiber wartet gerade mitten in einem Befehl */ void kdrv_enderuf(u32 ab, u32 n, u32 art);   /* ende() der Treiber dieses Bereichs */
 int kdrv_lade(const char *zeile); int kdrv_api(FRAME *f, u8 *si, u8 *di); u32 k_cpu(void); u32 kprot(u32 ab, u8 *z, u32 n);
 int kdrv_wbereit(int bios, u32 *n); int kdrv_wrw(int bios, u32 lba, u32 n, void *b, int wr); int kdrv_wleeren(int bios); int kdrv_wmeld(int bios);   /* Wechsellaufwerke; BIOS-Fehlercodes */

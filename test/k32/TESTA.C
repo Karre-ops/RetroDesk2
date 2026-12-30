@@ -59,7 +59,7 @@ static int __cdecl start(GERNR g)
     spaet.f = zuspaet;
     for (i = 0; i < sizeof p; i++) ((u8 *)&p)[i] = 0; p.groesse = sizeof p; p.fassung = 1; p.geraet = g; p.name[0] = 'T'; p.name[1] = 'A'; p.sektoren = id[60] | (u32)id[61] << 16; p.blockgroesse = 512; p.maxn = 128; p.frist_ms = dma ? 3000 : 0; p.merkmale = KPL_LEEREN | (dma ? KPL_DMA : 0);
     p.dma = b; p.dma.ausr = 2; p.dma.maxstueck = 0x10000; p.dma.stuecke = 18; p.absenden = absenden; p.abbrechen = abbrechen; i = 0; if (pt->anmelden(&p) != -1) i |= 1; p.ruecksetzen = ruecksetzen;   /* unvollstaendig: abgelehnt */
-    p.blockgroesse = 2048; if (pt->anmelden(&p) != -1) i |= 2; p.blockgroesse = 512; d->melde("TESTA: unvollstaendige Anmeldungen %u\n", i); if (pt->anmelden(&p) != 0x80) return 7; direkt = 0; return 0;
+    p.blockgroesse = 768; if (pt->anmelden(&p) != -1) i |= 2; p.blockgroesse = 512; d->melde("TESTA: unvollstaendige Anmeldungen %u\n", i); if (pt->anmelden(&p) != 0x80) return 7; direkt = 0; return 0;
 }
 static int __cdecl schalter(GERNR g, const char *n, const char *w)
 {

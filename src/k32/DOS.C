@@ -1123,6 +1123,7 @@ void dos_init(void)
     setzpsp(dm.wurzel); setzdta(dm.wurzel, 0x80);
     { u16 e; mhol(64, dm.wurzel, &e, 0); envp = LIN(e, 0); kset(envp, 0, 1024); kcpy(envp, "PATH=.", 7); envn = 7; W(PSP(dm.wurzel) + 0x2C) = e; }
 }
+int lw_unsauber(int d) { if (!fs_unsauber(d)) return 0; kprintf("K32: %c: nicht sauber beendet\n", 'A' + d); sagen("RD2-Kern: "); caus((u8)('A' + d)); sagen(": nicht sauber beendet, bitte mit DPRUEF pruefen\n"); return 1; }
 void dos_start(void)
 {
     FRAME f; SFT *s = sfrei(); u32 g = 0; int e;
@@ -1130,7 +1131,7 @@ void dos_start(void)
     if (e) { fs_pfad("\\CONFIG.SYS", pfad); e = fs_open(pfad, s); }
     if (!e) { s->ref = 1; fs_read(s, cfg, 4096, &g); szu(s); } else kprintf("K32: CONFIG.SYS: %d\n", e);
     for (e = 0; e < (int)g; e++) if (cfg[e] == 26 || !cfg[e]) { cfg[e] = 0; break; } else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=COM1")) k_com1(); else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=NEUSTART")) k_auto = 1; else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=PRUEF") && ki.ext >= 7168) { k_pruef = 1; kprintf("K32: Pruefmodus\n"); }
-    for (e = 2; e < ndrv; e++) if (fs_unsauber(e)) { kprintf("K32: %c: nicht sauber beendet\n", 'A' + e); sagen("RD2-Kern: "); caus((u8)('A' + e)); sagen(": nicht sauber beendet, bitte mit DPRUEF pruefen\n"); g = 0xFFFFFFFFUL; }
+    for (e = 2; e < ndrv; e++) if (lw_unsauber(e)) g = 0xFFFFFFFFUL;
     if (g == 0xFFFFFFFFUL) { g = *(volatile u32 *)0x46C; while (*(volatile u32 *)0x46C - g < 36) v86_wait(); }   /* 2 s lesbar, gleich kommt die Oberflaeche */
     fclr(&f); f.cs = STUBS >> 4; f.eip = S_NEXT * 4; f.ss = dm.wurzel; f.esp = 0x400; f.fl = F_VM | 0x3202; f.ds = f.es = dm.wurzel;
     v86_go(&f);

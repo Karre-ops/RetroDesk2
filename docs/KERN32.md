@@ -209,7 +209,7 @@ Maßstab ist FreeDOS, verglichen Funktion für Funktion.
     bleiben gültig.
   - Nach der Antwort G leert `COPY A:X B:X` die Datei nicht (anders als bei FreeDOS): Was ein Programm über einen Buchstaben abgefragt, aber noch nicht
     gelesen hat, leeren 3Ch und 16h über den anderen nicht (Fehler 32). Löscht ein Programm das Ziel vorher mit 41h, schützt das nicht.
-- **Partitionen:** C: ist die aktive primäre Partition, ohne aktive die erste. Bis zu vier Platten. Eine Kette logischer Laufwerke, die sich im Kreis
+- **Partitionen:** C: ist die aktive primäre Partition, ohne aktive die erste. Bis zu acht Platten über das BIOS, mit Treibern bis zu 16. Eine Kette logischer Laufwerke, die sich im Kreis
   dreht, bricht der Kern ab.
 - **Beschädigte Dateisysteme:** Die Größe laut Startsektor wird auf Partition und FAT begrenzt; ein unsinniger Startsektor gilt als unformatiert (Fehler 26).
   Zeigt ein Eintrag auf einen Cluster, den es nicht gibt, meldet der Zugriff Fehler 31. Verzeichnisketten im Kreis enden.
@@ -401,6 +401,16 @@ gesundes Laufwerk galt als „nur noch lesbar“. Diese Meldung nennt jetzt auch
   startet sie im Faden, lässt sie vor dem Neustart ruhen und kann die Treiber entladen und neu laden (D707h, D703h). Findet sich kein passendes Gerät, bleibt der Treiber nicht
   im Speicher, und `USB.K32` legt dann auch keine Laufwerksbuchstaben an. Den Netzplatz eines entladenen Treibers bekommt der nächste.
   Treiber mit dem Kopf RDK1 laden weiter; die vorigen Fassungen liegen dafür als `NE1.C`, `EL1.C` und `USB1.C` in `test/k32`.
+- **Mehr Platten und andere Blockgrößen (A4b4, 30.12.2026):**
+  - Der Kern führt bis zu 16 Platten (80h bis 8Fh), davon höchstens acht über das BIOS. Eine Platte, die das BIOS nicht kennt, bekommt die erste freie Nummer hinter
+    der Zahl in 40:75. Diese Zahl bleibt, wie sie ist; INT 13h beantwortet auch die neue Nummer.
+  - Dazu kommt eine Platte nur, wenn sie **nachweislich** keine der BIOS-Platten ist: Jede BIOS-Platte ohne Treiber muss lesbar sein, beide Sektoren 0 haben Inhalt und sind verschieden,
+    und keiner steht in den ersten 64 Sektoren der anderen (Bootmanager versetzen Platten). Eine Kopie einer schon geführten Platte bleibt ebenfalls weg. Im Zweifel ändert sich nichts.
+  - Ihre Partitionen bekommen die nächsten freien Buchstaben, vorhandene bleiben. Ohne Partitionstabelle gibt es keinen Buchstaben.
+  - `blockgroesse` 1024, 2048 und 4096 (`KPLATTE2`; bei `KWECHSEL` der neue Rückruf `block`): Der Kern rechnet auf 512 um, auch Partitionstabelle und BPB. Solche Datenträger sind
+    **nur lesbar**, Schreiben meldet Schreibschutz (DOS-Fehler 19) und kommt nie beim Treiber an.
+  - Grenzen: höchstens 2 TB, höchstens 64 KB je Cluster. Sind zwei Platten genaue Kopien und kennt das BIOS nur eine, hält der Kern die zuerst gemeldete für die des BIOS (wie bisher).
+  - Prüfung: `test/mehrplatten.sh` (nur QEMU).
 - PCI-Konfiguration: Adresse (CF8h) und Daten (CFCh) sind im Kern ein unteilbarer Zugriff, danach steht wieder die vorige Adresse in CF8h. Sonst läse ein Programm, das zwischen
   seinen beiden Zugriffen unterbrochen wird, das falsche Gerät.
 - `USB.K32`: USB-Speicher an UHCI, OHCI, EHCI und xHCI, für DOS und RD2 bedient wie `RDUSB.SYS` (INT 2Fh AH=D5h, `RDUSB.EXE`). Parameter
