@@ -204,6 +204,8 @@ void dpb_bau(int d, u8 *p); int ioctl_blk(int d, u8 fkt, int fat32, u8 *p);
 void dpmi_vor(u32 stueck); u16 dpmi_psp(void); u16 dpmi_env(u16 psp); void dpmi_em(FRAME *f); void dpmi_ldt(void); int dpmi_wacht(FRAME *f); int dpmi_istint(FRAME *f);   /* laufendes DPMI-Programm; dessen Umgebung (im PSP steht ein Selektor); vor dem Wechsel zu f; 1 = Haltepunkt aus 0B00h, erledigt */ void dpmi_init(void); void dpmi_melden(FRAME *f); void dpmi_start(FRAME *f); void dpmi_weg(u16 psp); void dpmi_ende(FRAME *f, u16 ax); void dpmi_trap(FRAME *f); void dpmi_pruef(FRAME *f);
 void dpmi_roh(FRAME *f); void dpmi_cb(FRAME *f, u32 i); int dpmi_irq(FRAME *f, u8 n); int dpmi_tief(u32 *sp); void dpmi_stand(FRAME *f); void dpmi_setz(int tief, u32 sp);
 u32 dpmi_abbild(u32 phys, u32 n); int dpmi_abbildweg(int n);   /* fuer Treiber; weg: alle ab der n-ten aufgeben, < 0: nur zaehlen */
+/* STURZ.C */
+void sturz_an(void); int sturz_neu(int weg); int sturz_schreib(void); int fs_lage(SFT *s, u32 n); u32 fat_lage(const SFT *s, u32 n); void tr_nenne(void);
 /* START.C */
 void start_an(void); int start_vor(const char *name, u32 key); void start_ruhe(void); void start_alle(void); void start_gut(void); int start_art(void); int start_api(u16 was, const char *name, u8 *p);
 extern u8 probe_da;                               /* DOS.C: worauf dos_probe() wartet. 1 = neuer Kern auf Probe, 2 = Startvermerk */

@@ -25,6 +25,7 @@ nebeneinander.
 | `FDKERN.SYS` | FreeDOS-Kern |
 | `RDKERN.TST` | Vermerk: Der neue Kern ist auf Probe (512 Bytes). Fehlt im Normalfall |
 | `RDSTART.TST` | Startvermerk der Treiber, siehe Sicheres Laden. Bleibt liegen |
+| `RDSTURZ.TXT` | Absturzbericht (8 KB), siehe dort |
 
 - Liegt mehr als ein Kern da, erscheint eine Sekunde lang „F8 = Startauswahl“. Die Eingabetaste überspringt die Wartezeit.
 - Fehlt `RDKERN.SYS`, ist er beschädigt (Länge, CRC-32) oder nicht lesbar, meldet das der Lader, wartet 3 Sekunden oder auf eine Taste und startet
@@ -63,13 +64,25 @@ Datenträger gilt dabei als sauber beendet, ein Hänger beim Laden hinterlässt 
 - **Abgesicherter Start von Hand:** F8, dann `4`. Liegt nur ein Kern auf dem Laufwerk, wartet der Lader nicht. F8 muss dann schon während der Meldungen des BIOS gedrückt sein.
 - **Von Diskette** wird kein Vermerk geschrieben, ebenso, wenn die Datei sich nicht anlegen lässt (Protokoll: „kein Startvermerk“). Dort hilft nur F8.
 - Treiber, die ein Programm später lädt (D703h), sind nicht betroffen.
-- **INT 2Fh, AX=D70Bh:** BX=0 liest `KSTART` (`sdk/RD2K32.H`) nach ES:DI, BX=1 erlaubt den Treiber DS:SI wieder (leerer Name: alle). Fehler in AX: 2 nicht gesperrt, 18 kein Vermerk möglich,
+- **INT 2Fh, AX=D70Bh:** BX=0 liest `KSTART` (`sdk/RD2K32.H`) nach ES:DI, BX=1 erlaubt den Treiber DS:SI wieder (leerer Name: alle), BX=2 merkt den Absturzbericht als gemeldet. Fehler in AX: 2 nicht gesperrt, 18 kein Vermerk möglich,
   21 gerade nicht möglich, 29 nicht geschrieben.
 
 Im abgesicherten Start nimmt RD2 einfarbiges VGA statt des eingestellten Kartentreibers (D700h, CX Bit 10 und 11). `RD2.INI` bleibt unverändert, `/CGA` und `/HGC` gehen vor.
 
-Noch offen: Absturzbericht auf der Platte, `*.K32` über `TREIBER.LST`.
+Noch offen: `*.K32` über `TREIBER.LST`.
 Test: `test/lader.sh sicher meldung`.
+
+## Absturzbericht
+Hält der Kern an, schreibt er einen Bericht in `RDSTURZ.TXT` im Wurzelverzeichnis des Startlaufwerks. Beim nächsten Start weist RD2 darauf hin. Inhalt: Startzeit, Kennung des Kerns, das Ende des
+Kernprotokolls, Register, geladene Treiber mit Adresse und Länge, bei Fehlern im Kern dessen Stapel. Dateiinhalte stehen nicht darin. Der nächste Absturz überschreibt den Bericht.
+
+- Die Datei (8 KB) legt der Kern beim Start an. Sie muss am Stück liegen, sonst gibt es keinen Bericht (Protokoll: „liegt in Stuecken“).
+- Geschrieben wird am Dateisystem, am BIOS und an den Treibern vorbei: Der Kern setzt die IDE-Anschlüsse 1F0h und 170h zurück und liest an der gemerkten Stelle alle 16 Sektoren. Nur wenn jeder
+  seine Kennzeile mit Nummer und Zufallszahl trägt, schreibt er dort und liest zur Kontrolle zurück. In allen anderen Fällen ändert er nichts.
+- Keinen Bericht gibt es auf SCSI-Platten, an anderen IDE-Adressen, ohne LBA, jenseits von 128 GB und beim Start von Diskette. Dann bleibt der Bildschirm.
+- Auf echter Hardware ist das noch nicht erprobt.
+
+Test: `test/lader.sh sturz`.
 
 ## CONFIG.SYS
 Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide Kerne.

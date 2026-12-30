@@ -56,7 +56,8 @@ int start_art(void) { return sicher; }
 int start_api(u16 was, const char *name, u8 *p)   /* D70Bh: 0 = KSTART lesen, 1 = Treiber wieder erlauben (leer: alle) */
 {
     KSTART *k = (KSTART *)p; int i, j, n, l = 0;
-    if (!was) { kset(k, 0, sizeof *k); k->art = sicher; k->neu = neu; k->vermerk = geht; k->gelungen = (u8)!(probe_da & 2); for (i = 0; i < KS_MAX; i++) if (v.zu[i].name[0]) kcpy(k->zu[k->n++], v.zu[i].name, 12); return 0; }
+    if (!was) { kset(k, 0, sizeof *k); k->art = sicher; k->neu = neu; k->bericht = (u8)sturz_neu(0); k->vermerk = geht; k->gelungen = (u8)!(probe_da & 2); for (i = 0; i < KS_MAX; i++) if (v.zu[i].name[0]) kcpy(k->zu[k->n++], v.zu[i].name, 12); return 0; }
+    if (was == 2) { if (*(u8 *)INDOS || dm.inluft || dm.imdienst) return 21; return sturz_neu(1) ? 0 : 2; }
     if (was != 1) return 1; if (*(u8 *)INDOS || dm.inluft || dm.imdienst) return 21; if (!geht) return 18;
     for (i = j = 0; i < KS_MAX; i++) { for (n = 0; n < 12 && name[n] && (name[n] & 0xDF) == (v.zu[i].name[n] & 0xDF); n++) ; if (v.zu[i].name[0] && *name && (n < 12 && (name[n] || v.zu[i].name[n]))) { v.zu[j++] = v.zu[i]; continue; } if (v.zu[i].name[0]) l++; }
     if (l) neu = 0; while (j < KS_MAX) kset(&v.zu[j++], 0, sizeof(SE)); if (!l) return 2; schreib(); return geht ? 0 : 29;

@@ -82,7 +82,7 @@ static int retten(int mitten, int i13)            /* 0 = alles gespeichert */
 }
 void panik(const char *g, FRAME *f)
 {
-    static u32 ab; u32 i, n; u16 *v; char c; int m, b;
+    static u32 ab; static u8 sturz; u32 i, n; u16 *v; char c; int m, b;
     if (!k_halt) {
         k_halt = 1; ab = protn > 640 ? protn - 640 : 0; while (ab && ab < protn && prot[(ab - 1) % sizeof prot] != '\n') ab++; m = dm.d_eigen || kdrv_wartet(0); b = dm.i13da; if (!f || !(f->fl & F_VM || f->cs & 3)) k_zu = 1;
         kprintf("\nK32: HALT %s\n", g); if (faden_name()) kprintf("  im Faden %s\n", faden_name()); if (f) k_register(f); v86_not();
@@ -97,6 +97,10 @@ void panik(const char *g, FRAME *f)
         do v[n++] = 0x0720; while (n % 80);
     }
     for (g = k_auto ? "Eine Taste startet den Rechner neu, sonst geschieht es nach einer Minute von selbst." : "Eine Taste startet den Rechner neu."; *g; g++) v[n++] = (u16)(0x0F00 | (u8)*g);
+    if (!sturz) {                                 /* hoechstens einmal; ein Fehler darin kommt wieder hierher */
+        sturz = 1; kdrv_stumm(); tr_nenne(); if (f && !(f->fl & F_VM) && !(f->cs & 3)) { u32 *s = (u32 *)((u8 *)f + 68); kputs("  Kernstapel"); for (i = 0; i < 32 && ((u32)(s + i) & 4095 || !i); i++) kprintf(" %x", s[i]); kputs("\n"); }
+        if (sturz_schreib()) for (n = 1920, g = "Bericht gespeichert: RDSTURZ.TXT"; *g; g++) v[n++] = (u16)(0x0F00 | (u8)*g);
+    }
     for (m = 0; ; m++) {                          /* etwa ms, gesperrt: es laeuft nichts mehr ausser dieser Schleife. Losgelassene Tasten und die ersten 0,5 s zaehlen nicht */
         for (n = 0; n < 1000; n++) k_inb(0x80);
         if ((i = k_inb(0x64)) & 1) { c = (char)k_inb(0x60); if (!(i & 0x20) && m > 500 && c > 0) break; }

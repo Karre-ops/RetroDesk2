@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Lader RDLADER.SYS (docs/KERN32.md, Abschnitt Lader) in QEMU: Dateisysteme, grosse, kaputte und fehlende Kerne, Startauswahl.
 Aufruf ueber test/lader.sh [FALL ...]; "sicher" und "meldung" nehmen alle Faelle zum Startvermerk der Treiber. Abbilder in obj/lader."""
-import os, re, shutil, socket, struct, subprocess, sys, time, zlib
+import fcntl, os, re, shutil, socket, struct, subprocess, sys, time, zlib
 from concurrent.futures import ThreadPoolExecutor
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SPERRE = open('obj/lader.lock', 'w'); fcntl.flock(SPERRE, fcntl.LOCK_EX)   # ein zweiter Lauf im selben Ordner wartet
 O = 'obj/lader'; shutil.rmtree(O, True); os.makedirs(O)
 run = lambda *a: subprocess.run(a, check=True, stdout=subprocess.DEVNULL)
 lade = lambda p: open(p, 'rb').read()
@@ -98,7 +99,7 @@ def mon(SOCK, cmd):
 def schirm(SOCK):
     w = [int(t, 16) for t in re.findall(r'0x([0-9a-f]{4})\b', mon(SOCK, 'xp /2000hx 0xb8000'))]
     return ' '.join(bytes(x & 255 for x in w).decode('cp437').split())
-def lauf(p, tasten=(), ram=16, warte=30, defekt=(), log=None):
+def lauf(p, tasten=(), ram=16, warte=30, defekt=(), log=None, geraet='index=0'):
     """tasten: [(Text auf dem Schirm, Taste)]. Rueckgabe: (COM1, alle Schirminhalte, Sekunden)"""
     ser = p[:-4] + '.txt'; SOCK = '/tmp/ql%d_%s.sock' % (os.getpid(), os.path.basename(p)[:-4])
     for x in (ser, SOCK):
@@ -110,7 +111,7 @@ def lauf(p, tasten=(), ram=16, warte=30, defekt=(), log=None):
         dr = 'driver=raw,file.driver=blkdebug,file.config=%s.bd,file.image.driver=file,file.image.filename=%s,rerror=report,' % (p, p)
     q = subprocess.Popen(['timeout', str(warte + 20), os.environ.get('QEMU', '/usr/bin/qemu-system-i386'), '-m', str(ram), '-display', 'none', '-no-reboot', '-serial', 'file:' + ser, '-monitor', 'unix:%s,server,nowait' % SOCK,
         *(['-blockdev', 'driver=file,filename=%s,node-name=f' % p, '-blockdev', 'driver=file,filename=%s,node-name=l' % log, '-blockdev', 'driver=blklogwrites,node-name=d,file=f,log=l,log-sector-size=512', '-device', 'ide-hd,drive=d,bus=ide.0'] if log else []),
-        *([] if log else ['-drive', dr + ('if=floppy,index=0' if fdq else 'if=ide,index=0')]), '-boot', 'a' if fdq else 'c'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        *([] if log else ['-drive', dr + ('if=floppy,index=0' if fdq else 'if=ide,' + geraet)]), '-boot', 'a' if fdq else 'c'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     t = time.time(); sch = []; tasten = list(tasten); letzt = ''
     while q.poll() is None and time.time() - t < warte:
         time.sleep(0.15)
@@ -365,10 +366,12 @@ def meldung(name, taste, ende, zu):
     """RD2 fragt nach dem haengenden Treiber (RDDISK.MOD, Export 6): Bild obj/lader/NAME.ppm, danach die Taste"""
     sys_ = [z.split()[0] for z in lade('tools/budget.txt').decode('latin-1').split('\n') if len(z.split()) > 3 and z.split()[3] == 'S' and not z.startswith('#')] + ['RDDISK.MOD']
     d = {'RD2/RD2.INI': b'[System]\r\nGrafik=VGA16\r\nKlang=0\r\n', **{'RD2/' + x: lade('out/' + x) for x in sys_ if os.path.exists('out/' + x)}}
-    p = bild(name, {'RDKERN.SYS': neu, 'TESTH.K32': TH, 'CONFIG.SYS': b'DEVICE=\\TESTH.K32 H\r\nSET RDLOG=COM1\r\nSHELL=C:\\RD2\\RD2.EXE' + (b' /VGA' if ende == 1 else b'') + b' C:\\RD2\\SHELL.EXE\r\nRDKERN=COM1\r\n', **d}, art='16'); lauf(p, warte=8)
+    p = bild(name, {'RDKERN.SYS': neu, 'TESTH.K32': TH, 'CONFIG.SYS': (b'' if ende == 3 else b'DEVICE=\\TESTH.K32 H\r\n') + b'SET RDLOG=COM1\r\nSHELL=C:\\RD2\\RD2.EXE' + (b' /VGA' if ende == 1 else b'') + b' C:\\RD2\\SHELL.EXE\r\nRDKERN=COM1\r\n', **({'RDSTURZ.TXT': b''.join((b'RDSTURZ1 %02d 1234ABCD\r\n%s' % (i, b'' if i else b'BERICHT neu\r\n')).ljust(510) + b'\r\n' for i in range(16))} if ende == 3 else {}), **d}, art='16')
+    if ende != 3: lauf(p, warte=8)
     if ende == 2:                                           # zwei Fehlstarts: kein Treiber gesperrt
         q = p + '@@32256'; run('mcopy', '-o', '-i', q, '::/RDSTART.TST', p + 'x'); v = bytearray(lade(p + 'x')); v[8] = 2; v[9] = 0; struct.pack_into('<I', v, 508, zlib.crc32(v[:508]) ^ 0xFFFFFFFF); open(p + 'x', 'wb').write(v); run('mcopy', '-o', '-i', q, p + 'x', '::/RDSTART.TST'); os.remove(p + 'x')
-    SOCK = '/tmp/qm%d_%s.sock' % (os.getpid(), name); ser = p[:-4] + '.txt'; os.remove(ser)
+    SOCK = '/tmp/qm%d_%s.sock' % (os.getpid(), name); ser = p[:-4] + '.txt'
+    if os.path.exists(ser): os.remove(ser)
     q = subprocess.Popen(['timeout', '60', 'qemu-system-i386', '-m', '16', '-display', 'none', '-no-reboot', '-serial', 'file:' + ser, '-monitor', 'unix:%s,server,nowait' % SOCK, '-drive', 'file=%s,format=raw,if=ide,index=0' % p, '-boot', 'c'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     def warte(t, s=30):
         z = time.time()
@@ -386,12 +389,43 @@ def meldung(name, taste, ende, zu):
     try: mon(SOCK, 'quit')
     except OSError: pass
     q.wait(); rein(p); v = subprocess.run(['mtype', '-i', p + '@@32256', '::/RDSTART.TST'], capture_output=True).stdout
-    if len(v) != 512 or v[8] or v[9] or bool(v[28]) != zu: f.append('RDSTART.TST: %r' % v[:60])
+    if ende == 3:                                           # als gelesen vermerkt, der Rest der Datei bleibt; der naechste Start meldet nichts mehr
+        t = subprocess.run(['mtype', '-i', p + '@@32256', '::/RDSTURZ.TXT'], capture_output=True).stdout; c = lauf(p, warte=30)[0]
+        if len(t) != 8192 or t[22:33] != b'BERICHT alt' or any(t[i * 512:i * 512 + 11] != b'RDSTURZ1 %02d' % i for i in range(16)): f.append('RDSTURZ.TXT: %r' % t[:60])
+        if 'der letzte Absturz steht' in c or 'SHELL: bereit' not in c: f.append('naechster Start: %r' % c[-400:])
+    elif len(v) != 512 or v[8] or v[9] or bool(v[28]) != zu: f.append('RDSTART.TST: %r' % v[:60])
     print('%s %s' % ('FEHLER' if f else 'ok    ', name), f or '', '' if not f else lade(ser).decode('latin-1')[-600:], flush=True)
     if not f: os.remove(p)
     return not f
 if not wahl or 'meldung' in wahl:
-    for x in ('meldung-ja', 'ret', 1, False), ('meldung-nein', 'tab ret', 1, True), ('meldung-fehlstart', 'ret', 2, False): auftrag.append((x, meldung))
+    for x in ('meldung-ja', 'ret', 1, False), ('meldung-nein', 'tab ret', 1, True), ('meldung-fehlstart', 'ret', 2, False), ('meldung-sturz', 'ret', 3, False): auftrag.append((x, meldung))
+def sturz(name, art, mehr, schirmt, soll, geraet='index=0', davor=b'', **bk):
+    """Der Kern haelt beim Laden von TESTH.K32 P an: RDSTURZ.TXT bekommt den Bericht, sonst aendert sich auf der Platte nur der Startvermerk"""
+    p = bild(name, {'RDKERN.SYS': neu, 'TESTH.K32': TH, 'CONFIG.SYS': b'DEVICE=\\TESTH.K32 S\r\nSHELL=\\COMMAND.COM \\ /E:512 /P\r\nRDKERN=COM1\r\n', 'WART.COM': WART, 'AUTOEXEC.BAT': b'@ECHO OFF\r\nWART\r\nWART\r\nECHO LAEUFT>COM1\r\n', **mehr}, art=art, **bk); q = p + '@@32256'; f = []
+    lauf(p, warte=45, geraet=geraet); rein(p); open(p + 'x', 'wb').write(davor + b'DEVICE=\\TESTH.K32 P\r\nSHELL=\\COMMAND.COM \\ /E:512 /P\r\nRDKERN=COM1\r\n'); run('mcopy', '-o', '-i', q, p + 'x', '::/CONFIG.SYS'); vorher = lade(p)
+    c, s, d = lauf(p, warte=14, geraet=geraet); nachher = lade(p)
+    f += ['fehlt ' + x for x in schirmt if x not in s and x not in c] + ([] if 'HALT' in c else ['kein Halt'])
+    t = subprocess.run(['mtype', '-i', q, '::/RDSTURZ.TXT'], capture_output=True).stdout; anders = [i for i in range(len(vorher) // 512) if vorher[i * 512:i * 512 + 512] != nachher[i * 512:i * 512 + 512]]
+    ber = [i for i in anders if nachher[i * 512:i * 512 + 8] == b'RDSTURZ1']
+    if soll:
+        f += ['Bericht: fehlt %r' % x for x in (b'BERICHT neu', b'K32: HALT', b'Treiber TESTH.K32 ab', b'Kernstapel', b'Ausnahme E ') if x not in t] + ([] if len(t) == 8192 and all(t[i * 512:i * 512 + 11] == b'RDSTURZ1 %02d' % i and t[i * 512 + 510:i * 512 + 512] == b'\r\n' for i in range(16)) else ['Kennzeilen'])
+        if ber and ber != list(range(ber[0], ber[0] + len(ber))) or not ber: f.append('Sektoren %r' % ber)
+    elif ber: f.append('doch geschrieben')
+    if len(anders) - len(ber) > 6: f.append('zu viele Sektoren geaendert: %r' % anders[:40])
+    if soll: open(O + '/' + name + '.txt.bericht', 'wb').write(t)
+    c, s, d = lauf(p, warte=30, geraet=geraet)
+    if ('der letzte Absturz steht in RDSTURZ.TXT' in c) != soll or L not in c: f.append('naechster Start: %r' % c[-500:])
+    with open(p, 'rb') as g, open(p + 'x', 'wb') as h: rein(p); g.seek(32256); h.write(g.read(int.from_bytes(vorher[458:462], 'little') * 512))
+    r = subprocess.run(['fsck.fat', '-n', p + 'x'], capture_output=True, text=True); f += ['fsck: ' + r.stdout[-300:]] if r.returncode else []
+    os.remove(p + 'x'); print('%s %s (%d Sektoren Bericht, %d andere)' % ('FEHLER' if f else 'ok    ', name, len(ber), len(anders) - len(ber)), f or '', flush=True)
+    if not f: os.remove(p)
+    return not f
+if not wahl or any(x.startswith('sturz') for x in wahl):
+    STUECKE = b''.join((b'RDSTURZ1 %02d 1234ABCD\r\n' % i).ljust(510) + b'\r\n' for i in range(16)); OK = ['Bericht gespeichert']
+    for x in ('sturz-16', '16', {}, OK, True), ('sturz-32', '32', {}, OK, True), ('sturz-da', '16', {'RDSTURZ.TXT': STUECKE}, OK, True), ('sturz-falsch', '16', {'RDSTURZ.TXT': b'x' * 8192}, OK, True): auftrag.append((x, sturz))
+    for i in 1, 2, 3: auftrag.append((('sturz-ide%d' % i, '16', {}, OK, True), lambda *a, i=i: sturz(*a, geraet='index=%d' % i)))
+    auftrag.append((('sturz-ata', '32', {'ATA.K32': lade('out/ATA.K32')}, OK + ['laeuft ueber ATA-Platte'], True), lambda *a: sturz(*a, davor=b'DEVICE=\\ATA.K32\r\n')))
+    auftrag.append((('sturz-stuecke', '16', {'RDSTURZ.TXT': STUECKE}, ['kein Absturzbericht'], False), lambda *a: sturz(*a, luecken='RDSTURZ TXT')))
 sicher('sicher-neustart', [(b'S', b'STARTAPI /N\r\n', [GUT, 'K32: Neustart'], [L], 0)])
 sicher('sicher-diskette', [(b'S', WA, [TAD, L], [GUT], None)], art='fd')
 sicher('sicher-voll', [(b'S', b'', [TAD, ATG, 'kein Startvermerk', L], [], None, {'randvoll': 1})], voll=8)
@@ -400,5 +434,6 @@ sicher('sicher-f8-einer', [(b'H', WA, [ABG, L], [TAD, ATG], None, {'tasten': [('
 def einzeln(x):
     try: return x[1](*x[0]) if callable(x[1]) else pruefe(*x[0], **x[1])
     except Exception as e: print('FEHLER %s: %r' % (x[0][0], e), flush=True); return False
+auftrag = [x for x in auftrag if not wahl or x[0][0] in wahl or x[0][0].split('-')[0] in wahl]
 with ThreadPoolExecutor(int(os.environ.get('PAR', '3'))) as pool: erg = list(pool.map(einzeln, auftrag))   # PAR: so viele QEMU zugleich
 print('Lader: %d ok, %d Fehler' % (sum(erg), len(erg) - sum(erg))); sys.exit(not all(erg) or not erg)

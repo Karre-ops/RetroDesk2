@@ -25,6 +25,7 @@ const char *tr_name(u16 w) { return w && w <= ntr ? tr[w - 1].name : "Kern"; }
 int tr_zwei(u16 w) { return w && w <= ntr && tr[w - 1].zwei; }
 u16 tr_laed(void) { return laed; }
 GERNR tr_akt(u16 w) { return tr_zwei(w) && tr[w - 1].r.laeuft ? tr[w - 1].r.g : 0; }
+void tr_nenne(void) { int i; for (i = 0; i < ntr; i++) if (tr[i].n) kprintf("  Treiber %s ab %x, %u Bytes\n", tr[i].name, tr[i].ab, tr[i].n); }
 int tr_zahl(void) { int i, n = 0; for (i = 0; i < ntr; i++) n += tr[i].da; return n; }
 int tr_lies(u32 nr, u8 *p) { int i; for (i = 0; i < ntr; i++) if (tr[i].da && !nr--) { kset(p, 0, 20); kcpy(p, tr[i].name, 13); D(p + 16) = tr[i].groesse; return 0; } return 18; }
 int kdrv_geladen(const char *n) { int i; for (i = 0; i < ntr; i++) if (tr[i].da && !kcmp(tr[i].name, n, kslen(n) + 1)) return 1; return 0; }

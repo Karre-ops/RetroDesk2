@@ -142,9 +142,12 @@ static WORD d70b(WORD bx, void FAR *si, void FAR *di);   /* 0 = gut; unter DOS b
 #pragma aux d70b = "push bp" "push ds" "mov ds,dx" "mov ax,0D70Bh" "int 2Fh" "pop ds" "pop bp" parm [bx] [dx si] [es di] value [ax] modify [cx dx es]
 static WORD RDEXPORT d_Start(void)
 {
-    static struct { BYTE art, vermerk, gelungen, n, neu, res[3]; char zu[8][12]; } k; static char t[180]; static SYSINFO s; WORD i; char *p = t; const char *q; BYTE en;
+    static struct { BYTE art, vermerk, gelungen, n, neu, bericht, res[2]; char zu[8][12]; } k; static char t[180]; static SYSINFO s; WORD i; char *p = t; const char *q; BYTE en;
     if (d70b(0, 0, &k)) return 0;
     KernInfo(&s); en = (BYTE)(s.sprache == RD_LANG_EN);
+    if (k.bericht) {
+        d70b(2, t, 0); MsgBox(0, en ? "RD2 crashed.\nReport: RDSTURZ.TXT" : "RD2 ist beim letzten Mal abgest\x81rzt.\nBericht: RDSTURZ.TXT", "RD", MB_OK | MB_WARN);
+    }
     if (k.art == 2) {
         MsgBox(0, en ? "RD2 failed to start twice.\nNo drivers are loaded this time.\nThe next start loads them again."
             : "RD2 kam zweimal nicht bis hierher.\nDarum sind diesmal keine Treiber geladen.\nDer n\x84" "chste Start l\x84" "dt sie wieder.", "RD", MB_OK | MB_WARN); return 1;

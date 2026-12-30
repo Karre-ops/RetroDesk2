@@ -298,6 +298,11 @@ static u32 fatget(int d, u32 c, int *e)           /* 0 frei, >= 0FFFFFF8h Ende *
     if (v->ft == 16) { w = W(p + (o & 511)); return w >= 0xFFF7 ? w | 0x0FFF0000UL : w; }
     return D(p + (o & 511)) & 0x0FFFFFFFUL;
 }
+u32 fat_lage(const SFT *s, u32 n)                 /* erster Sektor auf dem Datentraeger, wenn die ersten n Sektoren der Datei am Stueck liegen, sonst 0 */
+{
+    DRV *v = &drv[s->drv]; u32 c = s->start, i; int e = 0; if (c < 2) return 0;
+    for (i = v->spc; i < n; i += v->spc, c++) if (fatget(s->drv, c, &e) != c + 1 || e) return 0; return v->lba0 + clsek(v, s->start);
+}
 static int fatset(int d, u32 c, u32 w)
 {
     DRV *v = &drv[d]; u8 *p; u32 o; int e;

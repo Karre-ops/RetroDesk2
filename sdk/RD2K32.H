@@ -242,9 +242,9 @@ typedef struct {
 typedef struct { u16 groesse, fassung; int (__cdecl *anmelden)(const KPLATTE2 *p); } KPLATTEN;   /* aus start: Nummer 80h.. oder -1. Der Kern vergleicht vorher, ob BIOS und Treiber dasselbe lesen. Eine Platte, die nachweislich
                                                    * keine des BIOS ist, bekommt die naechste freie Nummer, ihre Laufwerke kommen hinten dazu */
 
-/* INT 2Fh, AX=D70Bh: BX=0 liest KSTART nach ES:DI, BX=1 erlaubt den Treiber DS:SI wieder (leerer Name: alle) */
+/* INT 2Fh, AX=D70Bh: BX=0 liest KSTART nach ES:DI, BX=1 erlaubt den Treiber DS:SI wieder (leerer Name: alle), BX=2: der Absturzbericht ist gemeldet */
 #define KS_MAX 8
-typedef struct { u8 art, vermerk, gelungen, n, neu, res[3]; char zu[KS_MAX][12]; } KSTART;   /* art: 0 = gewoehnlicher Start, 1 = abgesichert gewaehlt, 2 = nach zwei Fehlstarts; vermerk: es wird einer gefuehrt; zu: gesperrte Treiber; neu: der zu[neu - 1] hing beim letzten Start */
+typedef struct { u8 art, vermerk, gelungen, n, neu, bericht, res[2]; char zu[KS_MAX][12]; } KSTART;   /* art: 0 = gewoehnlicher Start, 1 = abgesichert gewaehlt, 2 = nach zwei Fehlstarts; vermerk: es wird einer gefuehrt; zu: gesperrte Treiber; neu: der zu[neu - 1] hing beim letzten Start; bericht: RDSTURZ.TXT enthaelt einen neuen */
 
 #ifdef K_H                                        /* nur fuer den Kern selbst */
 typedef struct { KPLATTE2 p; KPLATTE v1; u8 da, alt, tot, krank, bm, nr, nass, ohneleer; struct AUF_ *auf; u8 *puf; u8 fremd; u32 code, spt, koe, sekt, fak; } PL;   /* Platte 80h..; alt: Treiber nach 1.x (v1) */
