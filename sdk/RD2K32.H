@@ -195,7 +195,53 @@ typedef struct {                                  /* Gebiet KG_GERAETE, Fassung 
     u32   (__cdecl *bereich)(GERNR g, u32 i);     /* PCI: Basisadresse i (0..5), wie im Konfigurationsraum */
 } KGERAETE;
 
+/* ---- Ab 1.6: Speicher fuer DMA, Auftraege, Platten (Gebiete 1, 2 und 5, Fassung 1, vorlaeufig) ----
+ * Ein Auftrag gehoert dem Kern. absenden() nimmt ihn an (0) und kehrt gleich zurueck, spaeter ruft der Treiber genau einmal fertig(), auch nach einem Abbruch; bis dahin gehoeren
+ * Auftrag, Liste und Puffer dem Geraet, danach fasst der Treiber nichts davon mehr an. fertig() darf aus dem Interrupt, der Nacharbeit, einem Faden und schon aus absenden() kommen.
+ * Lehnt absenden() ab (BIOS-Fehlercode), folgt kein fertig(). Kommt es nicht binnen frist_ms, ruft der Kern der Reihe nach abbrechen, ruecksetzen 1 (Geraet) und 2 (Controller) und
+ * wartet jedes Mal wenige Sekunden; hilft nichts, nimmt er der Karte den Busmaster und meldet die Platte ab. Diese Rueckrufe warten selbst nicht laenger als Sekundenbruchteile */
+#define KG_GRUND    1
+#define KG_SPEICHER 2
+#define KG_PLATTE   5
+typedef struct { void *p; u32 bus, n; } KSTUECK;  /* Adresse im Kern, Busadresse, Laenge */
+typedef struct {                                  /* was das Geraet an DMA-Speicher vertraegt; 0 = egal */
+    u16 groesse, fassung;                         /* 1 */
+    u32 ausr, hoechst, grenze, maxstueck;         /* Ausrichtung jedes Stuecks (Zweierpotenz), hoechste Busadresse, Grenze, die kein Stueck ueberschreitet (Zweierpotenz), Bytes je Stueck */
+    u16 stuecke, frei;                            /* hoechstens so viele, mindestens 1 */
+} KDMA;
+typedef struct {
+    u16 groesse, fassung;                         /* 1 */
+    void *(__cdecl *dmahol)(const KDMA *b, u32 n, KSTUECK *l, u32 *k);   /* fuer den Prozessor am Stueck, genullt, zurueck mit frei(); *k: Plaetze in l, danach Zahl der Stuecke. Nicht aus Interrupt oder Nacharbeit */
+    int   (__cdecl *stuecke)(const KDMA *b, const void *p, u32 n, u32 schreibt, KSTUECK *l, u32 max);   /* Liste zu vorhandenem Speicher; schreibt: das Geraet schreibt hinein. 0 = nicht erreichbar, dann ueber dmahol() umkopieren */
+} KSPEICHER;
+typedef struct {
+    u16 groesse, fassung, gebiet, befehl; GERNR geraet; void *puffer; KSTUECK *liste; u32 stuecke;
+    u32 laenge, frist_ms, block, blockh, zahl;    /* Bytes; Platten: ab Sektor, Zahl der Sektoren */
+    volatile long ergebnis; volatile u32 fertig; void *nutzer;            /* traegt der Kern bei fertig() ein; nutzer: gehoert dem Treiber */
+} KAUFTRAG;
+#define KA_ABGEBROCHEN (-2L)
+typedef struct { u16 groesse, fassung; void (__cdecl *fertig)(KAUFTRAG *a, long ergebnis, u32 bytes); } KGRUND;   /* 0 = ok, sonst Fehlercode des Gebiets (Platten: INT 13h) oder KA_ABGEBROCHEN; bytes: wirklich uebertragen */
+#define KPB_LESEN     1                           /* Befehle an Platten */
+#define KPB_SCHREIBEN 2
+#define KPB_LEEREN    3                           /* Schreibcache der Platte; 0 = bestaetigt, 1 = kennt sie nicht */
+#define KPL_DMA     1                             /* Merkmale: das Geraet greift selbst auf die Liste zu, dma gilt */
+#define KPL_LEEREN  2                             /* absenden() versteht KPB_LEEREN */
+#define KPL_AUFTRAG (-1)                          /* sofort(): bitte als Auftrag */
+typedef struct {
+    u16 groesse, fassung; GERNR geraet; void *g; char name[40]; u32 sektoren, sektorenh, blockgroesse, merkmale, maxn, frist_ms;   /* 1; blockgroesse vorerst immer 512; maxn: Sektoren je Auftrag, bis 128;
+                                                   * frist_ms: 0 = 30 s, so lange darf eine Platte zum Anlaufen brauchen */
+    KDMA dma;
+    int (__cdecl *sofort)(void *g, u32 befehl, u32 lba, u32 n, void *p);  /* kurzer Weg ohne Auftrag, n beliebig: 0 oder BIOS-Fehlercode. Langes Warten mit luft(). Nur ueber ihn rettet der Kern nach
+                                                   * einem Absturz noch Daten. Darf fehlen, wenn absenden da ist */
+    int (__cdecl *absenden)(void *g, KAUFTRAG *a); /* darf fehlen, wenn sofort nie KPL_AUFTRAG liefert */
+    void (__cdecl *abbrechen)(void *g, KAUFTRAG *a);
+    void (__cdecl *ruecksetzen)(void *g, int stufe);
+} KPLATTE2;
+typedef struct { u16 groesse, fassung; int (__cdecl *anmelden)(const KPLATTE2 *p); } KPLATTEN;   /* aus start: BIOS-Nummer 80h.. oder -1. Der Kern vergleicht vorher, ob BIOS und Treiber dasselbe lesen */
+
 #ifdef K_H                                        /* nur fuer den Kern selbst */
+typedef struct { KPLATTE2 p; KPLATTE v1; u8 da, alt, tot, krank, bm, nr, nass, ohneleer; struct AUF_ *auf; u8 *puf; u32 code, spt, koe, sekt; } PL;   /* Platte 80h..; alt: Treiber nach 1.x (v1) */
+int auf_neu(PL *p, const void *q, u16 w); void auf_weg(PL *p); int auf_platte(PL *p, u32 bef, u32 lba, u32 n, u8 *b); const void *auf_gebiet(u32 g); int __cdecl kdrv_platte2(const KPLATTE2 *p); int k_struktur(void *z, u32 zn, const void *q, u32 mind);
 KGER *ger(GERNR g); int ger_passt(const KGER *x, const KPASS *p, u32 n); int kdrv_pcisuche(u32 hst, u32 ger, u32 nr, KPCI *g); extern KDIENST kd; void pruef_sperre(const void *w, const KSPERRE *s, int nimmt);
 int __cdecl faden_harre(KWARTE *w, u32 ms); void __cdecl faden_wecke(KWARTE *w); int faden_neu(KTAKT f, void *g, const char *name, u16 wer);
 #endif

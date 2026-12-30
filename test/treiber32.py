@@ -207,6 +207,21 @@ def leben():
     m = re.search(r'TESTL: takte (\d+), abfragen (\d+), bss 5A', d); ok('leben: Zeitgeber, Faden und abfragen laufen, 100 KB BSS', m and int(m[1]) > 20 and int(m[2]) > 10, m and m[0])
 
 
+def auftrag():
+    """T5: Platte ueber Auftraege, mit echtem DMA (D) und ueber einen Faden (F). Der Treiber meldet nie, doppelt, zu spaet, zu wenig oder lehnt ab"""
+    sag = {'1': 'breche ab', '2': 'setze das Geraet zurueck', '3': 'setze den Controller zurueck', '4': 'bis zum Neustart abgemeldet', '5': 'zweimal fertig gemeldet', '6': 'Bytes', '7': '', '8': 'unbekannter Auftrag'}
+    def einer(x):
+        a, b = x; n = 'auftrag' + a + b; f = O + n + '.hd'; platte(f, 20, 16, 2)
+        d, w, _ = lauf(n, ['TESTA.K32 ' + a], 'A' + b, ['-drive', f'file={f},format=raw,if=ide,index=0'], dateien=[O + 'TESTA.K32'], zeit=300); return a, b, n, f, d
+    with ThreadPoolExecutor(3) as ex:
+        for a, b, n, f, d in ex.map(einer, [(a, b) for a in 'DF' for b in '412305678']):
+            fertig(n, d); r, z = fsck(f); m = lambda k: bytes((p * 13 + (p >> 8) * 5 + (p >> 16)) & 255 for p in range(k)); h = lambda x: subprocess.run(['mtype', '-i', f'{f}@@{V}', '::/' + x], capture_output=True).stdout
+            ok(f'{n}: Speicher fuer DMA, unvollstaendige Anmeldungen abgelehnt', 'TESTA: Speicher 0\n' in d and 'Anmeldungen 0\n' in d, re.findall('TESTA: (?:Sp|unv).*', d))
+            ok(f'{n}: Dateisystem heil, Dateien am Host richtig', not r and h('EINS.BIN') == m(200000) and (b in '04' or h('ZWEI.BIN') == m(100000)), z[-300:] if r else (len(h('EINS.BIN')), len(h('ZWEI.BIN'))))
+            if b != '0': ok(f'{n}: Protokoll', sag[b] in d and (b != '4' or 'nach dem Abmelden fertig gemeldet' in d), sag[b])
+            else: x = re.findall(r'Auftraege (\d+), ohne Umweg (\d+), Stuecke bis (\d+)', d)[-1]; ok(f'{n}: ' + ('DMA direkt in den Speicher des Programms' if a == 'D' else 'ohne DMA immer ueber den Zwischenpuffer'), (int(x[1]) > 5) == (a == 'D') and (a == 'D' or x[1] == '0'), x)
+
+
 def pruefmodus():
     d, w, _ = lauf('pruefmodus', [], 'P', dateien=[O + 'TESTL.K32'], config='RDKERN=PRUEF\r\n'); fertig('pruefmodus', d)
     for x in ('K32: Pruefmodus\n', 'TESTL.K32 ruft hol im Interrupt oder in der Nacharbeit', r'TESTL.K32: Nacharbeit dauerte', 'TESTL.K32 nimmt zwei Sperren in wechselnder Reihenfolge'): ok('pruefmodus: ' + x.strip(), x in d)
@@ -215,12 +230,12 @@ def pruefmodus():
 def t4():
     """T4: bei jedem Treiberstart scheitert die n-te Anforderung. Bleibt ein Treiber nach RDK1 trotzdem geladen (er kommt ohne aus), geht es im naechsten Lauf dahinter weiter"""
     f = O + 't4.hd'; platte(f, 20, 16, 2)
-    faelle = {'TESTL': ('TESTL.K32_G=2', []), 'NE2000': ('NE2000.K32_PORT=300', ['-device', 'ne2k_isa,iobase=0x300,irq=3']), 'ATA': ('ATA.K32', ['-drive', f'file={f},format=raw,if=ide,index=0,snapshot=on']),
+    faelle = {'TESTL': ('TESTL.K32_G=2', []), 'NE2000': ('NE2000.K32_PORT=300', ['-device', 'ne2k_isa,iobase=0x300,irq=3']), 'TESTA': ('TESTA.K32_D', ['-drive', f'file={f},format=raw,if=ide,index=0,snapshot=on']), 'ATA': ('ATA.K32', ['-drive', f'file={f},format=raw,if=ide,index=0,snapshot=on']),
               **{c: ('USB.K32', ['-device', h]) for c, h in (('uhci', 'piix3-usb-uhci'), ('ohci', 'pci-ohci'), ('ehci', 'usb-ehci'), ('xhci', 'qemu-xhci'))}}
     def einer(n):
         z, extra = faelle[n]; ab, k, aus = 1, 1, []
         while ab <= k and len(aus) < 40:
-            d, w, _ = lauf('t4_' + n, [], f'T {z} {ab}', extra, dateien=[O + 'TESTL.K32'], config='RDKERN=PRUEF\r\n', zeit=50); k = w.get('Anforderungen', 0); aus.append(('TREIB32 ENDE' in d and 'HALT' not in d and 'ABSTURZ' not in d and k > 0, w.get('geladen'))); ab = (w.get('geladen') or 9999) + 1
+            d, w, _ = lauf('t4_' + n, [], f'T {z} {ab}', extra, dateien=[O + 'TESTL.K32', O + 'TESTA.K32'], config='RDKERN=PRUEF\r\n', zeit=50); k = w.get('Anforderungen', 0); aus.append(('TREIB32 ENDE' in d and 'HALT' not in d and 'ABSTURZ' not in d and k > 0, w.get('geladen'))); ab = (w.get('geladen') or 9999) + 1
         return n, k, aus
     with ThreadPoolExecutor(3) as ex:
         for n, k, aus in ex.map(einer, faelle): ok(f't4: {n}: {k} Anforderungen, {len(aus)} Laeufe, kein Halt', k > 0 and all(a for a, _ in aus), aus if not all(a for a, _ in aus) else '')
@@ -240,6 +255,6 @@ def schluss():
             if b == '8': ok(f'{n}: danach laufen die Geraete weiter', 'weiter\n' in j and len(re.findall('Geraet \\d+ laeuft weiter, 0', j)) == 3)
 
 
-F = {'kopf': kopf, 'leben': leben, 'pruefmodus': pruefmodus, 't4': t4, 'schluss': schluss, 'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'besitz': besitz, 'faden': faden, 'dauer': dauer, 'ende': ende}
+F = {'kopf': kopf, 'leben': leben, 'auftrag': auftrag, 'pruefmodus': pruefmodus, 't4': t4, 'schluss': schluss, 'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'besitz': besitz, 'faden': faden, 'dauer': dauer, 'ende': ende}
 for x in sys.argv[1:] or F: F[x]()
 sys.exit(1 if schlecht else 0)

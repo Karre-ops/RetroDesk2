@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2K32.H"
 static const KDIENST *d;
-typedef struct { u32 io, st; u8 sl, lba, l48, multi, b32, cache, krank; u32 sekt, zyl, koe, spt; } GER;
+typedef struct { u32 io, st; u8 sl, lba, l48, multi, b32, cache, krank, neu; u32 sekt, zyl, koe, spt; } GER;
 static GER g[4]; static u16 id[256]; static GER *drin;   /* drin: mitten in einem Befehl; steht das beim Eintritt noch, haelt der Kern gerade an und will retten */
 #define ANLAUF 30000                              /* ms: laengste Zeit bis zu den ersten Daten (Platte laeuft aus der Ruhe an) */
 #define KRANK  2000                               /* dasselbe nach einer Zeitueberschreitung */
@@ -61,7 +61,7 @@ static int befehl(GER *x, u32 lba, u32 n, int wr) /* n bis 128 */
 }
 static int fehler(GER *x, int w)                  /* Status in einen INT-13h-Fehler uebersetzen */
 {
-    u8 e = w == 1 ? kd_in8(x->io + 1) : 0; if (w == 2) { ruecksetzen(x); return 0x80; }
+    u8 e = w == 1 ? kd_in8(x->io + 1) : 0; static u8 oft; if (oft < 20) { oft++; d->melde("ATA: %d: %s, Status %x, Fehlerregister %x\n", (int)(x - g), w == 2 ? "Zeit um" : "Fehler", (u32)kd_in8(x->st), (u32)e); } if (w == 2) { ruecksetzen(x); return 0x80; }
     if (e & 4 && x->multi > 1) einstellen(x);     /* Blockgroesse vergessen? Der Kern wiederholt den Zugriff */
     return e & 0x40 ? 0x10 : e & 0x10 ? 4 : e & 0x80 ? 0x0A : 0x20;
 }
@@ -81,11 +81,9 @@ static int lauf(GER *x, u32 lba, u32 n, u8 *p, int wr)
     }
     return ende(x, e);
 }
-static int __cdecl lesen(void *x, u32 lba, u32 n, void *z) { return lauf((GER *)x, lba, n, (u8 *)z, 0); }
-static int __cdecl schreiben(void *x, u32 lba, u32 n, const void *q) { return lauf((GER *)x, lba, n, (u8 *)q, 1); }
-static int __cdecl leeren(void *g_)               /* FLUSH CACHE; darf nach der Norm 30 s dauern */
+static int leeren(GER *x)                         /* FLUSH CACHE; darf nach der Norm 30 s dauern */
 {
-    GER *x = (GER *)g_; int w, e = 0; if (!x->cache) return 1; anfang(x);
+    int w, e = 0; if (!x->cache) return 1; anfang(x);
     kd_out8(x->st, 2); if (frei_(x)) return ende(x, 0x80);
     kd_out8(x->io + 7, 0xE7); kurz(x); if ((w = warte(x, 0, 0, ANLAUF)) != 0) e = fehler(x, w);
     return ende(x, e);
@@ -111,29 +109,43 @@ static int pruefe(GER *x)                         /* danach steht der Anschluss 
     int r = pruefe_(x); if (!r) x->sekt = 0; x->multi = 1;
     kd_in8(x->io + 7); kd_out8(x->io + 6, 0xA0); kurz(x); kd_out8(x->st, 0); return r;
 }
-static void bloecke(GER *x, u32 m)                /* erst wenn der Kern die Platte uebernommen hat: das BIOS kennt nur seine eigene Blockgroesse */
+/* Der kurze Weg: PIO braucht keinen Auftrag, die Platte liefert schneller, als Absenden und Wecken kosten. Die Blockgroesse stellt der erste Zugriff nach der
+ * Anmeldung ein: vorher gehoert die Platte noch dem BIOS, und das kennt nur seine eigene */
+static int __cdecl sofort(void *g_, u32 befehl_, u32 lba, u32 n, void *p)
 {
-    x->multi = (u8)m; if (x->multi > 16) x->multi = 16; while (x->multi & x->multi - 1) x->multi &= x->multi - 1;
-    kd_out8(x->st, 2); if (x->multi > 1) einstellen(x); kd_in8(x->io + 7); kd_out8(x->st, 0);
+    GER *x = (GER *)g_; if (x->neu) { x->multi = x->neu; x->neu = 0; kd_out8(x->st, 2); einstellen(x); kd_in8(x->io + 7); kd_out8(x->st, 0); }
+    return befehl_ == KPB_LEEREN ? leeren(x) : befehl_ == KPB_LESEN || befehl_ == KPB_SCHREIBEN ? lauf(x, lba, n, (u8 *)p, befehl_ == KPB_SCHREIBEN) : 1;
 }
+static const KGERAETE *gt; static const KPLATTEN *pt; static u8 nur16;
+static int platte(GER *x, GERNR g_, int i)        /* suchen und anmelden; 1 = laeuft */
+{
+    KPLATTE2 p; const char *s = "ATA-Platte"; u32 j, m; int da; if (!pruefe(x)) return 0; m = id[47] & 255; if (m > 16) m = 16; while (m & m - 1) m &= m - 1;
+    for (j = 0; j < sizeof p; j++) ((u8 *)&p)[j] = 0;
+    p.groesse = sizeof p; p.fassung = 1; p.geraet = g_; p.g = x; p.sektoren = x->sekt; p.blockgroesse = 512; p.sofort = sofort;
+    for (j = 0; s[j]; j++) p.name[j] = s[j]; p.name[j++] = ' '; p.name[j++] = (char)('0' + i);
+    da = pt->anmelden(&p) >= 0; if (da) { if (m > 1) x->neu = (u8)m; } else x->sekt = 0;
+    d->melde("ATA: %d: %u Sektoren, %s, %u je Block, %u Bit%s%s\n", i, p.sektoren, x->l48 ? "LBA48" : x->lba ? "LBA" : "CHS", da && m ? m : 1UL, x->b32 ? 32UL : 16UL, x->cache ? "" : ", Schreibcache nicht leerbar", da ? "" : ", bleibt beim BIOS"); return da;
+}
+static int __cdecl start(GERNR g_)                /* ein Anschluss mit beiden Platten */
+{
+    KGER k; KPCI pci; int i, j, n = 0; k.groesse = sizeof k; if (gt->lies(g_, &k) || k.ort != 0x1F0 && k.ort != 0x170) return 1; i = k.ort == 0x1F0 ? 0 : 2;
+    if (d->nimm(KN_PORT, k.ort, 8, 0)) return 1; if (d->nimm(KN_PORT, k.ort + 0x206, 1, 0)) { d->gib(KN_PORT, k.ort); return 1; }   /* den ganzen Anschluss oder gar nichts */
+    for (j = i; j < i + 2; j++) {
+        GER *x = &g[j]; x->io = k.ort; x->st = k.ort + 0x206; x->sl = (u8)((j & 1) << 4); x->b32 = (u8)(!nur16 && !d->pcisuche(0xFFFF, 0x0101, 0, &pci));   /* 32-Bit-Zugriffe nur am PCI-Controller */
+        n += platte(x, g_, j);
+    }
+    if (!n) { d->gib(KN_PORT, k.ort); d->gib(KN_PORT, k.ort + 0x206); } return n ? 0 : 2;
+}
+/* Kein ruhe und kein ende: PIO laesst nichts im Geraet zurueck, und eine Platte, die RD2 benutzt, bleibt bis zum Neustart beim Treiber */
+static const KTREIBER2 leben = { sizeof(KTREIBER2), 1, 0, start }; static const KGEB geb[] = { { KG_GERAETE, 1 }, { KG_PLATTE, 1 } };
+extern const KTINFO TreiberInfo; const KTINFO TreiberInfo = { sizeof(KTINFO), 1, "ATA-Platten", "RD2", 0x0200, 0, geb, 2, 0, 0, &leben };
 int __cdecl TreiberStart(const KDIENST *k, const char *z)
 {
-    static const u32 io[2] = { 0x1F0, 0x170 }; int i, j, n = 0; KPLATTE p; KPCI pci; const char *s = "ATA-Platte";
-    d = k; if (k->fassung >> 8 != KD_FASSUNG >> 8 || !KD_HAT(k, luft)) return 1;
-    for (i = 0; i < 4; i++) {
-        GER *x = &g[i];
-        if (!(i & 1) && KD_NIMM(k, KN_PORT, io[i >> 1], 8, 0)) { i++; continue; }   /* den ganzen Anschluss oder gar nichts */
-        if (!(i & 1) && KD_NIMM(k, KN_PORT, io[i >> 1] + 0x206, 1, 0)) { KD_GIB(k, KN_PORT, io[i >> 1]); i++; continue; }
-        x->io = io[i >> 1]; x->st = x->io + 0x206; x->sl = (u8)((i & 1) << 4);
-        x->b32 = (u8)(!k->pcisuche(0xFFFF, 0x0101, 0, &pci));       /* 32-Bit-Zugriffe nur am PCI-Controller */
-        for (j = 0; z[j]; j++) if (z[j] == '/' && z[j + 1] == '1') x->b32 = 0;   /* /16: nur 16 Bit */
-        if (!pruefe(x)) continue;
-        for (j = 0; j < sizeof p; j++) ((u8 *)&p)[j] = 0;
-        p.groesse = sizeof p; p.g = x; p.sektoren = x->sekt; p.lesen = lesen; p.schreiben = schreiben; p.leeren = leeren;
-        for (j = 0; s[j]; j++) p.name[j] = s[j]; p.name[j++] = ' '; p.name[j++] = (char)('0' + i);
-        { u32 m = id[47]; int da = k->platte(&p) >= 0; if (da) { bloecke(x, m); n++; } else x->sekt = 0;
-          k->melde("ATA: %d: %u Sektoren, %s, %u je Block, %u Bit%s%s\n", i, p.sektoren, x->l48 ? "LBA48" : x->lba ? "LBA" : "CHS", (u32)x->multi, x->b32 ? 32UL : 16UL, x->cache ? "" : ", Schreibcache nicht leerbar", da ? "" : ", bleibt beim BIOS"); }
+    static const char nm[] = "IDE-Anschluss 1"; KGER e; int i, j; d = k; for (; *z; z++) if (z[0] == '/' && z[1] == '1') nur16 = 1;   /* /16: nur 16 Bit */
+    if (!(gt = (const KGERAETE *)k->schnittstelle(KG_GERAETE, 1)) || !(pt = (const KPLATTEN *)k->schnittstelle(KG_PLATTE, 1))) return 1;
+    for (i = 0; i < 2; i++) {
+        for (j = 0; j < sizeof e; j++) ((u8 *)&e)[j] = 0; e.groesse = sizeof e; e.fassung = 1; e.bus = KBUS_ISA; e.ort = i ? 0x170 : 0x1F0; e.irq = (u8)(14 + i); e.klasse = 0x010100;
+        for (j = 0; nm[j]; j++) e.name[j] = nm[j]; e.name[14] = (char)('1' + i); if (!gt->neu(&e)) return 1;
     }
-    for (i = 0; i < 4; i += 2) if (!g[i].sekt && !g[i + 1].sekt) { KD_GIB(k, KN_PORT, io[i >> 1]); KD_GIB(k, KN_PORT, io[i >> 1] + 0x206); }
-    return n ? 0 : 2;
+    return 0;
 }

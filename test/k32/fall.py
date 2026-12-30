@@ -138,7 +138,7 @@ for auftrag in sys.argv[2:]:
         ok(vor + 'Dateisystem heil', heil(f'{T}/A.img') and hol(f'{T}/A.img', 'NACH.BIN') == MUSTER)
     elif fall == 'zeit':                          # der Port bleibt verbunden, aber nichts antwortet
         stick(f'{T}/A.img', 'A'); d, w, _ = rechner(T, 'Z', usb(T, c, 'A'), {}, 120)
-        ok(vor + 'eine Zeitueberschreitung: nicht bereit', w.get('gestoert', 0) != 0, f"{w.get('gestoert')} nach {w.get('Takte')} Takten"); ok(vor + 'danach geht es ohne Suche weiter', w.get('danach') == 0, w.get('danach'))
+        ok(vor + 'stockt 70 Takte: der Zugriff wartet und gelingt', w.get('gestoert') == 0 and 60 <= w.get('Takte', 0) <= 110, f"{w.get('gestoert')} nach {w.get('Takte')} Takten"); ok(vor + 'danach geht es ohne Suche weiter', w.get('danach') == 0, w.get('danach'))
         ok(vor + 'Ungeschriebenes erhalten', w.get('Rest schreiben') == 0 and w.get('Schliessen') == 0 and hol(f'{T}/A.img', 'ZEIT.BIN') == MUSTER and heil(f'{T}/A.img'))
         ok(vor + 'dauerhaft: abgemeldet, wartet nicht mehr', w.get('abgemeldet, Takte', 99) < 3, w.get('abgemeldet, Takte')); ok(vor + 'neue Suche findet ihn wieder', w.get('Suche danach') == 1 and w.get('Inhalt') == 0)
     elif fall == 'puffer':                        # INT 2Fh aus dem Schutzmodus mit zu kleinen Puffern

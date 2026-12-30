@@ -8,7 +8,7 @@ K=${KOUT:-out}; T=$PWD/obj/platten; mkdir -p "$T"; F=0
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FEHLER $1"; F=1; fi; }
 wcl -q -bt=dos -ms -os -3 -w3 -fo=$T/TSRPROBE.OBJ -fe=$T/TSRPROBE.EXE test/k32/TSRPROBE.C || exit 1
 # Treiber nach dem alten Vertrag: dieselbe Quelle, KPLATTE um leeren gekuerzt
-mkdir -p $T/sdk; sed '/int (__cdecl \*leeren)(void \*g);  .*Schreibcache der Platte/d' sdk/RD2K32.H > $T/sdk/RD2K32.H; sed 's/ p\.leeren = leeren;//' src/k32/drv/ATA.C > $T/ATA.C
+mkdir -p $T/sdk; sed '/int (__cdecl \*leeren)(void \*g);  .*Schreibcache der Platte/d' sdk/RD2K32.H > $T/sdk/RD2K32.H; sed 's/ p\.leeren = leeren;//' test/k32/ATA1.C > $T/ATA.C
 nasm -f obj -o $T/RDK0.obj src/k32/drv/RDK0.ASM && wcc386 -q -3r -mf -s -zl -zls -zq -ox -we -i$T/sdk -fo=$T/ATA.obj $T/ATA.C && python3 tools/rdkmod.py $T/ATA_ALT.K32 $T/RDK0.obj,$T/ATA.obj >/dev/null || exit 1
 fall() {   # Name Treiber Zylinder,Koepfe,Sektoren je Platte
   local n=$1 trb=$2 D=$T/$1 i=0 a=() P= S g; shift 2; mkdir -p $D; rm -f "$D/com1.txt"

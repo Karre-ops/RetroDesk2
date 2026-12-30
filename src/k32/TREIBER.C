@@ -107,6 +107,7 @@ static const char *info(TR *t)                    /* RDK2 nach den Verschiebunge
     }
     t->info = i; return 0;
 }
+static int genannt(u16 w) { u32 g; KGER *x; for (g = 1; (x = ger(g)) != 0; g++) if (x->treiber == w && x->bus != KBUS_PCI) return 1; return 0; }
 static int geraete(TR *t)                         /* jedes freie Geraet, das passt oder das der Treiber selbst genannt hat */
 {
     u32 g, vor, nach; KGER *x; int n = 0, e, f; u16 w = (u16)(t - tr + 1); ger_suche();
@@ -156,7 +157,7 @@ int kdrv_lade(const char *zeile)                  /* "PFAD PARAMETER"; 0 oder DO
     t->zwei = (u8)zwei; ab = dpmi_abbildweg(-1); laed = (u16)(f + 1); pruef_start(); i = zeit_halt();
     if (!zwei) e = ((int (__cdecl *)(const KDIENST *, const char *))D(b + 68))(&kd, q);
     else if ((f = leb(t, L_BEGINN, 0, 10000, q, 0, &e)) != 0) e = f == 3 ? 8 : 98;
-    else if (!e && t->info->leben && !geraete(t) && t->info->npass) { kprintf("K32: %s: kein passendes Geraet\n", t->name); e = 99; }
+    else if (!e && t->info->leben && !geraete(t) && (t->info->npass || genannt((u16)(t - tr + 1)))) { kprintf("K32: %s: kein passendes Geraet\n", t->name); e = 99; }
     laed = 0; if (e) { kprintf("K32: %s meldet Fehler %d\n", t->name, e); raeume(t, 0, ab); zeit_haltauf(i); return 31; }
     zeit_nach(); t->da = 1; t->groesse = n; return 0;
 }

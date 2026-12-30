@@ -216,6 +216,19 @@ static void leben(void)
     e = lade(ORT "TESTL.K32 PG=1"); okz("platte() aus start erlaubt", !e, e, 0); e = entl(); okz("entladen", !e && freikb() == f, e, freikb());
     lade(ORT "TESTL.K32 G=1"); g = geraet(0x2A0, 2); sch(g, "HAENGT=1"); t = TAKT; e = entl(); t = TAKT - t; okz("ruhe haengt: nach der Frist geht es weiter, Treiber bleibt", e == 5 && t > 85 && t < 130, e, t); e = entl(); okz("solange es haengt, kein zweiter Aufruf", e == 21, e, 0);
 }
+static u8 mu(u32 p) { return (u8)(p * 13 + (p >> 8) * 5 + (p >> 16)); }
+static u16 schreib(const char *n, u32 z) { int h; u32 p; unsigned k, i, g; u16 e = 0; if (_dos_creat(n, 0, &h)) return 100; for (p = 0; p < z && !e; p += k) { k = z - p > 30000 ? 30000 : (unsigned)(z - p); for (i = 0; i < k; i++) buf[i + 1] = mu(p + i); if ((e = (u16)_dos_write(h, buf + 1, k, &g)) == 0 && g != k) e = 101; } i = _dos_close(h); return e ? e : (u16)i; }
+static u16 vergl(const char *n, u32 z) { int h; u32 p = 0; unsigned k = 1, i; u16 e; if ((e = (u16)_dos_open(n, 0, &h)) != 0) return e; while ((e = (u16)_dos_read(h, buf + 2, 32000, &k)) == 0 && k) { for (i = 0; i < k; i++) if (buf[i + 2] != mu(p + i)) { _dos_close(h); return 102; } p += k; } _dos_close(h); return e ? e : p == z ? 0 : 103; }
+static void leere(void) { r.h.ah = 0x0D; intdos(&r, &r); }
+static void auftrag(char b)                       /* Platte ueber TESTA.K32: b = 0 nur schreiben und lesen, sonst dazwischen Fehler Nummer b */
+{
+    static char s[] = "B=0"; u16 g = pci(0x8086, 0x7010), e, i; u32 t; okz("Platte laeuft ueber den Testtreiber", kg.zustand == 3, kg.zustand, g); sch(g, "TAKTE=1");
+    e = schreib("C:\\EINS.BIN", 200000UL); okz("schreiben", !e, e, 0); e = vergl("C:\\EINS.BIN", 200000UL); okz("lesen, Inhalt richtig", !e, e, 0); sch(g, "TAKTE=1"); leere(); if (b == '0') return;
+    s[2] = b; sch(g, s); t = sek(); e = vergl("C:\\EINS.BIN", 200000UL); t = sek() - t; okz(b == '4' ? "lesen: Fehler nach begrenzter Zeit" : "lesen trotz Fehler, Inhalt richtig", b == '4' ? e && e < 100 && t < 60 : !e && t < 60, e, t);
+    if (b == '4') { t = sek(); e = schreib("C:\\ZWEI.BIN", 1000); t = sek() - t; okz("danach sofort Fehler", e && t < 3, e, t); pause(400); ok("der Rechner laeuft weiter", 1); return; }
+    for (i = 0; i < 3; i++) { sch(g, s); if (b < '5') i = 3; t = sek(); e = schreib("C:\\ZWEI.BIN", 100000UL); t = sek() - t; okz("schreiben trotz Fehler", !e && t < 60, e, t); }
+    e = vergl("C:\\ZWEI.BIN", 100000UL); okz("Inhalt richtig", !e, e, 0); leere(); sch(g, "TAKTE=1");
+}
 static void kopftest(void)
 {
     u32 f = freikb(); int i; u16 e; static const char *const was[] = { "ein Bit im Code", "Bedarf riesig", "Fassung 1.9", "Fassung 2.0", "unbekanntes Gebiet", "Lebenslauf laenger, Rest nicht null", "TreiberInfo laenger, Rest null", "Lebenslauf zu kurz", "abgeschnitten", "Name ohne Ende", "ohne start", "Rueckruf ausserhalb", "kein Kopf" };
@@ -252,6 +265,7 @@ int main(int c, char **v)
     case 'b': besitz(); break;
     case 'L': leben(); break;
     case 'K': kopftest(); break;
+    case 'A': auftrag(b); break;
     case 'P': pruefmod(); break;
     case 'T': t4(v[2], (u16)atoi(v[3])); break;
     case 'f': faeden(); break;

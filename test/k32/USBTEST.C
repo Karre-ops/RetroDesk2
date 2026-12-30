@@ -7,6 +7,7 @@
 #include <bios.h>
 #include <conio.h>
 #include <direct.h>
+#include <errno.h>
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned long u32;
 static u8 buf[8192], b2[8192], info[40]; static int n24; static u16 dosf; static union REGS r; static struct SREGS sg;
 #define TAKT (*(volatile u32 __far *)MK_FP(0x40, 0x6C))
@@ -33,13 +34,17 @@ static int text(char lw, char m)                  /* steckt in lw: der Speicher 
     k = 0; _dos_read(h, b2, 64, &k); _dos_close(h); return k == 7 && !memcmp(b2, "STICK ", 6) && b2[6] == m;
 }
 static void nurlesen(int h, unsigned *e) { unsigned k; *e = _dos_read(h, b2, 10, &k); }
+static int schlecht;
+static void wo(char c, int e) { static char t[] = "  Schritt ?: "; if (!e) return; schlecht = 1; t[10] = c; aus(t); zahl((u32)(u16)e); aus(", INT 24h "); zahl(n24); aus(", Takt "); zahl(TAKT); aus("\r\n"); }   /* nennt den Schritt, der scheitert */
 static void inhalt(char m)                        /* m ist gerade neu in F: */
 {
     static char s[40] = "Speicher ?:"; int h, e; u16 i = d5(2, 0);
     s[9] = m; strcpy(s + 11, " D502h lesbar"); ok(s, !i && info[0] == 1 && info[1] == 5 && info[2] && *(u32 *)(info + 4) > 1000); strcpy(s + 11, " Inhalt"); ok(s, text('F', m)); n24 = 0;
-    h = neu("F:\\GROSS.BIN"); e = schreib(h, 300000UL); e |= _dos_close(h); e |= mkdir("F:\\ORDNER"); h = neu("F:\\ORDNER\\KLEIN.BIN"); e |= schreib(h, 777); e |= _dos_close(h);
-    h = neu("F:\\WEG.BIN"); e |= schreib(h, 50000UL); e |= _dos_close(h); e |= unlink("F:\\WEG.BIN");
-    strcpy(s + 11, " schreiben, lesen, loeschen"); ok(s, !e && !n24 && gleich("F:\\GROSS.BIN", 300000UL) && gleich("F:\\ORDNER\\KLEIN.BIN", 777) && auf("F:\\WEG.BIN") < 0);
+    h = neu("F:\\GROSS.BIN"); e = dosf; if (!e) e = schreib(h, 300000UL); wo('a', e); e = _dos_close(h); wo('b', e); wo('c', mkdir("F:\\ORDNER") ? errno + 100 : 0);
+    h = neu("F:\\ORDNER\\KLEIN.BIN"); e = dosf; if (!e) e = schreib(h, 777); wo('d', e); wo('e', _dos_close(h));
+    h = neu("F:\\WEG.BIN"); e = dosf; if (!e) e = schreib(h, 50000UL); wo('f', e); wo('g', _dos_close(h)); wo('h', unlink("F:\\WEG.BIN") ? errno + 100 : 0);
+    wo('i', n24); wo('j', !gleich("F:\\GROSS.BIN", 300000UL)); wo('k', !gleich("F:\\ORDNER\\KLEIN.BIN", 777)); wo('l', auf("F:\\WEG.BIN") >= 0);
+    strcpy(s + 11, " schreiben, lesen, loeschen"); ok(s, !schlecht); schlecht = 0;
 }
 int main(void)
 {

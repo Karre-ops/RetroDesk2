@@ -894,6 +894,7 @@ static int __cdecl bereit(void *g, u32 *sekt)
         if (r >= 0) u->aus = 0;
         if (r == 0) { if (!u->med && kapaz(u)) break; e = u->wech ? 6 : 0; u->wech = 0; break; }
         if (r < 0) {
+            if (r == E_ZEIT && u->med && k < 2 && dran(u->d)) continue;   /* lief eben noch und stockt nur (Sticks raeumen intern auf): bis zu dreimal fragen, sonst bekaeme das Programm einen Fehler */
             if (!dran(u->d) || r != E_ZEIT && k || r == E_ZEIT && ++u->aus >= 3) weg(u);   /* verbunden, antwortet aber nicht: erst beim dritten Mal in Folge aufgeben */
             if (!u->da || r == E_ZEIT) break; continue;
         }

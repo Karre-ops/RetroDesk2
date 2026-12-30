@@ -78,7 +78,7 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 | `BESITZ.C` | Besitzliste: wem gehören Ports, Leitungen, DMA-Kanäle und Gerätespeicher? |
 | `ZEIT.C` | Uhr, Zeitgeber, Nacharbeit nach Interrupts, kleine Speicherstücke |
 | `FADEN.C` | Fäden des Kerns, Warten und Wecken, Sperren |
-| `KDRV.C`, `drv/*` | Treiberlader, Dienste für Treiber, Kern-API; Treiber `ATA.K32`, `NE2000.K32`, `EL90X.K32` (Chipteil in `src/drv/EL90X.H`), `USB.K32` |
+| `KDRV.C`, `drv/*` | Treiberlader, Dienste für Treiber, Kern-API; Aufträge und Platten in `AUFTRAG.C`; Treiber `ATA.K32`, `NE2000.K32`, `EL90X.K32` (Chipteil in `src/drv/EL90X.H`), `USB.K32` |
 
 Bauen: `build.sh` ruft `tools/mkk32.sh`. Ergebnisse in `out`: `RDLADER.SYS`, `RDKERN.SYS`, `KERNNEU.EXE`, `*.K32`, `KNETZ.DRV`.
 
@@ -92,7 +92,7 @@ Bauen: `build.sh` ruft `tools/mkk32.sh`. Ergebnisse in `out`: `RDLADER.SYS`, `RD
 | 10000000h bis 7FFFFFFFh | Speicher der DPMI-Programme |
 | 80000000h bis AFFFFFFFh | Gerätespeicher (Bildspeicher, MMIO) |
 
-Bis 4 MB belegt der Kern über 1 MB höchstens 800 KB (samt HMA, ohne Treiber): Zwischenspeicher der Platten 128 KB, 60 Kernseiten. Von 4 bis 8 MB sind es 256 KB und
+Bis 4 MB belegt der Kern über 1 MB höchstens 840 KB (samt HMA, ohne Treiber): Zwischenspeicher der Platten 128 KB, 60 Kernseiten. Von 4 bis 8 MB sind es 256 KB und
 96 Seiten, darüber 512 KB und 320 Seiten. `test/lader.sh 4mb` prüft die Grenze.
 Feste Tabellen holt der Kern beim Start mit `kalloc`. Kleine liegen dabei in den Enden der großen, sonst kostete jede eine volle Seite (4 KB).
 
@@ -290,6 +290,10 @@ Ein Treiber ist flacher 32-Bit-Code im Kern. Er exportiert `TreiberStart(const K
 Platten und Netzkarten an. Die Dienste umfassen Speicher, DMA-Puffer, Gerätespeicher, IRQ (auch geteilt), ISA-DMA, Warten und PCI.
 Gebaut wird mit `wcc386` und `tools/rdkmod.py`, Muster in `src/k32/drv`.
 
+**Fristen:** `warte`, `luft` und `warteauf` eicht der Kern beim Start dreimal und nimmt den größten Wert. `luft` und `warteauf` richten sich zusätzlich nach der Uhr und
+enden nie vor der verlangten Zeit. Bis zum 30.12.2026 gab es nur eine Messung von 10 ms: Stockte der Rechner dabei, waren alle Fristen bis zum Vierfachen zu kurz, und ein
+gesundes Laufwerk galt als „nur noch lesbar“. Diese Meldung nennt jetzt auch den DOS-Fehler.
+
 - **Ein Treiber läuft in Ring 0 mit allen Rechten und ohne Schutz.** Ein Fehler darin hält im besten Fall den Rechner an, im schlechtesten schreibt er
   in den Kern, in fremde Programme oder an die falsche Stelle der Platte. Der Kern prüft beim Laden nur, ob die Datei heil und ein Treiber ist, nicht,
   was er tut. Nur Treiber laden, deren Herkunft klar ist.
@@ -348,6 +352,15 @@ Gebaut wird mit `wcc386` und `tools/rdkmod.py`, Muster in `src/k32/drv`.
     Nummer des Geräts.
   - INT 2Fh: AX=D707h entlädt (DS:SI Name mit Endung), D708h schaltet (BX Gerät, DS:SI `NAME=WERT`), D709h stellt den Prüfmodus, D70Ah startet geordnet neu (BX=1) oder bereitet das Ausschalten vor (BX=2),
     D723h liest Eintrag BX der Geräteliste nach ES:DI (64 Bytes, 18 = keiner mehr). Bit 6 in CX von D700h sagt, dass es sie gibt.
+- **Aufträge, DMA-Speicher, Platten** (A4b1, `src/k32/AUFTRAG.C`, Gebiete 1, 2 und 5 der Schnittstelle 1.6, vorläufig):
+  - Der Kern legt den Auftrag an, der Treiber meldet ihn genau einmal fertig, auch nach einem Abbruch. Bis dahin gehört der Puffer dem Gerät, und nichts wird wiederholt. Eine zweite, verspätete oder
+    fremde Fertigmeldung steht im Protokoll und bleibt ohne Wirkung.
+  - Läuft die Frist ab (der Treiber nennt sie, sonst 30 s; bis zum nächsten Erfolg höchstens 5 s), folgen Abbrechen, Gerät und Controller zurücksetzen. Hilft nichts, nimmt der Kern der Karte den
+    Busmaster und meldet die Platte bis zum Neustart ab. Sie geht dann auch nicht an das BIOS zurück: Niemand weiß, in welchem Zustand sie ist.
+  - Direkt in den Speicher eines Programms überträgt nur eine PCI-Karte, der der Kern den Busmaster nehmen kann. Alle anderen benutzen einen Zwischenpuffer des Kerns, der notfalls liegen bleibt.
+  - `dmahol` liefert Speicher nach Ausrichtung, Grenze, höchster Adresse und Stückzahl, `stuecke` die Liste zu vorhandenem Speicher.
+  - **Kurzer Weg:** Ein Treiber mit `sofort` bedient den Zugriff ohne Auftrag. `ATA.K32` arbeitet nur so, weiter mit PIO. Auch das Retten von Daten nach einem Kernfehler geht nur über diesen Weg.
+  - **Noch nicht:** IDE-DMA, mehrere Aufträge zugleich, Rückruf beim Fertigmelden, Platten ohne BIOS-Nummer, andere Sektorgrößen.
 - **Ein Abschluss für alle Wege** (`v86_schluss`): INT 19h, Strg+Alt+Entf, Port 64h und 92h, Sprung nach FFFF:0, APM und D70Ah. Erst schreiben die Dateisysteme, dann ruhen die Geräte, der jüngste Treiber zuerst,
   zusammen höchstens 15 s. Vor einem Neustart nimmt der Kern jedem Gerät, dem ein Treiber den Busmaster gegeben hat, diesen wieder weg und hält ISA-DMA an. Schaltet der Rechner nicht ab, laufen die Geräte nach 3 s weiter.
   - Für FFFF:0 liegt die letzte Seite des BIOS (FF000h bis FFFFFh) als Kopie im RAM, an FFFF0h steht dort `F4` statt `EA`. Ein Programm, das genau dieses Byte liest, sieht den Unterschied.
@@ -358,7 +371,7 @@ Gebaut wird mit `wcc386` und `tools/rdkmod.py`, Muster in `src/k32/drv`.
 - Leitungen: Quittiert 1000-mal niemand einen Interrupt, sperrt der Kern die Leitung. Hängt ein DOS-Programm seinen Behandler später ein, bekommt es
   die Interrupts trotzdem. Einen Behandler, den ein DPMI-Programm nur im Schutzmodus einhängt, erkennt der Kern dabei nicht.
 - ISA-DMA: `puffer` liefert bis 64 KB ohne 64-KB-Grenze darin. `dmaaus` unterscheidet auch bei vollen 64 KB „fertig“ von „nie begonnen“.
-- `ATA.K32`: IDE-Platten per PIO, LBA28 und LBA48. Das BIOS wird für eine Platte erst abgelöst, wenn drei verglichene Sektoren gleich und
+- `ATA.K32`: IDE-Platten per PIO, LBA28 und LBA48. Seit A4b1 mit dem Kopf `RDK2`; ein Kern bis A4a lehnt diese Fassung ab, die Platte bleibt dann beim BIOS. Das BIOS wird für eine Platte erst abgelöst, wenn drei verglichene Sektoren gleich und
   die Zuordnung eindeutig ist. INT 13h auf diese Platte beantwortet danach der Treiber.
   Eine Platte darf bis 30 s zum Anlaufen brauchen. Nach einer Zeitüberschreitung wartet der Treiber nur noch 2 s, bis wieder ein Befehl gelingt.
   Währenddessen laufen Uhr und residente Programme weiter; greift eines davon auf eine Platte zu, bekommt es Fehler 80h.
@@ -445,7 +458,7 @@ Rechner vergleichen. Es liegt nach dem Bauen in `out` und ist auf keiner Diskett
 - Werte aus QEMU prüfen das Programm. Über das Tempo der Kerne auf echten Rechnern sagen sie nichts.
 
 ### Beschleunigung vom 28.12.2026
-- **Große Zugriffe:** Dateien lesen und schreiben zusammenhängende Cluster bis 32 KB in einem Zug. Erreicht das BIOS den Puffer des Programms selbst
+- **Große Zugriffe:** Dateien lesen und schreiben zusammenhängende Cluster bis 64 KB in einem Zug (bis A4a: 32 KB). Erreicht das BIOS den Puffer des Programms selbst
   (unter 640 KB, keine 64-KB-Grenze darin), entfällt der Zwischenpuffer, und bei CHS geht eine ganze Spur je Aufruf.
 - **Sprünge in Dateien:** Jede offene Datei merkt sich bis zu 16 Stützpunkte ihrer Clusterkette. Vorher lief jeder Sprung rückwärts die Kette von vorn ab.
 - **INT-Aufrufe:** Zeigt der Vektor auf den Kern, bedient er den Aufruf ohne eine zweite Ausnahme.
@@ -469,6 +482,17 @@ Auf echter Hardware (ASUS SP97-V, Pentium MMX 333, S3 Trio/V, Award 4.51PG, Plat
 | Schreiben, 512 Byte / 4 KB / 32 KB | 44,9 / 308 / 1172 KB/s | 44,7 / 306 / 1166 KB/s |
 | Lesen, 512 Byte / 4 KB / 32 KB | 1762 / 6069 / 7119 KB/s | 4657 / 7035 / 9074 KB/s |
 | Quake 1.08 `timedemo demo1`, 320×200 / 360×480 | 64,2 / 26,9 Bilder/s | 66,6 / 27,2 Bilder/s |
+
+Derselbe Rechner mit IBM DHEA-36480 am 30.12.2026 (A4b1), Platte über das BIOS gegen `ATA.K32` (PIO, erst nach dem Start geladen):
+
+| | BIOS | `ATA.K32` |
+|---|---|---|
+| Schreiben, 512 Byte / 4 KB / 32 KB | 44,6 / 306 / 1155 KB/s | 44,7 / 340 / 1915 KB/s |
+| Lesen, 512 Byte / 4 KB / 32 KB | 4899 / 6917 / 9444 KB/s | 5505 / 9016 / 9053 KB/s |
+| Zeitgeber verspätet, größter Wert mit Plattenzugriffen | 0,34 ms | 2,1 ms, kein Takt verloren |
+| INT 21h/30h | 3,64 µs | 3,64 µs |
+
+2000 Stichproben zu 32 KB über die ganze Platte waren über beide Wege gleich, ebenso 16 MB und 40 kleine Dateien, die der Treiber schrieb und nach einem Neustart das BIOS las.
 
 ## Tests
 - `test/lader.sh`: Lader auf Diskette, FAT16 und FAT32 (zerstückelte Dateien, Partition hinter 8 GB, CHS, große Cluster), Kern mit 300 und 768 KB, fehlende,
@@ -507,7 +531,7 @@ Auf echter Hardware (ASUS SP97-V, Pentium MMX 333, S3 Trio/V, Award 4.51PG, Plat
   zu tiefe Schachtelung und Fehler auf einem von zwei Laufwerken. `roh`: unformatierte Partition mit AX=7305h.
   `stapel`: ein Taktbehandler wechselt mitten in INT 13h den Stapel und ruft DOS und INT 13h; der Zugriff muss heil bleiben. `nest`: ein residentes Programm schreibt auf eine zweite Platte, während das BIOS den Vermerk der ersten schreibt; `setz`: FAT-Sektor 0 wird erst beim Setzen des Vermerks unbeschreibbar (`R`: danach schreibt ein Programm einen anderen Sektor roh); `rohfat`: FAT roh lesen und
   unverändert zurückschreiben. `warte`: zwei Interruptquellen auf langsamer CPU, das Programm wartet mit HLT.
-- `test/platten.sh`: vier Platten mit verschiedener Geometrie, mit `ATA.K32`, über das BIOS und mit einem Treiber alter Struktur.
+- `test/platten.sh`: vier Platten mit verschiedener Geometrie, mit `ATA.K32`, über das BIOS und mit der aufgehobenen Fassung nach 1.x (`test/k32/ATA1.C`).
 - `test/tsr13.sh`: residentes Programm, das am Timer hängt und INT 13h schreibt, während der Kern arbeitet; Uhrzeit und Länge der Einträge.
 - `test/k32wechsel.sh`: Schnittstelle 1.1 mit einem Testtreiber (`test/k32`): FAT12, FAT16, FAT32 mit und ohne Partition, Wechsel mit offenen Dateien
   und mitten im Zugriff, Schreibschutz, leeres Laufwerk, `luft`, INT 2Fh, `DEVICE=RDUSB.SYS`, gescheiterter Treiberstart; Prüfung am Host.

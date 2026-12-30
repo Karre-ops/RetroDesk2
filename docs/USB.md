@@ -150,6 +150,8 @@ Programmierschnittstelle sind dieselben. Nur in QEMU geprüft. Unterschiede:
 - **Was bleibt:** Ein Kartenleser behält beim Kartentausch seine Adresse. Meldet er den Wechsel nicht, sieht der Treiber ihn nur bei der
   Suche und nur, wenn sich Größe oder Bootsektor unterscheiden; bei bitgleichen Karten gar nicht. Wird genau in den Millisekunden getauscht,
   in denen der Treiber den Speicher prüft, kann die Suche einige Sekunden dauern.
+- **Speicher stockt kurz (nur USB.K32):** Vor einem Zugriff fragt der Treiber, ob der Speicher bereit ist. Antwortet ein Speicher, der eben noch lief,
+  2 s lang nicht, fragt er bis zu dreimal. Bis zum 30.12.2026 genügte einmal, und das Programm bekam Fehler 21.
 - **Speicher antwortet nicht, steckt aber noch:** Der Zugriff scheitert mit „nicht bereit“, Ungeschriebenes bleibt vorgemerkt. Erst nach drei
   Zeitüberschreitungen in Folge meldet der Treiber das Laufwerk bis zur nächsten Suche ab.
 - **Abziehen mitten in einer Übertragung** bemerkt der Treiber nach wenigen Millisekunden, weil er beim Warten den Anschluss am Controller prüft.

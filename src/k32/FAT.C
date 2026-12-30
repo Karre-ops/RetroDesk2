@@ -69,7 +69,7 @@ static void defekt(int d, int e)
 {
     DRV *v = &drv[d]; u32 i; int k; SFT *s; if (kdrv_belegt(v->bios)) return;   /* ein Behandler kam dazwischen, waehrend der Plattentreiber wartet: kein Fehler der Platte */
     if (!TAUSCH(v->bios) && !v->nurles) v->sfehl = (u8)e; vergiss(d); ovz.d = -1;
-    if (!v->nurles) kprintf("K32: %c: Schreibfehler, nur noch lesbar\n", 'A' + d);
+    if (!v->nurles) kprintf("K32: %c: Schreibfehler, nur noch lesbar (DOS-Fehler %d)\n", 'A' + d, e);
     for (i = 0; i < nset * NWEG; i++) if (sk[i].schmutz && sk[i].d == d) sk[i].da = sk[i].schmutz = 0;
     for (i = 0; i < MAXSFT; i++) if (sft[i].ref && !sft[i].art && sft[i].drv == d && sft[i].gen == v->gen && (sft[i].neu || sft[i].wart))
         for (k = 0; k < MAXSFT; k++) { s = &sft[k]; if (s->ref && !s->art && s->drv == d && s->lba == sft[i].lba && s->off == sft[i].off) { s->neu = 3; s->wart = 0; } }
@@ -800,7 +800,7 @@ int fat_name(int d, const u8 *n, int art)
     if (!da) e = anlegen(d, 0, n, 8, 0, &t); else if ((e = eintrag(d, t.lba, t.off, &p)) == 0) { if (n) { kcpy(p, n, 11); if (p[0] == 0xE5) p[0] = 5; W(p + 22) = jzeit; W(p + 24) = jdatum; } else p[0] = 0xE5; }
     return e ? e : fertig(d, 1);
 }
-#define GROSS 64                                  /* Sektoren je Zugriff am Zwischenspeicher vorbei (32 KB); mehr sperrte zu lange */
+#define GROSS 128                                 /* Sektoren je Zugriff am Zwischenspeicher vorbei (64 KB); der Treiber laesst dazwischen Interrupts zu */
 static int zucl(SFT *s, u32 k, int neu)           /* Cluster Nummer k der Datei nach s->cl */
 {
     u32 n; int e = 0; DRV *v = &drv[s->drv]; int i;
