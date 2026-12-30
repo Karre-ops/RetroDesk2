@@ -99,11 +99,11 @@ static int __cdecl ruhe(GERNR g_, u32 ms) { (void)g_; (void)ms; still(); return 
 static int __cdecl weiter(GERNR g_) { (void)g_; los(); return 0; }
 static void __cdecl ende(GERNR g_) { (void)g_; if (leitg) d->irqaus(leitg); d->gib(KN_PORT, io); leitg = 0; haelt = 0; nz = -1; }   /* das Netz meldet der Kern ab */
 static void __cdecl abfragen(GERNR g_) { (void)g_; irq(0); }
-#define P(h, g) { KBUS_PCI, h, g, 0, 0, 0 }
-static const KPASS pass[] = { P(0x10EC, 0x8029), P(0x1050, 0x0940), P(0x11F6, 0x1401), P(0x8E2E, 0x3000), P(0x4A14, 0x5000), P(0x1106, 0x0926), P(0x10BD, 0x0E34) };
+#define P(h, g) { KBUS_PCI, h, g, KP_UNGEPRUEFT, 0, 0 }
+static const KPASS pass[] = { { KBUS_PCI, 0x10EC, 0x8029, KP_EMULATOR, 0, 0 }, P(0x1050, 0x0940), P(0x11F6, 0x1401), P(0x8E2E, 0x3000), P(0x4A14, 0x5000), P(0x1106, 0x0926), P(0x10BD, 0x0E34) };
 #define NPASS (sizeof pass / sizeof pass[0])
 static const KTREIBER2 leben = { sizeof(KTREIBER2), 1, pruefe, start, ruhe, weiter, 0, ende, abfragen }; static const KGEB geb[] = { { KG_GERAETE, 1 } };
-extern const KTINFO TreiberInfo; const KTINFO TreiberInfo = { sizeof(KTINFO), 1, "NE2000", "RD2", 0x0200, 0, geb, 1, pass, NPASS, &leben };
+extern const KTINFO TreiberInfo; const KTINFO TreiberInfo = { sizeof(KTINFO), 1, "NE2000", "RD2", 0x0200, KI_WUNSCH, geb, 1, pass, NPASS, &leben };
 int __cdecl TreiberStart(const KDIENST *k, const char *z)
 {
     KGER e; KPCI g; u32 i, p = zahl(z, 'P', 16, 0); const char *s = "NE2000 (ISA)"; d = k; if (!(gt = (const KGERAETE *)k->schnittstelle(KG_GERAETE, 1))) return 1;

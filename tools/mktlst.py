@@ -13,9 +13,13 @@ Aufbau (Little Endian):
             "RDTX", WORD Fassung 0x0100, WORD Dateien, WORD 32, WORD Kennungen, WORD 16, WORD CRC der ganzen Liste (Feld = 0), DWORD 0
             je Datei der Treiberdiskette: Name, Laenge, CRC-16/CCITT, Version und API aus dem RD2-Block
             je Kennung (HWKENN, "RDKN"): Nummer der Datei, HWID. Auch *.3DT, damit eine 3D-Karte nicht als unbekannt gilt.
+  Kern      seit 30.12.2026, hinter dem Anhang und in dessen CRC enthalten: die Kerntreiber *.K32 fuer den 32-Bit-Kern
+            (src/k32/LISTE.C), eigener Abschnitt, damit RD2 sie nicht fuer seine 16-Bit-Treiber haelt.
+            "RDTK", WORD Fassung 0x0100, WORD Dateien, WORD 16, WORD Zeilen, WORD 20, WORD 0, DWORD CRC-32 des Abschnitts (Feld = 0)
+            je Datei: Name (13), BYTE art (1 = nur auf Wunsch), WORD Version; je Zeile der Passliste: WORD Datei, WORD Teststand, KPASS
 Aufruf: mktlst.py <Ausgabeordner>      schreibt <Ausgabeordner>/TREIBER.LST
 """
-import binascii, os, struct, sys
+import binascii, os, struct, sys, zlib
 
 HWB_LEN = 88
 SATZ = 13 + HWB_LEN
@@ -61,6 +65,28 @@ def block(d):
     b = struct.unpack_from('<I', d, len(d) - 12)[0]
     return struct.unpack_from('<H', d, b + 28)[0], struct.unpack_from('<H', d, b + 4)[0]
 
+def kern(o):
+    """Abschnitt RDTK aus TreiberInfo (KTINFO, sdk/RD2K32.H) jedes *.K32 mit Passliste."""
+    dat = b''; zeilen = b''; nd = nz = 0
+    for f in sorted(x for x in os.listdir(o) if x.upper().endswith('.K32')):
+        d = open(os.path.join(o, f), 'rb').read()
+        if d[64:68] != b'RDK2':
+            continue
+        i = struct.unpack_from('<I', d, 92)[0]
+        ver, art = struct.unpack_from('<HH', d, i + 44); ab, n = struct.unpack_from('<II', d, i + 56)
+        if struct.unpack_from('<H', d, i)[0] < 68 or n > 256 or ab + n * 16 > len(d) or len(f) > 12:
+            sys.exit('mktlst: %s: TreiberInfo ungueltig' % f)
+        if not n:
+            continue
+        for k in range(n):
+            bus, hst, ger, stand, kl, mas = struct.unpack_from('<4H2I', d, ab + k * 16)
+            if bus != 1 or not 1 <= stand <= 3 or hst == 0xFFFF and ger != 0xFFFF or hst == 0xFFFF and not mas:
+                sys.exit('mktlst: %s: Passliste, Zeile %d ungueltig' % (f, k + 1))
+            zeilen += struct.pack('<HH4H2I', nd, stand, bus, hst, ger, 0, kl, mas); nz += 1
+        dat += struct.pack('<13sBH', f.upper().encode('ascii'), art & 1, ver); nd += 1
+    k = lambda c: b'RDTK' + struct.pack('<6HI', 0x0100, nd, 16, nz, 20, 0, c)
+    return k(zlib.crc32(k(0) + dat + zeilen)) + dat + zeilen, nd, nz
+
 def anhang(o, vorn, mit):
     """mit: Dateien mit HWBESCHR; dazu, was sonst auf der Treiberdiskette liegt (Klasse H), und *.3DT mit Kennungen."""
     bud = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'budget.txt')
@@ -76,7 +102,8 @@ def anhang(o, vorn, mit):
         for x in kennungen(d, n):
             ids += struct.pack('<H', i) + x + b'\0\0'; nid += 1
     k = lambda c: b'RDTX' + struct.pack('<HHHHHHI', 0x0100, len(namen), 32, nid, 16, c, 0)
-    return k(crc(vorn + k(0) + dat + ids)) + dat + ids, len(namen), nid
+    kt, kd, kz = kern(o)
+    return k(crc(vorn + k(0) + dat + ids + kt)) + dat + ids + kt, len(namen), nid, kd, kz
 
 def main():
     o = sys.argv[1]
@@ -92,8 +119,8 @@ def main():
             sys.exit('mktlst: Name zu lang: %s' % f)
         saetze.append(n.ljust(13, b'\0') + h)
     vorn = b'RDTL' + struct.pack('<HHH', 0x0100, len(saetze), SATZ) + b''.join(saetze)
-    x, nd, ni = anhang(o, vorn, [z[:13].rstrip(b'\0').decode('ascii') for z in saetze])
+    x, nd, ni, kd, kz = anhang(o, vorn, [z[:13].rstrip(b'\0').decode('ascii') for z in saetze])
     open(os.path.join(o, 'TREIBER.LST'), 'wb').write(vorn + x)
-    print('mktlst: %d Treiber, %d Dateien, %d Kennungen in TREIBER.LST (%d Bytes)' % (len(saetze), nd, ni, len(vorn) + len(x)))
+    print('mktlst: %d Treiber, %d Dateien, %d Kennungen, %d Kerntreiber mit %d Zeilen in TREIBER.LST (%d Bytes)' % (len(saetze), nd, ni, kd, kz, len(vorn) + len(x)))
 
 main()

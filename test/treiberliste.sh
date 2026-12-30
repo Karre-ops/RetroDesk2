@@ -18,7 +18,15 @@ v = 10 + 101 * n
 # Anhang (24.12.2026): Dateien mit Laenge, Pruefsumme, Version und API, dazu die Kennungen
 import binascii
 sig, fas, nd, ld, ni, li, c, _ = struct.unpack('<4sHHHHHHI', d[v:v + 20])
-p('Anhang RDTX, Fassung 1.0, %d Dateien, %d Kennungen, Laenge passt' % (nd, ni), sig == b'RDTX' and fas == 0x100 and (ld, li) == (32, 16) and len(d) == v + 20 + nd * ld + ni * li)
+p('Anhang RDTX, Fassung 1.0, %d Dateien, %d Kennungen, Laenge passt' % (nd, ni), sig == b'RDTX' and fas == 0x100 and (ld, li) == (32, 16) and len(d) > v + 20 + nd * ld + ni * li)
+# Abschnitt der Kerntreiber (30.12.2026)
+import zlib
+a = v + 20 + nd * ld + ni * li; ks, kf, kn, kl, zn, zl, _, kc = struct.unpack('<4s6HI', d[a:a + 20])
+kd = [(d[a + 20 + i * kl:][:13].split(b'\0')[0].decode(), d[a + 33 + i * kl]) for i in range(kn)]
+kz = [struct.unpack('<HH4H2I', d[a + 20 + kn * kl + i * zl:][:20]) for i in range(zn)]
+p('Abschnitt RDTK bis zum Dateiende, CRC-32 stimmt', ks == b'RDTK' and kf == 0x100 and (kl, zl) == (16, 20) and len(d) == a + 20 + kn * kl + zn * zl and zlib.crc32(d[a:a + 16] + bytes(4) + d[a + 20:]) == kc)
+p('Kerntreiber: Netz nur auf Wunsch, USB ueber die Klasse, ATA nicht dabei', kd == [('EL90X.K32', 1), ('NE2000.K32', 1), ('USB.K32', 0)] and [z[4:] for z in kz if z[0] == 2] == [(0xFFFF, 0, 0x0C0300, 0xFFFF00)])
+p('kein Kerntreiber in den Listen der 16-Bit-Treiber', b'.K32' not in d[:a])
 crc = lambda x: binascii.crc_hqx(x, 0xFFFF)
 p('Pruefsumme der Liste', crc(d[:v + 14] + b'\0\0' + d[v + 16:]) == c)
 da = []
@@ -27,7 +35,7 @@ for i in range(nd):
 lies = lambda x: open('out/' + x, 'rb').read()
 p('Laenge und Pruefsumme jeder Datei', all(len(lies(x[0])) == x[1] and crc(lies(x[0])) == x[2] for x in da))
 nam = [x[0] for x in da]
-p('Version 1.0 und API 2.x bei allen 16-Bit-Treibern', all(x[3] == 0x100 and x[4] >> 8 == 2 for x in da if not x[0].endswith('.3DT')))
+p('Version 1.0 und API 2.x bei allen 16-Bit-Treibern', all(x[3] == 0x100 and x[4] >> 8 == 2 for x in da if x[0].endswith('.DRV')))
 ke = {}
 for i in range(ni):
     r = struct.unpack('<HBBHHHHHH', d[v + 20 + nd * ld + i * li:][:li]); ke.setdefault((r[3], r[4]), []).append((nam[r[0]], r[2]))

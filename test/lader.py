@@ -44,7 +44,7 @@ def bild(name, dateien, art='fd', luecken=None, cl=None, ab=63, mb=40, voll=0, b
     conf = b'SHELL=\\COMMAND.COM \\ /E:512 /P\r\nRDKERN=COM1\r\n'
     alles = {'KERNEL.SYS': lader, 'COMMAND.COM': com, 'FDAPM.COM': apm, 'CONFIG.SYS': conf, 'AUTOEXEC.BAT': b'@ECHO OFF\r\nECHO LAEUFT>COM1\r\n\\FDAPM.COM POWEROFF\r\n'}
     alles.update(dateien)
-    for o in sorted({n.split('/')[0] for n in alles if '/' in n}): run('mmd', '-i', nur, '::/' + o)
+    for o in sorted({'/'.join(n.split('/')[:i]) for n in alles for i in range(1, n.count('/') + 1)}): run('mmd', '-i', nur, '::/' + o)
     for n, d in alles.items():
         if d is None: continue
         open(nur + 'x', 'wb').write(d)
@@ -99,7 +99,7 @@ def mon(SOCK, cmd):
 def schirm(SOCK):
     w = [int(t, 16) for t in re.findall(r'0x([0-9a-f]{4})\b', mon(SOCK, 'xp /2000hx 0xb8000'))]
     return ' '.join(bytes(x & 255 for x in w).decode('cp437').split())
-def lauf(p, tasten=(), ram=16, warte=30, defekt=(), log=None, geraet='index=0'):
+def lauf(p, tasten=(), ram=16, warte=30, defekt=(), log=None, geraet='index=0', dazu=()):
     """tasten: [(Text auf dem Schirm, Taste)]. Rueckgabe: (COM1, alle Schirminhalte, Sekunden)"""
     ser = p[:-4] + '.txt'; SOCK = '/tmp/ql%d_%s.sock' % (os.getpid(), os.path.basename(p)[:-4])
     for x in (ser, SOCK):
@@ -111,7 +111,7 @@ def lauf(p, tasten=(), ram=16, warte=30, defekt=(), log=None, geraet='index=0'):
         dr = 'driver=raw,file.driver=blkdebug,file.config=%s.bd,file.image.driver=file,file.image.filename=%s,rerror=report,' % (p, p)
     q = subprocess.Popen(['timeout', str(warte + 20), os.environ.get('QEMU', '/usr/bin/qemu-system-i386'), '-m', str(ram), '-display', 'none', '-no-reboot', '-serial', 'file:' + ser, '-monitor', 'unix:%s,server,nowait' % SOCK,
         *(['-blockdev', 'driver=file,filename=%s,node-name=f' % p, '-blockdev', 'driver=file,filename=%s,node-name=l' % log, '-blockdev', 'driver=blklogwrites,node-name=d,file=f,log=l,log-sector-size=512', '-device', 'ide-hd,drive=d,bus=ide.0'] if log else []),
-        *([] if log else ['-drive', dr + ('if=floppy,index=0' if fdq else 'if=ide,' + geraet)]), '-boot', 'a' if fdq else 'c'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        *([] if log else ['-drive', dr + ('if=floppy,index=0' if fdq else 'if=ide,' + geraet)]), '-boot', 'a' if fdq else 'c', *dazu], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     t = time.time(); sch = []; tasten = list(tasten); letzt = ''
     while q.poll() is None and time.time() - t < warte:
         time.sleep(0.15)
@@ -431,6 +431,49 @@ sicher('sicher-diskette', [(b'S', WA, [TAD, L], [GUT], None)], art='fd')
 sicher('sicher-voll', [(b'S', b'', [TAD, ATG, 'kein Startvermerk', L], [], None, {'randvoll': 1})], voll=8)
 sicher('sicher-f8', [(b'H', WA, [ABG, 'abgesichert, ohne Treiber', L], [TAD, ATG], None, {'tasten': [F8, ('Ziffer', '4')]})], {'RDKERN.ALT': neu})
 sicher('sicher-f8-einer', [(b'H', WA, [ABG, L], [TAD, ATG], None, {'tasten': [('Booting', 'f8'), ('Ziffer', '4')]})])
+# Laden ueber TREIBER.LST (LISTE.C). TESTR.K32 in Fassungen: Klasse Netz (die e1000 von QEMU) oder genau 10EC:8029
+def treiberw():
+    d = O + '/w'; os.makedirs(d, exist_ok=True); [os.remove(d + '/' + x) for x in os.listdir(d)]; erg = {}
+    env = {**os.environ, 'PATH': W + '/binl64:' + W + '/binl:' + os.environ['PATH'], 'INCLUDE': W + '/h'}; run('nasm', '-f', 'obj', '-dZWEI', '-o', d + '/R.obj', 'src/k32/drv/RDK0.ASM')
+    for n, o in {'WA': 'STAND=3 ART=0 VER=0x100', 'WB': 'STAND=3 ART=0 VER=0x200', 'WG': 'STAND=3 ART=0 VER=0x100 GENAU', 'WE': 'STAND=2 ART=0 VER=0x300', 'WW': 'STAND=3 ART=1 VER=0x400', 'WH': 'STAND=3 ART=0 VER=0x300 HAENGT', 'WN': 'STAND=3 ART=0 VER=0x300 NEIN'}.items():
+        subprocess.run(['wcc386', *'-q -3r -mf -s -zl -zls -zq -ox -wx -we -isdk'.split(), '-dNAME="%s"' % n, *['-d' + x for x in o.split()], '-fo=%s/%s.obj' % (d, n), 'test/k32/TESTR.C'], check=True, env=env)
+        subprocess.run([sys.executable, 'tools/rdkmod.py', '%s/%s.K32' % (d, n), '%s/R.obj,%s/%s.obj' % (d, d, n)], check=True, env=env, stdout=subprocess.DEVNULL); erg[n] = lade('%s/%s.K32' % (d, n))
+    return erg
+def mitliste(name, wer, aendern=None, ohne=()):
+    """Dateien fuer \\RD2\\TREIBER: die Treiber aus wer und ihre Liste"""
+    d = O + '/w_' + name; os.makedirs(d, exist_ok=True); [os.remove(d + '/' + x) for x in os.listdir(d)]
+    for n in wer.split(): open('%s/%s.K32' % (d, n), 'wb').write(TW[n] if n in TW else lade('out/%s.K32' % n))
+    subprocess.run([sys.executable, 'tools/mktlst.py', d], check=True, stdout=subprocess.DEVNULL); l = lade(d + '/TREIBER.LST'); l = aendern(l) if aendern else l
+    return {'RD2/TREIBER/TREIBER.LST': l, **{'RD2/TREIBER/%s.K32' % n: lade('%s/%s.K32' % (d, n)) for n in wer.split() if n not in ohne}}
+def liste(name, dateien, *schritte):
+    """schritte: (Zeilen fuer CONFIG.SYS, muss auf COM1 stehen, darf nicht, Weiteres fuer lauf)"""
+    p = bild(name, {'RDKERN.SYS': neu, 'AUTOEXEC.BAT': b'@ECHO OFF\r\nECHO LAEUFT>COM1\r\n', **dateien}, art='16'); f = []
+    for i, (conf, da, nicht, *k) in enumerate(schritte):
+        open(p + 'x', 'wb').write(conf + b'SHELL=\\COMMAND.COM \\ /E:512 /P\r\nRDKERN=COM1\r\n'); run('mcopy', '-o', '-i', p + '@@32256', p + 'x', '::/CONFIG.SYS'); os.remove(p + 'x')
+        c = lauf(p, **{'warte': 30, **(k[0] if k else {})})[0]; rein(p); f = ['fehlt ' + x for x in da if x not in c] + ['zuviel ' + x for x in nicht if x in c]
+        if f: print('FEHLER %s, Start %d: %s\n%s' % (name, i + 1, f, c[-1500:]), flush=True); return False
+    print('ok     %s (%d Starts)' % (name, len(schritte)), flush=True); os.remove(p); return True
+if not wahl or any(x.startswith('liste') for x in wahl):
+    TW = treiberw(); an = lambda x: 'TESTR: %s an Geraet' % x; aus = lambda x: x + '.K32 aus TREIBER.LST'; P_ = b'DEVICE=\\RD2\\TREIBER\\'; ALLE = b'RDKERN=TREIBER\r\n'; UNG = 'noch nicht auf echter Hardware'; NIE = 'ohne gueltige Liste'
+    kipp = lambda l: l[:-3] + bytes([l[-3] ^ 1]) + l[-2:]
+    for n, d, *s in [
+        ('liste-klasse', mitliste('klasse', 'WA WB'), (b'', [aus('WB'), an('WB'), L], ['WA.K32'])),
+        ('liste-genau', mitliste('genau', 'WA WB WG'), (b'', [an('WB'), an('WG'), L], ['WA.K32'], {'dazu': ('-device', 'e1000', '-device', 'ne2k_pci')})),
+        ('liste-stand', mitliste('stand', 'WE'), (b'', [UNG, L], ['aus TREIBER.LST', 'TESTR']), (ALLE, [an('WE'), L], [UNG])),
+        ('liste-wunsch', mitliste('wunsch', 'WW'), (ALLE, [L], ['WW.K32', UNG]), (P_ + b'WW.K32\r\n', [an('WW'), L], [aus('WW')])),
+        ('liste-aus', mitliste('aus', 'WA WB'), (P_ + b'WB.K32 /AUS\r\n', ['abgeschaltet', an('WA'), L], [an('WB')]), (b'DEVICE=WA.K32 /AUS\r\nDEVICE=WB.K32 /AUS\r\n', [L], ['TESTR'])),
+        ('liste-device', mitliste('device', 'WA WB'), (P_ + b'WA.K32 P1\r\n', ['Zeile P1', an('WA'), L], ['aus TREIBER.LST', 'schon geladen'])),
+        ('liste-haengt', mitliste('haengt', 'WB WH'), (b'', [aus('WH'), 'TESTR: haengt'], [L], {'warte': 12}), (b'', ['WH.K32 gesperrt', an('WB'), L], ['TESTR: haengt'])),
+        ('liste-gesperrt', mitliste('gesperrt', 'WH'), (P_ + b'WH.K32 P\r\n', ['TESTR: haengt'], [L], {'warte': 12}), (P_ + b'WH.K32 P\r\n', ['WH.K32 gesperrt', L], ['TESTR: haengt', aus('WH')])),
+        ('liste-nein', mitliste('nein', 'WA WN'), (b'', [aus('WN'), 'kein passendes', an('WA'), L], [])),
+        ('liste-fehlt', mitliste('fehlt', 'WA WB', ohne=('WB',)), (b'', ['WB.K32: Fehler 2', an('WA'), L], [])),
+        ('liste-kaputt', mitliste('kaputt', 'WA', kipp), (b'', [NIE, L], ['TESTR'])),
+        ('liste-kurz', mitliste('kurz', 'WA', lambda l: l[:-10]), (b'', [NIE, L], ['TESTR'])),
+        ('liste-alt', mitliste('alt', 'WA', lambda l: l[:l.index(b'RDTK')]), (b'', [NIE, L], ['TESTR'])),
+        ('liste-ohne', {}, (b'', [L], ['TREIBER.LST'])),
+        ('liste-f8', mitliste('f8', 'WA'), (b'', [ABG, L], ['TESTR'], {'tasten': [('Booting', 'f8'), ('Ziffer', '4')]})),
+        ('liste-echt', mitliste('echt', 'ATA EL90X NE2000 USB'), (b'', [UNG, L], ['Treiber USB', 'Treiber ATA', 'Treiber NE'], {'dazu': ('-usb', '-device', 'ne2k_pci')}), (ALLE, [aus('USB'), 'Treiber USB.K32', L], ['Treiber ATA', 'Treiber NE'], {'dazu': ('-usb', '-device', 'ne2k_pci')}))]:
+        if not wahl or n in wahl or 'liste' in wahl: auftrag.append(((n, d, *s), liste))
 def einzeln(x):
     try: return x[1](*x[0]) if callable(x[1]) else pruefe(*x[0], **x[1])
     except Exception as e: print('FEHLER %s: %r' % (x[0][0], e), flush=True); return False

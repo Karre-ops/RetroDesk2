@@ -345,6 +345,7 @@ die Makros in `src/drv/HWB.H`, das Muster ist `src/drv/NE2000.C`.
   Klasse (1). Bei Gleichstand zählen Teststand, dann Version, dann der Dateiname.
 - Ein Treiber, der ein neueres RD2 braucht, wird genannt, aber nicht als passend gezählt.
 - **Teststand** je Kennung: ungeprüft, im Emulator geprüft, auf Hardware geprüft.
+- Hinter `RDTX` steht seit dem 30.12.2026 der Abschnitt `RDTK` mit den Kerntreibern `*.K32`. Ihn liest nur der 32-Bit-Kern (`docs/KERN32.md`, „Treiber von selbst laden“).
 
 ### Prüfsumme und Bericht
 

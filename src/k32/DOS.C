@@ -1045,6 +1045,8 @@ static void geraetezeile(char *z)                 /* DEVICE=NAME.K32: Kerntreibe
 {
     static char u[160]; u32 i, p = 0; int e; while (*z && *z != '=') z++; if (*z) z++; while (*z == ' ') z++;
     for (i = 0; z[i] && z[i] != ' ' && z[i] != 9; i++) if (z[i] == '\\' || z[i] == '/' || z[i] == ':') p = i + 1;
+    if (i - p == 9 && gleich(z + p, "RDUSB.SYS")) liste_nenn("USB.K32", 7); else liste_nenn(z + p, i - p);
+    { u32 k = i; while (z[k] == ' ' || z[k] == 9) k++; if (gleich(z + k, "/AUS") && (!z[k + 4] || z[k + 4] == ' ')) { kprintf("K32: abgeschaltet: %s\n", z); return; } }
     if (i - p == 7 && gleich(z + p, "USB.K32") && kdrv_geladen("USB.K32")) return;
     if (i - p == 9 && gleich(z + p, "RDUSB.SYS") && kslen(z) < sizeof u) {   /* DOS-Treiber fuer USB: hier uebernimmt USB.K32 daneben, mit denselben Parametern */
         if (kdrv_geladen("USB.K32")) return;
@@ -1096,7 +1098,7 @@ int dos_next(FRAME *f)                            /* 0: hierher gesprungen, waeh
     dm.sturzzahl = 0;
     if (shell++) { sagen("\nDie Oberflaeche ist beendet. Taste startet neu.\n"); start_gut(); while (cda()) cein(); cein(); v86_neustart(); }
     if (!shz[0]) { DENT t; kcpy(shz, "C:\\RD2\\RD2.EXE /P", 19); shz[0] = (char)('A' + bootdrv); fs_pfad("\\RD2\\RD2.EXE", pfad); if (fs_such(pfad, &t)) { kcpy(shz, "C:\\COMMAND.COM /P", 18); shz[0] = (char)('A' + bootdrv); } }
-    if (!probean) { start_alle(); probean = 5; probet = *(volatile u32 *)0x46C; probei = irq0; }
+    if (!probean) { liste_lade(); start_alle(); probean = 5; probet = *(volatile u32 *)0x46C; probei = irq0; }
     { static char s2[160]; kcpy(s2, shz, sizeof s2); if (starte(f, s2) == -1) return 1; }
     sagen("Keine Oberflaeche gefunden (SHELL= in CONFIG.SYS). Diskette wechseln, Taste druecken.\n"); cein(); shell = 0;
     f->cs = STUBS >> 4; f->eip = S_NEXT * 4; f->fl = F_VM | 0x3202; return 1;
@@ -1131,7 +1133,7 @@ void dos_start(void)
     s->mode = 0; e = fs_pfad("\\FDCONFIG.SYS", pfad); if (!e) e = fs_open(pfad, s);
     if (e) { fs_pfad("\\CONFIG.SYS", pfad); e = fs_open(pfad, s); }
     if (!e) { s->ref = 1; fs_read(s, cfg, 4096, &g); szu(s); } else kprintf("K32: CONFIG.SYS: %d\n", e);
-    for (e = 0; e < (int)g; e++) if (cfg[e] == 26 || !cfg[e]) { cfg[e] = 0; break; } else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=COM1")) k_com1(); else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=NEUSTART")) k_auto = 1; else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=PRUEF") && ki.ext >= 7168) { k_pruef = 1; kprintf("K32: Pruefmodus\n"); }
+    for (e = 0; e < (int)g; e++) if (cfg[e] == 26 || !cfg[e]) { cfg[e] = 0; break; } else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=COM1")) k_com1(); else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=NEUSTART")) k_auto = 1; else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=TREIBER")) liste_mehr = 1; else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=PRUEF") && ki.ext >= 7168) { k_pruef = 1; kprintf("K32: Pruefmodus\n"); }
     if (ki.wahl & 0x200) probe_da = 1; sturz_an(); start_an();
     for (e = 2; e < ndrv; e++) if (lw_unsauber(e)) g = 0xFFFFFFFFUL;
     if (g == 0xFFFFFFFFUL) { g = *(volatile u32 *)0x46C; while (*(volatile u32 *)0x46C - g < 36) v86_wait(); }   /* 2 s lesbar, gleich kommt die Oberflaeche */

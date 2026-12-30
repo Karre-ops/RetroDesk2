@@ -236,11 +236,12 @@ def leben():
 
 
 def auftrag():
-    """T5: Platte ueber Auftraege, mit echtem DMA (D) und ueber einen Faden (F). Der Treiber meldet nie, doppelt, zu spaet, zu wenig oder lehnt ab"""
+    """T5: Platte ueber Auftraege, mit echtem DMA (D) und ueber einen Faden (F). Der Treiber meldet nie, doppelt, zu spaet, zu wenig oder lehnt ab.
+    cache=unsafe: stockt die Platte des Hosts laenger als die 5 s in TESTA.C, scheiterte sonst schon das Schreiben davor"""
     sag = {'1': 'breche ab', '2': 'setze das Geraet zurueck', '3': 'setze den Controller zurueck', '4': 'bis zum Neustart abgemeldet', '5': 'zweimal fertig gemeldet', '6': 'Bytes', '7': '', '8': 'unbekannter Auftrag'}
     def einer(x):
         a, b = x; n = 'auftrag' + a + b; f = O + n + '.hd'; platte(f, 20, 16, 2)
-        d, w, _ = lauf(n, ['TESTA.K32 ' + a], 'A' + b, ['-drive', f'file={f},format=raw,if=ide,index=0'], dateien=[O + 'TESTA.K32'], zeit=300); return a, b, n, f, d
+        d, w, _ = lauf(n, ['TESTA.K32 ' + a], 'A' + b, ['-drive', f'file={f},format=raw,if=ide,index=0,cache=unsafe'], dateien=[O + 'TESTA.K32'], zeit=300); return a, b, n, f, d
     with ThreadPoolExecutor(3) as ex:
         for a, b, n, f, d in ex.map(einer, [(a, b) for a in 'DF' for b in '412305678']):
             fertig(n, d); r, z = fsck(f); m = lambda k: bytes((p * 13 + (p >> 8) * 5 + (p >> 16)) & 255 for p in range(k)); h = lambda x: subprocess.run(['mtype', '-i', f'{f}@@{V}', '::/' + x], capture_output=True).stdout

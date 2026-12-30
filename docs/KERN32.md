@@ -69,8 +69,23 @@ Datenträger gilt dabei als sauber beendet, ein Hänger beim Laden hinterlässt 
 
 Im abgesicherten Start nimmt RD2 einfarbiges VGA statt des eingestellten Kartentreibers (D700h, CX Bit 10 und 11). `RD2.INI` bleibt unverändert, `/CGA` und `/HGC` gehen vor.
 
-Noch offen: `*.K32` über `TREIBER.LST`.
 Test: `test/lader.sh sicher meldung`.
+
+## Treiber von selbst laden
+Nach der letzten Zeile aus `CONFIG.SYS` sucht der Kern zu jedem PCI-Gerät, das noch niemand bedient, einen Treiber in `\RD2\TREIBER\TREIBER.LST` auf dem Startlaufwerk und lädt ihn aus
+demselben Ordner. Fehlt die Liste, geschieht nichts. Beschädigt oder ohne Abschnitt für Kerntreiber: eine Zeile im Protokoll, der Start geht weiter.
+
+- **Von selbst** kommt nur, was an genau dieser Zeile der Passliste auf echter Hardware lief (`KP_HARDWARE`). Zurzeit ist das keiner der mitgelieferten Treiber. Passt einer, der nur im Emulator
+  geprüft ist, steht das im Protokoll. `RDKERN=TREIBER` in `CONFIG.SYS` lädt auch diese.
+- **Nur auf Wunsch** (`KI_WUNSCH`), also nur mit `DEVICE=`: `NE2000.K32` und `EL90X.K32`. RD2 bedient dieselben Karten sonst mit einem eigenen Treiber. `ATA.K32` hat keine Passliste und kommt
+  ebenfalls nur mit `DEVICE=`; ohne ihn bleibt die Platte beim BIOS.
+- **`DEVICE=` hat Vorrang:** Ein dort genannter Treiber lädt nie zusätzlich von selbst, auch nicht, wenn er gesperrt ist oder scheiterte. `DEVICE=NAME.K32 /AUS` schaltet ihn ab.
+- **Rangfolge:** genaue Kennung vor Klasse, dann Teststand, dann Version. Der beste Treffer über alle Geräte lädt zuerst, denn ein Treiber nimmt gleich jedes Gerät, das zu ihm passt. Scheitert er,
+  kommt der nächstbeste.
+- Startvermerk und abgesicherter Start gelten wie bei `DEVICE=`.
+- Die Liste schreibt `tools/mktlst.py` beim Bau aus `TreiberInfo` jedes `*.K32` (Abschnitt `RDTK`, eigene CRC-32). Die 16-Bit-Hardwareverwaltung sieht diese Treiber nicht.
+
+Test: `test/lader.sh liste`, `test/treiberliste.sh`.
 
 ## Absturzbericht
 Hält der Kern an, schreibt er einen Bericht in `RDSTURZ.TXT` im Wurzelverzeichnis des Startlaufwerks. Beim nächsten Start weist RD2 darauf hin. Inhalt: Startzeit, Kennung des Kerns, das Ende des
@@ -80,7 +95,7 @@ Kernprotokolls, Register, geladene Treiber mit Adresse und Länge, bei Fehlern i
 - Geschrieben wird am Dateisystem, am BIOS und an den Treibern vorbei: Der Kern setzt die IDE-Anschlüsse 1F0h und 170h zurück und liest an der gemerkten Stelle alle 16 Sektoren. Nur wenn jeder
   seine Kennzeile mit Nummer und Zufallszahl trägt, schreibt er dort und liest zur Kontrolle zurück. In allen anderen Fällen ändert er nichts.
 - Keinen Bericht gibt es auf SCSI-Platten, an anderen IDE-Adressen, ohne LBA, jenseits von 128 GB und beim Start von Diskette. Dann bleibt der Bildschirm.
-- Auf echter Hardware ist das noch nicht erprobt.
+- Auf echter Hardware geprüft am 30.12.2026: ASUS SP97-V (SiS 5598, Award 4.51PG), Pentium MMX 333, IDE-Platte IBM DHEA-36480 am ersten Anschluss, absichtlicher Seitenfehler beim Laden eines Treibers.
 
 Test: `test/lader.sh sturz`.
 
@@ -90,11 +105,13 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 | Zeile | Wirkung |
 |---|---|
 | `DEVICE=PFAD\NAME.K32 PARAMETER` | 32-Bit-Treiber laden. Unter DOS meldet sich dieselbe Datei als Treiber sofort wieder ab |
+| `DEVICE=NAME.K32 /AUS` | diesen Treiber nicht laden, auch nicht von selbst |
 | `DEVICE=PFAD\RDUSB.SYS PARAMETER` | lädt stattdessen `USB.K32` aus demselben Ordner mit denselben Parametern. Fehlt die Datei, kommt eine Meldung und der Start geht weiter |
 | `DEVICE=NAME.SYS` | andere DOS-Treiber: wird noch **nicht** geladen, steht als „nicht geladen“ im Protokoll |
 | `INSTALL=`, `SHELL=`, `SET ` | wie bei DOS. Ohne `SHELL=` startet `\RD2\RD2.EXE /P`, sonst `COMMAND.COM` |
 | `RDKERN=NOXMS` | XMS und DPMI verstecken (zum Testen und bei Programmen, die damit nicht zurechtkommen) |
 | `RDKERN=COM1` | Kernprotokoll auch auf COM1 (9600 Baud). Ohne die Zeile rührt der Kern die Schnittstelle nicht an. Gilt an jeder Stelle der Datei |
+| `RDKERN=TREIBER` | auch Treiber von selbst laden, die nur im Emulator geprüft sind (Abschnitt „Treiber von selbst laden“) |
 | `RDKERN=NEUSTART` | Hält der Kern an (`K32: HALT`), startet er den Rechner nach einer Minute von selbst neu, etwa für ferngesteuerte Rechner. Eine Taste genügt immer |
 
 ## Dateien
@@ -107,6 +124,7 @@ Gelesen wird `FDCONFIG.SYS`, sonst `CONFIG.SYS`. Dieselbe Datei gilt für beide 
 | `ENTRY.ASM`, `KMAIN.C` | GDT, IDT, Umschalten in den V86-Modus und zurück; Speicherverwaltung, Ausgabe |
 | `V86.C` | Ausnahmen, Interrupts verteilen, BIOS-Aufrufe des Kerns |
 | `DOS.C`, `GERPAR.C` | INT 21h, Programme, Speicherblöcke, CONFIG.SYS, Netzlaufwerke (Redirector); Geräteparameter, DPB |
+| `START.C`, `STURZ.C`, `LISTE.C` | Startvermerk; Absturzbericht; Treiber nach `TREIBER.LST` laden |
 | `FS.C` | Sperre um jeden Vorgang des Dateisystems |
 | `FAT.C`, `DISK.C` | Dateisysteme mit Zwischenspeicher; Sektoren über BIOS oder Treiber |
 | `XMS.C`, `DPMI.C` | Speicher über 1 MB, DPMI-Host |

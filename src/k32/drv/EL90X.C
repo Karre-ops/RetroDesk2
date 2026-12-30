@@ -100,8 +100,8 @@ static int __cdecl ruhe(GERNR g_, u32 ms) { (void)g_; (void)ms; still(); return 
 static int __cdecl weiter(GERNR g_) { (void)g_; host = 0; busan(); if (!neustart()) return 1; los(); return 0; }
 static void __cdecl ende(GERNR g_) { (void)g_; weg(); haelt = 0; }   /* das Netz meldet der Kern ab */
 static void __cdecl abfragen(GERNR g_) { (void)g_; takt(0); }
-#define P(g) { KBUS_PCI, 0x10B7, g, 0, 0, 0 }
+#define P(g) { KBUS_PCI, 0x10B7, g, KP_UNGEPRUEFT, 0, 0 }
 static const KPASS pass[] = { P(0x9055), P(0x9200), P(0x9800), P(0x7646) };
 static const KTREIBER2 leben = { sizeof(KTREIBER2), 1, pruefe, start, ruhe, weiter, 0, ende, abfragen }; static const KGEB geb[] = { { KG_GERAETE, 1 } };
-extern const KTINFO TreiberInfo; const KTINFO TreiberInfo = { sizeof(KTINFO), 1, "3Com 3C905", "RD2", 0x0200, 0, geb, 1, pass, sizeof pass / sizeof pass[0], &leben };
+extern const KTINFO TreiberInfo; const KTINFO TreiberInfo = { sizeof(KTINFO), 1, "3Com 3C905", "RD2", 0x0200, KI_WUNSCH, geb, 1, pass, sizeof pass / sizeof pass[0], &leben };
 int __cdecl TreiberStart(const KDIENST *k, const char *z) { (void)z; d = k; return !(gt = (const KGERAETE *)k->schnittstelle(KG_GERAETE, 1)); }

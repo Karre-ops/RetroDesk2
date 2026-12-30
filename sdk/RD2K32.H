@@ -166,7 +166,10 @@ typedef struct {                                  /* 64 Bytes */
     u16 hst, ger, uhst, uger; u32 klasse; u16 treiber, frei2;                 /* treiber: 1.. = Kerntreiber, ab 100h die PSP eines Programms; uhst, uger: Unterkennung */
     char name[32];
 } KGER;
-typedef struct { u16 bus, hst, ger, frei; u32 klasse, maske; } KPASS;         /* hst, ger: FFFFh = jeder; klasse zaehlt nur in den Bits von maske (PCI: FFFF00h = Klasse und Unterklasse) */
+#define KP_UNGEPRUEFT 1                           /* Teststand je Zeile der Passliste, wie HT_* in RD2DRV.H */
+#define KP_EMULATOR   2
+#define KP_HARDWARE   3                           /* nur damit laedt ihn der Kern von selbst (TREIBER.LST) */
+typedef struct { u16 bus, hst, ger, stand; u32 klasse, maske; } KPASS;         /* hst, ger: FFFFh = jeder; klasse zaehlt nur in den Bits von maske (PCI: FFFF00h = Klasse und Unterklasse) */
 typedef struct { u16 gebiet, fassung; } KGEB;
 typedef struct {
     u16 groesse, fassung;                         /* 1 */
@@ -183,11 +186,12 @@ typedef struct {
 #define KTREIBER2_MIN 36
 typedef struct {
     u16 groesse, fassung;                         /* 1 */
-    char name[16], hersteller[24]; u16 version, frei;                         /* version: 0102h = 1.2 */
+    char name[16], hersteller[24]; u16 version, art;                         /* version: 0102h = 1.2; art: KI_* */
     const KGEB *gebiete; u32 ngeb; const KPASS *pass; u32 npass;              /* Gebiete, ohne die er nicht laeuft; Passliste */
     const KTREIBER2 *leben;                       /* 0: alles geschieht in TreiberStart, wie bei RDK1 */
 } KTINFO;
 #define KTINFO_MIN 68
+#define KI_WUNSCH 1                               /* laedt nur mit DEVICE=, nie von selbst: etwa Netzkarten, die RD2 mit einem eigenen Treiber bedient */
 typedef struct {                                  /* Gebiet KG_GERAETE, Fassung 1 */
     u16 groesse, fassung;
     GERNR (__cdecl *neu)(const KGER *g);          /* aus TreiberStart, start oder Nacharbeit: Geraet nennen (bus, ort, hst, ger, klasse, irq, name, eltern); 0 = kein Platz oder unsinnig */

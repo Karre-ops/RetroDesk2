@@ -111,6 +111,8 @@ u32 pg_alloc(void); void pg_free(u32 p); extern u32 pg_frei;
 extern int ohnexms;                               /* CONFIG.SYS: RDKERN=NOXMS */
 extern u32 xms0, xmsn;                            /* physischer Bereich fuer XMS (Bytes) */
 extern u32 ramende; extern int k_fpu, k_halt; extern u8 k_zu, k_auto;             /* Ende des Hauptspeichers, physisch; Koprozessor vorhanden; k_halt: panik() laeuft; k_zu: bios_rw() schreibt nicht mehr, 2: nur noch auf Platten mit Treiber */
+/* LISTE.C */
+void liste_nenn(const char *z, u32 n); void liste_lade(void); extern u8 liste_mehr;   /* nenn: Name aus DEVICE=, laedt nicht von selbst */
 /* V86.C */
 void v86_init(void); void v86_int(u8 nr, FRAME *r); void fclr(FRAME *r); void trap(FRAME *f); void v86_wait(void); void v86_luft(void); int v86_stufe(void); void v86_sammeln(int tief); int v86_frei(void); void dos_probe(void); int dos_bewaehrt(void); void v86_sichern(void);   /* faellige Schreibabschnitte, wenn es gerade geht; alles, bevor der Rechner steht */
 typedef struct { u16 psp; u8 stufe, tief, indos, krit, i13, a20, fs; int eigen, wechsel, ohnel, fest; u32 esp0, go, pmsp; } EBENE;   /* Kernebene, auf der ein Programm gestartet wurde oder ein Treiber wartet */

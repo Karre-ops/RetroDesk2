@@ -991,7 +991,7 @@ static void __cdecl api(KREGS *r)                 /* INT 2Fh AH=D5h, wie RDUSB.S
     }
 }
 static u8 art(const KGER *k) { u32 j = k->klasse & 0xFF; return (u8)(j == 0 ? T_UHCI : j == 0x10 ? T_OHCI : j == 0x20 ? T_EHCI : j == 0x30 ? T_XHCI : 0); }
-static const KPASS pass[1] = { { KBUS_PCI, 0xFFFF, 0xFFFF, 0, 0x0C0300, 0xFFFF00 } };
+static const KPASS pass[1] = { { KBUS_PCI, 0xFFFF, 0xFFFF, KP_EMULATOR, 0x0C0300, 0xFFFF00 } };
 static int anmelden(void)                         /* mit dem ersten Controller: Laufwerke und INT 2Fh. 0 = ok */
 {
     static KWECHSEL w; static const char nm[] = "USB-Speicher"; u32 i, n[5] = { 0, 0, 0, 0, 0 }; int l; KGER k; GERNR g;
