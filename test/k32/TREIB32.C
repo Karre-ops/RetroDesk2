@@ -191,6 +191,51 @@ static void netz(void)
     e = d7(0x11, buf, mac, 0, 42); for (t = TAKT, n = 0; !n && TAKT - t < 60; ) n = d7(0x12, "", bild, 0, 1514); okz("ARP-Antwort kommt an", !e && n >= 42 && bild[12] == 8 && bild[13] == 6 && bild[21] == 2 && bild[28] == 10, e, n);
     (void)i;
 }
+/* ---- L, K, T: Kopf RDK2, Geraeteliste, Lebenslauf, Pruefmodus (Fassung 1.6). TESTL.K32 ---- */
+static struct { u16 groesse, fassung, nr, eltern; u8 bus, zustand, irq, frei1; u32 ort; u16 hst, ger, uhst, uger; u32 klasse; u16 treiber, frei2; char name[32]; } kg;
+static u32 freikb(void) { static u8 i[32]; d7(1, "", i, 0, 0); return *(u32 *)(i + 4); }
+static u16 eintraege(void) { u16 n; for (n = 0; !d7(0x22, "", &be, n, 0); n++) ; return n; }
+static u16 geraet(u32 ort, u8 bus) { u16 i; for (i = 0; !d7(0x23, "", &kg, i, 0); i++) if (kg.ort == ort && kg.bus == bus) return kg.nr; memset(&kg, 0, sizeof kg); return 0; }
+static u16 pci(u16 h, u16 g) { u16 i; for (i = 0; !d7(0x23, "", &kg, i, 0); i++) if (kg.bus == 1 && kg.hst == h && kg.ger == g) return kg.nr; memset(&kg, 0, sizeof kg); return 0; }
+static u16 lade(const char *p) { return d7(3, p, buf, 0, 0); }
+static u16 entl(void) { return d7(7, "TESTL.K32", buf, 0, 0); }
+static u16 sch(u16 g, const char *t) { return d7(8, t, buf, g, 0); }
+static void leben(void)
+{
+    u32 f, t; u16 e, g, h, p, n; d7(0, "", &be, 0, 0); ok("Kern meldet die Geraeteliste", r.x.cx & 0x40); p = pci(0x1B36, 5); okz("PCI-Geraet in der Liste, frei", p && kg.zustand == 1 && kg.groesse == 64, p, kg.zustand);
+    f = freikb(); n = eintraege(); e = lade(ORT "TESTL.K32 G=2"); g = geraet(0x2A0, 2); h = geraet(0x2A8, 2); okz("geladen, zwei ISA-Geraete laufen", !e && g && h && kg.zustand == 3 && !strcmp(kg.name, "Testgeraet"), e, kg.zustand);
+    pci(0x1B36, 5); okz("PCI-Geraet laeuft, gehoert dem Treiber", kg.zustand == 3 && kg.treiber, kg.zustand, kg.treiber); { u16 i, z = 0; for (i = 0; !d7(0x22, "", &be, i, 0); i++) if (be.ab == 0x2A8 && be.frei == h) z = 1; ok("Besitzliste nennt das Geraet", z); }
+    pause(20); ok("Schalter", !sch(g, "TAKTE=1")); okz("unbekannter Schalter, unbekanntes Geraet", sch(g, "XX=1") == 31 && sch(999, "T=1") == 18, 0, 0);
+    e = lade(ORT "TESTL.K32"); okz("zweites Laden abgelehnt", e == 5, e, 0);
+    sch(g, "STUR=1"); e = entl(); geraet(0x2A8, 2); okz("ein Geraet will nicht: bleibt geladen, das andere laeuft weiter", e == 5 && kg.zustand == 3, e, kg.zustand); sch(g, "STUR=0");
+    e = entl(); okz("entladen", !e, e, 0); okz("Speicher wie vorher", freikb() + 4 >= f, f, freikb()); okz("Besitzliste wie vorher", eintraege() == n, n, eintraege()); pci(0x1B36, 5); okz("PCI-Geraet wieder frei, ISA-Geraete weg", kg.zustand == 1 && !kg.treiber && !geraet(0x2A0, 2), kg.zustand, 0); f = freikb();
+    lade(ORT "TESTL.K32 G=1"); g = geraet(0x2A0, 2); sch(g, "LECK=1"); e = entl(); okz("Treiber mit Resten entladen, Speicher trotzdem frei", !e && freikb() == f && eintraege() == n, f, freikb());
+    e = lade(ORT "TESTL.K32 BG=1"); okz("TreiberStart scheitert: alles zurueck", e == 31 && freikb() == f && eintraege() == n, e, freikb());
+    e = lade(ORT "TESTL.K32 SG=2"); g = geraet(0x2A0, 2); p = kg.zustand; geraet(0x2A8, 2); okz("ein Geraet scheitert, das andere laeuft", !e && p == 3 && kg.zustand == 7, p, kg.zustand);
+    e = sch(g, "WEG=1"); pause(10); okz("abgezogen: Geraet verschwindet", !e && !geraet(0x2A0, 2), e, kg.zustand); e = entl(); okz("danach entladen", !e && freikb() == f && eintraege() == n, e, freikb());
+    e = lade(ORT "TESTL.K32 PG=1"); okz("platte() aus start erlaubt", !e, e, 0); e = entl(); okz("entladen", !e && freikb() == f, e, freikb());
+    lade(ORT "TESTL.K32 G=1"); g = geraet(0x2A0, 2); sch(g, "HAENGT=1"); t = TAKT; e = entl(); t = TAKT - t; okz("ruhe haengt: nach der Frist geht es weiter, Treiber bleibt", e == 5 && t > 85 && t < 130, e, t); e = entl(); okz("solange es haengt, kein zweiter Aufruf", e == 21, e, 0);
+}
+static void kopftest(void)
+{
+    u32 f = freikb(); int i; u16 e; static const char *const was[] = { "ein Bit im Code", "Bedarf riesig", "Fassung 1.9", "Fassung 2.0", "unbekanntes Gebiet", "Lebenslauf laenger, Rest nicht null", "TreiberInfo laenger, Rest null", "Lebenslauf zu kurz", "abgeschnitten", "Name ohne Ende", "ohne start", "Rueckruf ausserhalb", "kein Kopf" };
+    static char n[] = ORT "L00.K32"; for (i = 0; i < 13; i++) { n[sizeof n - 7] = (char)('0' + i / 10); n[sizeof n - 6] = (char)('0' + i % 10); e = lade(n); okz(was[i], i == 6 ? e == 0 || e == 31 : e == 11, e, i); }
+    d7(7, "L06.K32", buf, 0, 0); okz("Speicher wie vorher (eine Seite fuer die Geraeteliste)", freikb() + 4 >= f, f, freikb()); lade(ORT "TESTL.K32"); ok("der alte Treiber daneben antwortet", de(0) == 0x5445);
+}
+static void pruefmod(void)
+{
+    u16 g; ok("Pruefmodus an", !d7(9, "", buf, 0, 0)); lade(ORT "TESTL.K32 G=1"); g = geraet(0x2A0, 2); sch(g, "FALSCH=1"); pause(10); sch(g, "FALSCH=0"); sch(g, "REIHE=1"); ok("entladen", !entl());
+}
+static void t4(const char *zeile, u16 ab)          /* die n-te Anforderung scheitert, bis keine mehr uebrig ist; danach muss alles wie vorher sein */
+{
+    static char pfad[60], nur[14]; u32 f, h; u16 n, k, e, z, l, fehl = 0; strcpy(pfad, ORT); strcat(pfad, zeile); for (e = 0; pfad[e] && pfad[e] != '_'; e++) ; if (pfad[e]) pfad[e] = ' '; for (e = 0; zeile[e] && zeile[e] != '_' && e < 12; e++) nur[e] = zeile[e]; nur[e] = 0;
+    d7(0x23, "", &kg, 0, 0); d7(9, "", buf, 9999, 0); f = freikb(); l = eintraege();
+    for (n = ab; n < 400; n++) {
+        d7(9, "", buf, n, 0); e = lade(pfad); d7(9, "", buf, 0, 0); k = r.x.dx; if (!e && d7(7, nur, buf, 0, 0)) { wert("geladen", n); wert("Anforderungen", k); break; }
+        h = freikb(); z = eintraege(); if (h + (n == ab ? 8 : 0) < f || z != l) { okz("nach dem Fehler fehlt etwas", 0, n, f - h); fehl++; } if (n == ab) f = h; if (k < n) { wert("Anforderungen", k); break; }
+    }
+    okz("jede Anforderung einmal gescheitert, nichts bleibt zurueck", !fehl && n < 400, n, fehl);
+}
 static void __interrupt __far neustart1c(void) { static u16 n; if (++n == 3) { aus("\r\nJETZT\r\n"); _asm { int 19h } } _chain_intr(alt1c); }
 int main(int c, char **v)
 {
@@ -205,6 +250,10 @@ int main(int c, char **v)
     case 'a': api(); break;
     case 'z': zeiten(); break;
     case 'b': besitz(); break;
+    case 'L': leben(); break;
+    case 'K': kopftest(); break;
+    case 'P': pruefmod(); break;
+    case 'T': t4(v[2], (u16)atoi(v[3])); break;
     case 'f': faeden(); break;
     case 'd': dauer(); break;
     case 'U': neu(0x3D); aus("kein Halt\r\n"); break;
@@ -216,11 +265,14 @@ int main(int c, char **v)
     case 'k': entf(); break;
     case 'w': alt1c = _dos_getvect(0x1C); _dos_setvect(0x1C, neustart1c); r.x.ax = 0xD501; int86(0x2F, &r, &r); _dos_setvect(0x1C, alt1c); aus("Suche zu kurz\r\n"); break;   /* Neustart mitten in der Suche */
     case 'u': r.x.ax = 0xD501; int86(0x2F, &r, &r); wert("Sticks", r.h.al); b = '1';   /* und weiter */
-    case 'e': aus("JETZT\r\n");
+    case 'e': if (c > 2) sch(geraet(0x2A0, 2), v[2]); aus("JETZT\r\n");
         switch (b) {
         case '1': _asm { int 19h } break;
         case '2': outp(0x64, 0xFE); break;
         case '3': outp(0x92, inp(0x92) | 1); break;
+        case '6': _asm { db 0EAh, 0, 0, 0FFh, 0FFh } break;
+        case '7': d7(0x0A, "", buf, 1, 0); break;
+        case '8': d7(0x0A, "", buf, 2, 0); pause(80); aus("weiter\r\n"); break;
         case '4': case '5': r.x.ax = 0x5301; r.x.bx = 0; int86(0x15, &r, &r); r.x.ax = 0x530E; r.x.bx = 0; r.x.cx = 0x0102; int86(0x15, &r, &r); r.x.ax = 0x5307; r.x.bx = 1; r.x.cx = b == '4' ? 3 : 1; int86(0x15, &r, &r); break;
         }
         pause(20); if (b == '5') { *(volatile u16 __far *)MK_FP(0x40, 0x72) = 0; aus("weiter\r\n"); }

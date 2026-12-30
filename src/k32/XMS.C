@@ -45,9 +45,10 @@ u32 kb_kurz(int id, u32 p, u32 n)                 /* von hinten hoechstens n Sei
         if (n > h[i].n >> 2) n = h[i].n >> 2; if (!(h[i].n -= n << 2)) aus(i); return n; }
     return n;
 }
-void kb_free1(u32 p) { u32 i; for (i = NH + 1; i <= nh; i++) if (h[i].da && h[i].p << 10 == p) aus(i); }
-void kb_id(int a, int n) { u32 i; for (i = NH + 1; i <= nh; i++) if (h[i].da && h[i].id == a) h[i].id = (u16)n; }
-void kb_free(int id) { u32 v, i; for (v = 0; (i = h[v].nx) != 0; ) if (i > NH && h[i].id == id) { h[v].nx = h[i].nx; h[i].da = 0; } else v = i; }
+#define FUELL(i) { if (k_pruef && h[i].id <= KB_TREIBER) kset(P2V(h[i].p << 10), 0xCC, h[i].n << 10); }   /* Pruefmodus: wer nach der Freigabe noch hineingreift, faellt auf */
+void kb_free1(u32 p) { u32 i; for (i = NH + 1; i <= nh; i++) if (h[i].da && h[i].p << 10 == p) { FUELL(i); aus(i); } }
+u32 kb_menge(int id) { u32 i, s = 0; for (i = h[0].nx; i; i = h[i].nx) if (i > NH && h[i].id == id) s += h[i].n >> 2; return s; }   /* Seiten */
+void kb_free(int id) { u32 v, i; for (v = 0; (i = h[v].nx) != 0; ) if (i > NH && h[i].id == id) { FUELL(i); h[v].nx = h[i].nx; h[i].da = 0; } else v = i; }
 static u8 *adr(u16 hd, u32 off, u32 len, int *err, u8 ehd, u8 eof)
 {
     if (!hd) { u32 l = ((off >> 16) << 4) + (off & 0xFFFF); if (len > 0x110000UL - l) *err = eof; return (u8 *)l; }

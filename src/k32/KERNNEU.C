@@ -34,7 +34,7 @@ static int art(const char *p, u32 *c)
         if (!pos && n >= 44) {
             if (!memcmp(puf + 2, "RD2L", 4)) a = LADER;
             if (!memcmp(puf + 2, "RD2K", 4)) a = RDK;
-            if (a == ANDERER && n >= 92 && !memcmp(puf + 64, "RDK1", 4)) a = TREIBER;
+            if (a == ANDERER && n >= 92 && (!memcmp(puf + 64, "RDK1", 4) || !memcmp(puf + 64, "RDK2", 4))) a = TREIBER;
             if (a != ANDERER && !memcmp(puf + 28, "KOPF", 4)) { neu = 1; off = *(u32 *)(puf + 32); len = *(u32 *)(puf + 36); soll = *(u32 *)(puf + 40); }
         }
         x = sum(x, puf, n);

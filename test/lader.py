@@ -16,7 +16,14 @@ def gross(kb):
     shutil.copy('out/RDKERN.SYS', O + '/g'); run('python3', 'tools/kernkopf.py', O + '/g', str(kb)); return lade(O + '/g')
 def kaputt(d, wo=None):
     d = bytearray(d); d[len(d) // 2 if wo is None else wo] ^= 0x10; return bytes(d)
-alt = neu[:28] + b'ALT!' + neu[32:]                        # Kern aus der Zeit vor dem Lader: ohne Kopf
+def direkt():
+    """Kern, der noch ohne Lader als KERNEL.SYS startet (bis 128 KB, das schafft der Startsektor): der letzte vor A4a, einmal aus dem Repository gebaut"""
+    p = 'obj/alterkern/out/RDKERN.SYS'
+    if not os.path.exists(p):
+        os.makedirs('obj/alterkern', exist_ok=True); a = subprocess.run(['git', 'archive', 'ff1fe34', 'src', 'sdk', 'tools'], capture_output=True, check=True).stdout
+        subprocess.run(['tar', '-x', '-C', 'obj/alterkern'], input=a, check=True); subprocess.run(['bash', 'tools/mkk32.sh'], cwd='obj/alterkern', check=True, stdout=subprocess.DEVNULL)
+    d = lade(p); assert len(d) <= 128 << 10; return d
+frueher = direkt(); alt = frueher[:28] + b'ALT!' + frueher[32:]   # Kern aus der Zeit vor dem Lader: ohne Kopf
 ohne_lba = lader.replace(b'\xB8\x00\x41', b'\xB8\x00\x4F')  # mov ax, 4100h: gibt es dann nicht
 if ohne_lba == lader: ohne_lba = lader.replace(b'\x68\x00\x41', b'\x68\x00\x4F')
 assert ohne_lba != lader
@@ -219,11 +226,11 @@ def liegt(**soll):
     return f
 def kn(name, dateien, befehl, soll, com1=(), **k):
     fall(name, {'KERNNEU.EXE': KN, 'AUTOEXEC.BAT': EIN % befehl, **dateien}, com1=[L, *com1], nach=liegt(**soll), art='16', mb=20, **k)
-ALTN = gross(128)                                           # neuer Kern, passt samt Rest auf jede Platte
+ALTN = gross(160)                                           # neuer Kern, passt samt Rest auf jede Platte
 QN = {'NEU/RDKERN.SYS': g300, 'NEU/RDLADER.SYS': lader}
 AN = b'\\KERNNEU \\NEU C:'
 kn('neu-von-dos', {**QN, 'KERNEL.SYS': fd}, AN, dict(KERNEL_SYS=lader, RDKERN_SYS=g300, RDKERN_ALT=None, FDKERN_SYS=fd), schirmt=['Fertig'])
-kn('neu-von-kern', {**QN, 'KERNEL.SYS': neu}, AN, dict(KERNEL_SYS=lader, RDKERN_SYS=g300, RDKERN_ALT=neu, FDKERN_SYS=None))
+kn('neu-von-kern', {**QN, 'KERNEL.SYS': frueher}, AN, dict(KERNEL_SYS=lader, RDKERN_SYS=g300, RDKERN_ALT=frueher, FDKERN_SYS=None))
 kn('neu-von-lader', {**QN, 'RDKERN.SYS': neu, 'RDKERN.ALT': ALTN, 'FDKERN.SYS': fd}, AN, dict(KERNEL_SYS=lader, RDKERN_SYS=g300, RDKERN_ALT=neu, FDKERN_SYS=fd))
 kn('neu-zweimal', {**QN, 'RDKERN.SYS': neu}, AN + b'\r\n' + AN, dict(KERNEL_SYS=lader, RDKERN_SYS=g300, RDKERN_ALT=neu))
 kn('neu-kaputt-da', {**QN, 'RDKERN.SYS': kaputt(neu), 'RDKERN.ALT': ALTN}, AN, dict(KERNEL_SYS=lader, RDKERN_SYS=g300, RDKERN_ALT=ALTN))
@@ -237,13 +244,13 @@ kn('neu-lader-kaputt', {'NEU/RDKERN.SYS': g300, 'NEU/RDLADER.SYS': kaputt(lader)
 kn('neu-alt-laeuft', {**QN, 'RDKERN.SYS': neu, 'RDKERN.ALT': ALTN}, AN, dict(KERNEL_SYS=lader, RDKERN_SYS=g300, RDKERN_ALT=ALTN), schirmt=['RDKERN.ALT bleibt der vorige Kern'], tasten=[F8, ('Ziffer', '2')])
 for t, a in ('n', ALTN), ('j', neu):                        # unter FreeDOS fragt KERNNEU
     kn('neu-dos-' + t, {**QN, 'RDKERN.SYS': neu, 'RDKERN.ALT': ALTN, 'FDKERN.SYS': fd}, AN, dict(KERNEL_SYS=lader, RDKERN_SYS=g300, RDKERN_ALT=a, FDKERN_SYS=fd), tasten=[F8, ('Ziffer', '3'), ('funktioniert', t)])
-kn('neu-ohne-lader', {**QN, 'KERNEL.SYS': neu, 'RDKERN.SYS': ALTN}, AN, dict(KERNEL_SYS=lader, RDKERN_SYS=g300, RDKERN_ALT=neu))
+kn('neu-ohne-lader', {**QN, 'KERNEL.SYS': frueher, 'RDKERN.SYS': ALTN}, AN, dict(KERNEL_SYS=lader, RDKERN_SYS=g300, RDKERN_ALT=frueher))
 kn('zurueck-rest1', {'RDKERN.SYS': None, 'RDKERN.TMP': ALTN, 'RDKERN.ALT': neu}, b'\\KERNNEU /ZURUECK C:', dict(KERNEL_SYS=lader, RDKERN_SYS=neu, RDKERN_ALT=ALTN))
 kn('zurueck-rest2', {'RDKERN.SYS': neu, 'RDKERN.TMP': ALTN}, b'\\KERNNEU /ZURUECK C:', dict(KERNEL_SYS=lader, RDKERN_SYS=neu, RDKERN_ALT=ALTN))   # war schon getauscht: nicht noch einmal
 # Strg+C waehrend des Kopierens wirkt nicht: STRGC.COM legt es vorher in den Tastaturpuffer
 STRGC = bytes.fromhex('b405b9032ecd16c3')
-for t, k in ('dos', fd), ('kern', neu):
-    kn('neu-strgc-' + t, {**QN, 'KERNEL.SYS': k, 'STRGC.COM': STRGC}, b'BREAK OFF\r\n\\STRGC\r\n' + AN, dict(KERNEL_SYS=lader, RDKERN_SYS=g300, **({'FDKERN_SYS': fd} if k is fd else {'RDKERN_ALT': neu})), schirmt=['Fertig'])
+for t, k in ('dos', fd), ('kern', frueher):
+    kn('neu-strgc-' + t, {**QN, 'KERNEL.SYS': k, 'STRGC.COM': STRGC}, b'BREAK OFF\r\n\\STRGC\r\n' + AN, dict(KERNEL_SYS=lader, RDKERN_SYS=g300, **({'FDKERN_SYS': fd} if k is fd else {'RDKERN_ALT': frueher})), schirmt=['Fertig'])
 # Treiber: der neue kommt an jede Stelle, an der es ihn gibt, der bisherige bleibt fuer den vorigen Kern
 ATA = lade('out/ATA.K32'); ATB, ATC = ATA.replace(b'ATA-Platte', b'ATA-PLATTB'), ATA.replace(b'ATA-Platte', b'ATA-PLATTC'); assert ATB != ATA
 CT = {'CONFIG.SYS': b'DEVICE=C:\\TRB\\ATA.K32\r\nSHELL=\\COMMAND.COM \\ /E:512 /P\r\nRDKERN=COM1\r\n'}

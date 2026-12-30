@@ -255,8 +255,8 @@ static int dienst2f(FRAME *f)                     /* Kern-API (D7h) und Kerntrei
 {
     u16 ds = (u16)f->kds, es = (u16)f->kes; u8 al = AL(f), *dx = (u8 *)BOUNCE, *si = dx, *di;
     if (AH(f) == 0xD7) {
-        di = zeig2f(es, f->edi, al == 1 ? 32 : al == 2 ? 20 : al == 0x10 ? 6 : al == 5 || al == 0x12 ? CX(f) : al >= 0x20 && al <= 0x22 ? 32 : 0);
-        si = al == 3 || al == 4 ? text2f(ds, f->esi) : zeig2f(ds, f->esi, al == 0x11 ? CX(f) : 0);
+        di = zeig2f(es, f->edi, al == 1 ? 32 : al == 2 ? 20 : al == 0x10 ? 6 : al == 5 || al == 0x12 ? CX(f) : al >= 0x20 && al <= 0x22 ? 32 : al == 0x23 ? 64 : 0);
+        si = al == 3 || al == 4 || al == 7 || al == 8 ? text2f(ds, f->esi) : zeig2f(ds, f->esi, al == 0x11 ? CX(f) : 0);
         if (!di || !si) { AX(f) = 9; return 1; } return kdrv_api(f, si, di);
     }
     if (AH(f) == 0xD5) { if (!(di = zeig2f(es, f->edi, al == 2 || al == 4 ? 32 : al == 6 ? CX(f) : 0))) { AX(f) = 9; return 1; } }   /* USB.K32 */

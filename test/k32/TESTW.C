@@ -54,7 +54,7 @@ static void __cdecl dienst(KREGS *r)
 int __cdecl TreiberStart(const KDIENST *k, const char *z)
 {
     int wl = -1, f = 0;
-    d = k; if (d->fassung >> 8 != 1 || d->groesse < sizeof(KDIENST)) return 1;
+    d = k; if (d->fassung >> 8 != 1 || !KD_HAT(d, dienst2f)) return 1;
     for (; *z; z++) { if (z[0] == '/' && z[1] == 'L' && z[2] == ':') wl = z[3] - 'A'; if (z[0] == 'F' && z[1] == 'E') f = 1; }
     if (ein(1, gr, 0)) return 2;
     w.groesse = sizeof w; for (lw = 0; "Testlaufwerk"[lw]; lw++) w.name[lw] = "Testlaufwerk"[lw];

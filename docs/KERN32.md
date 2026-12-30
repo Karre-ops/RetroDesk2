@@ -36,7 +36,7 @@ nebeneinander.
   den einen Sektor von `RDKERN.TST`, und erst, wenn dort der Vermerk wirklich steht.
 - Die Prüfsumme gilt für das, was oberhalb von 1 MB angekommen ist. `tools/kernkopf.py` trägt sie ein. Kerne ohne diesen Kopf (vor dem 28.12.2026) startet er
   ungeprüft, bis 128 KB.
-- `RDKERN.SYS` startet bis 128 KB auch ohne Lader als `KERNEL.SYS`.
+- Ohne Lader, selbst als `KERNEL.SYS`, startet ein Kern nur bis 128 KB. Seit dem 30.12.2026 (A4a) ist `RDKERN.SYS` größer und braucht den Lader; Installation und `KERNNEU` legen ihn immer mit an.
 
 Aufspielen mit `KERNNEU QUELLE C:`. `QUELLE` ist der Ordner mit `RDKERN.SYS` und `RDLADER.SYS`. Das Programm legt alles Neue daneben, liest es zur
 Kontrolle zurück und benennt dann nur noch um. Der vorige Kern wird `RDKERN.ALT`, ein FreeDOS-`KERNEL.SYS` wird `FDKERN.SYS`. Ein beschädigter Kern verdrängt den
@@ -335,6 +335,24 @@ Gebaut wird mit `wcc386` und `tools/rdkmod.py`, Muster in `src/k32/drv`.
   - Endet das Programm, während ein Treiber in `harre` oder mit einer Sperre in `luft` ist, rechnet der Treiber zu Ende, danach endet das Programm (zweistufiges Beenden, wie schon bei `luft`).
   - Fäden rufen kein DOS und kein BIOS und melden keine Laufwerke an. Läuft ein Stapel über, hält der Kern an und nennt den Faden. Noch benutzt kein ausgelieferter Treiber Fäden.
   - Das Dateisystem braucht noch keine Sperren, weil nur die DOS-Maschine es benutzt. Sie kommen mit den Aufträgen (Plan A4b).
+- Schnittstelle 1.6 (30.12.2026, `src/k32/TREIBER.C`, `GERAET.C`, `PRUEF.C`; Treiber mit dem Kopf `RDK1` laufen unverändert): **Lebenslauf und Geräteliste**. Vorläufig, bis echte Treiber sie benutzen.
+  - Kopf `RDK2`: Name, Fassung, benötigte Gebiete, Passliste und Prüfsumme über die ganze Datei. Der Kern gibt genau so viel BSS, wie der Treiber braucht (`RDK1`: immer 64 KB dazu), und
+    nennt im Protokoll den Grund, wenn er eine Datei ablehnt. Gebaut wird mit `RDK0.ASM -dZWEI` und `tools/rdkmod.py`, Beispiel: `test/k32/TESTL.C`.
+  - `KDIENST` bekommt mit `schnittstelle(gebiet, fassung)` den letzten Dienst. Neues liegt in Gebieten mit eigener Fassung, bisher Gebiet 3 (Geräte).
+  - Der Kern ruft je Gerät `pruefe`, `start`, `ruhe`, `weiter`, `weg`, `ende`, `abfragen` und `schalter`. Alle außer `abfragen` laufen in einem Faden mit Frist: `start` 30 s, `TreiberStart` und `weiter` 10 s,
+    `ruhe`, `ende` und `schalter` 5 s, `pruefe` 3 s. Danach geht es ohne den Treiber weiter. **Grenze:** Das hilft gegen Warten, nicht gegen eine Schleife, die nie abgibt.
+    Für `weiter` nach einem misslungenen Ausschalten sowie für `weg` und das folgende `ende` gibt es keine Frist, sie laufen im Hintergrund.
+  - `platte`, `wechsel` und `netz` sind auch aus `start` erlaubt: Die wartende DOS-Maschine erledigt sie für den Faden.
+  - Beim Entladen nennt der Kern, was der Treiber nicht zurückgegeben hat, und räumt es weg. Festplattentreiber bleiben geladen, Wechsellaufwerke, solange dort Dateien offen sind.
+  - Geräteliste: 64 Bytes je Gerät, eine Seite für 64 Geräte, höchstens 1024. PCI trägt der Kern beim ersten Gebrauch ein, ISA- und USB-Geräte nennt der Treiber. Die Besitzliste nennt im früher freien Feld die
+    Nummer des Geräts.
+  - INT 2Fh: AX=D707h entlädt (DS:SI Name mit Endung), D708h schaltet (BX Gerät, DS:SI `NAME=WERT`), D709h stellt den Prüfmodus, D70Ah startet geordnet neu (BX=1) oder bereitet das Ausschalten vor (BX=2),
+    D723h liest Eintrag BX der Geräteliste nach ES:DI (64 Bytes, 18 = keiner mehr). Bit 6 in CX von D700h sagt, dass es sie gibt.
+- **Ein Abschluss für alle Wege** (`v86_schluss`): INT 19h, Strg+Alt+Entf, Port 64h und 92h, Sprung nach FFFF:0, APM und D70Ah. Erst schreiben die Dateisysteme, dann ruhen die Geräte, der jüngste Treiber zuerst,
+  zusammen höchstens 15 s. Vor einem Neustart nimmt der Kern jedem Gerät, dem ein Treiber den Busmaster gegeben hat, diesen wieder weg und hält ISA-DMA an. Schaltet der Rechner nicht ab, laufen die Geräte nach 3 s weiter.
+  - Für FFFF:0 liegt die letzte Seite des BIOS (FF000h bis FFFFFh) als Kopie im RAM, an FFFF0h steht dort `F4` statt `EA`. Ein Programm, das genau dieses Byte liest, sieht den Unterschied.
+- **Prüfmodus** `RDKERN=PRUEF` in `CONFIG.SYS`, ab 8 MB, nur zur Fehlersuche: füllt freigegebenen Speicher des Kerns und der Treiber mit CCh und meldet einmal je Treiber Dienste im falschen Zusammenhang, Interrupts über 0,5 ms,
+  Nacharbeit über 5 ms, Fäden über 20 ms am Stück und Sperren in wechselnder Reihenfolge. D709h mit BX=n lässt bei jedem folgenden Laden die n-te Anforderung scheitern, 0 schaltet das ab; DX nennt, wie viele es beim letzten Laden waren.
 - Laden: Ein Treiber gleichen Namens läuft nur einmal (Fehler 5), beschädigte Dateien lehnt der Kern ab (Fehler 11), AX=D703h während DOS arbeitet
   ebenfalls (Fehler 21).
 - Leitungen: Quittiert 1000-mal niemand einen Interrupt, sperrt der Kern die Leitung. Hängt ein DOS-Programm seinen Behandler später ein, bekommt es
@@ -493,7 +511,7 @@ Auf echter Hardware (ASUS SP97-V, Pentium MMX 333, S3 Trio/V, Award 4.51PG, Plat
 - `test/tsr13.sh`: residentes Programm, das am Timer hängt und INT 13h schreibt, während der Kern arbeitet; Uhrzeit und Länge der Einträge.
 - `test/k32wechsel.sh`: Schnittstelle 1.1 mit einem Testtreiber (`test/k32`): FAT12, FAT16, FAT32 mit und ohne Partition, Wechsel mit offenen Dateien
   und mitten im Zugriff, Schreibschutz, leeres Laufwerk, `luft`, INT 2Fh, `DEVICE=RDUSB.SYS`, gescheiterter Treiberstart; Prüfung am Host.
-- `test/treiber32.sh`: Schnittstelle 1.5 (Fäden, Wecken, Sperren, Dauerlauf mit Dateien und vier Fäden nebeneinander, Besitzliste, Uhr mit und ohne TSC bei verstelltem Zeitgeber, stehender TSC, Nacharbeit, Zeitgeber) und Lader mit einem Testtreiber (`test/k32/TESTE.C`), beschädigte Treiberdateien, Leitung ohne Besitzer, Prüfen
+- `test/treiber32.sh`: Schnittstelle 1.6 (beschädigte Köpfe, Lebenslauf, Geräteliste, Prüfmodus, scheiternde Anforderungen bei jedem Treiberstart, Neustart und Ausschalten auf jedem Weg; Fäden, Wecken, Sperren, Dauerlauf mit Dateien und vier Fäden nebeneinander, Besitzliste, Uhr mit und ohne TSC bei verstelltem Zeitgeber, stehender TSC, Nacharbeit, Zeitgeber) und Lader mit einem Testtreiber (`test/k32/TESTE.C`), beschädigte Treiberdateien, Leitung ohne Besitzer, Prüfen
   eines defekten Sektors, eine Platte, die 15 s oder gar nicht antwortet, Strg+Alt+Entf mitten im Schreiben, berichtigte Lesefehler, falsche Angaben für `NE2000.K32`, Neustart und
   Ausschalten auf allen Wegen, Anhalten der vier USB-Controllertypen. `KOUT=ORDNER` nimmt einen anderen Stand.
 - `test/usbk32.sh`: `USB.K32` an allen vier Controllertypen: FAT12, FAT16, FAT32 mit und ohne Partition, Anstecken, Abziehen und Tauschen im

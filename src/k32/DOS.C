@@ -1072,7 +1072,7 @@ int dos_next(FRAME *f)                            /* 0: hierher gesprungen, waeh
         kputs("K32: Oberflaeche abgestuerzt\n"); if (++abstuerze > 3) kcpy(shz, "C:\\COMMAND.COM /P", 18); if (abstuerze > 3) shz[0] = (char)('A' + bootdrv); if (abstuerze < 7) shell = 0;
     }
     dm.sturzzahl = 0;
-    if (shell++) { sagen("\nDie Oberflaeche ist beendet. Taste startet neu.\n"); while (cda()) cein(); cein(); v86_sichern(); kdrv_ende(1); W(0x472) = 0x1234; for (;;) { k_outb(0x64, 0xFE); k_idle(); } }
+    if (shell++) { sagen("\nDie Oberflaeche ist beendet. Taste startet neu.\n"); while (cda()) cein(); cein(); v86_neustart(); }
     if (!shz[0]) { DENT t; kcpy(shz, "C:\\RD2\\RD2.EXE /P", 19); shz[0] = (char)('A' + bootdrv); fat_pfad("\\RD2\\RD2.EXE", pfad); if (fat_such(pfad, &t)) { kcpy(shz, "C:\\COMMAND.COM /P", 18); shz[0] = (char)('A' + bootdrv); } }
     if (!probean) { probean = 5; probet = *(volatile u32 *)0x46C; probei = irq0; }
     { static char s2[160]; kcpy(s2, shz, sizeof s2); if (starte(f, s2) == -1) return 1; }
@@ -1108,7 +1108,7 @@ void dos_start(void)
     s->mode = 0; e = fat_pfad("\\FDCONFIG.SYS", pfad); if (!e) e = fat_open(pfad, s);
     if (e) { fat_pfad("\\CONFIG.SYS", pfad); e = fat_open(pfad, s); }
     if (!e) { s->ref = 1; fat_read(s, cfg, 4096, &g); szu(s); } else kprintf("K32: CONFIG.SYS: %d\n", e);
-    for (e = 0; e < (int)g; e++) if (cfg[e] == 26 || !cfg[e]) { cfg[e] = 0; break; } else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=COM1")) k_com1(); else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=NEUSTART")) k_auto = 1;
+    for (e = 0; e < (int)g; e++) if (cfg[e] == 26 || !cfg[e]) { cfg[e] = 0; break; } else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=COM1")) k_com1(); else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=NEUSTART")) k_auto = 1; else if ((!e || cfg[e - 1] == 10) && gleich((char *)cfg + e, "RDKERN=PRUEF") && ki.ext >= 7168) { k_pruef = 1; kprintf("K32: Pruefmodus\n"); }
     for (e = 2; e < ndrv; e++) if (fat_unsauber(e)) { kprintf("K32: %c: nicht sauber beendet\n", 'A' + e); sagen("RD2-Kern: "); caus((u8)('A' + e)); sagen(": nicht sauber beendet, bitte mit DPRUEF pruefen\n"); g = 0xFFFFFFFFUL; }
     if (g == 0xFFFFFFFFUL) { g = *(volatile u32 *)0x46C; while (*(volatile u32 *)0x46C - g < 36) v86_wait(); }   /* 2 s lesbar, gleich kommt die Oberflaeche */
     fclr(&f); f.cs = STUBS >> 4; f.eip = S_NEXT * 4; f.ss = dm.wurzel; f.esp = 0x400; f.fl = F_VM | 0x3202; f.ds = f.es = dm.wurzel;

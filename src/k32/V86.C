@@ -109,7 +109,19 @@ void v86_sichern(void)                            /* Neustart, Ausschalten, Halt
 }
 
 static void weiter(FRAME *f, u8 nr) { f->cs = bioscs[nr]; f->eip = biosip[nr]; }   /* an den vorherigen Vektor */
-static void neustart(void) { dm.i13da = 0; v86_sichern(); kdrv_ende(1); kputs("K32: Neustart\n"); W(0x472) = 0x1234; for (;;) { k_outb(0x64, 0xFE); k_idle(); } }
+void v86_eoi(void) { int i; for (i = 0; i < 16; i++) if (dm.offen >> i & 1) eoi(i); }   /* was auf ein Programm wartet, haelt die Interrupts der Treiber nicht auf; zugestellt wird es spaeter */
+void v86_schluss(u32 art)                         /* jeder Weg zu Neustart und Ausschalten: Dateisysteme, dann die Geraete */
+{
+    int i; v86_sichern(); if (k_halt) return; for (i = 0; i < 8; i++) { k_outb(0xA0, 0x20); k_outb(0x20, 0x20); } tr_schluss(art);
+}
+void v86_neustart(void) { dm.i13da = 0; v86_schluss(1); kputs("K32: Neustart\n"); W(0x472) = 0x1234; for (;;) { k_outb(0x64, 0xFE); k_idle(); } }
+/* Viele Programme starten mit einem Sprung nach FFFF:0 neu. Das BIOS begaenne dann mitten im V86-Modus von vorn, ohne dass Dateien geschrieben und Geraete angehalten
+ * waeren. Die letzte Seite des BIOS bekommt darum eine Kopie im RAM, darin steht an dieser Stelle HLT. Ein Haltepunkt im Prozessor taete es auch, aber QEMU 10.2.1 stuerzt daran ab */
+void v86_ffff0(void)
+{
+    u8 *b = (u8 *)kdrv_hol(4096, 0); u32 *t; if (!b) return; kcpy(b, (void *)0xFF000UL, 4096); if (b[0xFFE] == 0xFF && b[0xFF0] == 0xFF) { kb_free1(V2P(b)); return; }
+    b[0xFF0] = 0xF4; t = (u32 *)P2V(((u32 *)P2V(k_cr3()))[0] & ~4095UL) + 0xFF; *t = *t & 4095 | V2P(b); k_flush();
+}
 static void dienst(FRAME *f, u32 n)
 {
     u8 *indos = (u8 *)INDOS;
@@ -127,7 +139,7 @@ static void dienst(FRAME *f, u32 n)
     case S_28: f->eip++; return;
     case S_29: { FRAME r; f->eip++; fclr(&r); r.eax = 0x0E00 | AL(f); r.ebx = 7; v86_int(0x10, &r); return; }
     case S_2F: f->eip++; int2f(f); return;
-    case S_15: if (AX(f) == 0x5307 && BX(f) == 1 && !dm.d_eigen) { v86_sichern(); if (CX(f) == 3) kdrv_ende(2); }   /* APM: Rechner aus oder schlafen */
+    case S_15: if (AX(f) == 0x5307 && BX(f) == 1 && !dm.d_eigen) { if (CX(f) == 3) v86_schluss(2); else v86_sichern(); }   /* APM: Rechner aus oder schlafen */
         if (int15(f)) f->eip++; else weiter(f, 0x15); return;
     case S_13: {
         int b = DL(f), a = AH(f), art = a == 3 || a == 5 || a == 0x43 || a == 0x0B ? 1 : a == 2 || a == 4 || a == 0x42 ? 2 : 0; u8 *s = LIN(f->ss, f->esp); u16 fl;
@@ -153,7 +165,7 @@ static void dienst(FRAME *f, u32 n)
     case S_DPMI: dpmi_start(f); return;
     case S_R2P: dpmi_roh(f); return;
     case S_RMSAVE: f->eip++; return;
-    case S_19: neustart();
+    case S_19: v86_neustart();
     }
     dos_sturz(f, "Sprung in den Kern", 0);
 }
@@ -165,7 +177,7 @@ static void sperre60(int an) { u8 *t = (u8 *)tss + 104 + 0x60 / 8; dm.k60 = (u8)
 static void aus64(u8 v)
 {
     if (dm.k60) sperre60(0); if ((v & 0xFD) == 0xDD) { k_a20(v & 2); return; }
-    if (v == 0xFE) { v86_sichern(); kdrv_ende(1); } if (v >= 0xF0) v |= 2; if (v == 0xD1) sperre60(1); k_outb(0x64, v);
+    if (v == 0xFE) v86_schluss(1); if (v >= 0xF0) v |= 2; if (v == 0xD1) sperre60(1); k_outb(0x64, v);
 }
 static void port(u32 p, int n, int aus, u8 *a)
 {
@@ -175,7 +187,7 @@ static void port(u32 p, int n, int aus, u8 *a)
         else if (aus && p == 0x60 && dm.k60) { sperre60(0); k_a20(a[i] & 2); k_outb(0x60, (u8)(a[i] | 2)); }
         else if (p == 0x40 || p == 0x43) { u8 b = zeit_port(p, aus, a[i]); if (!aus) a[i] = b; }   /* nur ohne TSC gesperrt */
         else if (p != 0x92) { if (aus) k_outb((u16)p, a[i]); else a[i] = k_inb((u16)p); }
-        else if (aus) { if (a[i] & 1) { v86_sichern(); kdrv_ende(1); } k_a20(a[i] & 2); k_outb(0x92, (u8)(a[i] | 2)); }
+        else if (aus) { if (a[i] & 1) v86_schluss(1); k_a20(a[i] & 2); k_outb(0x92, (u8)(a[i] | 2)); }
         else a[i] = (u8)(k_inb(0x92) & ~2 | k_a20da << 1);
     }
 }
@@ -227,6 +239,7 @@ da_: n = *p & 1 ? gross ? 4 : 2 : 1;
         lin = (u32)LIN(f->cs, f->eip); if (lin >= STUBS && lin < STUBS + S_ZAHL * 4 && !(lin & 3) && *(u8 *)lin == 0xF4) dienst(f, (lin - STUBS) >> 2);
         return 1;
     case 0xF4:
+        if (p == (u8 *)0xFFFF0UL && !k_halt) v86_neustart();   /* Sprung nach FFFF:0, siehe v86_ffff0() */
         if (!(f->fl & F_IF)) { if (fat_wart && !dm.d_eigen && !dm.i13da && !kdrv_wartet(0)) v86_sichern(); k_idle(); return 1; }   /* CLI und HLT: der Rechner steht, wie ohne Kern. Kein IRQ gilt als zugestellt */
         *(u16 *)&f->eip += (u16)(p + 1 - a); if (ki.wahl & 0x200) dm.lebt = (u8)dos_bewaehrt(); if (!dm.offen) k_idle(); return 2;
     case 0xE4: case 0xE5: case 0xE6: case 0xE7: port(p[1], n, *p & 2, (u8 *)&f->eax); f->eip += p + 2 - a; return 2;
@@ -289,7 +302,7 @@ void trap(FRAME *f)
     else if (f->fl & F_VM) {                      /* Fehler, fuer die niemand einen Behandler hat, beenden das Programm */
         if (v == 13 ? !(i = befehl(f)) : v >= 8 && v != 16 || (!v || v == 6 || v == 7) && W(v * 4) == biosip[v] && W(v * 4 + 2) == bioscs[v]) {
             if (v == 6 && *LIN(f->cs, f->eip) == 0xF0) { *(u16 *)&f->eip += 1; return; }   /* LOCK vor einem Befehl, zu dem es nicht passt: der 8088 kennt da keinen Fehler (Moonwalker: LOCK MOVSB) */
-            if ((u16)f->cs == 0xF000 && W(0x472) == 0x1234 && !k_halt) neustart();   /* Strg+Alt+Entf: das BIOS faengt von vorn an, im V86-Modus kommt es nicht weit */
+            if ((u16)f->cs == 0xF000 && W(0x472) == 0x1234 && !k_halt) v86_neustart();   /* Strg+Alt+Entf: das BIOS faengt von vorn an, im V86-Modus kommt es nicht weit */
             dos_sturz(f, v == 13 ? "verbotener Befehl oder Zugriff" : !v ? "Division durch 0" : v == 6 ? "unbekannter Befehl" : v == 7 ? "kein Koprozessor" : v == 12 ? "Stapelfehler" : "Ausnahme", 0);
         } else if (v != 13) springe(f, (u8)v);
         else if (i == 2 && tf) springe(f, 1);

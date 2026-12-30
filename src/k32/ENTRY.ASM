@@ -8,7 +8,7 @@ group DGROUP _DATA _BSS _STAPEL
 extern kmain_, trap_, doppelt_, _edata, _end
 global _kstapel, kstart, _tss, k_pgon_, v86_go_, v86_exit_, _go_esp, _isrtab, k_idle_, k_ret_, _gdt, dfein_, k_trap_, k_msr_, _msr_f, _msr_e, k_nstapel_, k_wechsel_, _nstapel, _huellen, _hziel, _hret
 
-HUELLEN equ 32
+HUELLEN equ 48
 segment _TEXT
 ..start:
 kstart: mov  edi, _edata

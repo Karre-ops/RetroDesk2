@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "K.H"
 #include "RD2K32.H"
-int __cdecl faden_harre(KWARTE *w, u32 ms); int zeit_an(KZEIT *z, u32 ms); int zeit_weg(KZEIT *z);
+int zeit_an(KZEIT *z, u32 ms); int zeit_weg(KZEIT *z);
 u32 k_sperre(void); void k_wieder(u32 fl); void k_offen(void); void k_zugesperrt(void);
 #pragma aux k_sperre = "pushfd" "cli" "pop eax" value [eax];
 #pragma aux k_wieder = "push eax" "popfd" parm [eax];
@@ -23,6 +23,8 @@ u8 faden_reif;                                    /* mindestens einer ist BEREIT
 
 int faden_ich(void) { return ich && !k_halt; }    /* nach einem Kernfehler rechnet nur noch panik(), auf dem Stapel, auf dem es gerade steht */
 const char *faden_name(void) { return ich ? ich->name : 0; }
+const void *faden_wer(void) { return ich; }
+int faden_kenn(void) { return ich ? (int)ich->kenn : 0; }   /* Treiber, dem der laufende Faden gehoert */
 static void schutz(FADEN *t, int an) { u32 p = V2P(t->block); ((u32 *)P2V(((u32 *)P2V(k_cr3()))[0x300 + (p >> 22)] & ~4095UL))[p >> 12 & 1023] = an ? 0 : p | 3; k_flush(); }
 const char *faden_stapel(u32 a) { FADEN *t; for (t = fk; t; t = t->nx) if (a - (u32)t->block < 4096) return t->name; return 0; }   /* Zugriff in eine Schutzseite? */
 static void weg(void) { FADEN *t = ich; ich = 0; k_wechsel(&t->esp, haupt); }   /* zurueck zur DOS-Maschine */
@@ -30,33 +32,34 @@ static void anfang(void) { k_offen(); ich->f(ich->g); k_zugesperrt(); if (zeit_h
 static void loese(FADEN *t) { FADEN **p; for (p = &fk; *p && *p != t; p = &(*p)->nx) ; if (*p) *p = t->nx; zeit_weg(&t->z); schutz(t, 0); }
 int faden_lauf(void)                              /* aus der DOS-Maschine, Interrupts gesperrt: jeder, der kann, einmal. 1 = es wartet noch einer auf Rechenzeit */
 {
-    FADEN *t, *n; int r = 0; if (!fk || ich || imirq || k_halt) return 0;
+    FADEN *t, *n; int r = 0; if (tr_offen) tr_nach(); if (!fk || ich || imirq || k_halt) return 0;
     for (t = fk; t; t = t->nx) if (t->zust == ABGEGEBEN) t->zust = BEREIT;
     for (t = fk; t; t = n) {
-        if (t->zust == BEREIT) { ich = t; k_wechsel(&haupt, t->esp); }
+        if (t->zust == BEREIT) { u32 us = k_pruef ? k_us() : 0, f = (u32)t->f; ich = t; k_wechsel(&haupt, t->esp); if (k_pruef) pruef_dauer("Faden", f, k_us() - us, 20000); }
         n = t->nx; if (t->zust == ZUENDE) { loese(t); kb_free1(V2P(t->block)); }
     }
     faden_reif = 0; for (t = fk; t; t = t->nx) if (t->zust == BEREIT) faden_reif = r = 1; else if (t->zust == ABGEGEBEN) r = 1;
     return r;
 }
-void faden_irq(void) { FADEN *t; for (t = fk; t; t = t->nx) if (t->zust == ABGEGEBEN) { faden_reif = 1; return; } }   /* ein Interrupt kam: wer abgegeben hat, ist wieder dran */
-void faden_treiber(const u8 *w, u32 lang)         /* Treiber gestartet (w = 0) oder gescheitert: seine Faeden enden sofort, ihr Speicher geht mit kb_free() */
+void faden_irq(void) { FADEN *t; if (tr_offen && tr_faellig()) faden_reif = 1; for (t = fk; t; t = t->nx) if (t->zust == ABGEGEBEN) { faden_reif = 1; return; } }   /* ein Interrupt kam: wer abgegeben hat, ist wieder dran */
+int faden_treiber(u16 w)                          /* ein Treiber geht: seine Faeden enden sofort; liefert, wie viele das waren */
 {
-    FADEN *t, *n; for (t = fk; t; t = n) { n = t->nx; if (t->kenn == KB_TREIBER && !(w && (u32)t->f - (u32)w < lang)) continue; if (w) { loese(t); if (t->kenn == KB_TREIBER) kb_free1(V2P(t->block)); } else t->kenn = KB_TREIBER; }
+    FADEN *t, *n; int k = 0; for (t = fk; t; t = n) { n = t->nx; if (t->kenn == w && t != ich) { loese(t); kb_free1(V2P(t->block)); k++; } } return k;
 }
 static void __cdecl um(void *g) { FADEN *t = (FADEN *)g; if (t->zust == WARTET) { t->zust = BEREIT; faden_reif = 1; } }   /* Frist abgelaufen (Nacharbeit) */
 
 /* ---- Dienste ---- */
-static int __cdecl d_faden(KTAKT f, void *g, const char *name)
+int faden_neu(KTAKT f, void *g, const char *name, u16 w)   /* w: wem er gehoert, 0 = Kern */
 {
-    u32 fl = k_sperre(), *s, i; u8 *b; FADEN *t, **p; if (!f || imirq || !(b = (u8 *)kdrv_hol(FSEITEN * 4096))) { k_wieder(fl); return 1; }
-    t = (FADEN *)(b + FSEITEN * 4096 - ((sizeof(FADEN) + 15) & ~15UL)); t->block = b; t->f = f; t->g = g; t->kenn = kdrv_kennung(); t->z.f = um; t->z.g = t;
+    u32 fl = k_sperre(), *s, i; u8 *b; FADEN *t, **p; if (!f || imirq || !(b = (u8 *)kdrv_hol(FSEITEN * 4096, w))) { k_wieder(fl); return 1; }
+    t = (FADEN *)(b + FSEITEN * 4096 - ((sizeof(FADEN) + 15) & ~15UL)); t->block = b; t->f = f; t->g = g; t->kenn = w; t->z.f = um; t->z.g = t;
     for (i = 0; i < 15 && name && name[i]; i++) t->name[i] = name[i];
     s = (u32 *)t; *--s = 0; *--s = (u32)anfang; for (i = 0; i < 7; i++) *--s = 0; t->esp = (u32)s;   /* wie k_wechsel ihn hinterlaesst */
     schutz(t, 1); for (p = &fk; *p; p = &(*p)->nx) ; *p = t; t->zust = BEREIT; faden_reif = 1; k_wieder(fl); return 0;
 }
+static int __cdecl d_faden(KTAKT f, void *g, const char *name) { if (SOLL("faden")) return 1; return faden_neu(f, g, name, tr_wer((u32)f)); }
 void __cdecl faden_ab(void) { u32 fl = k_sperre(); if (faden_ich()) { ich->zust = ABGEGEBEN; weg(); } k_wieder(fl); }
-static void __cdecl d_wecke(KWARTE *w)
+void __cdecl faden_wecke(KWARTE *w)
 {
     FADEN *t; u32 fl = k_sperre(); w->n++; for (t = fk; t; t = t->nx) if (t->zust == WARTET && t->auf == w) { t->zust = BEREIT; faden_reif = 1; } k_wieder(fl);   /* alle: wer zuerst kommt, nimmt es */
 }
@@ -81,10 +84,10 @@ static int __cdecl d_sperr(KSPERRE *s, u32 ms)
         if (!t0) t0 = k_ms() | 1; a = k_ms() - t0; if ((long)a < 0) a = 0; if (ms != KW_IMMER && a >= ms) break;
         s->warten++; faden_harre(&s->w, ms == KW_IMMER ? ms : ms - a); s->warten--;
     }
-    k_wieder(fl); return r;
+    if (r && k_pruef) pruef_sperre(w, s, 1); k_wieder(fl); return r;
 }
 static void __cdecl d_entsperr(KSPERRE *s)
 {
-    u32 fl = k_sperre(); if (s->wer != (ich ? (void *)ich : (void *)&haupt)) kprintf("K32: entsperr() von einem, der die Sperre nicht hat\n"); else { s->wer = 0; if (s->warten && !s->w.n) d_wecke(&s->w); } k_wieder(fl);
+    u32 fl = k_sperre(); if (s->wer != (ich ? (void *)ich : (void *)&haupt)) kprintf("K32: entsperr() von einem, der die Sperre nicht hat\n"); else { if (k_pruef) pruef_sperre(0, s, 0); s->wer = 0; if (s->warten && !s->w.n) faden_wecke(&s->w); } k_wieder(fl);
 }
-void faden_dienste(KDIENST *k) { k->faden = d_faden; k->abgeben = faden_ab; k->harre = faden_harre; k->wecke = d_wecke; k->sperr = d_sperr; k->entsperr = d_entsperr; }
+void faden_dienste(KDIENST *k) { k->faden = d_faden; k->abgeben = faden_ab; k->harre = faden_harre; k->wecke = faden_wecke; k->sperr = d_sperr; k->entsperr = d_entsperr; }

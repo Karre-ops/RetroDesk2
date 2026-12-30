@@ -106,12 +106,12 @@ def fall(name):
     env = dict(os.environ, KERN32='1', NUR=nur, FMT='1440', SHELLZEILE=zeilen); 
     if name == 'com1': env['OHNECOM1'] = '1'
     lauf('bash', 'tools/mkdisk.sh', img, f'{T}/ae.txt', env=env); k = bytearray(open(f'{KOUT}/RDKERN.SYS', 'rb').read())
-    if name == 'ohnefpu':                         # Startstueck: beim Umschalten auch EM setzen, wie ein BIOS ohne Koprozessor
-        i = k.find(bytes.fromhex('0F20C00C010F22C0')); assert i > 0; k[i + 4] = 5
     open(f'{T}/RDKERN.SYS', 'wb').write(k); open(f'{T}/RDKERN.BIN', 'wb').write(k + b'x' * 65536)
     lauf('mcopy', '-o', '-i', img, f'{B}/BOESE.EXE', f'{B}/TESTB.K32', f'{T}/RDKERN.BIN', '::/')
-    if name == 'ohnefpu': lauf('mcopy', '-o', '-i', img, f'{T}/RDKERN.SYS', '::/KERNEL.SYS')   # ohne Lader: sein Startstueck ist gemeint
-    else: lauf('bash', 'tools/kernauf.sh', img, f'{T}/RDKERN.SYS')
+    lauf('bash', 'tools/kernauf.sh', img, f'{T}/RDKERN.SYS')
+    if name == 'ohnefpu':                         # Lader: beim Umschalten auch EM setzen, wie ein BIOS ohne Koprozessor
+        x = open('out/RDLADER.SYS', 'rb').read(); y = x.replace(bytes.fromhex('0F20C00C01'), bytes.fromhex('0F20C00C05')); assert x != y
+        open(f'{T}/LADER.EM', 'wb').write(y); lauf('mcopy', '-o', '-i', img, f'{T}/LADER.EM', '::/KERNEL.SYS')
     if name == 'leck': lauf('mcopy', '-o', '-i', img, f'{B}/TESTB.K32', '::/TESTF.K32')   # gleicher Treiber unter anderem Namen: einen geladenen Namen lehnt der Kern ab
     for f in (ser, mon):
         if os.path.exists(f): os.unlink(f)

@@ -1,5 +1,5 @@
 ; K16.ASM - Startstueck des RD2-Kerns fuer 386+ (docs/KERN32.md), GPL v2 oder spaeter.
-; Gewoehnlich holt der Lader (LADER.ASM, LADER.C) nur den Kern ab "kern" und braucht dieses Stueck nicht. Bis 128 KB startet die Datei auch
+; Gewoehnlich holt der Lader (LADER.ASM, LADER.C) nur den Kern ab "kern" und braucht dieses Stueck nicht. Bis 128 KB (bis A4a) startet die Datei auch
 ; ohne ihn: Der Startsektor (FreeDOS-Startcode, wie ihn RDSYS schreibt) laedt sie als KERNEL.SYS nach 0060:0000, BL = Laufwerk.
 ; Aufgabe: Prozessor und Speicher pruefen, A20, Schutzmodus, Kern nach 110000h kopieren und anspringen.
 ; Das 1. MB ab 100000h bis 10FFFFh bleibt frei (HMA der V86-Aufgaben).

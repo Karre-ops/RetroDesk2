@@ -311,6 +311,8 @@ typedef struct {                    /* Kopf, Entwurf */
 - Ton und Bild werden erst entworfen, wenn ein echter Treiber ansteht. Heute arbeiten sie in RD2 mit eigenen, bewährten Schnittstellen weiter.
 
 ### 6.7 Umgang mit Fassung 1.x
+**Entschieden am 30.12.2026:** Seit der Testfassung vom 29.12. sind `.K32` veröffentlicht. Treiber mit dem Kopf `RDK1` bleiben ladbar, 2.0 kommt als Kopf `RDK2` und Gebiete daneben (docs/KERN32.md). Der folgende Absatz war der Stand davor.
+
 Es gibt noch keine veröffentlichten `.K32`. `ATA`, `NE2000` und `USB` werden zusammen umgestellt (`USB` zunächst unzerlegt), 1.x entfällt dann. So gibt es keine Etappe ohne USB. Vor dem ersten Push oder einer Testfassung ist das neu zu bewerten. Eine Übergangsschicht würde nur Altlasten einfrieren.
 
 ## 7. DOS-Maschinen und Verträglichkeit

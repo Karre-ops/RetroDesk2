@@ -93,7 +93,7 @@ void zeit_irq0(int pm)
 
 /* ---- Nacharbeit und Zeitgeber ---- */
 static void frueh(void) { KZEIT *z; zfrueh = msz + 0x7FFFFFFFUL; for (z = zk; z; z = z->nx) if ((long)(z->faellig - zfrueh) < 0) zfrueh = z->faellig; }
-static void rufe(KTAKT f, void *g) { k_offen(); f(g); k_zugesperrt(); }
+static void rufe(KTAKT f, void *g) { u32 us = k_pruef ? k_us() : 0; k_offen(); f(g); k_zugesperrt(); if (k_pruef) pruef_dauer("Nacharbeit", (u32)f, k_us() - us, 5000); }
 static void arbeit(void)                          /* auf nstapel, Interrupts gesperrt */
 {
     KZEIT *z; KNACH *n; u32 jetzt, k; KTAKT f; void *g;
@@ -123,7 +123,7 @@ int zeit_weg(KZEIT *z) { KZEIT **p; for (p = &zk; *p; p = &(*p)->nx) if (*p == z
 static int __cdecl z_zeitan(KZEIT *z, u32 ms, u32 wieder)
 {
     if (!z || !z->f || ms > 0x3FFFFFFFUL || wieder > 0x3FFFFFFFUL) return 1; zeit_weg(z);
-    z->faellig = z_ms() + ms + 1; z->wieder = wieder; z->kenn = kdrv_kennung(); z->da = 1; z->nx = zk; zk = z; frueh(); return 0;   /* + 1: die laufende Millisekunde ist angebrochen */
+    z->faellig = z_ms() + ms + 1; z->wieder = wieder; z->kenn = tr_wer((u32)z->f); z->da = 1; z->nx = zk; zk = z; frueh(); return 0;   /* + 1: die laufende Millisekunde ist angebrochen */
 }
 int zeit_an(KZEIT *z, u32 ms) { return z_zeitan(z, ms, 0); }
 static int __cdecl z_zeitaus(KZEIT *z) { return zeit_weg(z); }
@@ -134,7 +134,7 @@ static int __cdecl z_zeitauswarten(KZEIT *z)      /* Nacharbeit laeuft immer gan
 static int __cdecl z_einreihen(KNACH *n)
 {
     KNACH **p; u32 fl = k_sperre(); int e = 1;
-    if (n && n->f && !n->da) { n->nx = 0; n->da = imnach && imirq == 1 ? 2 : 1; n->kenn = kdrv_kennung(); for (p = &nk; *p; p = &(*p)->nx) ; *p = n; e = 0; }
+    if (n && n->f && !n->da) { n->nx = 0; n->da = imnach && imirq == 1 ? 2 : 1; n->kenn = tr_wer((u32)n->f); for (p = &nk; *p; p = &(*p)->nx) ; *p = n; e = 0; }
     if (!e && !imirq) zeit_nach(); k_wieder(fl); return e;
 }
 static int nweg(KNACH *n) { KNACH **p; for (p = &nk; *p; p = &(*p)->nx) if (*p == n) { *p = n->nx; n->da = 0; return 1; } return 0; }
@@ -151,11 +151,11 @@ typedef struct SEITE_ { u32 marke; struct SEITE_ *nx; u16 gr, belegt; u32 kenn; 
 static SEITE *sk; static const u16 groessen[8] = { 32, 64, 128, 256, 448, 800, 1344, 2016 };
 static void *__cdecl z_klein(u32 n)
 {
-    SEITE *s; u32 g, i, kenn = kdrv_kennung(); u8 *p; if (!n) return 0; if (n > 2016) return imirq ? 0 : kdrv_hol(n);
+    SEITE *s; u32 g, i, kenn = tr_rufer(); u8 *p; if (!n || SOLL("klein")) return 0; if (n > 2016) return imirq ? 0 : kdrv_hol(n, (u16)kenn);
     for (i = 0; groessen[i] < n; i++) ; g = groessen[i];
     for (s = sk; s; s = s->nx) if (s->gr == g && s->kenn == kenn && s->frei) break;
     if (!s) {
-        if (imirq || !(s = (SEITE *)kdrv_hol(4096))) return 0;   /* im Interrupt und in der Nacharbeit nur, was schon da ist */
+        if (imirq || !(s = (SEITE *)kdrv_hol(4096, (u16)kenn))) return 0;   /* im Interrupt und in der Nacharbeit nur, was schon da ist */
         s->marke = MARKE; s->gr = (u16)g; s->kenn = kenn; s->nx = sk; sk = s;
         for (i = 32; i + g <= 4096; i += g) { p = (u8 *)s + i; *(void **)p = s->frei; s->frei = p; }
     }
@@ -167,19 +167,18 @@ int zeit_frei(void *v)                            /* aus frei(): 1 = war ein kle
     for (q = &sk; (s = *q) != 0 && (u32)s != ((u32)v & ~4095UL); q = &s->nx) ; if (!s) return 0;
     for (p = s->frei; p && p != v; p = *(void **)p) ;
     if (p || o < 32 || (o - 32) % s->gr) { kprintf("K32: frei(%x): %s\n", (u32)v, p ? "schon frei" : "kein Anfang eines Stuecks"); return 1; }
-    *(void **)v = s->frei; s->frei = v; if (--s->belegt || imirq) return 1;
+    if (k_pruef) kset(v, 0xCC, s->gr); *(void **)v = s->frei; s->frei = v; if (--s->belegt || imirq) return 1;
     *q = s->nx; s->marke = 0; kb_free1(V2P(s)); return 1;
 }
-#define SEIN(x) ((x)->kenn != KB_TREIBER || weg && (u32)(x)->f - (u32)weg < lang)
-/* Ein Treiber ist gestartet (weg = 0) oder gescheitert: dann gehoert nichts mehr zu ihm. Seiten gibt kb_free() zurueck */
 u32 zeit_halt(void) { return nhalt; }
-void zeit_treiber(const u8 *weg, u32 lang, u32 halt)   /* weg: Bild des gescheiterten Treibers, was dorthin zeigt, geht mit (sein IRQ kann es eingereiht haben) */
+void zeit_haltauf(u32 n) { nhalt = n; if (!nhalt) zeit_nach(); }   /* gescheiterter Start: nachhalt wie vorher */
+int zeit_treiber(u16 w, const u8 *b, u32 lang)    /* ein Treiber geht: was ihm gehoert, geht mit; liefert, wie viel das war. Seiten gibt kb_free() zurueck */
 {
-    KZEIT *z, *zn; KNACH *n, *nn; SEITE *s, **q;
-    for (z = zk; z; z = zn) { zn = z->nx; if (SEIN(z)) { if (weg) zeit_weg(z); else z->kenn = KB_TREIBER; } }
-    for (n = nk; n; n = nn) { nn = n->nx; if (SEIN(n)) { if (weg) nweg(n); else n->kenn = KB_TREIBER; } }
-    for (q = &sk; (s = *q) != 0; ) if (s->kenn != KB_TREIBER && weg) *q = s->nx; else { s->kenn = KB_TREIBER; q = &s->nx; }
-    if (weg) nhalt = halt; if (!nhalt) zeit_nach();
+    KZEIT *z, *zn; KNACH *n, *nn; SEITE *s, **q; int k = 0;
+    for (z = zk; z; z = zn) { zn = z->nx; if (z->kenn == w || (u32)z - (u32)b < lang) { zeit_weg(z); k++; } }
+    for (n = nk; n; n = nn) { nn = n->nx; if (n->kenn == w || (u32)n - (u32)b < lang) { nweg(n); k++; } }
+    for (q = &sk; (s = *q) != 0; ) if (s->kenn == w) { *q = s->nx; k += s->belegt; kb_free1(V2P(s)); } else q = &s->nx;
+    return k;
 }
 void zeit_dienste(KDIENST *k)
 {

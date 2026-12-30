@@ -1,4 +1,4 @@
-/* RD2K32.H - Treiberschnittstelle des DOS-freien RD2-Kerns, Fassung 1.5 (docs/KERN32.md)
+/* RD2K32.H - Treiberschnittstelle des DOS-freien RD2-Kerns, Fassung 1.6 (docs/KERN32.md)
  * SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING
  *
  * Ein Treiber ist eine Datei NAME.K32: flacher 32-Bit-Code, laeuft im Kern (Ring 0), gebaut mit tools/rdkmod.py. Er liefert
@@ -20,7 +20,7 @@
 #ifndef K_H
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned long u32;
 #endif
-#define KD_FASSUNG 0x0105                         /* 1.1: luft, wechsel, medium, lwleeren, dienst2f; 1.2: ende, takt; 1.3: Uhr, Nacharbeit, Zeitgeber, klein; 1.4: nimm, gib; 1.5: Faeden, harre, sperr */
+#define KD_FASSUNG 0x0106                         /* 1.1: luft, wechsel, medium, lwleeren, dienst2f; 1.2: ende, takt; 1.3: Uhr, Nacharbeit, Zeitgeber, klein; 1.4: nimm, gib; 1.5: Faeden, harre, sperr; 1.6: schnittstelle, Kopf RDK2 */
 #define KD_HAT(d, dienst) ((d)->groesse >= (u32)(&((KDIENST *)0)->dienst + 1))
 /* Besitz, ab 1.4: ein Treiber nimmt Ports und Geraetespeicher, BEVOR er sie anfasst (auch nur zum Suchen), und gibt sie zurueck, wenn dort nichts fuer ihn ist.
  * Leitungen und DMA-Kanaele traegt der Kern selbst ein (irqan, dmaan bis dmaaus). Scheitert TreiberStart, raeumt der Kern auf. Mit den beiden Makros laeuft ein
@@ -132,7 +132,73 @@ typedef struct {
     int  (__cdecl *sperr)(KSPERRE *s, u32 ms);    /* 1 = gehoert jetzt mir, 0 = belegt. Aus IRQ und Nacharbeit nie wartend. Wer sie schon hat, bekommt 0: auch ein Aufruf, der waehrend
                                                    * des eigenen luft() von oben kommt (Platte: Fehler 80h melden). Mehrere Sperren immer in derselben Reihenfolge */
     void (__cdecl *entsperr)(KSPERRE *s);         /* nur der Besitzer */
+    /* ab 1.6; der letzte Dienst hier, alles Weitere liegt in Gebieten */
+    const void *(__cdecl *schnittstelle)(u32 gebiet, u32 fassung);     /* Tabelle des Gebiets oder 0; sie beginnt mit u16 groesse, fassung. Solange ein Gebiet vorlaeufig ist, muss die Fassung genau stimmen */
 } KDIENST;
+
+/* ---- Ab 1.6: Kopf RDK2 und Lebenslauf (vorlaeufig). Treiber mit dem Kopf RDK1 (RDK0.ASM ohne -dZWEI) laufen unveraendert weiter ----
+ * Ein Treiber mit dem Kopf RDK2 (RDK0.ASM mit -dZWEI) liefert ausser TreiberStart auch
+ *     const KTINFO TreiberInfo;
+ * Der Kern prueft Pruefsumme, Schnittstelle, Gebiete und Bedarf, bevor er etwas davon ausfuehrt, und gibt genau so viel BSS, wie der Treiber braucht. TreiberStart merkt sich dann nur
+ * KDIENST, liest die Zeile und nennt mit neu() Geraete, die der Kern nicht selbst findet; Hardware fasst es nicht an. Danach ruft der Kern fuer jedes freie Geraet, das zur Passliste
+ * gehoert oder das der Treiber genannt hat, pruefe() und start(). Findet sich keins, wird der Treiber wieder entladen.
+ *
+ * Alle Rueckrufe ausser abfragen laufen in einem Faden (siehe oben), nie zwei zugleich je Treiber, und haben eine Frist, die der Kern setzt. Darin duerfen TreiberStart und start auch
+ * platte(), wechsel() und netz() rufen. Kommt ein Rueckruf nicht rechtzeitig zurueck, geht es ohne ihn weiter, und der Treiber wird bis dahin nicht mehr gerufen.
+ *
+ * Strukturen, die mit u16 groesse, fassung beginnen: groesse = sizeof, Unbekanntes und nicht Angegebenes null. Ist eine Struktur laenger, als der Kern sie kennt, muss der Rest null sein */
+typedef u32 GERNR;                                /* Nummer in der Geraeteliste, 0 = keins */
+#define KG_GERAETE 3                              /* Gebiet: Geraeteliste, Fassung 1, vorlaeufig */
+#define KBUS_PCI 1                                /* traegt der Kern selbst ein */
+#define KBUS_ISA 2
+#define KBUS_USB 3
+#define KZ_FREI   1                               /* Zustand */
+#define KZ_START  2
+#define KZ_LAEUFT 3
+#define KZ_RUHT   4
+#define KZ_WEG    5                               /* abgezogen, ende folgt */
+#define KZ_HAENGT 6                               /* ein Rueckruf kam nicht rechtzeitig zurueck */
+#define KZ_FEHLT  7                               /* genannt, aber start scheiterte */
+typedef struct {                                  /* 64 Bytes */
+    u16 groesse, fassung, nr, eltern; u8 bus, zustand, irq, frei1; u32 ort;   /* PCI: ort wie in KPCI; ISA: Port; USB: Anschluss */
+    u16 hst, ger, uhst, uger; u32 klasse; u16 treiber, frei2;                 /* treiber: 1.. = Kerntreiber, ab 100h die PSP eines Programms; uhst, uger: Unterkennung */
+    char name[32];
+} KGER;
+typedef struct { u16 bus, hst, ger, frei; u32 klasse, maske; } KPASS;         /* hst, ger: FFFFh = jeder; klasse zaehlt nur in den Bits von maske (PCI: FFFF00h = Klasse und Unterklasse) */
+typedef struct { u16 gebiet, fassung; } KGEB;
+typedef struct {
+    u16 groesse, fassung;                         /* 1 */
+    int  (__cdecl *pruefe)(GERNR g);              /* 1 = passt; aendert nichts, behaelt nichts. Darf fehlen */
+    int  (__cdecl *start)(GERNR g);               /* 0 = laeuft; sonst Fehler, und alles ist zurueckgegeben. Frist 30 s */
+    int  (__cdecl *ruhe)(GERNR g, u32 ms);        /* vor Neustart, Ausschalten und Entladen: Auftraege beenden, Schreibcache leeren, Interrupt und DMA aus; 0 = ok, sonst beschaeftigt. ms: Frist.
+                                                   * Beim Neustart laufen keine Programme mehr, Interrupts, Nacharbeit und Faeden schon. Fehlt sie: kein Entladen, beim Neustart nimmt der Kern den Busmaster weg */
+    int  (__cdecl *weiter)(GERNR g);              /* nach ruhe doch weiter (Ausschalten misslungen, Entladen abgelehnt); 0 = laeuft */
+    void (__cdecl *weg)(GERNR g);                 /* nach KGERAETE.weg(): Geraet abgezogen, nicht mehr anfassen, laufende Auftraege abbrechen. Es folgt immer ende */
+    void (__cdecl *ende)(GERNR g);                /* alles zurueckgeben, was start angemeldet hat. Reste nennt das Protokoll, der Kern raeumt sie weg */
+    void (__cdecl *abfragen)(GERNR g);            /* wie ein IRQ-Behandler: der Kern ruft es, solange der Treiber keine Leitung hat, mit jedem Systemtakt, und waehrend des Abschlusses jede Millisekunde */
+    int  (__cdecl *schalter)(GERNR g, const char *name, const char *wert);    /* Einstellung im Betrieb (INT 2Fh AX=D708h), 0 = ok */
+} KTREIBER2;
+#define KTREIBER2_MIN 36
+typedef struct {
+    u16 groesse, fassung;                         /* 1 */
+    char name[16], hersteller[24]; u16 version, frei;                         /* version: 0102h = 1.2 */
+    const KGEB *gebiete; u32 ngeb; const KPASS *pass; u32 npass;              /* Gebiete, ohne die er nicht laeuft; Passliste */
+    const KTREIBER2 *leben;                       /* 0: alles geschieht in TreiberStart, wie bei RDK1 */
+} KTINFO;
+#define KTINFO_MIN 68
+typedef struct {                                  /* Gebiet KG_GERAETE, Fassung 1 */
+    u16 groesse, fassung;
+    GERNR (__cdecl *neu)(const KGER *g);          /* aus TreiberStart, start oder Nacharbeit: Geraet nennen (bus, ort, hst, ger, klasse, irq, name, eltern); 0 = kein Platz oder unsinnig */
+    int   (__cdecl *lies)(GERNR g, KGER *z);      /* z->groesse vorher setzen; 0 = ok */
+    GERNR (__cdecl *naechstes)(GERNR nach, const KPASS *p);                   /* 0 = keins mehr; p = 0: alle */
+    int   (__cdecl *weg)(GERNR g);                /* eigenes Geraet ist abgezogen, von ueberall: der Kern ruft bald weg und ende; 0 = ok */
+    u32   (__cdecl *bereich)(GERNR g, u32 i);     /* PCI: Basisadresse i (0..5), wie im Konfigurationsraum */
+} KGERAETE;
+
+#ifdef K_H                                        /* nur fuer den Kern selbst */
+KGER *ger(GERNR g); int ger_passt(const KGER *x, const KPASS *p, u32 n); int kdrv_pcisuche(u32 hst, u32 ger, u32 nr, KPCI *g); extern KDIENST kd; void pruef_sperre(const void *w, const KSPERRE *s, int nimmt);
+int __cdecl faden_harre(KWARTE *w, u32 ms); void __cdecl faden_wecke(KWARTE *w); int faden_neu(KTAKT f, void *g, const char *name, u16 wer);
+#endif
 
 /* Ports fuer Treiber (Open Watcom) */
 u8 kd_in8(u32 p); void kd_out8(u32 p, u8 v); u16 kd_in16(u32 p); void kd_out16(u32 p, u16 v);

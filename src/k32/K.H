@@ -198,22 +198,35 @@ void dpmi_roh(FRAME *f); void dpmi_cb(FRAME *f, u32 i); int dpmi_irq(FRAME *f, u
 u32 dpmi_abbild(u32 phys, u32 n); int dpmi_abbildweg(int n);   /* fuer Treiber; weg: alle ab der n-ten aufgeben, < 0: nur zaehlen */
 /* KDRV.C */
 void kdrv_init(void); int kdrv_irq(int irq); int kdrv_platte(int bios); int kdrv_rw(int bios, u32 lba, u32 n, void *b, int wr); int kdrv_13(FRAME *f); int kdrv_leeren(int bios);
-extern u8 pruefpuf[4096]; int kdrv_belegt(int bios);   /* ein Plattentreiber wartet gerade mitten in einem Befehl */ void kdrv_ende(u32 art);   /* Treibern Neustart (1) oder Ausschalten (2) ankuendigen */
+extern u8 pruefpuf[4096]; int kdrv_belegt(int bios);   /* ein Plattentreiber wartet gerade mitten in einem Befehl */ void kdrv_enderuf(u32 ab, u32 n, u32 art);   /* ende() der Treiber dieses Bereichs */
 int kdrv_lade(const char *zeile); int kdrv_api(FRAME *f, u8 *si, u8 *di); u32 k_cpu(void); u32 kprot(u32 ab, u8 *z, u32 n);
 int kdrv_wbereit(int bios, u32 *n); int kdrv_wrw(int bios, u32 lba, u32 n, void *b, int wr); int kdrv_wleeren(int bios); int kdrv_wmeld(int bios);   /* Wechsellaufwerke; BIOS-Fehlercodes */
 int kdrv_2f(FRAME *f, u8 *dx, u8 *si, u8 *di, int cf); int kdrv_2fda(int ah); const EBENE *kdrv_wartet(const EBENE *e); u32 kdrv_stand(void); int kdrv_geladen(const char *name);   /* api, 2f: neues CF; wartet: innerste Ebene oberhalb von e, auf der ein Treiber oder das Dateisystem wartet; stand: DMA fremder Kanaele aus, liefert die IRQs der Treiber */
-int bes_nimm(u32 art, u32 ab, u32 n, u32 flags, u16 wer, const char *name, const void **hat); int bes_gib(u32 art, u32 ab, u16 wer); void bes_weg(u16 wer); int bes_api(FRAME *f, u8 *p);   /* BESITZ.C */
+int bes_nimm(u32 art, u32 ab, u32 n, u32 flags, u16 wer, const char *name, const void **hat); int bes_gib(u32 art, u32 ab, u16 wer); int bes_weg(u16 wer); int bes_menge(u16 wer); int bes_geraet(u16 wer, u32 g); int bes_api(FRAME *f, u8 *p);   /* BESITZ.C */
 #define KN_STILL 0x80                             /* nur mit dmaan() genommen, dmaaus() gibt es zurueck */
 int dos_da(u16 p);                                /* gibt es dieses Programm noch? */
-u32 kdrv_kennung(void); void *kdrv_hol(u32 n); void *k_huelle(void *f); extern int imirq;   /* > 0: ein Interrupt oder Nacharbeit eines Treibers laeuft */
+void *kdrv_hol(u32 n, u16 wer); void *k_huelle(void *f); extern int imirq;   /* > 0: ein Interrupt oder Nacharbeit eines Treibers laeuft */
 /* FADEN.C */
-int faden_lauf(void); void faden_irq(void); int faden_ich(void); const char *faden_name(void); const char *faden_stapel(u32 a); void faden_treiber(const u8 *weg, u32 lang); void __cdecl faden_ab(void); extern u8 faden_reif;   /* lauf: die DOS-Maschine gibt ab; ich: laeuft gerade ein Faden? */
+int faden_lauf(void); void faden_irq(void); int faden_ich(void); const char *faden_name(void); const char *faden_stapel(u32 a); int faden_treiber(u16 wer); const void *faden_wer(void); int faden_kenn(void); void __cdecl faden_ab(void); extern u8 faden_reif;   /* lauf: die DOS-Maschine gibt ab; ich: laeuft gerade ein Faden? */
 int kdrv_warteauf(volatile u32 *z, u32 ms); u32 k_ms(void); u32 k_us(void);
 /* ZEIT.C */
-void zeit_eichen(u32 takte); void zeit_irq0(int pm); void zeit_nach(void); int zeit_will(void); u8 zeit_port(u32 p, int aus, u8 v); void zeit_stand(void); u32 zeit_grenze(void); int zeit_frei(void *v); u32 zeit_halt(void); void zeit_treiber(const u8 *weg, u32 n, u32 halt);
-#define KB_TREIBER 250                            /* darunter Treiber im Start, darueber DPMI-Bloecke */
+void zeit_eichen(u32 takte); void zeit_irq0(int pm); void zeit_nach(void); int zeit_will(void); u8 zeit_port(u32 p, int aus, u8 v); void zeit_stand(void); u32 zeit_grenze(void); int zeit_frei(void *v); u32 zeit_halt(void); void zeit_haltauf(u32 n); int zeit_treiber(u16 wer, const u8 *b, u32 n);
+#define KB_TREIBER 250                            /* der Kern selbst; darunter je Treiber eine, darueber DPMI-Bloecke */
+#define KB_VON(w) (KB_TREIBER - (w))              /* w: 0 = Kern, 1..16 Treiber */
+/* TREIBER.C; w: 1.. = Treiber, 0 = Kern */
+u16 tr_wer(u32 adresse); u16 tr_rufer(void); const char *tr_name(u16 w); int tr_zwei(u16 w); u16 tr_laed(void); u32 tr_akt(u16 w); int tr_zahl(void); int tr_lies(u32 nr, u8 *p); void tr_busmaster(u32 ort);
+int tr_bitte(int art, const void *p, int lw, int *erg); int tr_entlade(const char *name); int tr_schalter(u32 g, const char *zeile); void tr_schluss(u32 art); int tr_faellig(void); void tr_nach(void); void tr_abgezogen(void); void tr_takt(void);
+extern u8 tr_offen; int k_struktur(void *z, u32 zn, const void *q, u32 mind);
+int kdrv_loese(u32 ab, u32 n, u16 wer); int kdrv_fuer(int art, const void *p, int lw); const void *kdrv_gebiet(u32 g, u32 f); int kdrv_benutzt(u32 ab, u32 n); int kdrv_hatirq(u32 ab, u32 n); void kdrv_dmastill(void);   /* KDRV.C fuer TREIBER.C */
+u32 kdrv_pcilies(u32 ort, u32 reg); void kdrv_pcischr(u32 ort, u32 reg, u32 v); void v86_schluss(u32 art); void v86_neustart(void); void v86_eoi(void);   /* schluss: alles schreiben, Geraete anhalten: 1 Neustart, 2 Aus */
+void v86_ffff0(void);
+/* GERAET.C */
+u32 ger_zahl(void); void ger_suche(void); u32 ger_fuer(u32 art, u32 ab, u16 wer); void ger_nimm(u32 g, u16 wer); int ger_eigen(u32 g); void ger_frei(u32 g); void ger_loesch(u32 g); int ger_api(u32 nr, u8 *p); const void *ger_gebiet(void);
+/* PRUEF.C */
+extern u8 k_pruef; void pruef_start(void); void pruef_weg(void); int pruef_scheitert(const char *was); int pruef_api(FRAME *f); void pruef_kontext(const char *was, u32 rueck); void pruef_dauer(const char *was, u32 f, u32 us, u32 grenze);
+#define SOLL(was) (k_pruef && pruef_scheitert(was))
 void kb_free1(u32 phys);
 /* XMS.C */
-u32 kb_alloc(u32 *seiten, int id); void kb_free(int id); void kb_id(int alt, int neu); u32 kb_frei(void);   /* Seiten aus dem XMS-Vorrat; *seiten: gewuenscht -> bekommen */
+u32 kb_alloc(u32 *seiten, int id); void kb_free(int id); u32 kb_menge(int id); u32 kb_frei(void);   /* Seiten aus dem XMS-Vorrat; *seiten: gewuenscht -> bekommen */
 void xms_weg(u16 psp, int da); void xms_vor(u32 stueck); void xms_init(void); u32 kb_kurz(int id, u32 p, u32 n); void hma_c5(void); void xms_ruf(FRAME *f); int int15(FRAME *f);   /* 1 = erledigt */
 #endif

@@ -2,7 +2,8 @@
 """Treiberschicht des 32-Bit-Kerns in QEMU, aufgerufen von test/treiber32.sh. treiber32.py [FALL...]; KOUT=ORDNER nimmt RDKERN.SYS und *.K32 von dort.
 api: Dienste der Fassung 1.2, Lader, Leitung ohne Besitzer. pruef: INT 13h 04h, 44h und 440Dh/62h an einem defekten Sektor. haengt: Platte antwortet
 15 s oder gar nicht. entf: Strg+Alt+Entf mitten im Schreiben. elf: berichtigte Lesefehler (11h). netz: NE2000.K32. faden: Faeden, Wecken, Sperren. dauer: Dateien und Faeden nebeneinander. ende: Neustart und Ausschalten, auch mit laufenden USB-Controllern."""
-import os, re, socket, struct, subprocess, sys, time
+import os, re, socket, struct, subprocess, sys, time, zlib
+from concurrent.futures import ThreadPoolExecutor
 H = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(H); sys.path.insert(0, H + '/test/k32')
 from fsop import platte, fsck, V
 O = H + '/obj/treiber32/'; K = os.environ.get('KOUT', 'out') + '/'; schlecht = 0
@@ -13,11 +14,11 @@ def ok(t, g, zusatz=''):
     global schlecht; print(('ok     ' if g else 'FEHLER ') + t + (f'  ({zusatz})' if zusatz != '' else ''), flush=True); schlecht += not g
 
 
-def lauf(n, treiber, befehl, extra=(), dateien=(), zeit=60, tun={}, vorher=''):
+def lauf(n, treiber, befehl, extra=(), dateien=(), zeit=60, tun={}, vorher='', config=''):
     """Startdiskette mit DEVICE-Zeilen, dann TREIB32 befehl. tun: {Zeile: Monitorbefehl}; bei "HOST: x" folgt ein Tastendruck. Protokoll, Werte, von selbst beendet?"""
     img, ser, mon = O + n + '.img', O + n + '.ser', O + n + '.mon'
     open(img + '.ae', 'w').write(f'@echo off\n{vorher}A:\\TREIB32.EXE {befehl}\n')
-    env = dict(os.environ, KERN32='1', NUR='RD2.EXE', FMT='1440', SHELLZEILE=''.join(f'DEVICE=A:\\{t}\r\n' for t in treiber) + 'LASTDRIVE=Z\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P /F')
+    env = dict(os.environ, KERN32='1', NUR='RD2.EXE', FMT='1440', SHELLZEILE=config + ''.join(f'DEVICE=A:\\{t}\r\n' for t in treiber) + 'LASTDRIVE=Z\r\nSHELL=A:\\COMMAND.COM A:\\ /E:512 /P /F')
     subprocess.run(['bash', 'tools/mkdisk.sh', img, img + '.ae'], env=env, check=True, stdout=subprocess.DEVNULL)
     subprocess.run(['mcopy', '-o', '-i', img, O + 'TREIB32.EXE', *[K + x for x in ('ATA.K32', 'NE2000.K32', 'USB.K32')], *dateien, '::/'], check=True); subprocess.run(['bash', 'tools/kernauf.sh', img, K + 'RDKERN.SYS'], check=True)
     for f in (ser, mon):
@@ -162,7 +163,7 @@ def dauer():
 
 
 def ende():
-    for b, was, art in (('1', 'INT 19h', 1), ('2', 'Port 64h', 1), ('3', 'Port 92h', 1), ('4', 'APM aus', 2), ('5', 'APM Bereitschaft', 0)):
+    for b, was, art in (('1', 'INT 19h', 1), ('2', 'Port 64h', 1), ('3', 'Port 92h', 1), ('4', 'APM aus', 2), ('5', 'APM Bereitschaft', 0), ('6', 'FFFF:0', 1), ('7', 'Dienst D70Ah', 1)):
         n = 'ende' + b; d, w, aus = lauf(n, ['TESTE.K32'], 'e' + b, dateien=[O + 'TESTE.K32'], zeit=30); z = re.findall(r'TESTE: ende (\d), (\w+)', d)
         ok(f'{n}: {was}: ' + (f'Treiber einmal gerufen, Art {art}' if art else 'Treiber nicht gerufen, es geht weiter'), aus and 'JETZT' in d and (z == [(str(art), '1234')] if art else not z and 'weiter' in d), z)
     marken = {'uhci': (r'mmio_writew addr 0x0+, val 0x0*c1\b', r'mmio_writew addr 0x0+, val 0x0+\b', ['usb_uhci_mmio_writew']), 'ohci': (r'usb_ohci_start', r'usb_ohci_stop|usb_ohci_reset', ['usb_ohci_*']), 'ehci': (r'usb_ehci_usbsts.*HALT 0', r'usb_ehci_usbsts.*HALT 1', ['usb_ehci_usbsts']), 'xhci': (r'usb_xhci_run', r'usb_xhci_stop', ['usb_xhci_run', 'usb_xhci_stop'])}
@@ -174,6 +175,71 @@ def ende():
             ok(f'{n}: Neustart {was}: Controller vorher angehalten', aus and 'JETZT' in d and 'zu kurz' not in d and a and z and z[-1] > a[-1] and (b == 'w' or w.get('Sticks') == 1), (len(a), len(z)))
 
 
-F = {'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'besitz': besitz, 'faden': faden, 'dauer': dauer, 'ende': ende}
+def info():
+    """Lage von TreiberInfo, Lebenslauf und Gebieten im Bild von TESTL.K32"""
+    b = open(O + 'TESTL.K32', 'rb').read(); i = struct.unpack_from('<I', b, 92)[0]; return b, i, struct.unpack_from('<I', b, i + 64)[0], struct.unpack_from('<I', b, i + 48)[0]
+
+
+def kopf():
+    b, i, l, g = info()
+    def bau(aend, crc=1, ende=None):
+        x = bytearray(b)
+        for o, f, v in aend: struct.pack_into(f, x, o, v)
+        x = x[:ende]
+        if crc: x[88:92] = bytes(4); x[88:92] = struct.pack('<I', zlib.crc32(x))
+        return bytes(x)
+    n = struct.unpack_from('<H', b, i)[0]; ok('kopf: TreiberInfo 68 Bytes', n == 68, n)
+    # laenger: hinter dem Lebenslauf stehen im Bild die Gebiete (nicht null), hinter TreiberInfo beginnt die BSS (null)
+    f = [bau([(200, 'B', b[200] ^ 4)], 0), bau([(76, '<I', 0x7FFFFFF)]), bau([(84, '<I', 0x109)]), bau([(84, '<I', 0x200)]), bau([(g, '<H', 77)]), bau([(l, '<H', 40)]), bau([(i, '<H', 72)]), bau([(l, '<H', 20)]), bau([], 1, len(b) - 900),
+         bau([(i + 4 + k, 'B', 65) for k in range(16)]), None, None, bau([(64, 'B', 88)])]
+    # Rueckrufe: start ist die zweite Adresse; ohne Verschiebung bleibt der Wert, wie er ist
+    bild = struct.unpack_from('<I', b, 80)[0]; nr = struct.unpack_from('<I', b, bild)[0]; lagen = [struct.unpack_from('<I', b, bild + 4 + 4 * k)[0] for k in range(nr)]; k = lagen.index(l + 8); o = bild + 4 + 4 * k; ruhig = i + 4 + 16 + 8
+    f[10] = bau([(l + 8, '<I', 0), (o, '<I', ruhig)]); f[11] = bau([(l + 8, '<I', 0x7000000)])
+    for k, x in enumerate(f): open(f'{O}L{k:02d}.K32', 'wb').write(x)
+    d, w, _ = lauf('kopf', ['TESTE.K32'], 'K', dateien=[O + 'TESTE.K32', O + 'TESTL.K32'] + [f'{O}L{k:02d}.K32' for k in range(13)]); fertig('kopf', d)
+    for x in ('Pruefsumme falsch, Datei beschaedigt', 'Bedarf an Speicher unsinnig', 'braucht Schnittstelle 109', 'braucht Schnittstelle 200', 'braucht Gebiet 77', 'Lebenslauf in neuerer Fassung', 'Lebenslauf zu kurz', 'TreiberInfo ohne Namen', 'Lebenslauf ohne start', 'Rueckruf ausserhalb', 'L12.K32: kein Treiber'): ok('kopf: Grund im Protokoll: ' + x, x in d)
+
+
+def leben():
+    d, w, _ = lauf('leben', [], 'L', ['-device', 'pci-testdev'], dateien=[O + 'TESTL.K32'], zeit=60); fertig('leben', d)
+    for x in ('gibt nicht zurueck: ', 'ruhe ist nach 5000 ms nicht fertig', 'start meldet Fehler 3', 'bleibt geladen, ein Geraet ist beschaeftigt', 'TESTL: platte() aus start: -1'): ok('leben: Protokoll: ' + x, x in d)
+    ok('leben: nach weg folgt ende', re.search(r'TESTL: weg (\d+)\nTESTL: ende \1\n', d)); ok('leben: Reste nur beim Treiber, der sie laesst', d.count('gibt nicht zurueck') == 1, d.count('gibt nicht zurueck'))
+    m = re.search(r'TESTL: takte (\d+), abfragen (\d+), bss 5A', d); ok('leben: Zeitgeber, Faden und abfragen laufen, 100 KB BSS', m and int(m[1]) > 20 and int(m[2]) > 10, m and m[0])
+
+
+def pruefmodus():
+    d, w, _ = lauf('pruefmodus', [], 'P', dateien=[O + 'TESTL.K32'], config='RDKERN=PRUEF\r\n'); fertig('pruefmodus', d)
+    for x in ('K32: Pruefmodus\n', 'TESTL.K32 ruft hol im Interrupt oder in der Nacharbeit', r'TESTL.K32: Nacharbeit dauerte', 'TESTL.K32 nimmt zwei Sperren in wechselnder Reihenfolge'): ok('pruefmodus: ' + x.strip(), x in d)
+
+
+def t4():
+    """T4: bei jedem Treiberstart scheitert die n-te Anforderung. Bleibt ein Treiber nach RDK1 trotzdem geladen (er kommt ohne aus), geht es im naechsten Lauf dahinter weiter"""
+    f = O + 't4.hd'; platte(f, 20, 16, 2)
+    faelle = {'TESTL': ('TESTL.K32_G=2', []), 'NE2000': ('NE2000.K32_PORT=300', ['-device', 'ne2k_isa,iobase=0x300,irq=3']), 'ATA': ('ATA.K32', ['-drive', f'file={f},format=raw,if=ide,index=0,snapshot=on']),
+              **{c: ('USB.K32', ['-device', h]) for c, h in (('uhci', 'piix3-usb-uhci'), ('ohci', 'pci-ohci'), ('ehci', 'usb-ehci'), ('xhci', 'qemu-xhci'))}}
+    def einer(n):
+        z, extra = faelle[n]; ab, k, aus = 1, 1, []
+        while ab <= k and len(aus) < 40:
+            d, w, _ = lauf('t4_' + n, [], f'T {z} {ab}', extra, dateien=[O + 'TESTL.K32'], config='RDKERN=PRUEF\r\n', zeit=50); k = w.get('Anforderungen', 0); aus.append(('TREIB32 ENDE' in d and 'HALT' not in d and 'ABSTURZ' not in d and k > 0, w.get('geladen'))); ab = (w.get('geladen') or 9999) + 1
+        return n, k, aus
+    with ThreadPoolExecutor(3) as ex:
+        for n, k, aus in ex.map(einer, faelle): ok(f't4: {n}: {k} Anforderungen, {len(aus)} Laeufe, kein Halt', k > 0 and all(a for a, _ in aus), aus if not all(a for a, _ in aus) else '')
+
+
+def schluss():
+    """T13: Neustart und Ausschalten auf jedem Weg, mit einem Geraet am Bus. Ein Treiber, der nicht fertig wird, haelt nichts auf"""
+    faelle = [('1', 'INT 19h', ''), ('2', 'Port 64h', ''), ('3', 'Port 92h', ''), ('6', 'FFFF:0', ''), ('7', 'Dienst D70Ah', ''), ('4', 'APM aus', ''), ('8', 'Ausschalten misslungen', ''), ('6', 'FFFF:0, ruhe haengt', ' HAENGT=1'), ('2', 'Port 64h, fertig nur mit abfragen', ' HAENGT=2')]
+    def einer(f):
+        b, was, zus = f; n = 'schluss' + b + zus[-1:]; t = time.time(); d, w, aus = lauf(n, ['TESTL.K32 G=2', 'TESTE.K32'], 'e' + b + zus, ['-device', 'pci-testdev'], dateien=[O + 'TESTE.K32', O + 'TESTL.K32'], zeit=60); return b, was, zus, n, d, aus
+    with ThreadPoolExecutor(3) as ex:
+        for b, was, zus, n, d, aus in ex.map(einer, faelle):
+            j = d.split('JETZT')[-1]; ruht = len(re.findall(r'TESTL: ruht \d', j)); alt = re.findall(r'TESTE: ende (\d), 1234', j); art = '2' if b in '48' else '1'
+            ok(f'{n}: {was}: ' + ('Frist eingehalten, trotzdem Neustart' if '=1' in zus else 'alle drei Geraete ruhen, alter Treiber einmal gerufen'), aus and alt == [art] and (ruht == 3 if '=1' not in zus else 'ruhe ist nach 5000 ms nicht fertig' in j) and 'HALT' not in j, (aus, ruht, alt, j[-300:]) if not aus or alt != [art] or ruht != 3 and '=1' not in zus else '')
+            if b == '1': ok(f'{n}: der juengere Treiber zuerst', j.find('TESTE: ende') < j.find('TESTL: ruhe'))
+            if art == '1' and '=' not in zus: ok(f'{n}: Busmaster ist aus', 'TESTL.K32: Busmaster abgeschaltet' in j)
+            if b == '8': ok(f'{n}: danach laufen die Geraete weiter', 'weiter\n' in j and len(re.findall('Geraet \\d+ laeuft weiter, 0', j)) == 3)
+
+
+F = {'kopf': kopf, 'leben': leben, 'pruefmodus': pruefmodus, 't4': t4, 'schluss': schluss, 'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'besitz': besitz, 'faden': faden, 'dauer': dauer, 'ende': ende}
 for x in sys.argv[1:] or F: F[x]()
 sys.exit(1 if schlecht else 0)
