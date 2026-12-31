@@ -50,7 +50,7 @@ static R3TEX *rauheit(void)                        /* Hoehenbild: daraus DOT3 od
 static void schrift(const BYTE *f, WORD n)         /* SYS8.FNT -> 16 x 16 Zeichen */
 {
     static BYTE s[16384]; WORD c, x, y; const BYTE *d; memset(s, 0, sizeof s);
-    if (n > 1000) { d = f + 27 + 3 * (f[12] - f[11] + 1); for (c = 32; c < 256; c++) for (y = 0; y < 8; y++) for (x = 0; x < 8; x++) if (d[(c - f[11]) * 8 + y] & (0x80 >> x)) s[(((c >> 4) * 8 + y) << 7) + (c & 15) * 8 + x] = 255; }
+    if (n > 1000) { d = f + 27 + (f[13] ? 1 : 3) * (f[12] - f[11] + 1); for (c = 32; c < 256; c++) for (y = 0; y < 8; y++) for (x = 0; x < 8; x++) if (d[(c - f[11]) * 8 + y] & (0x80 >> x)) s[(((c >> 4) * 8 + y) << 7) + (c & 15) * 8 + x] = 255; }
     if ((x_schrift = R3TexNeu(128, 128, R3X_A8, 0)) != 0) R3TexLaden(x_schrift, s, 0);
 }
 static int laden(WORD w, WORD h, const BYTE *font, WORD n)

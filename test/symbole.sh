@@ -43,7 +43,7 @@ timeout 200 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,form
 waitn "SHELL: bereit" 1 && sleep 3 && Q "sendkey ret"
 waitn 'SHELL: Ordner A:\\ ' 1 && sleep 5 && Q "screendump obj/symbole_ordner.ppm" "sendkey f10" sleep0.6 "sendkey kp_6" sleep0.8 "sendkey l"
 waitn "SHELL: Ansicht 0x00000001" 1 && sleep 4 && Q "screendump obj/symbole_liste.ppm"
-Q "sendkey alt-f4" sleep1.5 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"; wait $QP
+Q "sendkey alt-f4" sleep1.5 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"; wait $QP
 ok "Schreibtisch bis Ende, Speicher vollstaendig zurueck" "grep -q 'Speicher vollstaendig zurueck' $SER"
 python3 -c "
 from PIL import Image

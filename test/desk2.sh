@@ -26,7 +26,7 @@ waitn 'SHELL: Ordner A:\\TEST\\ 2' 1 && sleep 2 && Q "sendkey kp_6" sleep0.3 "se
 waitn "SHELL: umbenannt" 1 && sleep 2.5 && Q "screendump obj/desk2_ops.ppm" sleep0.3 "sendkey backspace"
 waitn 'SHELL: Ordner A:\\ ' 4 && sleep 2 && Q "sendkey kp_7" sleep0.3 "sendkey kp_6" sleep0.3 "sendkey f5" sleep1.5 && tippe rd2 && Q "sendkey ret"
 waitn "SHELL: kopiert" 2 && sleep 2 && Q "sendkey kp_7" sleep0.3 "sendkey kp_6" sleep0.3 "sendkey f8" sleep1.5 "sendkey ret"
-waitn "SHELL: geloescht" 1 && sleep 2 && Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"
+waitn "SHELL: geloescht" 1 && sleep 2 && Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 waitn "SHELL: Ende" 1 || ok=0
 wait $QP
 tr -d '\r' < $SER | grep -E "SHELL|A:\\\\|RD2: (alle|Speicher voll|Fehler)"

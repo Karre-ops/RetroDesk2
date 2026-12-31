@@ -124,7 +124,7 @@ lauf_b() {
   rdmenu 208 PAPIERK.EXE; runter 320 88 200; klick 60 60
   zieh 300 164 300 380 'Ziel 9' muell; sleep 2; Q "sendkey ret"; waitn "PAPIERK: hineingezogen" 1; sleep 1; ok "Muell: DREI.TXT ist weg, der Rest nicht" "! da Q/DREI.TXT && da Q/FUENF.TXT && da Q/BRIEF.TXT"
   Q "screendump obj/zieh_muell2.ppm" "sendkey esc"; sleep 2
-  Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"; waitn "Speicher vollstaendig zurueck" 1 && echo "ok     Speicher zurueck"
+  Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"; waitn "Speicher vollstaendig zurueck" 1 && echo "ok     Speicher zurueck"
 }
 lauf_b; [ -n "$HALT" ] || { sleep 1; kill $QP 2>/dev/null; }
 for b in symbol edit edit2 dm zip korb muell muell2; do bild $b; done

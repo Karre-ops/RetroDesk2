@@ -15,7 +15,7 @@ WT() { for i in $(seq ${2:-90}); do txt | grep -q "$1" && return 0; sleep 1; don
 pr "Einrichtung erscheint" "WT 'Erster Start'"; sleep 1; Q "sendkey i"
 pr "Installation offen" "W 'INSTALL: Start' 1"; sleep 4; Q "sendkey esc"; sleep 6; Q "screendump $T/1.ppm"
 pr "abgebrochen, RD2 laeuft weiter" "[ $(n 'Task beendet: 0x00020000') -ge 1 ]"
-Q "sendkey alt-spc" sleep1 "sendkey b" sleep1.5 "sendkey ret"
+Q "sendkey alt-spc" sleep1 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 pr "RD2 beendet" "WT 'Taste: neu starten' 30"; Q "sendkey ret"
 pr "Neustart ohne zweite Einrichtung" "W 'SHELL: bereit' 2 40"; sleep 2; Q "screendump $T/2.ppm"
 Q quit; wait $P 2>/dev/null

@@ -86,7 +86,7 @@ if FALL == 'zaeh':
         n = log().count('SHELL: bereit'); c = cli(b)[0]
         try: s = roh(); time.sleep(.5); s.close()
         except OSError: pass
-        c2 = cli('bereit', '90')[0]; ok(f'{b}, sofort danach fremde Verbindung und bereit: genau ein Neustart', c == 0 and c2 == 0 and warte(lambda: log().count('SHELL: bereit') == n + 1, 40) and (b[9:] == 'rd2' or 'RDEIN: Neustart' in log()))
+        c2 = cli('bereit', '90')[0]; ok(f'{b}, sofort danach fremde Verbindung und bereit: genau ein Neustart', c == 0 and c2 == 0 and warte(lambda: log().count('SHELL: bereit') == n + 1, 40) and (b[9:] == 'rd2' or 'RDENDE: Neustart' in log()))
         cli('bereit', '60')
     # Pfade, bei denen sonst jemand am Rechner etwas tun muesste
     open(D + '/k', 'wb').write(b'x' * 3000); z = time.time(); r1 = [cli(*a, zeit='10') for a in (('pruefen', 'CON'), ('holen', 'CON', D + '/x'), ('holen', 'C:\\FT\\con.txt', D + '/x'), ('pruefen', 'COM1'), ('pruefen', 'NUL'), ('senden', D + '/k', 'CON'), ('senden', D + '/k', 'C:\\FT\\COM1'), ('start', 'CON'), ('liste', 'B:\\'), ('pruefen', 'B:\\X.TXT'), ('senden', D + '/k', 'B:\\X.TXT'), ('ordner', 'B:\\X'), ('start', 'B:\\X.EXE'))]
@@ -240,8 +240,8 @@ if FALL == 'isa':
     cli('start', 'C:\\RD2\\FEN32.EXE'); d = warte(lambda: 'RD32: DPMI angemeldet' in log() and ('DOS-Block des Hosts' in log() or i.get('kern', '').startswith('RDKERN')), 20); time.sleep(2); s = log().count('SHELL: bereit')
     c, t = cli('start', 'C:\\FT\\X.BAT', 'nach32'); ok('DOS-Programm nach einem 32-Bit-Programm: RD2 kommt zurueck', d and c == 0 and cli('bereit', '20')[0] == 0 and log().count('SHELL: bereit') == s, t)
 n = log().count('SHELL: bereit'); c = cli('neustart-rd2')[0]; ok('RD2 neu starten', c == 0 and warte(lambda: log().count('SHELL: bereit') == n + 1, 60)); c, t = cli('bereit', '60'); ok('  danach wieder verbunden', c == 0)
-n = log().count('SHELL: bereit'); c = cli('neustart-rechner')[0]; ok('Rechner neu starten', c == 0 and warte(lambda: 'RDEIN: Neustart' in log() and log().count('SHELL: bereit') == n + 1, 90)); c, t = cli('bereit', '60'); ok('  danach wieder verbunden, Datei noch da', c == 0 and cli('pruefen', 'C:\\FT\\GROSS.BIN')[1].endswith(f'{zlib.crc32(gross):08X}'))
+n = log().count('SHELL: bereit'); c = cli('neustart-rechner')[0]; ok('Rechner neu starten', c == 0 and warte(lambda: 'RDENDE: Neustart' in log() and log().count('SHELL: bereit') == n + 1, 90)); c, t = cli('bereit', '60'); ok('  danach wieder verbunden, Datei noch da', c == 0 and cli('pruefen', 'C:\\FT\\GROSS.BIN')[1].endswith(f'{zlib.crc32(gross):08X}'))
 p = subprocess.run([sys.executable, W + '/tools/rdfern.py', '-r', f'127.0.0.1:{PORT}', 'folge'], env={**os.environ, 'RDFERN_KENNWORT': KW}, input=b'info\nliste C:\\FT\nwarte 2\nnichts\ngibtsnicht\n', capture_output=True, timeout=60)
 ok('folge: mehrere Befehle in einer Verbindung', p.stdout.count(b'\nok') + p.stdout.startswith(b'ok') == 3 and b'FEHLER Befehl gibtsnicht' in p.stdout and p.returncode == 1)
-c = cli('beenden')[0]; ok('RD2 beenden, Speicher vollstaendig zurueck', c == 0 and warte(lambda: 'RD2: Speicher vollstaendig zurueck' in log().split('RDEIN: Neustart')[-1], 30))
+c = cli('beenden')[0]; ok('RD2 beenden, Speicher vollstaendig zurueck', c == 0 and warte(lambda: 'RD2: Speicher vollstaendig zurueck' in log().split('RDENDE: Neustart')[-1], 30))
 sys.exit(fehler)

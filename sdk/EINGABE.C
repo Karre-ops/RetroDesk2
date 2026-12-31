@@ -1,4 +1,4 @@
-/* EINGABE.C - InputSend, SysReset, DiskAsk in RD2.LIB (API 2.8, 28.12.2026, docs/FERN.md): laden RDEIN.MOD nur fuer Programme, die es brauchen.
+/* EINGABE.C - InputSend, DiskAsk in RD2.LIB (API 2.8, 28.12.2026, docs/FERN.md): laden RDEIN.MOD nur fuer Programme, die es brauchen.
  * Der Kern kennt das Modul nicht und waechst dafuer nicht. SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
 #include "RD2.H"
 #include "RD2ORD.H"
@@ -20,10 +20,4 @@ WORD RDAPI InputSend(WORD art, WORD a, WORD b, WORD c)
         if (!(ein_f = (EINF)ModProc(ein_m, 2))) { ModFree(ein_m); ein_m = 0; return RD_ERR_NOTSUP; }
     }
     return ein_f(art, a, b, c);
-}
-WORD RDAPI SysReset(void)
-{
-    HMOD m = ModLoad("RDEIN.MOD"); FARPROC f; WORD r = RD_ERR_NOTFOUND;
-    if (m) { if ((f = ModProc(m, 3)) != 0) r = ((WORD (RDAPI *)(void))f)(); ModFree(m); }
-    return r;                                     /* nur, wenn es nicht ging */
 }

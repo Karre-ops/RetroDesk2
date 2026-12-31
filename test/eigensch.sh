@@ -28,7 +28,7 @@ ok "EIGEN: Startart Voll" "Startart Allein gewaehlt"
 sleep 1; Q "sendkey kp_4"; sleep 0.5; Q "sendkey alt-ret"
 ok "EIGEN: Eigenschaften" "Eigenschaften des Ordners RD2" 3
 tr -d '\r' < $SER | grep -q "Typ: Ordner$" && echo "ok     Ordner ohne Bytes" || { echo "FEHLER Ordneranzeige"; F=1; }
-Q "sendkey esc"; sleep 1; Q "sendkey alt-f4"; sleep 2; Q "sendkey alt-spc"; sleep 1; Q "sendkey b"; sleep 1.5; Q "sendkey ret"
+Q "sendkey esc"; sleep 1; Q "sendkey alt-f4"; sleep 2; Q "sendkey alt-spc"; sleep 1; Q "sendkey b"; sleep 1.5; Q "sendkey alt-e" sleep0.5 "sendkey ret"
 wait $QP 2>/dev/null
 mtype -i $IMG ::/RD2/RD2.INI | tr -d '\r' | grep -qi '^A:\\AUTOEXEC.BAT=Voll' && echo "ok     RD2.INI [Startart] A:\\AUTOEXEC.BAT=Voll" || { echo "FEHLER RD2.INI ohne Startart"; F=1; }
 mattrib -i $IMG ::/AUTOEXEC.BAT | grep -q "^ *A *R\|R" && echo "ok     AUTOEXEC.BAT ist auf der Diskette schreibgeschuetzt" || { echo "FEHLER Attribut auf Diskette"; mattrib -i $IMG ::/AUTOEXEC.BAT; F=1; }

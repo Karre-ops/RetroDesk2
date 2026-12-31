@@ -102,6 +102,10 @@ static void fmt(char *d, LPCSTR t, LPCSTR a, LPCSTR b)   /* %s nacheinander durc
     }
     d[n] = 0;
 }
+static WORD meld(WORD nr, LPCSTR a, LPCSTR b, WORD art)   /* Text nr mit a, b als Meldung */
+{
+    fmt(buf, StrGet(inst, nr), a, b); return MsgBox(0, buf, "RD", art);
+}
 static int endung(LPCSTR n, LPCSTR e)             /* e gross, 3 Zeichen */
 {
     while (*n && *n != '.') n++;
@@ -264,16 +268,19 @@ static WORD bedarf(LPCSTR p)                      /* BEDARF der Programmdatei (A
     if ((BYTE)m == BD_3D && werkzeug(l, "HWVERW.EXE")) { buf[0] = 'B'; scpy(buf + 1, p, 80); if (TaskExec(l, buf, SW_SHOW)) return m; }   /* nur die 3D-Karte: genaue Meldung */
     l[0] = 0;
     for (i = 0; i < 8; i++) if (m & (1 << i)) { if (l[0]) scat(l, ",\n", sizeof l); scat(l, StrGet(inst, 42 + i), sizeof l); }
-    fmt(buf, StrGet(inst, 41), p, l); MsgBox(0, buf, "RD", MB_OK | MB_WARN);
+    meld(41, p, l, MB_OK | MB_WARN);
     return m;
+}
+static WORD andere(void)                          /* Zahl der anderen laufenden Programme */
+{
+    TASKINFO ti; HTASK k; WORD n = 0;
+    for (k = TaskFirst(&ti); k; k = TaskNext(k, &ti)) n++;
+    return n - 1;                                 /* ohne die Shell selbst */
 }
 static BYTE darf(LPCSTR p)                        /* RD2 endet fuer p ganz: laufen andere Programme, vorher fragen */
 {
-    TASKINFO ti; HTASK k, me = TaskSelf(); WORD n = 0;
-    for (k = TaskFirst(&ti); k; k = TaskNext(k, &ti)) if (k != me) n++;
-    if (!n) return 1;
-    fmt(buf, StrGet(inst, 51), p, ""); dbg("Frage: allein starten");
-    return (BYTE)(MsgBox(0, buf, "RD", MB_YESNO | MB_ASK) == ID_YES);
+    if (!andere()) return 1;
+    dbg("Frage: allein starten"); return (BYTE)(meld(51, p, 0, MB_YESNO | MB_ASK) == ID_YES);
 }
 static void starten1(LPCSTR p0)
 {
@@ -315,15 +322,13 @@ static void starten1(LPCSTR p0)
         char t[8];                                /* Speichermangel mit freiem Speicher melden (Checkliste 1) */
         WORD f = LastError();
         zahl(t, MemAvail(MEMA_KONV) >> 10);
-        fmt(buf, StrGet(inst, f == RD_ERR_NOMEM ? 20 : 3), p, t);
         dbgh("Startfehler", f);
         if (f == RD_ERR_NOMEM) dbg("zu wenig Speicher");
-        MsgBox(0, buf, "RD", MB_OK | MB_ERROR);
+        meld(f == RD_ERR_NOMEM ? 20 : 3, p, t, MB_OK | MB_ERROR);
     } else if (!art && LastError() == RD_ERR_RESIDENT) {   /* wollte resident bleiben: kuenftig Startart Voll? */
         char n[80];
-        fmt(buf, StrGet(inst, 50), p, "");
         dbg("resident");
-        if (MsgBox(0, buf, "RD", MB_YESNO | MB_ASK) == ID_YES) { werkzeug(n, "RD2.INI"); ProfileSetStr(n, "Startart", p, "Voll"); }
+        if (meld(50, p, 0, MB_YESNO | MB_ASK) == ID_YES) { werkzeug(n, "RD2.INI"); ProfileSetStr(n, "Startart", p, "Voll"); }
     }
 ende:
     if (dos && altdir[0]) DirChange(altdir);         /* RD2 wieder im alten Ordner */
@@ -867,19 +872,16 @@ static WORD werkzeug(char *p, LPCSTR n)            /* <RD2>\n, 1 = vorhanden */
     FileClose(f); return 1;
 }
 #define rdformat(p) werkzeug(p, "RDFORMAT.EXE")
-static void einrichten(void)                      /* Laufwerksmenue: Festplatte einrichten */
+static HTASK hilfs(LPCSTR n, LPCSTR arg)          /* <RD2>\n starten, 0 = fehlt oder ging nicht */
 {
-    char p[80];
-    if (!werkzeug(p, "RDFDISK.EXE")) return;
-    if (!TaskExec(p, "", SW_SHOW)) { fmt(buf, StrGet(inst, 3), p, 0); MsgBox(0, buf, "RD", MB_OK | MB_ERROR); }
+    char p[80]; return werkzeug(p, n) ? TaskExec(p, arg, SW_SHOW) : 0;
 }
-static void formatieren(void)                     /* Laufwerksmenue: Formatieren */
+static void lwprog(LPCSTR n, LPCSTR arg)          /* Laufwerksmenue: <RD2>\n starten, sonst Meldung */
 {
-    char p[80], c[8];
-    if (!rdformat(p)) return;
-    c[0] = lw[lsel]; c[1] = ':'; c[2] = 0;
-    if (!TaskExec(p, c, SW_SHOW)) { fmt(buf, StrGet(inst, 3), p, 0); MsgBox(0, buf, "RD", MB_OK | MB_ERROR); }
+    char p[80]; if (werkzeug(p, n) && !TaskExec(p, arg, SW_SHOW)) meld(3, p, 0, MB_OK | MB_ERROR);
 }
+static void einrichten(void) { lwprog("RDFDISK.EXE", ""); }
+static void formatieren(void) { char c[4]; c[0] = lw[lsel]; c[1] = ':'; c[2] = 0; lwprog("RDFORMAT.EXE", c); }
 static void lwinfo(void) { FILEJOB a; char o[4]; o[0] = lw[lsel]; o[1] = ':'; o[2] = '\\'; o[3] = 0; eigen(FJ_PROPS, &a, o); }
 /* Logo B2 (22.12.2026): 52 Rechtecke statt eines Bildes, in jeder Aufloesung und Farbtiefe; Startbild und Info-Fenster */
 #include "LOGO.H"
@@ -912,6 +914,13 @@ static DWORD RDEXPORT logoproc(HWND w, WORD msg, WORD p1, DWORD p2)   /* Steuere
         r.l = 76; SetTextColor(d, C_BLACK); SetBkColor(d, C_WHITE); if (itext) TextBox(d, &r, itext, TB_WRAP);
     }
     EndPaint(w, &ps); return 0;
+}
+static WORD endart;                               /* Beenden: 31 herunterfahren, 32 neu starten, 33 Eingabeaufforderung */
+static BOOL RDCALLBACK endeproc(HWND d, WORD msg, WORD p1, DWORD p2)
+{
+    (void)p2; if (msg == M_INITDIALOG && !andere()) ShowWindow(DlgItem(d, 34), SW_HIDE);   /* Hinweis auf offene Programme */
+    if (msg == M_COMMAND && p1 == ID_OK) for (endart = 31; endart < 33 && !DlgChecked(d, endart); endart++) ;
+    return FALSE;
 }
 static void info(void)                             /* Prozessor, Takt, Speicher, DOS, Grafik, Sound: Text von SHELLX */
 {
@@ -1020,10 +1029,8 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
     case M_COMMAND:
         if (p1 == CM_INFO) info();
         else if (p1 == CM_ENDE) {                 /* laufen noch Programme: Hinweis, dann alle beenden (ExitRD) */
-            char t[90]; TASKINFO ti; HTASK k, me = TaskSelf(); WORD n = 0;
-            for (k = TaskFirst(&ti); k; k = TaskNext(k, &ti)) if (k != me) n++;
-            scpy(t, StrGet(inst, n ? 97 : 2), sizeof t);
-            if (MsgBox(GetActive(), t, "RD", MB_YESNO | MB_ASK) == ID_YES) { DWORD t = TickCount(); sta_schreiben(0); SetLastError(0); SndSystem("ENDE"); if (!LastError()) while (TickCount() - t < 650) ; ExitRD(0); PostQuit(0); }
+            if (DialogRun(inst, 11, GetActive(), endeproc, 0) == ID_OK) { DWORD t = TickCount(); sta_schreiben(0); SetLastError(0); SndSystem("ENDE"); if (!LastError()) while (TickCount() - t < 650) ; ExitRD(0); PostQuit(0); }
+            else endart = 0;
         }
         else if (p1 == CM_OEFFNEN && lsel < nlw) ordner_auf(lw[lsel], 0, 0);
         else if (p1 == CM_LWINFO && lsel < nlw) lwinfo();
@@ -1046,7 +1053,7 @@ static DWORD RDCALLBACK deskproc(HWND w, WORD msg, WORD p1, DWORD p2)
         return 0;
     case M_TIMER:
         if (!slauf) uhr(0);                       /* Uhr in der Menueleiste ruht, solange der Schoner laeuft */
-        if (szeit && InputIdle() / 1000 >= (DWORD)szeit) { char u[80]; if (!slauf && werkzeug(u, "SCHONER.EXE")) TaskExec(u, "S", SW_SHOW); slauf = 1; } else slauf = 0;   /* Bildschirmschoner: einmal je Ruhephase */
+        if (szeit && InputIdle() / 1000 >= (DWORD)szeit) { if (!slauf) hilfs("SCHONER.EXE", "S"); slauf = 1; } else slauf = 0;   /* Bildschirmschoner: einmal je Ruhephase */
         if ((tk ^= 1) == 0) {                     /* alle 2 s: Diskettenwechsel, Muell voll/leer */
             BYTE v = muellvoll();
             for (i = 0; i < MAXO; i++) if (od[i].w) wechsel(od[i].pfad[0]);
@@ -1088,11 +1095,11 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
     TimerSet(desk, 1, 1000); PostMessage(desk, M_TRAY, 1, 0); prgladen(); sta_lesen(); mvoll = muellvoll();
     { char p[80], u[80]; if (werkzeug(p, "RD2.INI")) { short v = ProfileGetInt(p, "System", "Lautstaerke", 100); lproz = (BYTE)(v < 0 || v > 100 ? 100 : v); szeit = (WORD)ProfileGetInt(p, "Schoner", "Zeit", 300); }
       if (werkzeug(p, "RD2.INI") && ProfileGetInt(p, "Netz", "Zeit", 0) && werkzeug(u, "UHR.EXE")) TaskExec(u, "N", SW_HIDE);   /* Netzzeit beim Start */
-      if (werkzeug(p, "RD2.INI") && ProfileGetInt(p, "Fern", "An", 0) == 1 && werkzeug(u, zn[17])) TaskExec(u, "A", SW_SHOW); }   /* Fernsteuerung: nur ausdruecklich eingeschaltet (28.12.2026) */
+      if (werkzeug(p, "RD2.INI") && ProfileGetInt(p, "Fern", "An", 0) == 1) hilfs(zn[17], "A"); }   /* Fernsteuerung: nur ausdruecklich eingeschaltet (28.12.2026) */
     { SYSINFO si; char u[80]; HMOD h; WORD (RDAPI *mf)(void); KernInfo(&si);   /* ab 386: Formatieren nach Typwechsel FAT16/FAT32 fortsetzen (PLAN_FS 4) */
       if (si.cpu >= CPU_386 && werkzeug(u, "RDDISK.MOD") && (h = ModLoad("RDDISK.MOD")) != 0) {
           mf = (WORD (RDAPI *)(void))ModProc(h, 3);   /* RDDISK Export 3: Merker in Sektor 2 einer Platte */
-          if (mf && mf() && werkzeug(u, "RDFORMAT.EXE") && TaskExec(u, "/W", SW_SHOW)) fweiter = 1;   /* RDFORMAT startet danach INSTALL */
+          if (mf && mf() && hilfs("RDFORMAT.EXE", "/W")) fweiter = 1;   /* RDFORMAT startet danach INSTALL */
           if ((mf = (WORD (RDAPI *)(void))ModProc(h, 6)) != 0) mf();   /* Export 6: hing beim letzten Start ein Treiber? */
           ModFree(h);
       } }
@@ -1106,8 +1113,8 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
       if (!werkzeug(u, zn[17])) MenuText(msys, CM_ZUB + 17, 0);   /* Fernsteuerung: nur ab 386 installiert */
       if ((si.home[0] | 0x20) >= 'c') MenuText(msys, CM_ZUB + 12, 0);   /* Installation: nur von Diskette sichtbar */
       if (fweiter) ;                              /* Formatieren laeuft weiter, INSTALL kommt danach von RDFORMAT */
-      else if (instneu && werkzeug(u, "INSTALL.EXE")) TaskExec(u, "", SW_SHOW);
-      if (werkzeug(p, "RD2.INI") && ProfileGetStr(p, "System", "GrafikAlt", "", u, 4) && werkzeug(u, "OPTIONEN.EXE")) TaskExec(u, "B", SW_SHOW); }   /* neue Grafik: "Behalten?" */
+      else if (instneu) hilfs("INSTALL.EXE", "");
+      if (werkzeug(p, "RD2.INI") && ProfileGetStr(p, "System", "GrafikAlt", "", u, 4)) hilfs("OPTIONEN.EXE", "B"); }   /* neue Grafik: "Behalten?" */
     if (klang0) SndSystem("START");
     dbg("bereit");
     mprg = MsgRegister("RD2_PROGRAMME");          /* RDSETUP: PROGRAMM.LST geaendert */
@@ -1126,5 +1133,9 @@ short RDAPI RdMain(HINST i, LPCSTR cmd, WORD show)
     }
     if (symm) ModFree(symm);
     dbg("Ende");
+    if (endart && endart < 33) {                  /* erst muessen alle anderen zu Ende sein, hoechstens 8 s */
+        DWORD z = TickCount(); while (andere() && TickCount() - z < 8000) TaskYield();
+        if (endart == 31) SysAus(); else SysReset();
+    }
     return 0;
 }

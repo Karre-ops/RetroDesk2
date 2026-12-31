@@ -15,7 +15,7 @@ timeout 240 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,form
   -audiodev none,id=a0 -device sb16,audiodev=a0 -monitor unix:$QMON,server,nowait -serial file:$SER >/dev/null 2>&1 &
 QP=$!
 for i in $(seq 600); do grep -aq "SHELL: bereit" $SER && break; sleep 0.3; done; sleep 3
-timeout 20 python3 test/qemu/qmon.py "sendkey alt-spc" sleep1 "sendkey b" sleep1.5 "sendkey ret" >/dev/null 2>&1   # RD > Beenden, danach schaltet FDAPM aus
+timeout 20 python3 test/qemu/qmon.py "sendkey alt-spc" sleep1 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret" >/dev/null 2>&1   # RD > Beenden, danach schaltet FDAPM aus
 for i in $(seq 100); do kill -0 $QP 2>/dev/null || break; sleep 0.3; done; kill $QP 2>/dev/null; wait $QP 2>/dev/null
 L=$(tr -d '\r' < $SER)
 FR=$(echo "$L" | grep -a "RD2: Speicher frei" | head -1 | sed 's/.*0x//'); echo "       RD2 meldet beim Start frei: $((16#${FR:-0})) Bytes"

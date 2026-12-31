@@ -1,4 +1,4 @@
-/* RDEIN.MOD - Eingaben einspeisen und Neustart (API 2.8, 28.12.2026, docs/FERN.md): InputSend, SysReset aus RD2.LIB laden es.
+/* RDEIN.MOD - Eingaben einspeisen (API 2.8, 28.12.2026, docs/FERN.md): InputSend aus RD2.LIB laedt es.
  * Tasten kommen wie von INT 09h in den Tastaturpuffer des BIOS, Mausereignisse ruft es im Handler auf, den RDGDI beim Maustreiber
  * angemeldet hat: alles Weitere (Fokus, Menues, Meldungsfenster, Doppelklick, Kuerzel) ist derselbe Weg wie bei echten Eingaben. */
 /* SPDX-License-Identifier: GPL-2.0-or-later  (c) 2026 Karsten, siehe COPYING */
@@ -71,25 +71,6 @@ static WORD RDEXPORT e_InputSend(WORD art, WORD a, WORD b, WORD c)
     if (art == IS_RAD) return maus(0x80, unten | c << 8, a, b);
     return RD_ERR_NOTSUP;
 }
-void d21(void);
-#pragma aux d21 = "push bp" "push ds" "push es" "mov ah,0Dh" "int 21h" "pop es" "pop ds" "pop bp" modify [ax bx cx dx si di];
-WORD usb_da(void);                                /* RDUSB.SYS: Zahl der Einheiten, 0 = nicht geladen */
-#pragma aux usb_da = "push bp" "push ds" "push es" "mov ax,0D500h" "xor bx,bx" "xor cx,cx" "xor dx,dx" "int 2Fh" "pop es" "pop ds" "pop bp" "cmp al,0FFh" "jne u0" "cmp bx,5552h" "jne u0" "mov al,dh" "xor ah,ah" "jmp short u1" "u0: xor ax,ax" "u1:" value [ax] modify [bx cx dx si di];
-void usb_aus(WORD n);
-#pragma aux usb_aus = "push bp" "push ds" "push es" "mov ax,0D503h" "int 2Fh" "pop es" "pop ds" "pop bp" parm [bx] modify [ax cx dx si di];
-void kick(void);                                  /* Tastaturbaustein zieht RESET (AT), sonst Sprung ins BIOS (XT) */
-#pragma aux kick = "cli" "mov al,0FEh" "out 64h,al" "xor cx,cx" "w1: loop w1" "w2: loop w2" "db 0EAh,0,0,0FFh,0FFh" modify [ax cx];
-static WORD RDEXPORT e_SysReset(void)             /* alles auf den Datentraeger, dann Warmstart (wie RDFORMAT, RDFDISK) */
-{
-    WORD i, n; DWORD t;
-    ProfileSave(); d21();
-    for (n = usb_da(), i = 0; i < n; i++) usb_aus(i);
-    DbgPrint("RDEIN: Neustart");
-    for (t = TickCount(); TickCount() - t < 1500; ) TaskYield();   /* Schreibpuffer der Platte */
-    d21();
-    BDAW(0x72) = 0x1234; kick();
-    return 0;
-}
 static void RDEXPORT ende(void) { }
-static struct { WORD n; FARPROC f[3]; } ext = { 3, { (FARPROC)ende, (FARPROC)e_InputSend, (FARPROC)e_SysReset } };
+static struct { WORD n; FARPROC f[2]; } ext = { 2, { (FARPROC)ende, (FARPROC)e_InputSend } };
 void FAR * RDAPI RdModInit(void) { return &ext; }

@@ -904,14 +904,18 @@ static WORD pfload(const char *datei)              /* Index + 1, 0 = Fehler */
     if ((f = FileOpen(fpfad, FO_READ)) < 0) return 0;
     len = FileSeek(f, 0, FS_END); FileSeek(f, 0, FS_SET);
     if (len < 30 || len > 32000L) { FileClose(f); SetLastError(RD_ERR_FORMAT); return 0; }
-    if (!(m = MemAlloc((DWORD)len, MEM_MOVABLE | MEM_SHARE))) { FileClose(f); return 0; }
+    if (!(m = MemAlloc((DWORD)len + 512, MEM_MOVABLE | MEM_SHARE))) { FileClose(f); return 0; }
     p = (BYTE FAR *)MemLock(m);
     n = FileRead(f, p, (WORD)len); FileClose(f);
     if (n != (WORD)len || p[0] != 'R' || p[1] != 'D' || p[2] != 'F' || p[3] != '1' || p[12] < p[11] || !*(WORD FAR *)(p + 4)) {
         MemUnlock(m); MemFree(m); SetLastError(RD_ERR_FORMAT); return 0;
     }
     {   /* Audit 24.11.: Versatz + Zeichen nie hinter dem Dateiende (len <= 32000: WORD reicht) */
-        WORD z = p[12] - p[11] + 1, h = *(WORD FAR *)(p + 4), c = 0, d = 27 + 3 * z, l = (WORD)len; WORD FAR *o = (WORD FAR *)(p + 27 + z);
+        WORD z = p[12] - p[11] + 1, h = *(WORD FAR *)(p + 4), c = 0, d = 27 + 3 * z, l = n; WORD FAR *o = (WORD FAR *)(p + 27 + z);
+        if (p[13]) {                 /* ohne Versatztabelle (30.12.2026): Zeichen nach hinten, Tabelle rechnen; 512 Bytes sind dafuer frei */
+            for (l += 2 * z; n > 27 + z; ) { n--; p[n + 2 * z] = p[n]; }
+            for (c = z; c; ) { c--; o[c] = c * h; }
+        }
         if (h <= 64 && d <= l) while (c < z && o[c] < l && d + o[c] + ((p[27 + c] + 7) >> 3) * h <= l) c++;
         if (c < z) n = 0;
     }

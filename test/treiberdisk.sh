@@ -17,12 +17,12 @@ QP=$!
 sed "s#/tmp/qmon.sock#$SOCK#" test/qemu/qmon.py > obj/qmon_tdisk.py
 Q() { timeout 30 python3 obj/qmon_tdisk.py "$@"; }
 waitn() { for i in $(seq 600); do [ -f $SER ] && [ "$(tr -d '\r' < $SER 2>/dev/null | grep -c "$1" || true)" -ge "$2" ] 2>/dev/null && return 0; sleep 0.2; done; return 1; }
-waitn "SHELL: bereit" 1 && { sleep 3; Q "screendump obj/tdisk1.ppm" sleep0.3 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"; } || { echo "FEHLER Lauf 1: Shell kommt nicht"; F=1; }
+waitn "SHELL: bereit" 1 && { sleep 3; Q "screendump obj/tdisk1.ppm" sleep0.3 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"; } || { echo "FEHLER Lauf 1: Shell kommt nicht"; F=1; }
 if waitn "Bitte Diskette RD2 TREIBER" 1; then
   sleep 1; Q "change floppy0 $TD" sleep1.5 "sendkey ret"
   waitn "Bitte Diskette RD2SYSTEM" 1 && { sleep 1; Q "change floppy0 $IMG" sleep1.5 "sendkey ret"; }
 fi
-waitn "SHELL: bereit" 2 && { sleep 3; Q "screendump obj/tdisk2.ppm" sleep0.3 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"; } || { echo "FEHLER Lauf 2: Shell kommt nicht"; F=1; }
+waitn "SHELL: bereit" 2 && { sleep 3; Q "screendump obj/tdisk2.ppm" sleep0.3 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"; } || { echo "FEHLER Lauf 2: Shell kommt nicht"; F=1; }
 wait $QP 2>/dev/null
 S=$(tr -d '\r' < $SER)
 pr "Lauf 1: aus A:\\TREIBER geladen, ohne Frage" "echo \"\$S\" | grep -q 'A:.TREIBER.VESA.DRV' && [ \"\$(echo \"\$S\" | grep -c 'Bitte Diskette RD2 TREIBER')\" = 1 ]"

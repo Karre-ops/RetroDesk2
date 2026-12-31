@@ -90,7 +90,7 @@ lauf_b() {   # Klickstellen im Fenster: Menuezeile im Fenster (21.12.2026) schie
   Q "screendump obj/dat_7b_vga.ppm"; klick 400 118; sleep 2                          # Kopf "Groesse"
   Q "screendump obj/dat_7c_vga.ppm"; geh 185 320; Q "mouse_button 1" sleep0.3 "mouse_move 30 0" sleep0.2 "mouse_move 30 0" sleep0.4 "mouse_button 0" sleep1 "screendump obj/dat_8_vga.ppm"
   klick 60 136; sleep 3; klick 290 200; Q "sendkey b" sleep0.4 "sendkey ret"; sleep 5   # BRIEF.TXT startet die Shell mit NOTIZ
-  Q "screendump obj/dat_8b_vga.ppm" "sendkey esc"; sleep 1.5; Q "sendkey alt-f4"; sleep 2; Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"; }
+  Q "screendump obj/dat_8b_vga.ppm" "sendkey esc"; sleep 1.5; Q "sendkey alt-f4"; sleep 2; Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"; }
 lauf_b; waitn "RD2: alle Programme beendet" 1 || Q "screendump obj/dat_b_haengt.ppm"; pkill -P $QP 2>/dev/null; wait $QP
 ok "B: Datei geht an die Shell (RD2_START)" "tr -d '\r' < $SER | grep -A1 'SHELL: Start' | grep -qF 'A:\\BRIEF.TXT'"
 ok "B: Speicher vollstaendig zurueck" "hat 'Speicher vollstaendig zurueck'"

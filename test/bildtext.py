@@ -7,9 +7,9 @@ def lies(datei, x, y, n=60):
     if b.size == (640, 400): b = b.resize((640, 200), Image.NEAREST)   # QEMU verdoppelt CGA-Zeilen
     if b.size not in ((640, 480), (640, 200)): raise ValueError('Groesse %dx%d' % b.size)
     f = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'out', 'SYS16.FNT' if b.size[1] == 480 else 'SYS8.FNT'), 'rb').read()
-    h, _, _, _, a, z, _ = struct.unpack('<HHHBBBB', f[4:14]); k = z - a + 1; o = 27 + k; d = o + 2 * k; g = {}
+    h, _, _, _, a, z, kurz = struct.unpack('<HHHBBBB', f[4:14]); k = z - a + 1; o = 27 + k; d = o + (0 if kurz else 2 * k); g = {}   # kurz: ohne Versatztabelle (30.12.2026)
     for c in range(k):
-        p = d + struct.unpack('<H', f[o + 2 * c:o + 2 * c + 2])[0]; g.setdefault(f[p:p + h], bytes([a + c]).decode('cp437'))
+        p = d + (c * h if kurz else struct.unpack('<H', f[o + 2 * c:o + 2 * c + 2])[0]); g.setdefault(f[p:p + h], bytes([a + c]).decode('cp437'))
     t = ''
     for i in range(n):
         if x + 8 > b.size[0]: break

@@ -62,6 +62,7 @@ Erzeugt mit `python3 tools/apicheck.py --list` aus `sdk/RD2API.H`. Nicht von Han
 | 0x155 | Kern | `WORD InputSend(WORD art, WORD a, WORD b, WORD c)` |
 | 0x156 | Kern | `WORD SysReset(void)` |
 | 0x158 | Kern | `void DiskAsk(BOOL an)` |
+| 0x159 | Kern | `WORD SysAus(void)` |
 | 0x037 | Speicher | `HMEM MemAlloc(DWORD size, WORD flags)` |
 | 0x038 | Speicher | `HMEM MemFree(HMEM h)` |
 | 0x039 | Speicher | `LPLOW MemLock(HMEM h)` |

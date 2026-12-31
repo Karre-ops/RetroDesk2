@@ -34,7 +34,7 @@ Q "sendkey f10" sleep0.8 "sendkey kp_6" sleep1 "sendkey n"
 waitn 'SHELL: Ordner A:\\ 3$' 1 && sleep 2 && Q "screendump obj/sh3_wechsel.ppm"
 Q "change floppy0 $IMG"; sleep 2; Q "sendkey f10" sleep0.8 "sendkey kp_6" sleep1 "sendkey n"
 waitn 'SHELL: Ordner A:\\ 6$' 2 && sleep 5 && Q "sendkey ctrl-a" sleep1.5 "screendump obj/sh3_alle.ppm"
-sleep 1; Q "sendkey alt-f4" sleep1.5 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"
+sleep 1; Q "sendkey alt-f4" sleep1.5 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 waitn "SHELL: Ende" 1 || ok=0
 wait $QP
 L=$(tr -d '\r' < $SER)

@@ -20,7 +20,7 @@ lauf() {   # $1 Bildname, $2 SYSK
     -serial file:$SER -monitor unix:$SOCK,server,nowait >/dev/null 2>&1 & QP=$!
   waitn "SHELL: bereit" && { sleep 3; Q "screendump obj/${1}1.ppm" sleep0.3 "sendkey ret"; } &&
   waitn 'SHELL: Ordner A:. ' && { sleep 3; Q "screendump obj/${1}2.ppm" sleep0.3 "sendkey alt-spc" sleep1.5 "screendump obj/${1}3.ppm" sleep0.3 "sendkey i" sleep3 "screendump obj/${1}4.ppm" \
-    sleep0.3 "sendkey ret" sleep1 "sendkey alt-spc" sleep1 "sendkey b" sleep2 "sendkey ret"; waitn "SHELL: Ende" || F=1; } || F=1
+    sleep0.3 "sendkey ret" sleep1 "sendkey alt-spc" sleep1 "sendkey b" sleep2 "sendkey alt-e" sleep0.5 "sendkey ret"; waitn "SHELL: Ende" || F=1; } || F=1
   [ $F = 0 ] || kill $QP 2>/dev/null; wait $QP; }
 lauf schmal 1; lauf schmalg ""
 tr -d '\r' < $SER | grep -E "RD2: (SPEICHER|Fehler|Modul)"

@@ -35,7 +35,7 @@ for K in k16 k32; do
   geh 350 160; Q "mouse_button 1" sleep0.2; weg -150 -100; Q "mouse_button 0" sleep1.5; geh 0 0; Q "screendump obj/kmaus5_$K.ppm" sleep0.3
   # Rollen: Bild ab, Bild auf
   Q "sendkey pgdn" sleep1.5 "screendump obj/kmaus6_$K.ppm" sleep0.3 "sendkey pgup" sleep1.5 "screendump obj/kmaus7_$K.ppm" sleep0.3
-  Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"
+  Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 done
 wait $QP 2>/dev/null
 python3 - <<'P' || F=1

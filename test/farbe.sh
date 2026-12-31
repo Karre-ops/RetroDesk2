@@ -36,7 +36,7 @@ for n in 1 2 3; do
   waitn 'SHELL: Ordner A:\\RD2\\ ' $n || { echo "FEHLER: Ordner RD2 kommt nicht ($K)"; F=1; break; }; sleep 4
   Q "screendump obj/farbe2_$K.ppm" sleep0.3 "sendkey alt-spc" sleep1.5 "screendump obj/farbe3_$K.ppm" sleep0.3 "sendkey esc" sleep1.5 \
     "screendump obj/farbe4_$K.ppm" sleep0.3 "sendkey alt-spc" sleep1 "sendkey i"; sleep 3
-  Q "screendump obj/farbe5_$K.ppm" sleep0.3 "sendkey ret" sleep1 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"
+  Q "screendump obj/farbe5_$K.ppm" sleep0.3 "sendkey ret" sleep1 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 done
 wait $QP 2>/dev/null
 grep -a "RD2: Grafik\|VGA16\|EGA.DRV\|Speicher vollst\|SPEICHERLECK" $SER | tr -d '\r' | head

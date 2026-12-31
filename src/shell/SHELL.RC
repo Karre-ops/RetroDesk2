@@ -121,13 +121,19 @@ MENU 5
   ENDE
 ENDE
 ; Info mit Logo B2: RDLOGO zeichnet SHELL.C
+DIALOG 11 "RetroDesk 2 beenden" 0 0 196 96
+  RADIO    "&Herunterfahren" 31  12  8 176 10 AN
+  RADIO    "&Neu starten" 32  12  21 176 10
+  RADIO    "Zur &Eingabeaufforderung" 33  12  34 176 10
+  STATIC   "Ungespeichertes geht dabei verloren." 34  12  50 180 10
+  BUTTON   "OK"  1  46  76 48 14 STANDARD
+  BUTTON   "Abbruch"  2 102  76 48 14
+ENDE
 DIALOG 10 "Info" 0 0 232 168
   EIGEN    "RDLOGO"  -1  8  6 220 138
   BUTTON   "OK"  1  96 148 40 14 STANDARD
 ENDE
 TEXTE
-  2 "RetroDesk 2 beenden?"
-  97 "RetroDesk 2 beenden? Offene Programme werden geschlossen, ungespeicherte Žnderungen gehen verloren."
   3 "Programm konnte nicht gestartet werden:\n%s"
   4 "Laufwerk %s ist nicht bereit."
   5 "Info"
@@ -273,13 +279,19 @@ MENU 5
   ENDE
 ENDE
 ; Info mit Logo B2: RDLOGO zeichnet SHELL.C
+DIALOG 11 "Exit RetroDesk 2" 0 0 196 96
+  RADIO    "&Shut down" 31  12  8 176 10 AN
+  RADIO    "&Restart" 32  12  21 176 10
+  RADIO    "Command &prompt" 33  12  34 176 10
+  STATIC   "Unsaved changes will be lost." 34  12  50 180 10
+  BUTTON   "OK"  1  46  76 48 14 STANDARD
+  BUTTON   "Cancel"  2 102  76 48 14
+ENDE
 DIALOG 10 "About" 0 0 232 168
   EIGEN    "RDLOGO"  -1  8  6 220 138
   BUTTON   "OK"  1  96 148 40 14 STANDARD
 ENDE
 TEXTE
-  2 "Exit RetroDesk 2?"
-  97 "Exit RetroDesk 2? Open programs will be closed, unsaved changes are lost."
   3 "Could not start program:\n%s"
   4 "Drive %s is not ready."
   5 "About"

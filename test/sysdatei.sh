@@ -27,7 +27,7 @@ waitn "KOPIE: Systemwarnung" 2 && sleep 1.5 && Q "sendkey esc"
 sleep 2; Q "sendkey kp_7" sleep0.3 "sendkey a" sleep0.3 "sendkey f8" sleep1.5 "sendkey ret"
 waitn "KOPIE: Systemwarnung" 3 && sleep 1.5 && Q "sendkey tab" sleep0.5 "sendkey ret"
 waitn "SHELL: geloescht" 1 && sleep 2 && Q "sendkey kp_7" sleep0.3 "sendkey f" sleep0.3 "sendkey f" sleep0.3 "sendkey f8" sleep1.5 "sendkey ret"
-waitn "SHELL: geloescht" 2 && sleep 2 && Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"
+waitn "SHELL: geloescht" 2 && sleep 2 && Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 waitn "SHELL: Ende" 1 || ok=0
 sleep 3; kill $QP 2>/dev/null; wait $QP 2>/dev/null   # AUTOEXEC.BAT ist geloescht, FDAPM laeuft nicht mehr
 S=$(tr -d '\r' < $SER)

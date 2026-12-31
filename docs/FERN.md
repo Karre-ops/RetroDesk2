@@ -130,6 +130,7 @@ Antworten: `HALLO` 81h, `OK` 82h, `FEHLER` 83h mit Nummer (2: `RD_ERR_*` oder 10
   Koordinaten außerhalb des Schirms landen am Rand. Ohne Maustreiber `RD_ERR_NOTSUP`; er muss Funktion 14h kennen (`RDMAUS.COM`, CuteMouse).
   **Eine Maus muss angesteckt sein:** `RDMAUS.COM` lädt sich nicht, wenn es beim Start keine findet, und dann geht auch die Maus aus der Ferne nicht.
 - `SysReset()` schreibt offene Einstellungen und DOS-Puffer, meldet USB-Sticks ab und startet den Rechner neu. Vorher `ExitRD(0)` rufen und warten, bis die anderen Programme zu Ende sind.
+- `SysAus()` macht dasselbe und schaltet den Rechner aus. `SysReset` und `SysAus` liegen seit dem 30.12.2026 in `RDENDE.MOD` (Systemdiskette, [SPEC.md](SPEC.md)), nicht mehr in `RDEIN.MOD`.
 - `DiskAsk(FALSE)`: Der Kern fragt dieses Programm nie nach einer Diskette, der Aufruf liefert gleich `RD_ERR_NODISK`. Endet mit dem Programm.
 - `NetPeer(s)` nennt die Adresse der Gegenstelle einer angenommenen Verbindung.
 

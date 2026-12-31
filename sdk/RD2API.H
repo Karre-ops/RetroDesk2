@@ -98,7 +98,8 @@ RDF(0x152, WORD,    HomePath,       (WORD n, LPCSTR name, LPSTR ziel, WORD len))
 RDF(0x153, void,    TaskAllein,     (BOOL an))                    /* TRUE: kein anderes Programm laeuft, bis FALSE oder Programmende (API 2.7) */
 RDF(0x154, WORD,    ProfileSave,    (void))                       /* ProfileSetStr jetzt schreiben; 0 = seit dem letzten Aufruf ging kein Eintrag verloren (API 2.7) */
 RDF(0x155, WORD,    InputSend,      (WORD art, WORD a, WORD b, WORD c))   /* RD2.LIB (EINGABE.C): Taste oder Maus wie echt einspeisen, IS_*; 0 = ok (API 2.8) */
-RDF(0x156, WORD,    SysReset,       (void))                       /* RD2.LIB: Dateien schreiben, USB abmelden, Rechner neu starten; vorher ExitRD. Kehrt nur bei Fehler zurueck (API 2.8) */
+RDF(0x156, WORD,    SysReset,       (void))                       /* RD2.LIB (ENDE.C): Dateien schreiben, USB abmelden, Rechner neu starten; vorher ExitRD. Kehrt nur bei Fehler zurueck (API 2.8) */
+RDF(0x159, WORD,    SysAus,         (void))                       /* RD2.LIB (ENDE.C): wie SysReset, aber ausschalten (APM ab 1.1); geht das nicht, steht da, dass ausgeschaltet werden darf, und Eingabe startet neu (30.12.2026) */
 RDF(0x158, void,    DiskAsk,        (BOOL an))                    /* RD2.LIB (EINGABE.C): FALSE = dieses Programm wird nie nach einer Diskette gefragt, der Aufruf liefert gleich RD_ERR_NODISK; TRUE wieder normal (API 2.8) */
 RDF(0x037, HMEM,    MemAlloc,       (DWORD size, WORD flags))     /* MEM_* */
 RDF(0x038, HMEM,    MemFree,        (HMEM h))                     /* 0 = ok */

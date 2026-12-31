@@ -11,14 +11,15 @@ W="wasm -q -0"
 $W -fo=obj/rd2start.obj sdk/RD2START.ASM
 $W -fo=obj/rd2mod.obj   sdk/RD2MOD.ASM
 rm -f obj/lib_*.obj $O/RD2.LIB
-for a in sdk/lib/F*.ASM; do b=$(basename $a .ASM); case $b in F12F|F13[0-8]|F15[568]) continue;; esac; $W -fo=obj/lib_$b.obj $a; done   # F12F/F130/F131 (JoyRead/JoyCalibrate/JoyReadEx): Joystick in C (JOY.C), F132 bis F138 (Cd*): CD.C
+for a in sdk/lib/F*.ASM; do b=$(basename $a .ASM); case $b in F12F|F13[0-8]|F15[5689]) continue;; esac; $W -fo=obj/lib_$b.obj $a; done   # F12F/F130/F131 (JoyRead/JoyCalibrate/JoyReadEx): Joystick in C (JOY.C), F132 bis F138 (Cd*): CD.C
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_WAV.obj sdk/WAV.C   # Hilfen in C (laufen im Programm)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_JOY.obj sdk/JOY.C   # Joystick (Gameport 201h, PIT)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VOLL.obj sdk/VOLL.C   # Vollbild: Modus, Palette (API 2.3)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VESA16.obj sdk/VESA16.C   # VESA fuer 16 Bit: ScreenModeVesa, ScreenPut (24.11.2026)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_VOLL2D.obj sdk/VOLL2D.C   # ScreenOpen, ScreenClose (22.12.2026)
 wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_CD.obj sdk/CD.C   # CD-Musik, Auswerfen (22.12.2026)
-wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_EIN.obj sdk/EINGABE.C   # InputSend, SysReset, DiskAsk (28.12.2026)
+wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_EIN.obj sdk/EINGABE.C   # InputSend, DiskAsk (28.12.2026)
+wcc -0 -mm -zu -os -s -zq -w4 -bt=dos -zl -i=sdk -fo=obj/lib_ENDE.obj sdk/ENDE.C   # SysReset, SysAus (30.12.2026)
 python3 tools/objkurz.py obj/lib_*.obj obj/rd2start.obj
 wlib -q -n -p=16 $O/RD2.LIB obj/lib_*.obj   # Seitengroesse 16 statt 512: Bibliothek ca. 4x kleiner (SDK-Diskette, 20.11.2026)
 $W -fo=obj/notsup.obj   src/kern/NOTSUP.ASM
@@ -65,7 +66,8 @@ modul apps/test/TESTMOD.C TESTMOD2.MOD "Testmodul2" 0x0080
 modul src/gdi/RDGDI.C RDGDI.MOD "RDGDI" 0 M -i=gdi
 modul src/kern/RDKX.C RDKX.MOD "Kern Zusatz" 0x0080 M
 modul src/kern/RDINFO.C RDINFO.MOD "SysInfo" 0x0080 M   # SysInfo, BedarfCheck (verwerfbar, 20.11.2026)
-modul src/kern/RDEIN.C RDEIN.MOD "Eingabe" 0x0080 M   # InputSend, SysReset (28.12.2026)
+modul src/kern/RDEIN.C RDEIN.MOD "Eingabe" 0x0080 M   # InputSend (28.12.2026)
+modul src/kern/RDENDE.C RDENDE.MOD "Ende" 0x0080 M   # SysReset, SysAus (30.12.2026)
 modul src/kern/RDAUSL.C RDAUSL.MOD "Auslagern" 0 M "-r -oa -ol"
 modul src/user/RDUSER.C RDUSER.MOD "RDUSER" 0 M "-i=gdi -ml -r -oa -ol"
 modul src/gdi/RDGDIX.C RDGDIX.MOD "RDGDI Zusatz" 0x0080 M -i=gdi

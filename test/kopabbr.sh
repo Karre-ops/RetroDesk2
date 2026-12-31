@@ -20,7 +20,7 @@ ok=1
 waitn "SHELL: bereit" 1 && sleep 3 && Q "sendkey ret"
 waitn 'SHELL: Ordner A:\\ ' 1 && sleep 2 && Q "sendkey g" sleep0.3 "sendkey f5" sleep1.5 && tippe rd2 && Q "sendkey ret" sleep0.1 "sendkey esc"
 waitn "SHELL: kopiert" 1 && sleep 2 && Q "sendkey f" sleep0.3 "sendkey f5" sleep1.5 && tippe rd2 && Q "sendkey ret"
-waitn "SHELL: kopiert" 2 && sleep 2 && Q "sendkey f" sleep0.5 "sendkey shift-f10" sleep1.5 "screendump obj/kopabbr_menu.ppm" sleep0.3 "sendkey esc" sleep1 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"
+waitn "SHELL: kopiert" 2 && sleep 2 && Q "sendkey f" sleep0.5 "sendkey shift-f10" sleep1.5 "screendump obj/kopabbr_menu.ppm" sleep0.3 "sendkey esc" sleep1 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 waitn "SHELL: Ende" 1 || ok=0
 wait $QP
 tr -d '\r' < $SER | grep -E "SHELL|RD2: (alle|Speicher voll|Fehler)"

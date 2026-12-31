@@ -299,6 +299,9 @@ InputSend(IS_AB, x, y, 1) und IS_AUF klicken. Kommt an wie echt. Am Ende
 InputSend(IS_ENDE, 0, 0, 0). Braucht RDEIN.MOD (Diskette RD2 32).
 DiskAsk(FALSE): keine Frage nach Disketten, gleich RD_ERR_NODISK.
 
+Rechner neu starten oder ausschalten: ExitRD(0), warten, bis nur noch der
+eigene Task laeuft, dann SysReset() oder SysAus(). Braucht RDENDE.MOD.
+
 5c. Mischer (mehrere Klaenge zugleich, Sound Blaster)
 ------------------------------------------------------
 

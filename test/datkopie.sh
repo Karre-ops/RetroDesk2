@@ -94,7 +94,7 @@ lauf_b() {
   t backspace; sleep 2; t p p ret; waitn "PAPIERK: Eintraege" 1 || return 1; sleep 2; Q "screendump obj/dkop_b2.ppm"
   nach "PAPIERK: zurueck" ret || return 1; sleep 2; t esc; sleep 2; Q "screendump obj/dkop_b3.ppm"   # ORD steht von selbst wieder in der Liste
   t tab kp_2; sleep 3; t delete; nach "KOPIE: fertig 1" ret || return 1; sleep 2; Q "screendump obj/dkop_b4.ppm"   # im Baum: Ordner AB
-  t alt-x; sleep 1; t alt-f4; sleep 1; Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"
+  t alt-x; sleep 1; t alt-f4; sleep 1; Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 }
 lauf_b; [ -n "$HALT" ] && { echo $QP > obj/dkop_pid; exit 0; }; wait $QP
 rm -rf $D/da; mkdir -p $D/da; mcopy -s -n $C "::/*" $D/da/ 2>/dev/null

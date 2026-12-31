@@ -18,7 +18,7 @@ waitn "SHELL: bereit" 1 && sleep 3 && Q "sendkey ret"
 waitn 'SHELL: Ordner A:\\ ' 1 && sleep 2 && Q "sendkey f10" sleep0.6 "sendkey kp_6" sleep0.8 "screendump obj/liste_menu.ppm" "sendkey l"
 waitn "SHELL: Ansicht 0x00000001" 1 && sleep 2 && Q "screendump obj/liste_auf.ppm" "sendkey kp_2" sleep1 "sendkey kp_2" sleep1.5 "screendump obj/liste_runter.ppm" "sendkey f10" sleep0.6 "sendkey kp_6" sleep0.8 "sendkey s"
 waitn "SHELL: Ansicht 0x00000000" 1 || ok=0
-sleep 1.5; Q "sendkey alt-f4" sleep1.5 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"
+sleep 1.5; Q "sendkey alt-f4" sleep1.5 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 waitn "SHELL: Ende" 1 || ok=0
 wait $QP
 L=$(tr -d '\r' < $SER)

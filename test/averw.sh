@@ -97,7 +97,7 @@ start 'SHELL.EXE'
 if waitn "SHELL: bereit"; then
   sleep 2; $Q "sendkey alt-r" >/dev/null 2>&1; sleep 1.5; $Q "sendkey ret" >/dev/null 2>&1
   waitn "LEER: Kern-API" 60
-  sleep 1; $Q "sendkey alt-spc" >/dev/null 2>&1; sleep 1; $Q "sendkey b" >/dev/null 2>&1; sleep 1; $Q "sendkey ret" >/dev/null 2>&1
+  sleep 1; $Q "sendkey alt-spc" >/dev/null 2>&1; sleep 1; $Q "sendkey b" >/dev/null 2>&1; sleep 1; $Q "sendkey alt-e" sleep0.5 "sendkey ret" >/dev/null 2>&1
 fi
 ende 40; kill $QP 2>/dev/null
 pruef "Shell: Menue RD2-Programme startet TESTAPP" "echo \"\$L\" | grep -q 'SHELL: Anwendung' && echo \"\$L\" | grep -q 'LEER: Kern-API'"

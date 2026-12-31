@@ -1,6 +1,6 @@
 #!/bin/bash
 # Systemklaenge wie RD1 (31.10.2026, PC10-III "kein Ton in RD2"): Sound=ADLIB mit QEMU-AdLib, Ton als WAV aufgenommen.
-# Erwartet: START beim Start der Shell, FRAGE bei der Rueckfrage Beenden, ENDE beim Beenden (drei Tonfolgen).
+# Erwartet: START beim Start der Shell, ENDE beim Beenden (zwei Tonfolgen; das Beenden-Fenster klingt nicht, 30.12.2026).
 cd "$(dirname "$0")/.."
 IMG=obj/klsh.img; SER=obj/klsh_com1.txt; S=/tmp/qmon_klsh.sock; export QMON=$S; WAV=obj/klsh.wav; F=0
 for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in qemu*) grep -qa "${S:-$SOCK}" $p/cmdline 2>/dev/null && kill ${p#/proc/} 2>/dev/null;; esac; done
@@ -13,7 +13,7 @@ timeout 120 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$IMG,form
 QP=$!
 Q() { timeout 10 python3 test/qemu/qmon.py "$@" >/dev/null 2>&1; }
 for i in $(seq 300); do grep -q "bereit" $SER 2>/dev/null && break; sleep 0.2; done
-sleep 4; Q "sendkey alt-spc" sleep1 "sendkey b" sleep2.5 "sendkey ret"
+sleep 4; Q "sendkey alt-spc" sleep1 "sendkey b" sleep2.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 wait $QP 2>/dev/null
 python3 - "$WAV" <<'PY'
 import wave, array, sys
@@ -27,8 +27,8 @@ while i < len(laut):
         folgen.append((i / 20, (j - i) / 20)); i = j
     else: i += 1
 print(' '.join(f'{t:.1f}s/{d:.2f}s' for t, d in folgen))
-sys.exit(0 if len(folgen) == 3 else 1)
+sys.exit(0 if len(folgen) == 2 else 1)
 PY
-[ $? = 0 ] && echo "ok     drei Tonfolgen: START, FRAGE, ENDE" || { echo "FEHLER Tonfolgen"; F=1; }
+[ $? = 0 ] && echo "ok     zwei Tonfolgen: START, ENDE" || { echo "FEHLER Tonfolgen"; F=1; }
 [ $F = 0 ] && echo "Systemklaenge Shell: alles ok"
 exit $F

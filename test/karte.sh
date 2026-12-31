@@ -39,7 +39,7 @@ for K in vesa k640 k800 k1024 k16 k32 k1024x32; do
     waitn 'SHELL: Ordner A:\\ ' $n || { echo "FEHLER: Ordner A: kommt nicht ($K)"; F=1; break; }; sleep 3
     Q "screendump obj/karte2_$K.ppm" sleep0.3
   fi
-  Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"
+  Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 done
 wait $QP 2>/dev/null
 python3 - <<'P' || F=1

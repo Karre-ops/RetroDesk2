@@ -61,6 +61,7 @@ SYS16.FNT        4608    0   S
 DE.LNG           4096    2   S
 EN.LNG           4096    0   N
 SHELL.EXE        40960 32.25 S  (09.12.2026: 32 KB fuer den Lautsprecher in der Menueleiste, 32,25 KB fuer USB-Laufwerke und Menue "USB-Sticks suchen") Desktop, Dateimanager (Teile verwerfbar) (29.10.: 31 KB fuer Sortieren, Programme-Zuordnung, Editor im RD-Menue; 08.12.2026: 31,5 KB fuer Menue RD2-Programme und RDP-Zuordnung der Softwareverwaltung)
+RDENDE.MOD       1024    1   S  SysReset und SysAus: neu starten, ausschalten; verwerfbar, nur im letzten Augenblick geladen (30.12.2026)
 SHELLX.MOD       4096    4   S  (22.12.2026: neues Info-Fenster mit RAM, HDD, FPU und Texten in beiden Sprachen; +1 KB Systemdiskette, dafuer LIZENZ.TXT unter 2 KB) Info-Fenster der SHELL (verwerfbar, 30.10.); Eigenschaften und Suchen seit 17.12.2026 in RDEIGEN.MOD
 LAUT.EXE         4096    7   P  Lautstaerkeregler: die Shell startet ihn per Klick auf den Lautsprecher in der Menueleiste (09.12.2026)
 UHR.EXE          9216 12   P  Zubehoer (4 KB Stapel: Nachladen laeuft darauf), Netzzeit per SNTP (Datumsrechnung mit long: +2,6 KB); 12.11.2026: eigenes Symbol
@@ -110,7 +111,7 @@ RDTCP.MOD       20480   28   N  (26.12.2026: +3 KB, Fenstertest, Mietzeit, Pruef
 RDNET.EXE       24576   20   N  Netzwerk-Einstellungen: Karte, Adresse, Zeit, Dienste, Netztest (Punkt 8)
 COMMAND.COM     99328    0   N  FreeCOM 0.85a deutsch (GPL v2), unveraendert; INSTALL kopiert es nach C:\RD2, RD2.EXE startet es beim Beenden (31.10.: fehlte auf frisch eingerichteten Platten)
 RDFERN.EXE       20480   36   Z  Fernsteuerung ueber TCP (docs/FERN.md, 28.12.2026): Voreinstellung aus; Netzdiskette voll, deshalb RD2 32 (laeuft auch auf dem 8088, dann von Hand kopieren)
-RDEIN.MOD         3072    3   Z  InputSend und SysReset (API 2.8), verwerfbar: nur im Speicher, solange ein Programm Eingaben einspeist (28.12.2026)
+RDEIN.MOD         3072    3   Z  InputSend (API 2.8), verwerfbar: nur im Speicher, solange ein Programm Eingaben einspeist (28.12.2026)
 CWSDPMI.EXE     21504    0   Z  (17.12.2026: auf Diskette 5 zu RD2/32, es laeuft erst ab 386; Platz fuer RDZIEH.MOD)  CWSDPMI r7 (GPL, unveraendert), DPMI-Host fuer DJGPP-Programme; INSTALL/RD2SETUP nur ab 386 (20.11.2026)
 RDDATEI.EXE     32768   34   N  Dateimanager mit Ordnerbaum und Liste, Laufwerke und FTP (Branch Dateimanager, Stufe 1, 16.12.2026); ersetzt seit 17.12.2026 (Stufe 4) RDFTP.EXE (19 KB)
 DATFTP.MOD      13312   15   N  FTP-Teil des Dateimanagers, nur waehrend einer Verbindung geladen (16.12.2026); 17.12.2026: +5 KB Laden, Senden, Loeschen mit Ordnern.

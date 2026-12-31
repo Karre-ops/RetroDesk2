@@ -41,7 +41,7 @@ if waitn "SHELL: verschoben" 1; then
   Q "mouse_move 36 93" sleep0.6 "mouse_button 2" sleep0.2 "mouse_button 0" sleep1.0 "screendump obj/desk3_pop.ppm" sleep0.3 "sendkey e"
 fi
 sleep 3; Q "screendump obj/desk3_lw.ppm" sleep0.3 "sendkey ret"
-sleep 1.5; Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"
+sleep 1.5; Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 waitn "SHELL: Ende" 1 || ok=0
 wait $QP
 tr -d '\r' < $SER | grep -E "SHELL|^A:\\\\[A-Z]*\\\\?$|RD2: (alle|Speicher voll|Fehler)"

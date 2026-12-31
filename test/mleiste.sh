@@ -24,7 +24,7 @@ Q "mouse_move 120 14" sleep0.6 "mouse_button 1" sleep0.2 "mouse_button 0" sleep1
 Q "mouse_move 45 0" sleep1.2 "screendump obj/mleiste2.ppm" sleep0.3 "sendkey esc" sleep0.8
 Q "sendkey f10" sleep1.0 "sendkey left" sleep1.2 "screendump obj/mleiste3.ppm" sleep0.3 "sendkey esc" sleep0.8
 Q "mouse_move 60 0" sleep0.6 "mouse_button 1" sleep0.2 "mouse_button 0" sleep1.0 "sendkey esc" sleep0.8 "mouse_move -105 0" sleep0.6 "mouse_button 1" sleep0.2 "mouse_button 0" sleep1.2 "screendump obj/mleiste4.ppm" sleep0.3 "sendkey esc" sleep0.8
-Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"
+Q "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 waitn "SHELL: Ende" 1 || ok=0
 wait $QP
 tr -d '\r' < $SER | grep -E "RD2: (alle|Speicher voll|Fehler)"

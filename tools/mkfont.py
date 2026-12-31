@@ -4,8 +4,8 @@
 Quellen: 8x8 und 8x16 aus dem VGA-BIOS von SeaBIOS (vgasrc/vgafonts.c: Schriften aus fntcol16.zip von Joseph Gil,
 "The individual fonts are public domain"), 8x14 aus RDFONT.F14 von RetroDesk 1 (aus den VGA14-Konsolenschriften
 von console-setup, "All console fonts are public domain by nature"). Zeichen 32..255.
-Format .FNT (SPEC 7): 'RDF1', WORD hoehe, oberlaenge, stil, BYTE fest, erstes, letztes, 0,
-char name[13], BYTE breite[n], WORD offset[n], Zeichendaten zeilenweise ((breite+7)/8 Bytes je Zeile)."""
+Format .FNT (SPEC 7): 'RDF1', WORD hoehe, oberlaenge, stil, BYTE fest, erstes, letztes, kurz,
+char name[13], BYTE breite[n], WORD offset[n] (fehlt bei kurz = 1, RDGDI rechnet Zeichen * hoehe), Zeichendaten zeilenweise ((breite+7)/8 Bytes je Zeile)."""
 import sys, os, struct
 D = os.path.dirname(os.path.abspath(__file__))
 out = sys.argv[1]
@@ -23,12 +23,11 @@ def suche(d, muster, h):
 
 def fnt(name, h, ober, glyph):
     n = LETZTES - ERSTES + 1
-    kopf = b"RDF1" + struct.pack("<HHHBBBB", h, ober, 0, 1, ERSTES, LETZTES, 0) + name.encode().ljust(13, b"\0")
+    kopf = b"RDF1" + struct.pack("<HHHBBBB", h, ober, 0, 1, ERSTES, LETZTES, 1) + name.encode().ljust(13, b"\0")
     breite = bytes([8] * n)
-    offs = b"".join(struct.pack("<H", i * h) for i in range(n))
     daten = b"".join(glyph(c) for c in range(ERSTES, LETZTES + 1))
     p = os.path.join(out, name)
-    open(p, "wb").write(kopf + breite + offs + daten)
+    open(p, "wb").write(kopf + breite + daten)
     print(name, os.path.getsize(p))
 
 d = bios()

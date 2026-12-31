@@ -24,7 +24,7 @@ geh() {   # RDMAUS: 3 Mickeys je CTMOUSE-Einheit; in Schritten bis 150, grosse S
 ok=1
 waitn "SHELL: bereit" 1 && sleep 3 && Q "sendkey ret"
 waitn 'SHELL: Ordner A:\\ ' 1 && sleep 2 && Q "screendump obj/fen_auf.ppm"
-if [ -n "$NUR_AUF" ]; then geh ${ECKE:-121 185}; Q "mouse_button 1" sleep0.4 "mouse_move 30 30" sleep0.4 "screendump obj/fen_zeig.ppm" "mouse_button 0"; sleep 2; Q "sendkey alt-f4" sleep1 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"; wait $QP; exit 0; fi
+if [ -n "$NUR_AUF" ]; then geh ${ECKE:-121 185}; Q "mouse_button 1" sleep0.4 "mouse_move 30 30" sleep0.4 "screendump obj/fen_zeig.ppm" "mouse_button 0"; sleep 2; Q "sendkey alt-f4" sleep1 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"; wait $QP; exit 0; fi
 geh ${ECKE:-121 185}; Q "mouse_button 1" sleep0.4 "mouse_move 30 30" sleep0.3 "mouse_move 30 30" sleep0.3 "mouse_move 30 30" sleep0.5 "mouse_button 0"
 waitn "SHELL: Groesse" 2 && sleep 2 && Q "screendump obj/fen_gross.ppm"
 geh ${MAXI:-143 41}; Q "mouse_button 1" sleep0.2 "mouse_button 0"
@@ -42,7 +42,7 @@ waitn "SHELL: aktiv" 2 && sleep 1.5
 geh ${MINI:-137 41}; Q "mouse_button 1" sleep0.2 "mouse_button 0"
 waitn "SHELL: Groesse 0x00000000" 3 && sleep 1.5 && Q "sendkey alt-f6"
 waitn "SHELL: aktiv" 3 && sleep 1.5
-Q "sendkey alt-f4" sleep1.5 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey ret"
+Q "sendkey alt-f4" sleep1.5 "sendkey alt-spc" sleep0.8 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 waitn "SHELL: Ende" 1 || ok=0
 wait $QP
 L=$(tr -d '\r' < $SER)

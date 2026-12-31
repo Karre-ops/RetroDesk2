@@ -17,7 +17,7 @@ timeout 140 qemu-system-i386 -m 1 -display none -no-reboot -drive file=$HD,forma
   -monitor unix:$S,server,nowait >/dev/null 2>&1 &
 QP=$!
 gfx 60 && echo "ok     startet als Shell bis zur Oberflaeche" || { echo "FEHLER keine Oberflaeche"; F=1; }
-sleep 4; Q "sendkey alt-spc" sleep1 "sendkey b" sleep1.5 "sendkey ret"
+sleep 4; Q "sendkey alt-spc" sleep1 "sendkey b" sleep1.5 "sendkey alt-e" sleep0.5 "sendkey ret"
 waitscr "EXIT startet RetroDesk 2 wieder" 30 && echo "ok     Beenden: Hinweis EXIT" || { echo "FEHLER kein Hinweis"; T | grep -v "^ *$" | tail -5; F=1; }
 sleep 4; T | grep -v "^ *$" | tail -3 > obj/dsh_prompt.txt
 grep -q 'C:\\.*>' obj/dsh_prompt.txt && echo "ok     DOS-Eingabe (COMMAND.COM) da" || { echo "FEHLER keine DOS-Eingabe"; cat obj/dsh_prompt.txt; F=1; }

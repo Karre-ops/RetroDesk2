@@ -285,6 +285,9 @@ InputSend(IS_AB, x, y, 1) and IS_AUF click. It arrives like real input. At
 the end InputSend(IS_ENDE, 0, 0, 0). Needs RDEIN.MOD (disk RD2 32).
 DiskAsk(FALSE): never ask for a disk, return RD_ERR_NODISK at once.
 
+Restart or switch off the computer: ExitRD(0), wait until only your own task
+is left, then SysReset() or SysAus(). Needs RDENDE.MOD.
+
 5c. Mixer (several sounds at once, Sound Blaster)
 ---------------------------------------------------------------
 k = SndMixPlay(window, block, rate, flags) plays a block on a free one of 8
