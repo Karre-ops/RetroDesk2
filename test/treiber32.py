@@ -206,6 +206,42 @@ def dma():
             ok(n + ': Meldungen wie erwartet', 'laeuft ueber ATA-Platte' in d and all(x in z for x in da) and not any(x in z for x in weg + ['zurueckgegeben']), z[-400:] if not all(x in z for x in da) or any(x in z for x in weg + ['zurueckgegeben']) else '')
 
 
+def kinder():
+    """K3: Beim Abschluss ruhen die Kinder vor ihrer Karte, auch wenn deren Treiber juenger ist; beim Weiterlaufen die Karte zuerst"""
+    open(O + 'TESTM.K32', 'wb').write(open(O + 'TESTL.K32', 'rb').read())
+    for b, was in (('2', 'Port 64h'), ('8', 'Ausschalten misslungen')):
+        n = 'kinder' + b; d, w, aus = lauf(n, ['TESTM.K32 G=2 K', 'TESTL.K32'], 'e' + b, ['-device', 'pci-testdev'], dateien=[O + 'TESTM.K32', O + 'TESTL.K32'], zeit=60); j = d.split('JETZT')[-1]
+        karte = re.findall(r'TESTL.K32: Geraet (\d+) laeuft\n', d); r = re.findall(r'TESTL: ruht (\d+)', j); v = re.findall(r'TESTL: weiter (\d+)', j)
+        ok(f'{n}: {was}: erst die beiden Kinder, dann die Karte', aus and len(karte) == 1 and len(r) == 3 and r[-1:] == karte, (karte, r))
+        if b == '8': ok(f'{n}: danach laeuft die Karte zuerst', len(v) == 3 and v[:1] == karte, v)
+
+
+def schicht():
+    """K1, K2: Gebiet aus einem Treiber, nachgeladen aus start; Geraete, die beim Laden genannt werden; Abschluss von unten nach oben. Mit D703h und ueber CONFIG.SYS"""
+    zwei = [O + 'KARTE.K32', O + 'SCSI.K32']; sag = ('SCHICHT: falsch 1 1 1, richtig 0, zweimal 1', 'KARTE: ungenannt 0\n', 'KARTE: Fassung 2: 0, nochmal 1, bieten hier 1, Bus')
+    fall = {'schicht1': ([], 'Y1', zwei), 'schicht0': ([], 'Y0', zwei[:1]), 'schichtc': (['KARTE.K32'], 'e2', zwei), 'schichta': (['KARTE.K32'], 'e8', zwei)}
+    def einer(n): t, b, x = fall[n]; return n, lauf(n, t, b, dateien=x, zeit=60)
+    with ThreadPoolExecutor(4) as ex:
+        for n, (d, w, aus) in ex.map(einer, fall):
+            if n in ('schicht1', 'schicht0', 'schichta'): fertig(n, d)
+            if n == 'schicht0': ok(n + ': Protokoll', 'Schicht SCSI.K32 fehlt, Fehler 2' in d and 'KARTE: keine Schicht' in d); continue
+            ok(n + ': Dienste wie zugesagt', all(x in d for x in sag), [x for x in sag if x not in d]); x = re.findall(r'SCHICHT: start (\d+), Klasse (\w+), an (\d+)', d)
+            ok(n + ': erst der Bus, dann die Laufwerke daran', [a[1] for a in x] == ['FF0000', '0', '0'] and {a[2] for a in x[1:]} == {x[0][0]} and d.count('KARTE: fremdes Geraet') == 1, x)
+            if n[-1] in 'ca': j = re.findall(r'(\w+): ruht (\d+)', d.split('JETZT')[-1]); ok(n + ': Abschluss von unten nach oben', aus and len(j) == 5 and j[-1][0] == 'KARTE' and j[-2] == ('SCHICHT', x[0][0]), j)
+
+
+def dmaende():
+    """T13 mit laufendem DMA: Neustart aus dem Zeitgeber-Interrupt, waehrend der Busmaster eine grosse Datei schreibt. Fertiges bleibt heil"""
+    def einer(b):
+        n = 'dmaende' + b; f = O + n + '.hd'; platte(f, 20, 16, 2)
+        d, w, aus = lauf(n, ['ATA.K32'], 'D' + b, ['-drive', f'file={f},format=raw,if=none,id=p0,cache=unsafe', '-device', 'ide-hd,drive=p0,bus=ide.0,unit=0'], zeit=60, tun={'HOST: BREMSE': 'block_set_io_throttle p0 300000 0 0 0 0 0'}); return n, f, d, w, aus
+    with ThreadPoolExecutor(4) as ex:
+        for n, f, d, w, aus in ex.map(einer, '1236'):
+            e, a = fsck(f); x = subprocess.run(['mtype', '-i', f'{f}@@{V}', '::/ALT.DAT'], capture_output=True).stdout; j = d.split('JETZT, DMA laeuft')
+            ok(n + ': mitten in der Uebertragung ausgeloest, Rechner startet neu', aus and len(j) == 2 and 'HALT' not in j[1] and 'ABSTURZ' not in j[1], (aus, d[-300:]) if not aus or len(j) != 2 else '')
+            ok(n + ': fertige Datei und Dateisystem heil', w.get('ALT.DAT') == 0 and len(x) == 200000 and not e, a[-300:] if e else len(x))
+
+
 def ende():
     for b, was, art in (('1', 'INT 19h', 1), ('2', 'Port 64h', 1), ('3', 'Port 92h', 1), ('4', 'APM aus', 2), ('5', 'APM Bereitschaft', 0), ('6', 'FFFF:0', 1), ('7', 'Dienst D70Ah', 1)):
         n = 'ende' + b; d, w, aus = lauf(n, ['TESTE.K32'], 'e' + b, dateien=[O + 'TESTE.K32'], zeit=30); z = re.findall(r'TESTE: ende (\d), (\w+)', d)
@@ -300,6 +336,6 @@ def schluss():
             if b == '8': ok(f'{n}: danach laufen die Geraete weiter', 'weiter\n' in j and len(re.findall('Geraet \\d+ laeuft weiter, 0', j)) == 3)
 
 
-F = {'kopf': kopf, 'leben': leben, 'auftrag': auftrag, 'pruefmodus': pruefmodus, 't4': t4, 'schluss': schluss, 'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'usbneu': usbneu, 'usbtempo': usbtempo, 'besitz': besitz, 'faden': faden, 'dauer': dauer, 'dma': dma, 'ende': ende}
+F = {'kopf': kopf, 'leben': leben, 'auftrag': auftrag, 'pruefmodus': pruefmodus, 't4': t4, 'schluss': schluss, 'api': api, 'zeit': zeit, 'tscsteht': tscsteht, 'pruef': pruef, 'haengt': haengt, 'entf': entf, 'elf': elf, 'netz': netz, 'usbneu': usbneu, 'usbtempo': usbtempo, 'besitz': besitz, 'faden': faden, 'dauer': dauer, 'dma': dma, 'dmaende': dmaende, 'kinder': kinder, 'schicht': schicht, 'ende': ende}
 for x in sys.argv[1:] or F: F[x]()
 sys.exit(1 if schlecht else 0)

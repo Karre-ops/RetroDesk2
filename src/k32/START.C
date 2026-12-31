@@ -41,6 +41,7 @@ int start_vor(const char *name, u32 key)          /* 0 = laden, sonst bleibt der
     }
     v.jetzt = x; v.dran = 1; schreib(); return 0;
 }
+void start_innen(void *x, int an) { if (an) kcpy(x, &v.jetzt, sizeof(SE)); else if (phase) { kcpy(&v.jetzt, x, sizeof(SE)); v.dran = 1; schreib(); } }   /* ein Treiber laedt eine Schicht nach: danach steht wieder er im Vermerk */
 void start_alle(void)                             /* CONFIG.SYS ist durch, die Oberflaeche beginnt */
 {
     if (!phase) return; phase = 0;

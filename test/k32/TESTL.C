@@ -1,15 +1,15 @@
 /* TESTL.C - Kerntreiber mit dem Kopf RDK2 und Lebenslauf (sdk/RD2K32.H ab 1.6, test/treiber32.sh). Zeile: G=n so viele ISA-Geraete nennen, B TreiberStart scheitert,
- * S start des zweiten Geraets scheitert, W start wartet ewig, P Platte aus start anmelden. Schalter siehe schalter(). GPL v2 oder spaeter. (c) 2026 Karsten */
+ * S start des zweiten Geraets scheitert, W start wartet ewig, P Platte aus start anmelden, K die ISA-Geraete haengen an der PCI-Karte 1B36:5, die ein anderer Treiber bekommt. Schalter siehe schalter(). GPL v2 oder spaeter. (c) 2026 Karsten */
 #include "RD2K32.H"
 #define MAXG 8
 typedef struct { GERNR g; u32 port, l; void *gross, *klein; KZEIT z; KWARTE stop, zu; u8 an, ruht; } GER;
-static const KDIENST *d; static const KGERAETE *gt; static GER ge[MAXG]; static u32 scheitert, ewig, platte, leck, stur, haengt, falsch, abfr; static volatile u32 takte; static KWARTE nie; static KSPERRE sa, sb;
+static const KDIENST *d; static const KGERAETE *gt; static GER ge[MAXG]; static u32 scheitert, ewig, platte, leck, kind, stur, haengt, falsch, abfr; static volatile u32 takte; static KWARTE nie; static KSPERRE sa, sb;
 static u8 bss[100000];                            /* mehr als 64 KB: RDK1 bekaeme sie nicht */
 static GER *von(GERNR g) { int i; for (i = 0; i < MAXG; i++) if (ge[i].an && ge[i].g == g) return &ge[i]; return 0; }
 static void __cdecl zt(void *g) { (void)g; takte++; if (falsch) { d->frei(d->hol(100)); d->warte(8000); } }
 static void __cdecl faden(void *g) { GER *x = (GER *)g; while (!d->harre(&x->stop, 100)) takte++; d->wecke(&x->zu); }
 static int __cdecl pl_rw(void *g, u32 lba, u32 n, void *z) { (void)g; (void)lba; (void)n; (void)z; return 0x80; }
-static int __cdecl pruefe(GERNR g) { KGER k; k.groesse = sizeof k; if (gt->lies(g, &k) || k.nr != g || k.zustand != KZ_FREI) return 0; d->melde("TESTL: pruefe %u %s %x\n", g, k.name, k.ort); return k.bus == KBUS_PCI || k.ort != 0x2F0; }
+static int __cdecl pruefe(GERNR g) { KGER k; k.groesse = sizeof k; if (gt->lies(g, &k) || k.nr != g || k.zustand != KZ_FREI) return 0; d->melde("TESTL: pruefe %u %s %x\n", g, k.name, k.ort); return k.bus == KBUS_PCI ? !kind : k.ort != 0x2F0; }
 static int gib(GER *x) { if (x->z.da) d->zeitauswarten(&x->z); d->wecke(&x->stop); d->harre(&x->zu, 2000); d->frei(x->gross); d->frei(x->klein); if (x->port) d->gib(KN_PORT, x->port); x->an = 0; return 1; }
 static int __cdecl start(GERNR g)
 {
@@ -53,7 +53,7 @@ int __cdecl TreiberStart(const KDIENST *k, const char *z)
 {
     u32 i, n = 0; KGER g; const char *s = "Testgeraet"; d = k; for (i = 0; i < sizeof bss; i++) if (bss[i]) return 1; bss[99999] = 0x5A;
     if (!(gt = (const KGERAETE *)k->schnittstelle(KG_GERAETE, 1)) || k->schnittstelle(KG_GERAETE, 2) || k->schnittstelle(99, 1)) return 2;
-    for (; *z; z++) switch (*z) { case 'G': n = zahl(z + 2); z += 2; break; case 'B': d->faden(faden, &ge[7], "Rest"); d->hol(5000); return 7; case 'S': scheitert = 1; break; case 'W': ewig = 1; break; case 'P': platte = 1; break; }
-    for (i = 0; i < sizeof g; i++) ((u8 *)&g)[i] = 0; g.groesse = sizeof g; g.fassung = 1; g.bus = KBUS_PCI; if (gt->neu(&g)) return 3; g.bus = KBUS_ISA; for (i = 0; s[i]; i++) g.name[i] = s[i];
+    for (; *z; z++) switch (*z) { case 'G': n = zahl(z + 2); z += 2; break; case 'B': d->faden(faden, &ge[7], "Rest"); d->hol(5000); return 7; case 'S': scheitert = 1; break; case 'W': ewig = 1; break; case 'P': platte = 1; break; case 'K': kind = gt->naechstes(0, pass); break; }
+    for (i = 0; i < sizeof g; i++) ((u8 *)&g)[i] = 0; g.groesse = sizeof g; g.fassung = 1; g.bus = KBUS_PCI; if (gt->neu(&g)) return 3; g.bus = KBUS_ISA; g.eltern = kind; for (i = 0; s[i]; i++) g.name[i] = s[i];
     for (i = 0; i < n; i++) { g.ort = 0x2A0 + i * 8; if (!gt->neu(&g)) return 4; } return 0;
 }

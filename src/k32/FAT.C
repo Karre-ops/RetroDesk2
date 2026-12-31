@@ -198,7 +198,7 @@ static int schreibe(int d, int ganz)              /* 0 oder der erste Fehler; Un
         if (d >= 0 && k != d) continue;
         if (drv[k].bios == KEINLW || drv[k].nurles) { fat_wart &= ~(1UL << k); continue; }
         if (!dreckig[k] && !WL(drv[k].bios) && !kdrv_platte(drv[k].bios) && !(ganz == 2 && UNSER(&drv[k]))) { ruhig(k); continue; }
-        e = 0;
+        e = 0; if (!TAUSCH(drv[k].bios) && !kdrv_platte(drv[k].bios)) kdrv_tastfat(1);   /* Strg+Alt+Entf erst danach */
         if (hatfrei(k) && (e = bis(k, ALLE)) == 0) { schranke(k); e = freigeben(k); }
         if (!e && dreckig[k] && drv[k].ft == 32 && drv[k].infos && (p = heb(k, drv[k].infos, 1, 1, 0, &a)) != 0) { D(p + 488) = drv[k].frei; D(p + 492) = drv[k].such; }   /* davon haengt nichts ab */
         if (!e && dreckig[k]) e = bis(k, ALLE);
@@ -212,7 +212,7 @@ static int schreibe(int d, int ganz)              /* 0 oder der erste Fehler; Un
         }
         else if (e == 19 && TAUSCH(drv[k].bios)) verwerfen(drv[k].bios);   /* schreibgeschuetzt: nichts davon darf auf die naechste Diskette */
         if (fat_wart >> k & 1 && (e || !drv[k].still)) drv[k].seit = drv[k].letzt = TICKS;   /* ging noch nicht: nicht bei jedem Takt wieder */
-        if (!erg) erg = e;
+        if (!erg) erg = e; kdrv_tastfat(0);
     }
     return erg;
 }

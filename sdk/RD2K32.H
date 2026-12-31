@@ -154,6 +154,8 @@ typedef u32 GERNR;                                /* Nummer in der Geraeteliste,
 #define KBUS_PCI 1                                /* traegt der Kern selbst ein */
 #define KBUS_ISA 2
 #define KBUS_USB 3
+#define KBUS_SCSI 4                               /* ein Bus oder ein Laufwerk daran, siehe Gebiet 6 */
+#define KGN_FREI  1                               /* merk bei neu(): das Geraet ist fuer einen anderen Treiber, der es in der Passliste hat */
 #define KZ_FREI   1                               /* Zustand */
 #define KZ_START  2
 #define KZ_LAEUFT 3
@@ -162,8 +164,8 @@ typedef u32 GERNR;                                /* Nummer in der Geraeteliste,
 #define KZ_HAENGT 6                               /* ein Rueckruf kam nicht rechtzeitig zurueck */
 #define KZ_FEHLT  7                               /* genannt, aber start scheiterte */
 typedef struct {                                  /* 64 Bytes */
-    u16 groesse, fassung, nr, eltern; u8 bus, zustand, irq, frei1; u32 ort;   /* PCI: ort wie in KPCI; ISA: Port; USB: Anschluss */
-    u16 hst, ger, uhst, uger; u32 klasse; u16 treiber, frei2;                 /* treiber: 1.. = Kerntreiber, ab 100h die PSP eines Programms; uhst, uger: Unterkennung */
+    u16 groesse, fassung, nr, eltern; u8 bus, zustand, irq, merk; u32 ort;   /* PCI: ort wie in KPCI; ISA: Port; USB: Anschluss */
+    u16 hst, ger, uhst, uger; u32 klasse; u16 treiber, von;                   /* merk: KGN_*; von: wer es genannt hat, traegt der Kern ein; treiber: 1.. = Kerntreiber, ab 100h die PSP eines Programms; uhst, uger: Unterkennung */
     char name[32];
 } KGER;
 #define KP_UNGEPRUEFT 1                           /* Teststand je Zeile der Passliste, wie HT_* in RD2DRV.H */
@@ -226,7 +228,12 @@ typedef struct {
     volatile long ergebnis; volatile u32 fertig; void *nutzer;            /* traegt der Kern bei fertig() ein; nutzer: gehoert dem Treiber */
 } KAUFTRAG;
 #define KA_ABGEBROCHEN (-2L)
-typedef struct { u16 groesse, fassung; void (__cdecl *fertig)(KAUFTRAG *a, long ergebnis, u32 bytes); } KGRUND;   /* 0 = ok, sonst Fehlercode des Gebiets (Platten: INT 13h) oder KA_ABGEBROCHEN; bytes: wirklich uebertragen */
+typedef struct {                                  /* waechst am Ende: groesse pruefen */
+    u16 groesse, fassung; void (__cdecl *fertig)(KAUFTRAG *a, long ergebnis, u32 bytes);   /* 0 = ok, sonst Fehlercode des Gebiets (Platten: INT 13h) oder KA_ABGEBROCHEN; bytes: wirklich uebertragen */
+    int  (__cdecl *bieten)(u32 gebiet, const void *tabelle);                 /* nur aus TreiberStart: diese Schicht liefere ich; die Tabelle beginnt mit u16 groesse, fassung und liegt im Treiber. 0 = ok, 1 = unsinnig oder gibt es schon */
+    const void *(__cdecl *schicht)(u32 gebiet, u32 fassung);                 /* wie schnittstelle(), laedt SCSI.K32 (6) oder USB.K32 (7) aber aus dem Ordner des Rufers nach. Nur aus TreiberStart und start; 0 = geht nicht.
+                                                   * Eine benutzte Schicht laesst sich nicht entladen. Geraete, die sie dabei nennt, startet der Kern, sobald der Rufer fertig geladen ist */
+} KGRUND;
 #define KPB_LESEN     1                           /* Befehle an Platten */
 #define KPB_SCHREIBEN 2
 #define KPB_LEEREN    3                           /* Schreibcache der Platte; 0 = bestaetigt, 1 = kennt sie nicht */

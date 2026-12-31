@@ -436,7 +436,7 @@ gesundes Laufwerk galt als „nur noch lesbar“. Diese Meldung nennt jetzt auch
     Meldet ein Treiber `KPL_NOT`, ruft der Kern `sofort` mit `KPB_NOT`, wenn kein Auftrag möglich ist: beim Retten nach einem Kernfehler, im Interrupt und in einem Faden. Der Treiber muss dann alles ohne Interrupt erledigen.
   - Ein IDE-Anschluss ist ein ISA-Gerät, der Busmaster gehört dem PCI-Controller darüber (`eltern`). Der Kern nimmt ihn dort weg, wenn eine Platte nicht mehr antwortet.
   - **Noch nicht:** mehrere Aufträge zugleich, Rückruf beim Fertigmelden, Platten ohne BIOS-Nummer, andere Sektorgrößen.
-- **Ein Abschluss für alle Wege** (`v86_schluss`): INT 19h, Strg+Alt+Entf, Port 64h und 92h, Sprung nach FFFF:0, APM und D70Ah. Erst schreiben die Dateisysteme, dann ruhen die Geräte, der jüngste Treiber zuerst,
+- **Ein Abschluss für alle Wege** (`v86_schluss`): INT 19h, Strg+Alt+Entf, Port 64h und 92h, Sprung nach FFFF:0, APM und D70Ah. Erst schreiben die Dateisysteme, dann ruhen die Geräte, der jüngste Treiber zuerst, aber jedes Gerät erst nach denen, die an ihm hängen (`eltern`),
   zusammen höchstens 15 s. Vor einem Neustart nimmt der Kern jedem Gerät, dem ein Treiber den Busmaster gegeben hat, diesen wieder weg und hält ISA-DMA an. Schaltet der Rechner nicht ab, laufen die Geräte nach 3 s weiter.
   - Für FFFF:0 liegt die letzte Seite des BIOS (FF000h bis FFFFFh) als Kopie im RAM, an FFFF0h steht dort `F4` statt `EA`. Ein Programm, das genau dieses Byte liest, sieht den Unterschied.
 - **Prüfmodus** `RDKERN=PRUEF` in `CONFIG.SYS`, ab 8 MB, nur zur Fehlersuche: füllt freigegebenen Speicher des Kerns und der Treiber mit CCh und meldet einmal je Treiber Dienste im falschen Zusammenhang, Interrupts über 0,5 ms,
@@ -451,6 +451,16 @@ gesundes Laufwerk galt als „nur noch lesbar“. Diese Meldung nennt jetzt auch
   Eine Platte darf bis 30 s zum Anlaufen brauchen. Nach einer Zeitüberschreitung wartet der Treiber nur noch 2 s, bis wieder ein Befehl gelingt.
   Währenddessen laufen Uhr und residente Programme weiter; greift eines davon auf eine Platte zu, bekommt es Fehler 80h.
   Tasten kommen erst an, wenn die Platte fertig ist, spätestens nach 10 s je Zugriff: Strg+Alt+Entf startet sonst mitten im Schreiben neu.
+  Seit 31.12.2026 gilt das auch für Festplatten, die über das BIOS laufen, solange der Kern Gesammeltes schreibt (`kdrv_tastfat`). Vorher fehlten nach
+  Strg+Alt+Entf in etwa 5 bis 12 % der Läufe unter Last frisch geschriebene Dateien (QEMU, SeaBIOS), danach in keinem von 200. Nicht abgedeckt ist die Taste
+  mitten in einem Schreibbefehl des Programms selbst.
+- **Geräte an Geräten** (B2, 30.12.2026): Der Abschluss geht nach der Geräteliste, damit eine Platte ihren Schreibcache noch über die Karte leeren kann. Ein Treiber lässt sich nicht entladen, solange
+  ein Gerät eines anderen Treibers an seinem hängt.
+- **Schichten** (B2, 30.12.2026, vorläufig): Ein Treiber kann ein Gebiet liefern (`KGRUND.bieten`), zuerst Gebiet 6 (`SCSI.K32`) und 7 (`USB.K32`). Wer es braucht, ruft `schicht` aus `start`; der Kern lädt die Datei aus dem Ordner
+  des Rufers nach. Beide Dateien gibt es für diesen Weg noch nicht, geprüft ist er mit Testtreibern. Eine benutzte Schicht lässt sich nicht entladen.
+  - Geräte, die beim Laden genannt werden, startet der Kern, sobald der äußere Treiber fertig ist, und wiederholt das, bis nichts Neues kommt: Bus, dann Laufwerke. Erst danach folgt die nächste Zeile aus `CONFIG.SYS`.
+  - Mit `KGN_FREI` ist ein Gerät für einen anderen, schon geladenen Treiber, der es in der Passliste hat. Einen fehlenden lädt der Kern dafür noch nicht.
+  - `schicht` wartet und läuft deshalb ohne die Hülle, unter der kurze Dienste mit gesperrten Interrupts arbeiten.
 - **DMA in `ATA.K32`** (B1, 30.12.2026), nur an Intel PIIX (8086:1230), PIIX3 (7010) und PIIX4 (7111); jeder andere Chipsatz bleibt bei PIO:
   - Der Treiber stellt nichts am Chipsatz um. Er übernimmt die Zeitwerte des BIOS und wählt dazu die Betriebsart: am PIIX und PIIX3 Multiword-DMA, am PIIX4 nur UDMA.
     Multiword-DMA kann den PIIX4 anhalten (Intel, Erratum 10). Mit dem Chipsatz 450NX, ohne LBA oder neben einem CD-Laufwerk am selben Anschluss gibt es kein DMA.
@@ -654,6 +664,9 @@ Derselbe Rechner mit IBM DHEA-36480 am 30.12.2026 (A4b1), Platte über das BIOS 
   Programmende mitten im Treiber, Zeitüberschreitung, Abziehen mitten in einer Übertragung.
 - `test/treiber32.sh dma`: IDE-DMA an QEMUs PIIX3 mit und ohne `/PIO`, neben einem CD-Laufwerk und mit fünf eingebauten Störungen (`test/k32/ATAT.C`: falsche Daten beim Probelesen, kein Interrupt,
   Zugriff ohne Ende, wiederholte und einmalige DMA-Fehler). Die Dateien müssen danach stimmen.
+- `test/treiber32.sh dmaende`: Neustart aus dem Zeitgeber-Interrupt, während der Busmaster eine große Datei schreibt (INT 19h, Port 64h und 92h, FFFF:0). Eine vorher fertige Datei und das Dateisystem bleiben heil.
+- `test/treiber32.sh kinder`: Beim Abschluss ruhen Geräte vor der Karte, an der sie hängen, auch wenn der Treiber der Karte jünger ist. Nach einem misslungenen Ausschalten läuft die Karte zuerst weiter.
+- `test/treiber32.sh schicht`: Eine Testkarte lädt `SCSI.K32` als Attrappe nach (`test/k32/TESTS.C`), mit D703h und über `CONFIG.SYS`; fehlende Schicht, falsche Anmeldungen, Reihenfolge beim Start und beim Abschluss.
 - `test/treiber32.sh netz usbneu`: Netz- und USB-Treiber entladen und neu laden, an ISA, PCI und ohne Leitung, USB auch mitten in der Suche; dazu die Fassungen mit dem Kopf RDK1.
 - `test/netz.sh`: Fall `k32` prüft `NE2000.K32` mit DHCP, TCP, UDP und Lauschen.
 - `test/el90x.sh`: `EL90X.K32` gegen ein Registermodell der Karte (Fälle `32` und `gegen` laufen ohne Emulator), am Kern ohne Karte wird er abgelehnt.

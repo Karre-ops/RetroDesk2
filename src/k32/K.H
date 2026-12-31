@@ -209,7 +209,7 @@ u32 dpmi_abbild(u32 phys, u32 n); int dpmi_abbildweg(int n);   /* fuer Treiber; 
 /* STURZ.C */
 void sturz_an(void); int sturz_neu(int weg); int sturz_schreib(void); int fs_lage(SFT *s, u32 n); u32 fat_lage(const SFT *s, u32 n); void tr_nenne(void);
 /* START.C */
-void start_an(void); int start_vor(const char *name, u32 key); void start_ruhe(void); void start_alle(void); void start_gut(void); int start_art(void); int start_api(u16 was, const char *name, u8 *p);
+void start_an(void); int start_vor(const char *name, u32 key); void start_ruhe(void); void start_innen(void *x, int an); void start_alle(void); void start_gut(void); int start_art(void); int start_api(u16 was, const char *name, u8 *p);
 extern u8 probe_da;                               /* DOS.C: worauf dos_probe() wartet. 1 = neuer Kern auf Probe, 2 = Startvermerk */
 void sagen(const char *s);
 /* KDRV.C */
@@ -231,10 +231,10 @@ void zeit_eichen(u32 takte); void zeit_irq0(int pm); void zeit_nach(void); int z
 #define KB_VON(w) (KB_TREIBER - (w))              /* w: 0 = Kern, 1..16 Treiber */
 /* TREIBER.C; w: 1.. = Treiber, 0 = Kern */
 u16 tr_wer(u32 adresse); u16 tr_rufer(void); const char *tr_name(u16 w); int tr_zwei(u16 w); u16 tr_laed(void); u32 tr_akt(u16 w); int tr_zahl(void); int tr_lies(u32 nr, u8 *p); void tr_busmaster(u32 ort);
-int tr_bitte(int art, const void *p, int lw, int *erg); int tr_entlade(const char *name); int tr_schalter(u32 g, const char *zeile); void tr_schluss(u32 art); int tr_faellig(void); void tr_nach(void); void tr_abgezogen(void); void tr_takt(void);
+const void *tr_gebiet(u32 g, u32 f); int tr_nachlade(u32 g); int __cdecl tr_bieten(u32 g, const void *tab); const void *__cdecl tr_schicht(u32 g, u32 f); int tr_bitte(int art, const void *p, int lw, int *erg); int tr_entlade(const char *name); int tr_schalter(u32 g, const char *zeile); void tr_schluss(u32 art); int tr_faellig(void); void tr_nach(void); void tr_abgezogen(void); void tr_takt(void);
 extern u8 tr_offen; int k_struktur(void *z, u32 zn, const void *q, u32 mind);
 int kdrv_loese(u32 ab, u32 n, u16 wer); int kdrv_fuer(int art, const void *p, int lw); const void *kdrv_gebiet(u32 g, u32 f); int kdrv_benutzt(u32 ab, u32 n); int kdrv_hatirq(u32 ab, u32 n); void kdrv_dmastill(void);   /* KDRV.C fuer TREIBER.C */
-u32 kdrv_pcilies(u32 ort, u32 reg); void kdrv_pcischr(u32 ort, u32 reg, u32 v); void v86_schluss(u32 art); void v86_neustart(void); void v86_eoi(void);   /* schluss: alles schreiben, Geraete anhalten: 1 Neustart, 2 Aus */
+u32 kdrv_pcilies(u32 ort, u32 reg); void kdrv_pcischr(u32 ort, u32 reg, u32 v); void kdrv_tastfat(int an); void kdrv_tasttakt(void); void v86_schluss(u32 art); void v86_neustart(void); void v86_eoi(void);   /* schluss: alles schreiben, Geraete anhalten: 1 Neustart, 2 Aus */
 void v86_ffff0(void);
 /* GERAET.C */
 u32 ger_zahl(void); void ger_suche(void); u32 ger_fuer(u32 art, u32 ab, u16 wer); void ger_nimm(u32 g, u16 wer); int ger_eigen(u32 g); void ger_frei(u32 g); void ger_loesch(u32 g); int ger_api(u32 nr, u8 *p); const void *ger_gebiet(void);

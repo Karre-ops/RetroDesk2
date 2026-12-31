@@ -118,6 +118,17 @@ static void taste(u32 us)
     if (plus < 10000000UL) { if (!tastzu && !(k_inb(0x21) & 2)) { tastzu = 1; k_outb(0x21, (u8)(k_inb(0x21) | 2)); } }
     else if (tastzu) { tastzu = 0; k_outb(0x21, (u8)(k_inb(0x21) & ~2)); }
 }
+/* Dasselbe, wenn der Kern Gesammeltes ueber das BIOS schreibt (FAT.C, 31.12.2026): das BIOS startete sonst mitten in seinem eigenen INT 13h neu, und der Abschluss
+ * liesse die Platte aus. Eine schon angenommene Taste wartet mit. Nach 182 Takten (10 s, bei schnellerem Takt eher) darf sie durch */
+static u8 tastfat, tastoff; static u32 tastab;
+void kdrv_tastfat(int an)
+{
+    if (an) {
+        if (tastfat || tastzu || k_inb(0x21) & 2) return; tastfat = 1; tastab = irq0; k_outb(0x21, (u8)(k_inb(0x21) | 2));
+        if (dm.offen & 2) { dm.offen &= ~2UL; tastoff = 1; k_outb(0x20, 0x61); }
+    } else if (tastfat) { tastfat = 0; if (tastoff) { tastoff = 0; dm.offen |= 2; } k_outb(0x21, (u8)(k_inb(0x21) & ~2)); }
+}
+void kdrv_tasttakt(void) { if (tastfat && irq0 - tastab > 182) kdrv_tastfat(0); }
 static void plan(int an) { pllauf += an ? 1 : -1; if (!pllauf && tastzu) { tastzu = 0; k_outb(0x21, (u8)(k_inb(0x21) & ~2)); } plus = 0; }
 static int __cdecl d_warteauf(volatile u32 *z, u32 ms)   /* nach dem Zeitgeber, notfalls nach d_warte: ein Programm kann INT 8 verbogen haben. Um Mitternacht springt der Zaehler auf 0 */
 {
@@ -374,9 +385,9 @@ int kdrv_benutzt(u32 ab, u32 n)                   /* Festplatten bleiben, solang
     int i; for (i = 0; i < MAXP; i++) if (pl[i].da && IMB(pl[i].code)) return 1;
     for (i = 0; i < MAXW; i++) if (wl[i].da && IMB(wl[i].w.bereit) && (drv[wl[i].lw].offen || wl[i].lw == aktlw || fs_alles(wl[i].lw))) return 1; return 0;
 }
-int kdrv_fuer(int art, const void *p, int lw) { return art == 4 ? kdrv_platte2((const KPLATTE2 *)p) : art == 1 ? d_platte((const KPLATTE *)p) : art == 2 ? d_wechselan((const KWECHSEL *)p, lw) : d_netz((const KNETZ *)p); }
+int kdrv_fuer(int art, const void *p, int lw) { return art == 5 ? tr_nachlade((u32)p) : art == 4 ? kdrv_platte2((const KPLATTE2 *)p) : art == 1 ? d_platte((const KPLATTE *)p) : art == 2 ? d_wechselan((const KWECHSEL *)p, lw) : d_netz((const KNETZ *)p); }
 void kdrv_dmastill(void) { int i; for (i = 1; i < 8; i++) if (dmada >> i & 1) d_dmaaus(i); }   /* ISA-DMA der Treiber, vor dem Neustart */
-const void *kdrv_gebiet(u32 g, u32 f) { return f != 1 ? 0 : g == KG_GERAETE ? ger_gebiet() : g == KG_GRUND || g == KG_SPEICHER || g == KG_PLATTE ? auf_gebiet(g) : 0; }   /* vorlaeufig: genau diese Fassung */
+const void *kdrv_gebiet(u32 g, u32 f) { return g > KG_PLATTE ? tr_gebiet(g, f) : f != 1 ? 0 : g == KG_GERAETE ? ger_gebiet() : g == KG_GRUND || g == KG_SPEICHER || g == KG_PLATTE ? auf_gebiet(g) : 0; }   /* vorlaeufig: genau diese Fassung */
 static const void *__cdecl d_schnittstelle(u32 g, u32 f) { return kdrv_gebiet(g, f); }
 
 /* ---- Kern-API fuer RD2 und seine Module: INT 2Fh AH=D7h, CF und AX wie DOS. si, p: DS:SI und ES:DI, linear; Laengen auch in DPMI.C ---- */

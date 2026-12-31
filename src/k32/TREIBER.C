@@ -13,9 +13,10 @@ typedef struct {                                  /* der laufende Rueckruf eines
     volatile u32 signal, laeuft; int art, erg; const void *faden; GERNR g; u32 ms; const char *a, *b;
     int bart; const void *bp; int blw, berg; KWARTE bw;   /* Bitte an die DOS-Maschine: platte(), wechsel(), netz() */
 } RUF;
-typedef struct { char name[13]; u8 da, zwei; u32 groesse, ab, n, bm[4]; const KTINFO *info; KTREIBER2 l; RUF r; } TR;   /* ab, n: wo er liegt, mit BSS; bm: wo er den Busmaster eingeschaltet hat, + 1 */
+typedef struct { char name[13]; u8 da, zwei; u32 groesse, ab, n, bm[4], nutzt; const KTINFO *info; KTREIBER2 l; RUF r; } TR;   /* ab, n: wo er liegt, mit BSS; bm: wo er den Busmaster eingeschaltet hat, + 1; nutzt: welche Schichten, Bit = Gebiet */
 static TR tr[MAXT]; static int ntr, schluss; static u16 laed;   /* laed: startet gerade, + 1 */
-static char kopie[104]; extern u32 hret;
+static int tiefe; static char kopie[104];   /* tiefe: Laden im Laden (Schicht) */
+ extern u32 hret;
 static u32 ausms; static u8 ausruht, nachda; u8 tr_offen;
 
 /* ---- Wem gehoert was ---- */
@@ -71,6 +72,29 @@ int tr_bitte(int art, const void *p, int lw, int *erg)
     if (i == ntr) return 0; r = &tr[i].r; r->bart = art; r->bp = p; r->blw = lw; r->signal = 1; faden_harre(&r->bw, KW_IMMER); *erg = r->berg; return 1;
 }
 
+static int drinnen(const TR *t, const void *p, u32 n) { u32 o = (u32)p - t->ab; return o < t->n && n <= t->n - o; }
+/* ---- Schichten: ein Treiber bietet ein Gebiet an, ein anderer laesst es nachladen ---- */
+#define GAB 6
+#define GBIS 7
+static struct { u16 wer; const u16 *tab; } gb[GBIS - GAB + 1]; static char ordner[104];   /* ordner: aus dem der letzte Treiber kam, mit \ */
+const void *tr_gebiet(u32 g, u32 f) { return g >= GAB && g <= GBIS && gb[g - GAB].wer && gb[g - GAB].tab[1] == f ? gb[g - GAB].tab : 0; }
+int __cdecl tr_bieten(u32 g, const void *tab)
+{
+    u16 w = tr_rufer(); const u16 *q = (const u16 *)tab; TR *t; if (!tr_zwei(w) || g < GAB || g > GBIS || gb[g - GAB].wer) return 1; t = &tr[w - 1];
+    if (!t->r.laeuft || t->r.art != L_BEGINN || t->r.faden != faden_wer() || !drinnen(t, q, 4) || q[0] < 4 || !drinnen(t, q, q[0])) return 1; gb[g - GAB].wer = w; gb[g - GAB].tab = q; return 0;
+}
+int tr_nachlade(u32 g)                            /* aus der DOS-Maschine, waehrend ein anderer Treiber startet */
+{
+    static const char *const nm[] = { "SCSI.K32", "USB.K32" }; static char pf[120]; static u8 drin; u32 x[4]; u16 l; int e; u32 n = kslen(ordner), z; if (g < GAB || g > GBIS || drin) return 1; if (gb[g - GAB].wer) return 0;
+    kcpy(pf, ordner, n); kcpy(pf + n, nm[g - GAB], kslen(nm[g - GAB]) + 1); drin = 1; l = laed; z = zeit_halt(); start_innen(x, 1); (tiefe++, e = kdrv_lade(pf), tiefe--, e); laed = l; zeit_haltauf(z);
+    if (e != 100) start_innen(x, 0); drin = 0; if (e) kprintf("K32: Schicht %s fehlt, Fehler %d\n", nm[g - GAB], e); return e || !gb[g - GAB].wer;
+}
+static int schicht(TR *t, u32 g, u32 f) { int e; if (!tr_gebiet(g, f)) { if (tr_bitte(5, (const void *)g, 0, &e) ? e : imirq || faden_ich() || tr_nachlade(g)) return 0; if (!tr_gebiet(g, f)) return 0; } t->nutzt |= 1UL << g; return 1; }
+const void *__cdecl tr_schicht(u32 g, u32 f)      /* wartet, deshalb ohne Huelle: der Rufer steht vor dem ersten Argument auf dem Stapel */
+{
+    u16 w = tr_wer(((u32 *)&g)[-1]); if (g < GAB) return kdrv_gebiet(g, f); return tr_zwei(w) && tr[w - 1].r.laeuft && tr[w - 1].r.faden == faden_wer() && schicht(&tr[w - 1], g, f) ? tr_gebiet(g, f) : 0;
+}
+
 /* ---- Aufraeumen ---- */
 static void raeume(TR *t, int melden, int ab)     /* gescheitert oder entladen: was er angemeldet hat, geht; ab >= 0: auch die Abbildungen ab dieser Nummer */
 {
@@ -78,6 +102,8 @@ static void raeume(TR *t, int melden, int ab)     /* gescheitert oder entladen: 
     m = bmaus(t); a = kdrv_loese(t->ab, t->n, w); f = faden_treiber(w); z = zeit_treiber(w, (u8 *)t->ab, t->n); b = bes_weg(w); s = kb_menge(KB_VON(w)); g = (t->n + 4095) >> 12; s = s > g ? s - g : 0;
     if (melden && (m | a | f | z | b | s)) kprintf("K32: %s gibt nicht zurueck: %u Leitungen, Takte und DMA, %u Faeden, %u Zeitgeber und kleine Stuecke, %u Eintraege der Besitzliste, %u KB, %u Busmaster\n", t->name, a, f, z, b, s * 4, m);
     for (g = 1; (x = ger(g)) != 0; g++) if (x->treiber == w) ger_frei(g);
+    for (g = 1; (x = ger(g)) != 0; g++) if (x->zustand && x->bus != KBUS_PCI && x->von == w) kset(x, 0, sizeof *x);
+    for (g = 0; g <= GBIS - GAB; g++) if (gb[g].wer == w) gb[g].wer = 0;
     if (ab >= 0) dpmi_abbildweg(ab); kb_free(KB_VON(w)); pruef_weg(); kset(t, 0, sizeof *t); while (ntr && !tr[ntr - 1].n) ntr--;
 }
 
@@ -92,7 +118,6 @@ int k_struktur(void *z, u32 zn, const void *q, u32 mind)   /* Anmeldestruktur { 
     const u8 *b = (const u8 *)q; u32 n = *(const u16 *)q, i; if (n < mind) return 1; for (i = zn; i < n; i++) if (b[i]) return 2;
     kset(z, 0, zn); kcpy(z, q, n < zn ? n : zn); *(u16 *)z = (u16)zn; return 0;
 }
-static int drinnen(const TR *t, const void *p, u32 n) { u32 o = (u32)p - t->ab; return o < t->n && n <= t->n - o; }
 static const char *info(TR *t)                    /* RDK2 nach den Verschiebungen; 0 = ok, sonst der Grund */
 {
     const KTINFO *i = (const KTINFO *)D(t->ab + 92); const u32 *p; u32 k; int e; static char grund[] = "braucht Gebiet .. in einer anderen Fassung";
@@ -100,7 +125,7 @@ static const char *info(TR *t)                    /* RDK2 nach den Verschiebunge
     for (k = sizeof(KTINFO); k < i->groesse; k++) if (((const u8 *)i)[k]) return "TreiberInfo in neuerer Fassung";
     for (k = 0; k < 16 && i->name[k]; k++) ; if (!k || k == 16) return "TreiberInfo ohne Namen";
     if (i->ngeb > 32 || i->npass > 256 || i->ngeb && !drinnen(t, i->gebiete, i->ngeb * sizeof(KGEB)) || i->npass && !drinnen(t, i->pass, i->npass * sizeof(KPASS))) return "Gebiete oder Passliste ausserhalb";
-    for (k = 0; k < i->ngeb; k++) if (!kdrv_gebiet(i->gebiete[k].gebiet, i->gebiete[k].fassung)) { grund[15] = (char)('0' + i->gebiete[k].gebiet / 10 % 10); grund[16] = (char)('0' + i->gebiete[k].gebiet % 10); return grund; }
+    for (k = 0; k < i->ngeb; k++) if (i->gebiete[k].gebiet >= GAB ? !schicht(t, i->gebiete[k].gebiet, i->gebiete[k].fassung) : !kdrv_gebiet(i->gebiete[k].gebiet, i->gebiete[k].fassung)) { grund[15] = (char)('0' + i->gebiete[k].gebiet / 10 % 10); grund[16] = (char)('0' + i->gebiete[k].gebiet % 10); return grund; }
     if (i->leben) {
         if (!drinnen(t, i->leben, 4) || !drinnen(t, i->leben, i->leben->groesse)) return "Lebenslauf ausserhalb";
         if ((e = k_struktur(&t->l, sizeof t->l, i->leben, KTREIBER2_MIN)) != 0) return e == 1 ? "Lebenslauf zu kurz" : "Lebenslauf in neuerer Fassung";
@@ -109,11 +134,11 @@ static const char *info(TR *t)                    /* RDK2 nach den Verschiebunge
     t->info = i; return 0;
 }
 static int genannt(u16 w) { u32 g; KGER *x; for (g = 1; (x = ger(g)) != 0; g++) if (x->treiber == w && x->bus != KBUS_PCI) return 1; return 0; }
-static int geraete(TR *t)                         /* jedes freie Geraet, das passt oder das der Treiber selbst genannt hat */
+static int geraete(TR *t, int nurneue)             /* jedes freie Geraet, das passt oder das der Treiber selbst genannt hat; nurneue: er laeuft schon, nur was inzwischen jemand genannt hat */
 {
     u32 g, vor, nach; KGER *x; int n = 0, e, f; u16 w = (u16)(t - tr + 1); ger_suche();
     for (g = 1; (x = ger(g)) != 0; g++) {
-        if (x->zustand != KZ_FREI || x->treiber && x->treiber != w || !x->treiber && !ger_passt(x, t->info->pass, t->info->npass)) continue;
+        if (nurneue && x->bus == KBUS_PCI) continue; if (x->zustand != KZ_FREI || x->treiber && x->treiber != w || !x->treiber && !ger_passt(x, t->info->pass, t->info->npass)) continue;
         if ((f = leb(t, L_PRUEFE, g, 3000, 0, 0, &e)) >= 2) { if (f == 2) break; continue; } if (!f && e != 1) continue;
         x->treiber = w; x->zustand = KZ_START; vor = kb_menge(KB_VON(w)) + bes_menge(w);
         if (!(f = leb(t, L_START, g, 30000, 0, 0, &e)) && !e) { x->zustand = KZ_LAEUFT; n++; kprintf("K32: %s: Geraet %u laeuft\n", t->name, g); continue; }
@@ -122,6 +147,10 @@ static int geraete(TR *t)                         /* jedes freie Geraet, das pas
         if (f == 2) { x->zustand = KZ_HAENGT; break; } if (ger_eigen(g)) x->zustand = KZ_FEHLT; else ger_frei(g);
     }
     return n;
+}
+static void zuordnen(void)                        /* Geraete, die waehrend des Ladens genannt wurden (Bus, Laufwerke daran): starten, bis nichts Neues mehr kommt */
+{
+    int i, n, r; for (r = 0; r < 8; r++) { for (i = n = 0; i < ntr; i++) if (tr[i].da && tr[i].zwei && tr[i].info->leben && !tr[i].r.laeuft) { laed = (u16)(i + 1); n += geraete(&tr[i], 1); } laed = 0; if (!n) break; }
 }
 int kdrv_lade(const char *zeile)                  /* "PFAD PARAMETER"; 0 oder DOS-Fehler, 100 = bleibt beim Start weg (START.C) */
 {
@@ -133,7 +162,7 @@ int kdrv_lade(const char *zeile)                  /* "PFAD PARAMETER"; 0 oder DO
     n = kslen(z); alt = n > 4 && !kcmp(z + n - 4, ".K32", 4); p = alt && (ki.wahl & 3) == 2;
     for (i = 0; i < 1 + alt; i++) { if (alt) z[n - 1] = (char)(i ^ p ? 'A' : '2'); kset(&s, 0, sizeof s); if ((e = fs_open(z, &s)) != 2) break; }
     if (e) return e; if (alt && z[n - 1] == 'A') { kprintf("K32: nehme %s\n", z); z[n - 1] = '2'; } n = s.size;
-    for (p = i = 0; z[i]; i++) if (z[i] == '\\') p = i + 1; if (kdrv_geladen(z + p)) { drv[s.drv].offen--; kprintf("K32: %s ist schon geladen\n", z + p); return 5; }   /* ein zweiter Start setzte dasselbe Geraet zurueck */
+    for (p = i = 0; z[i]; i++) if (z[i] == '\\') p = i + 1; if (p < sizeof ordner) { kcpy(ordner, z, p); ordner[p] = 0; } if (kdrv_geladen(z + p)) { drv[s.drv].offen--; kprintf("K32: %s ist schon geladen\n", z + p); return 5; }   /* ein zweiter Start setzte dasselbe Geraet zurueck */
     if (n < 100 || n > 0x100000UL) { drv[s.drv].offen--; kprintf("K32: %s: kein Treiber\n", z + p); return 11; }
     e = fs_read(&s, kopf, 96, &g); mem = D(kopf + 76); zwei = !kcmp(kopf + 64, "RDK2", 4); if (!e && g != 96) e = 11;
     if (e || !zwei && kcmp(kopf + 64, "RDK1", 4)) grund = e ? "nicht lesbar" : "kein Treiber";
@@ -159,9 +188,9 @@ int kdrv_lade(const char *zeile)                  /* "PFAD PARAMETER"; 0 oder DO
     t->zwei = (u8)zwei; ab = dpmi_abbildweg(-1); laed = (u16)(f + 1); pruef_start(); i = zeit_halt();
     if (!zwei) e = ((int (__cdecl *)(const KDIENST *, const char *))D(b + 68))(&kd, q);
     else if ((f = leb(t, L_BEGINN, 0, 10000, q, 0, &e)) != 0) e = f == 3 ? 8 : 98;
-    else if (!e && t->info->leben && !geraete(t) && (t->info->npass || genannt((u16)(t - tr + 1)))) { kprintf("K32: %s: kein passendes Geraet\n", t->name); e = 99; }
+    else if (!e && t->info->leben && !geraete(t, 0) && (t->info->npass || genannt((u16)(t - tr + 1)))) { kprintf("K32: %s: kein passendes Geraet\n", t->name); e = 99; }
     laed = 0; if (e) { kprintf("K32: %s meldet Fehler %d\n", t->name, e); raeume(t, 0, ab); zeit_haltauf(i); return 31; }
-    zeit_nach(); t->da = 1; t->groesse = n; return 0;
+    zeit_nach(); t->da = 1; t->groesse = n; if (!tiefe) zuordnen(); return 0;
 }
 
 /* ---- Entladen, Schalter ---- */
@@ -169,7 +198,9 @@ static int findetr(const char *n) { int i; u32 k; for (i = 0; i < ntr; i++) { fo
 int tr_entlade(const char *name)                  /* DOS-Fehler: 2 nicht geladen, 1 kann das nicht, 5 in Benutzung oder will nicht, 21 beschaeftigt */
 {
     int i = findetr(name), e, f, schlecht = 0; u32 g; KGER *x; TR *t; u16 w = (u16)(i + 1); if (i < 0) return 2; t = &tr[i];
-    if (!t->zwei || !t->l.ende || !t->l.ruhe) { kprintf("K32: %s laesst sich nicht entladen\n", t->name); return 1; } if (t->r.laeuft || nachda) return 21; if (kdrv_benutzt(t->ab, t->n)) { kprintf("K32: %s wird benutzt\n", t->name); return 5; }
+    if (!t->zwei || !t->l.ende || !t->l.ruhe) { kprintf("K32: %s laesst sich nicht entladen\n", t->name); return 1; } if (t->r.laeuft || nachda) return 21; for (f = 0; f <= GBIS - GAB; f++) if (gb[f].wer == w) for (e = 0; e < ntr; e++) if (tr[e].n && tr[e].nutzt >> f + GAB & 1) { kprintf("K32: %s wird von %s gebraucht\n", t->name, tr[e].name); return 5; }
+    if (kdrv_benutzt(t->ab, t->n)) { kprintf("K32: %s wird benutzt\n", t->name); return 5; }
+    for (g = 1; (x = ger(g)) != 0; g++) if (x->zustand == KZ_LAEUFT && x->treiber != w && x->eltern && ger(x->eltern)->treiber == w) { kprintf("K32: %s: Geraet %u haengt daran\n", t->name, g); return 5; }
     for (g = ger_zahl(); g && !schlecht; g--) if ((x = ger(g)) != 0 && x->treiber == w && x->zustand == KZ_LAEUFT) { f = leb(t, L_RUHE, g, 5000, 0, 0, &e); if (f || e) schlecht = 1; else x->zustand = KZ_RUHT; }
     if (schlecht) {                               /* einer will nicht: die anderen laufen weiter */
         kprintf("K32: %s bleibt geladen, ein Geraet ist beschaeftigt\n", t->name);
@@ -186,16 +217,20 @@ int tr_schalter(GERNR g, const char *zeile)       /* "NAME=WERT" an den Treiber 
 }
 
 /* ---- Abschluss: jeder Weg zu Neustart und Ausschalten kommt hier vorbei (v86_schluss) ---- */
-void tr_schluss(u32 art)                          /* der juengste Treiber zuerst. Wer seine Frist nicht haelt, wird uebergangen; danach greift kein Geraet mehr auf den Speicher zu */
+static void stille(u32 g, u32 t0, int tief)       /* erst alles, was an diesem Geraet haengt: eine Platte leert ihren Schreibcache ueber die Karte, die dafuer noch laufen muss */
 {
-    static u8 drin; int i, e, f; u32 g, t0 = k_ms(), n; KGER *x; TR *t; if (drin || k_halt) return;
+    KGER *x = ger(g), *k; TR *t; u32 i, n; int e, f; if (tief < 8) for (i = ger_zahl(); i; i--) if ((k = ger(i)) != 0 && k->eltern == g && k->zustand == KZ_LAEUFT) stille(i, t0, tief + 1);
+    if (x->zustand != KZ_LAEUFT || !tr_zwei(x->treiber) || !(t = &tr[x->treiber - 1])->l.ruhe) return;
+    n = k_ms() - t0; n = n < 10000 ? 5000 : n < 15000 ? 15000 - n : 0; if (!n) { kprintf("K32: %s: keine Zeit mehr\n", t->name); return; }
+    f = imirq || faden_ich() ? 3 : leb(t, L_RUHE, g, n, 0, 0, &e); if (f == 3) { imirq++; e = t->l.ruhe(g, n); imirq--; f = 0; }   /* ohne Faden: Warten geht dann nur noch mit gesperrten Interrupts */
+    if (!f && !e) x->zustand = KZ_RUHT; else if (!f) kprintf("K32: %s: ruhe meldet %d\n", t->name, e);
+}
+void tr_schluss(u32 art)                          /* der juengste Treiber zuerst, Kinder vor ihrer Karte. Wer seine Frist nicht haelt, wird uebergangen; danach greift kein Geraet mehr auf den Speicher zu */
+{
+    static u8 drin; int i, e; u32 g, t0 = k_ms(); KGER *x; TR *t; if (drin || k_halt) return;
     drin = 1; schluss = 1;
     for (i = ntr; i--; ) {
-        t = &tr[i]; if (t->zwei && t->l.ruhe) for (g = ger_zahl(); g; g--) if ((x = ger(g)) != 0 && x->treiber == i + 1 && x->zustand == KZ_LAEUFT) {
-            n = k_ms() - t0; n = n < 10000 ? 5000 : n < 15000 ? 15000 - n : 0; if (!n) { kprintf("K32: %s: keine Zeit mehr\n", t->name); break; }
-            f = imirq || faden_ich() ? 3 : leb(t, L_RUHE, g, n, 0, 0, &e); if (f == 3) { imirq++; e = t->l.ruhe(g, n); imirq--; f = 0; }   /* ohne Faden: Warten geht dann nur noch mit gesperrten Interrupts */
-            if (!f && !e) x->zustand = KZ_RUHT; else if (!f) kprintf("K32: %s: ruhe meldet %d\n", t->name, e);
-        }
+        t = &tr[i]; for (g = ger_zahl(); g; g--) if ((x = ger(g)) != 0 && x->treiber == i + 1 && x->zustand == KZ_LAEUFT) stille(g, t0, 0);
         if (t->n) kdrv_enderuf(t->ab, t->n, art);
     }
     if (art == KE_NEUSTART) { for (i = 0; i < ntr; i++) if ((e = bmaus(&tr[i])) != 0) kprintf("K32: %s: Busmaster abgeschaltet\n", tr[i].name); kdrv_dmastill(); }
@@ -207,15 +242,16 @@ void tr_schluss(u32 art)                          /* der juengste Treiber zuerst
 static void rufdirekt(TR *t, GERNR g, int art, int *e) { RUF *r = &t->r; kset(r, 0, sizeof *r); r->art = art; r->g = g; r->laeuft = 1; r->faden = faden_wer(); if (hat(t, art)) *e = rufe(t); r->faden = 0; r->laeuft = 0; }
 static void __cdecl nacharbeiter(void *p)
 {
-    u32 g; KGER *x; TR *t; int e, offen, wach; (void)p;
+    u32 g; KGER *x; TR *t; int e, offen, wach, spaeter; (void)p;
     for (;;) {
-        tr_offen = 0; offen = 0; wach = ausruht && k_ms() - ausms > 3000;
+        tr_offen = 0; offen = spaeter = 0; wach = ausruht && k_ms() - ausms > 3000;
         for (g = 1; (x = ger(g)) != 0; g++) {
             if (!tr_zwei(x->treiber) || x->zustand != KZ_WEG && !(x->zustand == KZ_RUHT && wach)) continue; t = &tr[x->treiber - 1]; if (t->r.laeuft) { offen = 1; continue; }
-            e = 0; if (x->zustand == KZ_RUHT) { rufdirekt(t, g, L_WEITER, &e); x->zustand = (u8)(e ? KZ_HAENGT : KZ_LAEUFT); kprintf("K32: %s: Geraet %u laeuft weiter, %d\n", t->name, g, e); continue; }
+            e = 0; if (x->zustand == KZ_RUHT) { KGER *o = ger(x->eltern); if (o && o->zustand == KZ_RUHT && tr_zwei(o->treiber) && !tr[o->treiber - 1].r.laeuft) { spaeter = 1; continue; }   /* erst die Karte */
+                rufdirekt(t, g, L_WEITER, &e); x->zustand = (u8)(e ? KZ_HAENGT : KZ_LAEUFT); kprintf("K32: %s: Geraet %u laeuft weiter, %d\n", t->name, g, e); continue; }
             t->r.laeuft = 1; if (t->l.weg) t->l.weg(g); t->r.laeuft = 0; rufdirekt(t, g, L_ENDE, &e); if ((e = bes_geraet((u16)(t - tr + 1), g)) != 0) kprintf("K32: %s: Geraet %u war weg, nicht zurueckgegeben: %d\n", t->name, g, e); ger_frei(g); ger_loesch(g);
         }
-        if (wach) ausruht = 0; if (!offen) break; { KWARTE w; w.n = 0; faden_harre(&w, 100); }
+        if (wach && !spaeter) ausruht = 0; if (!offen && !spaeter) break; { KWARTE w; w.n = 0; faden_harre(&w, 100); }
     }
     nachda = 0; if (ausruht) tr_offen |= 1;
 }

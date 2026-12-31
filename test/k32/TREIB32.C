@@ -281,6 +281,26 @@ static void t4(const char *zeile, u16 ab)          /* die n-te Anforderung schei
     okz("jede Anforderung einmal gescheitert, nichts bleibt zurueck", !fehl && n < 400, n, fehl);
 }
 static void __interrupt __far neustart1c(void) { static u16 n; if (++n == 3) { aus("\r\nJETZT\r\n"); _asm { int 19h } } _chain_intr(alt1c); }
+static void schichten(char b)                     /* Y: ein Treiber laedt die Schicht nach (SCSI.K32), der Kern startet, was sie nennt; Y0: die Schicht fehlt */
+{
+    u32 f; u16 e, n, i, z = 0, l = 0; pci(0, 0); f = freikb(); n = eintraege(); e = lade(ORT "KARTE.K32"); for (i = 0; !d7(0x23, "", &kg, i, 0); i++) if (kg.bus == 4) { z++; l += kg.zustand == 3; }
+    if (b == '0') { okz("ohne Schicht: Karte nicht geladen, alles zurueck", e == 31 && !z && freikb() == f && eintraege() == n, e, freikb()); e = lade(ORT "KARTE.K32"); okz("noch einmal ebenso", e == 31 && freikb() == f, e, freikb()); return; }
+    okz("Karte geladen", !e, e, 0); okz("Bus, zwei Laufwerke und das fremde Geraet laufen", z == 4 && l == 4, z, l);
+    e = d7(7, "SCSI.K32", buf, 0, 0); okz("Schicht wird gebraucht, bleibt", e == 5, e, 0); e = d7(7, "KARTE.K32", buf, 0, 0); okz("an der Karte haengt etwas, sie bleibt", e == 5, e, 0);
+}
+static u16 bmp; static char dweg;
+static void __interrupt __far dma1c(void)         /* Neustart, waehrend der Busmaster uebertraegt (T13) */
+{
+    static u16 n; if (++n >= 12 && inp(bmp + 2) & 1) { n = 0; aus("\r\nJETZT, DMA laeuft\r\n"); if (dweg == '1') { _asm { int 19h } } else if (dweg == '2') outp(0x64, 0xFE); else if (dweg == '3') outp(0x92, inp(0x92) | 1); else { _asm { db 0EAh, 0, 0, 0FFh, 0FFh } } }
+    _chain_intr(alt1c);
+}
+static void dmaneu(char b)                        /* D: eine fertige Datei, dann laufend schreiben auf eine gebremste Platte */
+{
+    int h; unsigned k, i; dweg = b; wert("ALT.DAT", schreib("C:\\ALT.DAT", 200000UL)); bdos(0x0D, 0, 0);
+    r.x.ax = 0xB102; r.x.dx = 0x8086; r.x.cx = 0x7010; r.x.si = 0; int86(0x1A, &r, &r); r.x.ax = 0xB109; r.x.di = 0x20; int86(0x1A, &r, &r); bmp = r.x.cx & 0xFFF0; wert("Busmaster", bmp);
+    aus("HOST: BREMSE\r\n"); taste(); for (i = 0; i < sizeof buf; i++) buf[i] = 0x33; alt1c = _dos_getvect(0x1C); _dos_setvect(0x1C, dma1c);
+    for (;;) { if (_dos_creat("C:\\NEU.DAT", 0, &h)) aus("creat\r\n"); else { for (i = 0; i < 40; i++) _dos_write(h, buf, 32768U, &k); _dos_close(h); } }
+}
 int main(int c, char **v)
 {
     char a = c > 1 ? v[1][0] : 'a', b = c > 1 ? v[1][1] : 0; u32 n; u16 e; r.h.ah = 0x34; intdosx(&r, &r, &s); segread(&s); { u16 sg, of; _asm { mov ah, 34h
@@ -311,6 +331,8 @@ int main(int c, char **v)
     case 'V': { u32 k, t; d5(1, 0); usbliest(&n); t = TAKT; while (TAKT == t) ; t = TAKT; for (k = 0; k < 40; k++) { d7(0, "", buf, 0, 0); e = usbliest(&n); if (e) break; } okz("40mal gelesen", !e && n == 200000UL, e, n); wert("Takte", TAKT - t); } break;
     case 'N': netzneu(v[2], c > 3 ? v[3] : 0); break;
     case 'k': entf(); break;
+    case 'D': dmaneu(b); break;
+    case 'Y': schichten(b); break;
     case 'w': alt1c = _dos_getvect(0x1C); _dos_setvect(0x1C, neustart1c); r.x.ax = 0xD501; int86(0x2F, &r, &r); _dos_setvect(0x1C, alt1c); aus("Suche zu kurz\r\n"); break;   /* Neustart mitten in der Suche */
     case 'u': r.x.ax = 0xD501; int86(0x2F, &r, &r); wert("Sticks", r.h.al); b = '1';   /* und weiter */
     case 'e': if (c > 2) sch(geraet(0x2A0, 2), v[2]); aus("JETZT\r\n");

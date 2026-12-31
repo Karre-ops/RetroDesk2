@@ -126,7 +126,7 @@ static int __cdecl d_anmelden(const KPLATTE2 *p) { return kdrv_platte2(p); }
 const void *auf_gebiet(u32 g)
 {
     if (!t1.groesse) {
-        *(void **)&t1.fertig = k_huelle((void *)d_fertig); t1.fassung = 1; t1.groesse = sizeof t1;
+        *(void **)&t1.fertig = k_huelle((void *)d_fertig); *(void **)&t1.bieten = k_huelle((void *)tr_bieten); *(void **)&t1.schicht = (void *)tr_schicht; t1.fassung = 1; t1.groesse = sizeof t1;
         *(void **)&t2.dmahol = k_huelle((void *)d_dmahol); *(void **)&t2.stuecke = k_huelle((void *)d_stuecke); t2.fassung = 1; t2.groesse = sizeof t2;
         t5.anmelden = d_anmelden; t5.fassung = 1; t5.groesse = sizeof t5;
     }

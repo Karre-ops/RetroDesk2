@@ -294,7 +294,7 @@ void trap(FRAME *f)
     if (!dm.basesp0) { dm.basesp0 = tss[1]; dm.basgo = go_esp; } if (f->cs & 3 && !(f->fl & F_VM)) dpmi_stand(f);
     if (v >= 0x50) {
         i = v < 0x58 ? (int)v - 0x50 : (int)v - 0x68;
-        if (!i) { irq0++; zeit_irq0(f->cs & 3 && !(f->fl & F_VM)); } if (!kdrv_irq(i)) dm.offen |= 1UL << i;
+        if (!i) { irq0++; kdrv_tasttakt(); zeit_irq0(f->cs & 3 && !(f->fl & F_VM)); } if (!kdrv_irq(i)) dm.offen |= 1UL << i;
         if (dm.offen == 1 && !i && (zeit_will() || prog && faden_reif)) eoi(0);   /* der Takt steht noch in Arbeit und hielte waehrend der Nacharbeit alle anderen IRQs auf; das EOI des BIOS trifft dann ins Leere, wie in takt() */
         zeit_nach(); faden_irq();
     } else if (v == 7 && (k_cr0() & 12) == 8) k_clts();   /* der Wechsel ueber das Task-Gate setzt TS */
