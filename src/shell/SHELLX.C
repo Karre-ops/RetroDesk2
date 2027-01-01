@@ -21,6 +21,60 @@ static const char txe[] =
     "\n\nCPU:            \0" ", approx. \0" "\nFPU:            \0" "built into CPU\0" "none\0" "\nRAM total:      \0" "\nRAM free:       \0"
     "\n  below 640 KB: \0" "\nHDD total:      \0" "\nHDD free:       \0" "\nGraphics:       \0" "\nSound:          \0" "\nDOS:            \0"
     "\n\nCreated by Karsten, (c) 2026\nFree software under the GPL v2 or later\nUse at your own risk,\nwithout any warranty\0";
+/* Oberer Speicher (UMB) in KB wie MEM: MCB-Kette ab A000h, ohne die gesperrten Bereiche "SC" */
+static WORD umbkb(void)
+{
+    WORD s = 0, alt = 0, n, sum = 0; BYTE FAR *m;
+    _asm {
+        push es
+        mov  ah, 52h
+        int  21h
+        mov  ax, es:[bx-2]
+        mov  s, ax
+        mov  ax, 5802h
+        int  21h
+        jc   ende
+        xor  ah, ah
+        mov  alt, ax
+        mov  ax, 5803h
+        mov  bx, 1
+        int  21h
+    ende:
+        pop  es
+    }
+    for (n = 0; n < 1000; n++) {
+        m = (BYTE FAR *)((DWORD)s << 16);
+        if (m[0] != 'M' && m[0] != 'Z') break;
+        if (s >= 0x9FFF && !(*(WORD FAR *)(m + 1) == 8 && m[8] == 'S' && m[9] == 'C')) sum += *(WORD FAR *)(m + 3) + 1;
+        if (m[0] == 'Z') break;
+        s += *(WORD FAR *)(m + 3) + 1;
+    }
+    _asm {
+        mov  ax, 5803h
+        mov  bx, alt
+        int  21h
+    }
+    return (sum + 32) >> 6;
+}
+static WORD emsges(void)                          /* EMS gesamt in KB; nur rufen, wenn der Treiber da ist */
+{
+    WORD s = 0;
+    _asm {
+        mov  ah, 42h
+        int  67h
+        or   ah, ah
+        jnz  ende
+        mov  s, dx
+    ende:
+    }
+    return s << 4;
+}
+static BYTE emsda(void)
+{
+    const char FAR *n = (const char FAR *)(((DWORD)*(WORD FAR *)0x0000019EUL << 16) | 10); WORD i;
+    for (i = 0; i < 8; i++) if (n[i] != "EMMXXXX0"[i]) return 0;
+    return 1;
+}
 static BYTE karte[20]; static DWORD weiter, xfrei;
 static WORD e820(void)                            /* naechster Eintrag der Speicherkarte (ab 386): 1 = karte gefuellt */
 {
@@ -207,10 +261,13 @@ WORD RDEXPORT ShxInfo(HINST inst, LPSTR a, LPSTR b, WORD w)
     if ((i = takt(si.cpu)) != 0) { aus(nte(t, 1)); if (i >= 1000) i += 5; zahlaus(i / 10); if (i < 1000) { aus(si.sprache == RD_LANG_EN ? "." : ","); zahlaus(i % 10); } aus(" MHz"); }
     aus(nte(t, 2)); if (!si.fpu) aus(nte(t, 4)); else if (si.cpu >= CPU_486) aus(nte(t, 3)); else zahlaus(si.fpu == 87 ? 8087 : 80000UL + si.fpu);
     aus(nte(t, 5)); kb = ram(si.cpu, si.kb_konv);
+    v = umbkb(); kb += v;
     if (kb < 1024) { zahlaus(kb); aus(" KB"); } else { zahlaus((kb + 1023) >> 10); aus(" MB"); }
+    if (v) { aus(" (UMB "); zahlaus(v); aus(" KB)"); }
     sd.groesse = sizeof sd; sd.kb_xms = 0; SysInfo(&sd); kb = si.cpu >= CPU_386 && xms3() ? xfrei : sd.kb_xms;
     v = (WORD)(MemAvail(MEMA_KONV) >> 10);
     aus(nte(t, 6)); gross(kb + v); aus(nte(t, 7)); zahlaus(v); aus(" KB");
+    if (emsda()) { aus(si.sprache == RD_LANG_EN ? "\nEMS free:       " : "\nEMS frei:       "); zahlaus(sd.kb_ems); aus(si.sprache == RD_LANG_EN ? " of " : " von "); zahlaus(emsges()); aus(" KB"); }
     for (i = 3; i <= 26; i++) if (!DriveInfo(i | DI_NURTYP, &di) && di.typ == DT_HARD && !(di.flags & DI_PHANTOM) && !DriveInfo(i, &di)) { hg += di.gesamt >> 10; hf += di.frei >> 10; }
     aus(nte(t, 8)); if (hg) { gross(hg); aus(nte(t, 9)); gross(hf); } else aus(nte(t, 4));
     {   HDC d = GetDC(0); WORD g = (WORD)GetCaps(d, CAPS_GFX);   /* laufende Grafikart (RDGDI); keine GfxList-Tabelle auf dem Stapel (408 Bytes, ueberlief ihn: Reste nach Info) */
@@ -220,7 +277,7 @@ WORD RDEXPORT ShxInfo(HINST inst, LPSTR a, LPSTR b, WORD w)
     {   WORD sc = SndCaps();                      /* geladener Klangtreiber (RDSND), SYSINFO kennt ihn nicht */
         aus(nte(t, 11)); aus(sc & SC_OPL3 ? "Sound Blaster/OPL3" : sc & SC_OPL2 ? "AdLib" : sc & SC_SPEAKER ? "PC-Speaker" : sc ? "Sound Blaster" : nte(t, 4)); }
     aus(nte(t, 12)); zahlaus(si.dos >> 8); aus("."); if ((si.dos & 0xFF) < 10) aus("0"); zahlaus(si.dos & 0xFF);
-    aus(nte(t, 13));                              /* Autor, Lizenz (GPL v2 Abschnitt 2 c), eigenes Risiko */
+    aus(nte(t, 13) + emsda());        /* mit EMS-Zeile eine Leerzeile weniger, sonst fehlt unten eine Zeile */                              /* Autor, Lizenz (GPL v2 Abschnitt 2 c), eigenes Risiko */
     CursorBusy(FALSE);
     return 0;
 }
