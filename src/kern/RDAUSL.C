@@ -2,6 +2,7 @@
  *
  * Reicht der Speicher nach Verdichten und Verwerfen nicht, schreibt der Kern ueber dieses Modul den
  * aeltesten verschiebbaren, ungesperrten Datenblock weg: bevorzugt nach XMS (ein XMS-Block je Platz),
+ * ohne XMS nach EMS (LIM 4.0, ein Handle je Platz; so auch auf 8088 mit EMS-Karte),
  * sonst in RD2.SWP im RD2-Verzeichnis, aber nur, wenn das auf einer Festplatte liegt (C: oder hoeher).
  * Auf Disketten wird nicht ausgelagert. Der naechste MemLock holt den Block zurueck.
  * Nicht ausgelagert werden: verwerfbare Bloecke (die verwirft der Kern), Modulbilder, Kernbloecke,
@@ -10,7 +11,8 @@
  * Speicher ausgeht), deshalb laedt der Kern es nur, wenn es ein Ziel gibt.
  * Dateizugriffe gehen direkt ueber INT 21h: Dateien der RD2-API gehoeren dem aufrufenden Programm und
  * wuerden mit ihm geschlossen.
- * Export 1: Ende (RD2.SWP loeschen, XMS frei). Export 2: DWORD Sw(art, seg, n), siehe MEM.C. */
+ * RD2.INI [System] EMS=0 laesst EMS ungenutzt.
+ * Export 1: Ende (RD2.SWP loeschen, XMS/EMS frei). Export 2: DWORD Sw(art, seg, n), siehe MEM.C. */
 #include <i86.h>
 #include "RD2.H"
 
@@ -24,10 +26,11 @@ typedef struct { WORD b, n, h, home, stamp; } SWI;               /* MEM.C mem_sw
 #define NS       32                               /* Plaetze */
 #define CH       0x0800                           /* Paragraphen je Dateizugriff (32 KB) */
 
-static struct { BYTE art; WORD xh, paras, n; DWORD off; } sl[NS];   /* art 0 frei, 1 XMS, 2 Datei, 3 Dateiluecke; paras = Platz in der Datei,
+static struct { BYTE art; WORD xh, paras, n; DWORD off; } sl[NS];   /* art 0 frei, 1 XMS/EMS, 2 Datei, 3 Dateiluecke; paras = Platz in der Datei,
    n = Block. Ein kleiner Block in einer grossen Luecke: nur n lesen, sonst wird der Block dahinter ueberschrieben (28.12.2026) */
 static BLK FAR *blk; static WORD FAR *nblk; static HND FAR *hnd;
 static DWORD xent;                                /* XMS-Einsprung, 0 = keiner */
+static BYTE ems;                                  /* 1 = EMS 4.0 als Ziel, nur wenn kein XMS da ist */
 static WORD fh = 0xFFFF, platte; static DWORD fend;
 static WORD swerr, maxkb, reservekb; static DWORD fsize;
 #define SWERR(e) (swerr = (e))
@@ -69,6 +72,34 @@ static int wachsen(DWORD ende)
 }
 
 
+/* EMS ueber INT 67h: AX Ergebnis (AH = 0: ok), DX bzw. BX je nach Funktion */
+extern DWORD e67(WORD ax, WORD bx, WORD dx);
+#pragma aux e67 = "int 67h" parm [ax] [bx] [dx] value [dx ax] modify [bx cx si di es]
+extern WORD e67bx(WORD ax);
+#pragma aux e67bx = "int 67h" "test ah, ah" "jz gut" "xor bx, bx" "gut:" parm [ax] value [bx] modify [ax cx dx si di es]
+extern WORD e57(void *p);
+#pragma aux e57 = "mov ax, 5700h" "int 67h" parm [si] value [ax] modify [bx cx dx di es]
+#pragma pack(push, 1)
+static struct { DWORD len; BYTE st; WORD sh, so, ss; BYTE dt; WORD dh, dof, ds; } em;
+#pragma pack(pop)
+static void emsweg(WORD h) { e67(0x4500, 0, h); }
+/* paras zwischen Speicher (seg) und EMS-Handle h (ab Seite 0) bewegen; hin = nach EMS */
+static int emove(WORD h, WORD seg, WORD paras, int hin)
+{
+    em.len = (DWORD)paras << 4;
+    em.st = !hin; em.sh = hin ? 0 : h; em.so = 0; em.ss = hin ? seg : 0;
+    em.dt = (BYTE)hin; em.dh = hin ? h : 0; em.dof = 0; em.ds = hin ? 0 : seg;
+    return !(e57(&em) >> 8);
+}
+static int emsda(void)                            /* Treiber "EMMXXXX0" an INT 67h und Version 4.0 */
+{
+    char FAR *n = (char FAR *)MK_FP(*(WORD FAR *)MK_FP(0, 0x67 * 4 + 2), 10);
+    const char *s = "EMMXXXX0"; WORD i, v;
+    for (i = 0; i < 8; i++) if (n[i] != s[i]) return 0;
+    v = (WORD)e67(0x4600, 0, 0);
+    return !(v >> 8) && (BYTE)v >= 0x40;
+}
+
 #define OK(r) (!((r) >> 16))
 static int xmove(WORD sh, DWORD so, WORD dh, DWORD dof, WORD paras)
 {
@@ -92,7 +123,7 @@ static int datei(WORD fn, WORD seg, DWORD off, WORD paras)   /* fn 3Fh lesen, 40
 static void frei(WORD i)
 {
     WORD k;
-    if (sl[i].art == 1) xc(0x0A00, sl[i].xh, 0, (WORD)&xent);
+    if (sl[i].art == 1) { if (ems) emsweg(sl[i].xh); else xc(0x0A00, sl[i].xh, 0, (WORD)&xent); }
     sl[i].art = sl[i].art == 2 ? 3 : 0;
     for (k = 0; k < NS && sl[k].art != 2; k++) ;  /* keine Datei-Plaetze mehr belegt: Datei von vorn */
     if (k == NS) { for (k = 0; k < NS; k++) if (sl[k].art == 3) sl[k].art = 0; fend = 0; }
@@ -117,6 +148,14 @@ static DWORD aus(void)
             sl[s].xh = (WORD)(r >> 16);
             if (xmove(0, (DWORD)b->seg << 16, sl[s].xh, 0, p)) { sl[s].art = 1; goto weg; }
             xc(0x0A00, sl[s].xh, 0, (WORD)&xent);
+        }
+    }
+    if (ems) {                                    /* EMS: eigenes Handle, 16-KB-Seiten */
+        r = e67(0x4300, (p + 1023) >> 10, 0);
+        if (!((WORD)r >> 8)) {
+            sl[s].xh = (WORD)(r >> 16);
+            if (emove(sl[s].xh, b->seg, p, 1)) { sl[s].art = 1; goto weg; }
+            emsweg(sl[s].xh);
         }
     }
     if (!platte) return 0;
@@ -148,7 +187,8 @@ static DWORD ein(WORD seg, WORD n)
     WORD i = n - 1; int ok;
     SWERR(MEMERR_DISK);
     if (n < 1 || n > NS || (sl[i].art != 1 && sl[i].art != 2)) return 0;
-    ok = sl[i].art == 1 ? xmove(sl[i].xh, 0, 0, (DWORD)seg << 16, sl[i].n) : datei(0x3F, seg, sl[i].off, sl[i].n);
+    ok = sl[i].art != 1 ? datei(0x3F, seg, sl[i].off, sl[i].n)
+       : ems ? emove(sl[i].xh, seg, sl[i].n, 0) : xmove(sl[i].xh, 0, 0, (DWORD)seg << 16, sl[i].n);
     if (ok) { frei(i); SWERR(MEMERR_NONE); }
     return ok;
 }
@@ -159,6 +199,7 @@ static DWORD RDEXPORT Sw(WORD art, WORD seg, WORD n)
     if (art == 2) { if (n >= 1 && n <= NS && (sl[n - 1].art == 1 || sl[n - 1].art == 2)) frei(n - 1); return 1; }
     if (art == 6) {
         if (n) { n--; return sl[n].art == 2 ? sl[n].n : 0; }
+        if (ems) { WORD f = e67bx(0x4200); return f > 4095 ? 0xFFF0 : f << 4; }
         return xent ? xc(0x0800, 0, 0, (WORD)&xent) >> 16 : 0;
     }
     if (art == 5) return n ? ((DWORD)reservekb << 16) | maxkb : fsize;
@@ -170,11 +211,13 @@ static DWORD RDEXPORT Sw(WORD art, WORD seg, WORD n)
           v = ProfileGetInt("RD2.INI", "System", "SwapReserveKB", 64); reservekb = v < 0 ? 64 : (WORD)v; }
         blk = (BLK FAR *)MK_FP(seg, w->b); nblk = (WORD FAR *)MK_FP(seg, w->n); hnd = (HND FAR *)MK_FP(seg, w->h);
         if (x43() == 0x80) xent = x4310();
+        ems = !xent && ProfileGetInt("RD2.INI", "System", "EMS", 1) && emsda();
         platte = (h[0] | 0x20) >= 'c' && h[1] == ':';
         while (h[k] && k < sizeof pfad - 8) { pfad[k] = h[k]; k++; }
         pfad[k++] = 'R'; pfad[k++] = 'D'; pfad[k++] = '2'; pfad[k++] = '.'; pfad[k++] = 'S'; pfad[k++] = 'W'; pfad[k++] = 'P'; pfad[k] = 0;
-        if (!xent && !platte) return 0;
-        DbgHex(xent ? "RD2: Auslagern nach XMS, Platte" : "RD2: Auslagern nach RD2.SWP, Platte", platte);
+        if (!xent && !ems && !platte) return 0;
+        DbgHex(xent ? "RD2: Auslagern nach XMS, Platte" : ems ? "RD2: Auslagern nach EMS, Platte"
+               : "RD2: Auslagern nach RD2.SWP, Platte", platte);
         return 1;
     }
     return 0;
@@ -182,7 +225,7 @@ static DWORD RDEXPORT Sw(WORD art, WORD seg, WORD n)
 static void RDEXPORT Ende(void)
 {
     WORD i;
-    for (i = 0; i < NS; i++) if (sl[i].art == 1) xc(0x0A00, sl[i].xh, 0, (WORD)&xent);
+    for (i = 0; i < NS; i++) if (sl[i].art == 1) { if (ems) emsweg(sl[i].xh); else xc(0x0A00, sl[i].xh, 0, (WORD)&xent); }
     if (fh != 0xFFFF) { d21(0x3E00, fh, 0, 0, 0); d21(0x4100, 0, 0, (WORD)pfad, FP_SEG((void FAR *)pfad)); fh = 0xFFFF; }
 }
 static struct { WORD n; FARPROC f[2]; } ex = { 2, { (FARPROC)Ende, (FARPROC)Sw } };

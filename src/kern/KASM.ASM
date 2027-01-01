@@ -756,8 +756,13 @@ _rd_cpudet proc near
     mov  al, 1
     mov  cl, 33
     shl  al, cl
+    jnz  cd_v20                     ; 80186/188
+    mov  ax, 0100h                  ; V20/V30 maskieren nicht, rechnen AAD aber immer zur Basis 10
+    db 0D5h, 10h                    ; aad 16: 8086/8088 AL = 16, V20/V30 AL = 10
+    cmp  al, 10
     mov  ax, 0
-    jz   cd_ende
+    jne  cd_ende
+cd_v20:
     mov  ax, 2
     jmp  short cd_ende
 cd_286:
